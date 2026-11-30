@@ -177,20 +177,21 @@ object WeaponSkinFilterApi {
      * ```
      */
     internal fun parseWeaponSkinHtml(html: String, weaponMeta: Map<String, WeaponMeta> = emptyMap()): List<WeaponSkinInfo> {
-        // Current markup: the Lua module renders div.klbq-skin-card[data-param*] cards.
-        val cards = Jsoup.parse(html).select("div.gallerygrid-item[data-param1], div.klbq-skin-card[data-param1]")
-        if (cards.isNotEmpty()) {
-            val parsed = cards.map { parseSkinCard(it, weaponMeta) }
-            // 页面偶发完全重复卡按整行去重，避免列表 key 冲突
-            return parsed.distinctBy { it }
-        }
+        // The gallery item can wrap the card and carry its filter attributes.
+        val cards = Jsoup.parse(html).select(
+            ".klbq-skin-card, div.gallerygrid-item[data-param1]:not(:has(.klbq-skin-card))"
+        )
+        val parsed = cards.mapNotNull { parseSkinCard(it, weaponMeta) }
+        if (parsed.isNotEmpty() && parsed.size == cards.size) return parsed.distinct()
 
-        // Legacy fallback: wikitext table rows |- class="divsort" data-param1=...
+        // Fall back to an independently complete legacy catalog, never a partial mix.
+        val legacyRows = SkinCatalogMarkup.legacyRows(html).toList()
+        if (legacyRows.size != legacyRowStart.findAll(html).count()) return emptyList()
         val usedKeys = mutableSetOf<String>()
-
-        return SkinCatalogMarkup.legacyRows(html).map { (fields, body) ->
+        return legacyRows.map { (fields, body) ->
             val weapon = fields.owner
             val info = parseWeaponSkinDetail(body, weapon)
+            if (weapon.isBlank() || info.name == "$weapon：未知") return emptyList()
             val protectedName = uniqueDisplayName(
                 baseName = info.name,
                 ownerName = weapon,
@@ -212,20 +213,21 @@ object WeaponSkinFilterApi {
                 fullImageUrl = info.fullImageUrl,
                 screenshotUrl = info.screenshotUrl
             )
-        }.toList()
+        }
     }
 
     /** Parses one div.klbq-skin-card element from the current Lua module markup. */
-    private fun parseSkinCard(card: Element, weaponMeta: Map<String, WeaponMeta>): WeaponSkinInfo {
-        val fields = SkinCatalogMarkup.cardFields(card)
+    private fun parseSkinCard(card: Element, weaponMeta: Map<String, WeaponMeta>): WeaponSkinInfo? {
+        val parent = card.parent()
+        val wrapper = parent?.closest("div.gallerygrid-item[data-param1]") ?: parent?.closest("div.gallerygrid-item")
+        val fields = SkinCatalogMarkup.cardFields(card, wrapper)
         val weapon = fields.owner
         val fullTextName = card.selectFirst("[class*=name]")?.text()?.trim().orEmpty()
+        val separator = fullTextName.indexOfFirst { it == '：' || it == ':' }
+        val skinName = fullTextName.substring(separator + 1).trim()
+        if (weapon.isBlank() || skinName.isBlank()) return null
         // The card name is already "武器：外观名"; fall back to weapon-prefixed forms.
-        val name = when {
-            fullTextName.contains('：') || fullTextName.contains(':') -> fullTextName
-            fullTextName.isNotBlank() -> "$weapon：$fullTextName"
-            else -> "$weapon：未知"
-        }
+        val name = if (separator >= 0) fullTextName else "$weapon：$skinName"
         val previewImage = card.selectFirst("[class*=imagebox] img[alt]")
             ?: card.selectFirst("img[alt]")
         val hiddenLargeImage = card.select("span[style*=display:none] img").firstOrNull()
@@ -331,6 +333,7 @@ object WeaponSkinFilterApi {
         )
     }
 
+    private val legacyRowStart = Regex("""\|-\s*class\s*=\s*["']divsort["']""")
     private val qualityPrefix = Regex("""^\d(精致|卓越|完美|传说|臻藏)""")
     private val identitySuffix = Regex("""武器外观图鉴\s*(\d+)""")
 

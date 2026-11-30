@@ -30,8 +30,6 @@ object MapDetailApi : KeyedCachedWikiApi<String, MapDetail>("MapDetailApi") {
             } catch (e: UnusableWikiHtml) {
                 return@ioApiCall ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
             } ?: return@ioApiCall ApiResult.Error("请求失败，且无离线缓存", kind = ErrorKind.NETWORK)
-            val detail = sourceResult.value
-                ?: return@ioApiCall ApiResult.Error("未找到地图信息模板", kind = ErrorKind.NOT_FOUND)
-            ApiResult.Success(detail, isOffline = sourceResult.isFromCache, cacheAgeMs = sourceResult.ageMs)
+            ApiResult.Success(sourceResult.value, isOffline = sourceResult.isFromCache, cacheAgeMs = sourceResult.ageMs)
         }
 }

@@ -452,6 +452,99 @@ class WeaponDetailParsingTest {
     }
 
     @Test
+    fun parsesMeleeTemplateDamageAndKeepsPlatformsSeparate() {
+        // 忍锋 121344 moved these values from a rendered table to template parameters.
+        val source = """
+            == 武器数据 ==
+            {{武器-近战武器
+            |伤害说明=以下数据为靶场假人测得
+            |轻击=45
+            |冲刺攻击=45
+            |重击=80
+            |弦化轻击=60
+            |弦化冲刺攻击=60
+            |弦化重击=108
+            |移动端轻击=45
+            |移动端冲刺攻击=45
+            |移动端重击=90
+            |移动端弦化轻击=60
+            |移动端弦化冲刺攻击=60
+            |移动端弦化重击=121
+            |攻击距离=2.5米
+            |攻击判定=180°
+            |冲刺判定=2.1米~3米
+            |部位倍率=1.0
+            }}
+        """.trimIndent()
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("忍锋", source))
+        val rows = detail.damageTable.associate { it.distance to it.head }
+        assertEquals(16, detail.damageTable.size)
+        assertEquals("80", rows["伤害·3D状态的敌方角色·重击"])
+        assertEquals("108", rows["伤害·弦化状态的敌方角色·重击"])
+        assertEquals("90", rows["伤害（移动端）·3D状态的敌方角色·重击"])
+        assertEquals("121", rows["伤害（移动端）·弦化状态的敌方角色·重击"])
+        assertEquals("2.5米", rows["攻击距离"])
+        assertEquals("2.1米~3米", rows["冲刺攻击触发判定范围"])
+        assertEquals("以下数据为靶场假人测得", detail.damageDescription)
+
+        val pcOnly = assertNotNull(WeaponDetailApi.parseWeaponWikitext("忍锋", source.lineSequence()
+            .filterNot { it.startsWith("|移动端") }.joinToString("\n")))
+        assertEquals(10, pcOnly.damageTable.size)
+        assertTrue(pcOnly.damageTable.none { "移动端" in it.distance })
+    }
+
+    @Test
+    fun meleeSourceFillsRenderedGapsWithReadableValues() {
+        val source = """
+            {{武器-近战武器
+            |轻击=<span>45</span>
+            |重击={{color|red|[https://example.test/?a=b|c <b>80</b>]}}
+            |移动端轻击=<b>47</b>
+            |攻击距离=<b>2.5米</b>
+            |攻击判定=横向 <b>180°</b><br>纵向 [[判定|90°]] &lt; 上限
+            |冲刺判定=<span></span>
+            }}
+        """.trimIndent()
+        val rendered = """
+            <h2><span id="武器详细数据">武器详细数据</span></h2>
+            <table class="klbqtable"><caption>以下数据为靶场假人测得</caption>
+              <tr><th>伤害</th><td><dl><dt>3D状态的敌方角色：</dt></dl><ul><li>轻击：46（近端）</li></ul></td></tr>
+              <tr><th>攻击距离</th><td>2.6米</td></tr>
+            </table>
+        """.trimIndent()
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("忍锋", source, renderedHtml = rendered))
+        val rows = detail.damageTable.associate { it.distance to it.head }
+        assertEquals(5, detail.damageTable.size)
+        assertEquals("46（近端）", rows["伤害·3D状态的敌方角色·轻击"])
+        assertEquals("80", rows["伤害·3D状态的敌方角色·重击"])
+        assertEquals("47", rows["伤害（移动端）·3D状态的敌方角色·轻击"])
+        assertEquals("2.6米", rows["以下数据为靶场假人测得·攻击距离"])
+        assertEquals("横向 180°\n纵向 90° < 上限", rows["攻击判定范围"])
+    }
+
+    @Test
+    fun meleeSourceFillsExplicitlyEmptyDamageButKeepsUndelimitedLegacyValues() {
+        val source = "{{武器-近战武器|轻击=45|重击=80}}"
+        val rendered = """
+            <h2><span id="武器伤害">武器伤害</span></h2>
+            <table class="klbqtable">
+              <tr><th>伤害</th><td>
+                <dl><dt>3D状态的敌方角色：</dt></dl>
+                <ul><li>轻击：</li><li>冲刺攻击: <span></span></li><li>重击: </li><li>90</li></ul>
+              </td></tr>
+            </table>
+        """.trimIndent()
+
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("忍锋", source, renderedHtml = rendered))
+        assertEquals(3, detail.damageTable.size)
+        assertEquals(mapOf(
+            "伤害·3D状态的敌方角色·轻击" to "45",
+            "伤害·3D状态的敌方角色·重击" to "80",
+            "伤害·3D状态的敌方角色·90" to "90"
+        ), detail.damageTable.associate { it.distance to it.head })
+    }
+
+    @Test
     fun parsesSecondaryDistanceTableFromHtml() {
         // 小蜜蜂（副武器）：{{武器-副武器}} + 武器伤害 章节的距离表
         val wikitext = """

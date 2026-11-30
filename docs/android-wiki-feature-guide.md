@@ -42,6 +42,7 @@ Use shorter layouts only for genuinely tiny pages. If a file starts mixing netwo
 - Owns remote access and disk cache keys.
 - Returns raw source data plus cache metadata.
 - Prefer `WikiParseSource.fetchHtml`, `fetchWikitext`, or `fetchHtmlAndWikitext` for normal MediaWiki page parse requests.
+- For a named article whose parsed content must pass validation before replacing disk data, use `WikiParseSource.readArticle`. It checks the response title and passes the validated model and cache metadata to the caller. `WikiArticleRequest` defaults to `wikitext|text`; use `prop = "text"` when only rendered HTML is required. A fresh dual-view response must supply both views; legacy disk formats can still be accepted by the page parser.
 - Do not use `WikiParseSource` for non-standard requests such as `action=ask`, `allmessages`, custom voting APIs, or `parse&text=...` unless its contract is expanded deliberately.
 - Cache keys must be stable and versioned when parser behavior changes in a way that can make old cached payloads invalid.
 
@@ -85,7 +86,7 @@ Parser robustness checklist:
 - Returns `ApiResult.Success` with `isOffline` and `cacheAgeMs` from the source result.
 - Returns `ApiResult.Error` with meaningful `ErrorKind` values.
 
-Every `imageinfo` request needs `redirects=1`. A single-file lookup can read the returned page directly. In a batch, `query.pages` lists the target titles: resolve each `query.redirects[].to` there and also index its URL under `from`, so callers can still look up the requested filename. For example, `武器-大剑.png` resolves to `武器外观图鉴 15701001.png`. Keep this mapping in both `fetchBatchImageUrls` (lists and galleries) and `CharacterDetailApi.fetchImageUrls` (skill icons and story covers).
+Every `imageinfo` request needs `redirects=1`. A single-file lookup can read the returned page directly. For a batch use `fetchBatchImageUrls`: it follows normalized titles and redirects to `query.pages` and indexes the resolved URL under the requested name too. For example, `武器-大剑.png` resolves to `武器外观图鉴 15701001.png`.
 
 Typical API flow:
 

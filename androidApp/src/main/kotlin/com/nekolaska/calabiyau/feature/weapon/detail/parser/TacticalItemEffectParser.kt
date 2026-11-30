@@ -1,7 +1,9 @@
 package com.nekolaska.calabiyau.feature.weapon.detail.parser
 
 import com.nekolaska.calabiyau.core.wiki.HtmlText
+import com.nekolaska.calabiyau.core.wiki.splitWikiTopLevel
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 
 /** ITEM EFFECT is separate from the tactical item's short introduction. No network access. */
 internal object TacticalItemEffectParser {
@@ -10,8 +12,10 @@ internal object TacticalItemEffectParser {
     private val emphasis = Regex("'{2,5}")
     private val listMarker = Regex("""(?m)^\s*[*#]+\s*""")
 
-    fun parse(renderedHtml: String, templateEffect: String): String {
-        val rendered = Jsoup.parse(renderedHtml).select(".klbq-tac-effect__body")
+    fun parse(renderedHtml: String, templateEffect: String): String = parse(Jsoup.parse(renderedHtml), templateEffect)
+
+    fun parse(document: Document, templateEffect: String): String {
+        val rendered = document.select(".klbq-tac-effect__body")
             .map { cleanHtml(it.html()) }
             .filter { it.isNotBlank() }
             .distinct()
@@ -56,7 +60,7 @@ internal object TacticalItemEffectParser {
                 }
             }
             if (depth != 0) return result.append(raw, start, raw.length).toString()
-            val parts = splitArguments(raw.substring(start + 2, end - 2))
+            val parts = raw.substring(start + 2, end - 2).splitWikiTopLevel('|')
             val name = parts.first().trim().lowercase()
             val args = parts.drop(1).map { expandTemplates(it, nesting + 1).trim() }
             when {
@@ -72,26 +76,5 @@ internal object TacticalItemEffectParser {
             cursor = end
         }
         return result.append(raw, cursor, raw.length).toString()
-    }
-
-    private fun splitArguments(raw: String): List<String> {
-        val parts = mutableListOf<String>()
-        var templateDepth = 0
-        var linkDepth = 0
-        var start = 0
-        var index = 0
-        while (index < raw.length) {
-            when {
-                raw.startsWith("{{", index) -> { templateDepth++; index += 2 }
-                raw.startsWith("}}", index) -> { templateDepth--; index += 2 }
-                raw.startsWith("[[", index) -> { linkDepth++; index += 2 }
-                raw.startsWith("]]", index) -> { linkDepth--; index += 2 }
-                raw[index] == '|' && templateDepth == 0 && linkDepth == 0 -> {
-                    parts += raw.substring(start, index); start = ++index
-                }
-                else -> index++
-            }
-        }
-        return parts + raw.substring(start)
     }
 }

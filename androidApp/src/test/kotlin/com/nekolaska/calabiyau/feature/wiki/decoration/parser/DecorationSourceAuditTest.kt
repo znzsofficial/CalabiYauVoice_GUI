@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.decoration.parser
 import com.nekolaska.calabiyau.feature.wiki.decoration.api.DecorationAssembler
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationCatalogSource
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationCatalogs
+import com.nekolaska.calabiyau.feature.wiki.gallery.parser.GalleryParsers
 import java.io.File
 import java.net.URLDecoder
 import org.jsoup.Jsoup
@@ -33,6 +34,8 @@ class DecorationSourceAuditTest {
         val dir = directory()
         var total = 0
         DecorationCatalogs.policies.forEach { policy ->
+            // This capture predates the addition of the mobile chat gallery to the Android catalog.
+            if (policy.pageName == "聊天气泡移动端") return@forEach
             val lua = policy.source as? DecorationCatalogSource.Lua ?: return@forEach
             val result = DecorationLuaCatalogParser.parse(lua, read(dir,lua.modulePage), read(dir,lua.waysPage))
             assertTrue(result.isComplete, "${policy.pageName}: ${result.issues}")
@@ -55,6 +58,51 @@ class DecorationSourceAuditTest {
             println("${policy.pageName}: ${actual.size} Lua/HTML identities, text, ways and previews matched")
         }
         assertEquals(226,total)
+    }
+
+    @Test fun november30MobileCatalogsMatchCapturedUpstreamData() {
+        val path = System.getenv("DECORATION_NOV30_AUDIT_DIR")
+        assumeTrue("Set DECORATION_NOV30_AUDIT_DIR to the November 30 captures", !path.isNullOrBlank())
+        val dir = File(requireNotNull(path))
+        fun capture(name: String) = File(dir, name).readText(Charsets.UTF_8)
+        fun paired(page: String, dataRevision: Int, waysRevision: Int) = DecorationLuaCatalogParser.parse(
+            DecorationCatalogs.forPage(page).source as DecorationCatalogSource.Lua,
+            capture("deco-$dataRevision.txt"),
+            capture("deco-$waysRevision.txt")
+        ).also { assertTrue(it.isComplete, "$page: ${it.issues}") }.sections.single().items
+
+        val chat = paired("聊天气泡移动端", 121389, 121390)
+        val renderedChat = DecorationHtmlParser.parseResult(capture("decoration-nov30-mobile-chat.html"))
+        assertTrue(renderedChat.isComplete, renderedChat.issues.toString())
+        assertEquals(70, chat.size)
+        assertEquals(chat.map { it.id }, renderedChat.sections.flatMap { it.items }.map { it.id })
+        chat.zip(renderedChat.sections.flatMap { it.items }).forEach { (lua, html) ->
+            assertEquals(listOf(lua.name, lua.quality, lua.description, lua.source, lua.platform, fileIdentity(lua.icon.fileName)),
+                listOf(html.name, html.quality, html.description, html.source, html.platform, fileIdentity(html.icon.fileName)), "chat ${lua.id}")
+        }
+
+        val frames = paired("头像框", 121399, 121400)
+        assertEquals(84, frames.size)
+        assertTrue(frames.none { it.id == 3020005 }) // This entry is commented out in 121399.
+        assertEquals("远梦遥歌" to "锦襟旗梦", frames.single { it.id == 3020090 }.let { it.name to it.source })
+
+        val renderedSprays = DecorationHtmlParser.parseResult(capture("decoration-nov30-sprays.html"))
+        assertTrue(renderedSprays.isComplete, renderedSprays.issues.toString())
+        val mobileSprays = renderedSprays.sections.single { it.title == "移动端喷漆" }.items
+        assertEquals(33, mobileSprays.size)
+        assertEquals(listOf("一番赏", "一番赏", "国韵风雅"),
+            (30100013..30100015).map { id -> mobileSprays.single { it.id == id && it.platform == "移动端" }.source })
+
+        val medals = DecorationHtmlParser.parseResult(capture("decoration-nov30-mobile-badges.html"))
+        assertTrue(medals.isComplete, medals.issues.toString())
+        val medalItems = medals.sections.flatMap { it.items }
+        assertEquals("美好纪念", medalItems.single { it.id == 33011096 && it.platform == "移动端" }.name)
+        assertEquals("绛梅腰佩", medalItems.single { it.id == 33011098 && it.platform == "移动端" }.name)
+
+        val stickers = GalleryParsers.parseHtml("表情包", capture("decoration-nov30-stickers.html")).flatMap { it.second }
+        for (id in 60001078..60001081) {
+            assertEquals("【移动端】双弦协奏", stickers.single { it.fileName == "表情移动端_$id.png" }.obtainMethod)
+        }
     }
 
     @Test fun complexDirectoriesKeepAllSourceCardsWithoutEnumeratingUnmatchedLuaRows() {

@@ -14,18 +14,4 @@ private val whitespaceRun = Regex("""\s+""")
 internal fun String.collapseWikiWhitespace(): String = replace(whitespaceRun, " ")
 
 /** An unfinished HTML comment hides the rest of the wikitext, including apparent table/section markers. */
-internal fun String.withoutWikiComments(): String {
-    var open = indexOf("<!--")
-    if (open < 0) return this
-    return buildString {
-        var from = 0
-        while (open >= 0) {
-            append(this@withoutWikiComments, from, open)
-            val close = this@withoutWikiComments.indexOf("-->", open + 4)
-            if (close < 0) return@buildString
-            from = close + 3
-            open = this@withoutWikiComments.indexOf("<!--", from)
-        }
-        append(this@withoutWikiComments, from, this@withoutWikiComments.length)
-    }
-}
+internal fun String.withoutWikiComments(): String = withoutWikiLiterals(removeNowiki = false)

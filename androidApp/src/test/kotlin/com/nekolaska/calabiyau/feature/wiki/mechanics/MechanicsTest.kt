@@ -106,11 +106,18 @@ class MechanicsTest {
             { it.select("table").first()!!.select("tr").last()!!.remove() },
             { it.selectFirst("td")!!.attr("rowspan", "999") },
             { it.select("th")[1].text("其他模式") },
+            { it.selectFirst("th")!!.tagName("td") },
+            { it.selectFirst("th")!!.attr("colspan", "2") },
+            { it.selectFirst("th")!!.attr("rowspan", "") },
             { it.selectFirst("td")!!.empty() }
         ).forEach { change ->
             val broken = Jsoup.parse(augmentation()).also(change).html()
             assertFalse(MechanicsParser.parse(MechanicsKind.AUGMENTATION, broken).canCache)
         }
+        val explicitUnitSpans = Jsoup.parse(augmentation()).apply {
+            selectFirst("th")!!.attr("colspan", "1").attr("rowspan", "1")
+        }
+        assertTrue(MechanicsParser.parse(MechanicsKind.AUGMENTATION, explicitUnitSpans.html()).canCache)
     }
 
     @Test fun characterIdentityComesFromLinkNotDisplayAliasAndMissingImagesKeepCards() {

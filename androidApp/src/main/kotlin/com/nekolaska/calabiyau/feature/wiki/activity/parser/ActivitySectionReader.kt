@@ -47,12 +47,16 @@ internal class ActivitySectionReader(private val title: String, private val anch
             node.`is`(ActivityDetailTables.SELECTOR) -> return appendTable(node, out)
             node.hasClass("resp-tabs") -> return appendTabs(node, out)
             node.hasClass("main-line-wrap") -> {
-                val tabs = node.select("> .resp-tabs").ifEmpty { return false }
+                val tabs = node.select("> .resp-tabs")
+                if (tabs.isEmpty() && node.hasBodyEvidence()) return false
                 for (tab in tabs) if (!appendTabs(tab, out)) return false
             }
             node.hasClass("row") -> { // e.g. the parallel free and paid anniversary reward tables
-                val tables = node.select("> div > table").ifEmpty { return false }
-                for (table in tables) if (!table.`is`(ActivityDetailTables.SELECTOR) || !appendTable(table, out)) return false
+                val tables = node.select("> div > table")
+                if (tables.isEmpty() && node.hasBodyEvidence()) return false
+                for (table in tables) {
+                    if (!table.`is`(ActivityDetailTables.SELECTOR) || !appendTable(table, out)) return false
+                }
             }
             node.hasClass("playerBox") -> return mediaUrl(node.attr("data-music")) != null && link(out)
             node.hasClass("media-audio") -> return mediaUrl(node.attr("data-file")) != null && link(out)
@@ -67,13 +71,14 @@ internal class ActivitySectionReader(private val title: String, private val anch
                 node.select(".close").remove()
                 paragraph(node)
             }
-            node.normalName() == "div" && node.attr("style").replace(" ", "").startsWith("display:none") -> Unit
             node.hasClass("klbq-story-bg") -> Unit // story backdrop, not body evidence
             node.normalName() == "big" -> paragraph(node)
-            node.hasText() || node.selectFirst("img, table, audio, video") != null -> return false
+            node.hasBodyEvidence() -> return false
         }
         return true
     }
+
+    private fun Element.hasBodyEvidence(): Boolean = hasText() || selectFirst("img, table, audio, video") != null
 
     private fun appendTable(table: Element, out: MutableList<ActivityDetailBlock>): Boolean {
         tables.add(table)

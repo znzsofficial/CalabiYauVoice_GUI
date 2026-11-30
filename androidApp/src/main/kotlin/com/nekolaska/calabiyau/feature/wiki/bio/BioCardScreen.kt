@@ -128,7 +128,6 @@ import com.nekolaska.calabiyau.feature.wiki.bio.model.MobileCard
 import com.nekolaska.calabiyau.feature.wiki.bio.model.PcCard
 import com.nekolaska.calabiyau.feature.wiki.bio.model.SharedDeck
 import com.nekolaska.calabiyau.feature.wiki.bio.model.SubmitDeckPayload
-import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareParsers
 import com.nekolaska.calabiyau.feature.wiki.hub.hasWikiLoginCookie
 import data.ApiResult
 import kotlinx.coroutines.launch
@@ -206,9 +205,6 @@ fun BioCardScreen(
     val deckKeys = remember(data.decks) {
         val decks = data.decks.distinct()
         decks.zip(catalogKeys(decks) { "${it.faction}:${it.title}:${it.author}" }).toMap()
-    }
-    val completeDeckCardMap = remember(data.deckCardMap, data.pcCards) {
-        BioDeckShareParsers.completeFromPcCatalog(data.deckCardMap, data.pcCards)
     }
     val pcFactions = remember(data.pcCards) { listOf("全部阵营") + data.pcCards.map { it.faction }.filter { it.isNotBlank() }.distinct() }
     val pcCategories = remember(data.pcCards) { listOf("全部分类") + data.pcCards.map { it.category }.filter { it.isNotBlank() }.distinct() }
@@ -465,7 +461,7 @@ fun BioCardScreen(
                                     onShowCardSelectorChange = { showCardSelector = it },
                                     isLoggedIn = isWikiLoggedIn,
                                     isSubmitting = isSubmittingDeck,
-                                    cardMap = completeDeckCardMap,
+                                     cardMap = data.deckCardMap,
                                     pcCards = data.pcCards,
                                     mobileCards = data.mobileCards,
                                     isLoadingCardMap = state.isLoading,
@@ -478,7 +474,7 @@ fun BioCardScreen(
                                     onShowMessage = showSnack,
                                     onSubmit = { payload ->
                                         scope.launch {
-                                            when (val result = submission.publish(payload, completeDeckCardMap)) {
+                                             when (val result = submission.publish(payload, data.deckCardMap)) {
                                                 is ApiResult.Success -> {
                                                     showSnack(
                                                         if (result.value.isPending) "发布成功，已进入审核队列"

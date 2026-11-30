@@ -11,7 +11,7 @@ internal object WorkshopParser {
     private val publishedRoomCount = Regex("""共\s*(\d+)\s*个?\s*舱室""")
     private val publishedPieceCount = Regex("""共\s*(\d+)\s*件""")
 
-    fun parse(html: String, wikitext: String): WorkshopPage {
+    fun parse(html: String, wikitext: String, allowLegacyTierDeclarations: Boolean): WorkshopPage {
         val root = Jsoup.parse(html, "https://wiki.biligame.com/klbq/").select(".mw-parser-output").singleOrNull()
             ?: broken("缺少工坊正文")
         verifyWorkshop(root.select(".redirectMsg, .redirectText, .error, .scribunto-error").isEmpty(), "工坊页面异常")
@@ -69,7 +69,7 @@ internal object WorkshopParser {
         val cardCount = roomCards.size + recipes.size + staff.size + decorations.sumOf { it.cards.size }
         verifyWorkshop(root.select(".sec-ws-card").size == cardCount && root.select(".sec-ws-lv").size == upgrades.values.sumOf { it.size } &&
             root.select(".sec-ws-card__tier").size == recipes.sumOf { it.tiers.size }, "工坊存在未归属的条目")
-        checkWorkshopDeclarations(wikitext, page)
+        checkWorkshopDeclarations(wikitext, page, allowLegacyTierDeclarations)
         return page
     }
 

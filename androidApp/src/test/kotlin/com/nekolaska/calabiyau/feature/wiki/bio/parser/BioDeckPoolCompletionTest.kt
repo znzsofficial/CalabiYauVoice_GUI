@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.bio.parser
 import com.nekolaska.calabiyau.feature.wiki.bio.BioDeckCardImageIndex
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
 import data.SharedJson
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.*
@@ -57,6 +58,26 @@ class BioDeckPoolCompletionTest {
         val map = mapOf("超弦体" to listOf(known.copy(cardId = pc.cardId)), "晶源体" to emptyList())
         assertEquals(map, BioDeckShareParsers.completeFromPcCatalog(map, listOf(pc)))
         assertTrue(BioDeckShareParsers.completeFromPcCatalog(emptyMap(), listOf(pc)).isEmpty())
+    }
+
+    @Test fun reservedOfficialIdsCannotBeCompletedFromEitherFaction() {
+        val pc = steal()
+        val rows = Json.parseToJsonElement("""[
+            {"name":"已知卡","cardid":201,"index":117},
+            {"name":"","cardid":${pc.cardId},"index":221,"default":true}
+        ]""").jsonArray
+        val official = mapOf("晶源体" to BioDeckShareParsers.parseFactionCards(rows), "超弦体" to emptyList())
+        val completed = BioDeckShareParsers.completeFromPcCatalog(official, listOf(
+            pc, pc.copy(faction = "超弦体"), pc.copy(cardId = "20351048")
+        ))
+        val crystal = completed.getValue("晶源体")
+        assertEquals(listOf("201", "20351048"), crystal.map { it.cardId })
+        assertEquals(-1, crystal.last().index)
+        assertTrue(completed.getValue("超弦体").isEmpty())
+        assertEquals(completed, BioDeckShareParsers.completeFromPcCatalog(completed, listOf(pc)))
+        assertFailsWith<IllegalArgumentException> {
+            BioDeckShareParsers.resolveSelectedCards(listOf(pc.cardId), crystal)
+        }
     }
 
     @Test fun unindexedSelectionRequiresConsentAndProducesNoPartialShareCode() {

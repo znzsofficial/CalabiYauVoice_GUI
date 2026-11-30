@@ -52,8 +52,10 @@ sealed interface WikiRoute {
     data object PersonalCards : WikiRoute
     data object Encasings : WikiRoute
     data object Medals : WikiRoute
+    data object MobileMedals : WikiRoute
     data object Sprays : WikiRoute
     data object ChatBubbles : WikiRoute
+    data object MobileChatBubbles : WikiRoute
     data object Headgear : WikiRoute
     data object StringerActions : WikiRoute
     data object StringerTalents : WikiRoute

@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
+import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareCodecs
 import data.ApiResult
 import kotlinx.coroutines.*
 import kotlin.test.*
@@ -60,6 +61,25 @@ class BioDeckEditorStateTest {
         val default = options.first().copy(isDefault = true)
         assertEquals(options.size, state.selection(listOf(default) + options.drop(1)).size)
         assertNull(BioDeckEditorState.restore(listOf("bad")))
+    }
+
+    @Test fun importAndPublicationRejectAnAmbiguousFactionWithoutChangingTheDraft() {
+        val options = cards()
+        val state = editor(options).apply {
+            shareCodeInput = BioDeckShareCodecs.encodeShareCode(listOf(options.first().index), "晶源体")
+        }
+        val before = state.savedValues()
+        for (ambiguous in listOf(
+            options + options.first().copy(cardId = "other"),
+            options + options.first().copy(index = -1),
+            options + options.first().copy(cardId = "other", index = 4096)
+        )) {
+            assertFailsWith<IllegalArgumentException> { state.importCode(ambiguous) }
+            assertFailsWith<IllegalArgumentException> { state.payload(ambiguous, true, true) }
+            assertEquals(before, state.savedValues())
+        }
+        state.importCode(options + options.first().copy(cardId = "unindexed-pc-card", index = -1))
+        assertEquals(listOf(options.first().cardId), state.selectableIds.toList())
     }
 
     @Test fun submissionIsSingleFlightAndCancellationReleasesTheGuard() = runBlocking {

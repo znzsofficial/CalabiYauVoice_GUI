@@ -70,6 +70,11 @@ internal fun recipeCost(value: String): RecipeCost = if (value.trim() == RecipeC
     else RecipeCost.Listed(value.split('、').map(::material))
 
 private val timeAndEnergy = Regex("""(.+?)\s*[·・]\s*加速\s*([0-9]+)""")
+internal fun recipeTiming(value: String, tier: String): Pair<String, Int> {
+    val (time, energy) = timeAndEnergy.matchEntire(value)?.destructured ?: broken("$tier 缺少耗时或加速能量")
+    return time.trim() to (energy.toIntOrNull() ?: broken("$tier 加速能量异常"))
+}
+
 private val levelPattern = Regex("""Lv\.\s*([1-9][0-9]*)""", RegexOption.IGNORE_CASE)
 internal fun levelNumber(level: String) = levelPattern.matchEntire(level)?.groupValues?.get(1)?.toIntOrNull()
     ?: broken("舱室等级异常：$level")
@@ -82,9 +87,8 @@ internal fun Element.recipe(room: String, category: String): WorkshopRecipe {
         val quality = tier.field(".sec-ws-card__tiername")
         val level = tier.field(".sec-ws-card__lv").also(::levelNumber)
         val costs = recipeCost(tier.field(".sec-ws-card__cost"))
-        val (time, energy) = timeAndEnergy.matchEntire(tier.field(".sec-ws-card__time"))?.destructured
-            ?: broken("$name 的$quality 档缺少耗时或加速能量")
-        RecipeTier(quality, level, costs, time.trim(), energy.toIntOrNull() ?: broken("$name 加速能量异常"))
+        val (time, energy) = recipeTiming(tier.field(".sec-ws-card__time"), "$name 的$quality 档")
+        RecipeTier(quality, level, costs, time, energy)
     }
     val labels = tiers.map { it.quality }
     verifyWorkshop(labels.isNotEmpty() && labels.distinct() == labels, "$name 缺少品质档或品质重复")
@@ -99,10 +103,16 @@ internal fun Element.upgrade(): RoomUpgrade {
     val level = field(".sec-ws-lv__lv").also(::levelNumber)
     val cost = select(".sec-ws-lv__cost").singleOrNull()?.clone() ?: broken("$level 缺少升级消耗")
     cost.select(".sec-ws-lv__label").remove()
-    val chips = cost.select(".sec-ws-lv__mat")
+    val (materials, note) = cost.readUpgradeCost(level)
+    return RoomUpgrade(level, field(".sec-ws-lv__effect"), field(".sec-ws-lv__meta", false), materials, note)
+}
+
+/** Consumes the material chips from a standalone cost fragment. */
+internal fun Element.readUpgradeCost(level: String): Pair<List<WorkshopMaterial>, String> {
+    val chips = select(".sec-ws-lv__mat")
     val materials = chips.map { material(it.text()) }
     chips.remove()
-    val note = cost.text().trim()
+    val note = text().trim()
     verifyWorkshop(if (materials.isEmpty()) note == "无需消耗" else note.isEmpty(), "$level 升级消耗不完整")
-    return RoomUpgrade(level, field(".sec-ws-lv__effect"), field(".sec-ws-lv__meta", false), materials, note)
+    return materials to note
 }

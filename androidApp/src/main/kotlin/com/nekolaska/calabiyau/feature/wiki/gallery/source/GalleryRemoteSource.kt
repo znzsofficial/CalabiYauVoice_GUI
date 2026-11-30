@@ -1,28 +1,26 @@
 package com.nekolaska.calabiyau.feature.wiki.gallery.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
+import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.fetchBatchImageUrls
-import com.nekolaska.calabiyau.core.wiki.fetchWikiHtmlPage
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
-
+import com.nekolaska.calabiyau.feature.wiki.gallery.parser.GalleryParsers
 
 object GalleryRemoteSource {
 
-    suspend fun fetchPageHtml(pageName: String, forceRefresh: Boolean): WikiHtmlPageSourceResult? {
-        return fetchWikiHtmlPage(
-            pageName = pageName,
-            cacheType = OfflineCache.Type.GALLERY,
-            cacheKey = pageCacheKey(pageName),
-            forceRefresh = forceRefresh
-        )
+    internal suspend fun readGallery(
+        pageName: String,
+        forceRefresh: Boolean,
+        cacheOnly: Boolean,
+        load: WikiArticleLoader = WikiParseSource.articleLoader
+    ) = WikiParseSource.readArticle(
+        WikiArticleRequest(pageName, OfflineCache.Type.GALLERY, "gallery_$pageName", forceRefresh, cacheOnly, prop = "text"),
+        load
+    ) { _, html ->
+        html?.let { GalleryParsers.parseHtml(pageName, it).takeIf { sections -> sections.isNotEmpty() } }
     }
-
-    suspend fun loadCachedPageHtml(pageName: String): WikiHtmlPageSourceResult? = loadCachedWikiHtmlPage(
-        cacheType = OfflineCache.Type.GALLERY,
-        cacheKey = pageCacheKey(pageName)
-    )
 
     suspend fun fetchImageUrls(
         fileNames: List<String>,
@@ -42,6 +40,4 @@ object GalleryRemoteSource {
             }
         }
     }
-
-    private fun pageCacheKey(pageName: String): String = "gallery_$pageName"
 }

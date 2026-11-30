@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioTabLoader
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
 import com.nekolaska.calabiyau.feature.wiki.bio.source.BioCardPageSourceResult
@@ -43,11 +44,15 @@ class BioTabLoaderTest {
     @Test fun deckBrowsingSurvivesEditorDependencyFailureWithoutLoadingMobile() = runBlocking {
         val keys = mutableListOf<String>()
         val loader = BioTabLoader(source = { _, key, _ -> keys += key; BioCardPageSourceResult(deck, true, 42) },
-            cardMap = { ApiResult.Error("indexes unavailable") }, loadPc = { ApiResult.Error("PC unavailable") })
+            cardMap = { force -> BioDeckShareApi.loadIndex(force) { _, _, _, accept ->
+                val invalid = """{"query":{"pages":{}}}"""
+                invalid.takeIf(accept)?.let { OfflineCache.CacheResult(it, false, 0) }
+            } }, loadPc = { ApiResult.Error("PC unavailable") })
         val result = assertIs<ApiResult.Success<CardPageData>>(loader.load(BioCatalogTab.DECK, true))
         assertEquals(listOf("bio_cards_decks"), keys)
         assertEquals("测试卡组", result.value.decks.single().title)
-        assertEquals("indexes unavailable", result.value.deckEditorError)
+        assertEquals("卡牌索引不完整", result.value.deckEditorError)
+        assertTrue(result.value.deckCardMap.isEmpty())
         assertTrue(result.isOffline)
         assertEquals(42L, result.cacheAgeMs)
     }

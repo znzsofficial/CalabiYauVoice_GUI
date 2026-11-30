@@ -44,7 +44,7 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUr
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_MAP
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_LABEL
-import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_PAGE
+import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_URL
 
 internal val extractionEquipmentLinks = listOf(
     ExtractionCatalogKind.LOOT.let { TopicLink(it.title, it.pageName, WikiRoute.ExtractionCatalog(it)) },
@@ -57,14 +57,17 @@ internal val extractionGuideLinks = listOf(
     TopicLink("模式介绍", EXTRACTION_MODE_PAGE, WikiRoute.ExtractionMode),
     TopicLink("阵列芯元", "$EXTRACTION_MODE_PAGE/阵列芯元", null),
     TopicLink("维里昂裂隙资料", RIFT_MAP, WikiRoute.MapDetail(RIFT_MAP, null)),
-    TopicLink(RIFT_WIDGET_LABEL, RIFT_WIDGET_PAGE, null),
+    TopicLink(RIFT_WIDGET_LABEL, RIFT_MAP, null, originalUrl = RIFT_WIDGET_URL),
     TopicLink("工坊", "$EXTRACTION_MODE_PAGE/工坊", WikiRoute.ExtractionWorkshop),
     TopicLink("掉落表格", ExtractionCatalogRemoteSource.CONTAINERS_PAGE, null)
 )
 
-internal data class TopicLink(val label: String, val article: String, val route: WikiRoute?) {
-    val originalUrl = extractionArticleUrl(article)
-}
+internal data class TopicLink(
+    val label: String,
+    val article: String,
+    val route: WikiRoute?,
+    val originalUrl: String = extractionArticleUrl(article)
+)
 
 /** Opening the directory itself does not fetch any catalogs. */
 @Composable
@@ -480,7 +483,7 @@ private fun TopicDirectoryRow(link: TopicLink, open: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.iconGap)
     ) {
         TacticalFramedIcon(
-            icon = if (link.article == RIFT_WIDGET_PAGE) Icons.Outlined.Map else topicIcon(link.route),
+            icon = if (link.originalUrl == RIFT_WIDGET_URL) Icons.Outlined.Map else topicIcon(link.route),
             size = GuideIconBoxSize,
             iconSize = 18.dp,
             borderColor = colors.outlineVariant.copy(alpha = 0.50f)

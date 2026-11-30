@@ -63,6 +63,66 @@ class ActivityDetailParserTest {
         assertTrue(ActivityDetailParser.parse(article, title, source.replace("|}", "|-\r\n| 新档 || 道具\r\n|}")).isEmpty())
     }
 
+    @Test fun hiddenRewardTablesCannotCoverAnExplicitDeclaration() {
+        val source = """== 奖励 ==
+            |{| class="klbqtable"
+            |! 场景 !! 奖励
+            ||-
+            || 累计获得100个邦尼特大汉堡玩具 || {{道具图标|活动凭录|数量=500}}
+            ||-
+            || 累计获得800个邦尼特大汉堡玩具 || 聊天气泡：邦邦快送
+            ||}""".trimMargin()
+        fun wrapTable(row: String = "", column: String = "", table: String = "") = article
+            .replace("<table class=\"klbqtable\">",
+                "<p>规则说明</p><div class='row' $row><div $column><table class='klbqtable' $table>")
+            .replace("</table>", "</table></div></div>")
+
+        assertTrue(ActivityDetailParser.parse(wrapTable(), title, source).any { it is TableRow })
+        for (style in listOf("display:block !important; display:none", "display:none!important;display:table!important",
+            "display:none;display:block flow", "display:none;display:var(--table-display)")) {
+            assertTrue(ActivityDetailParser.parse(wrapTable(table = "style='$style'"), title, source).any { it is TableRow })
+        }
+        val hiddenTables = listOf(
+            wrapTable(row = "style='color:red; DISPLAY : none !important'"),
+            wrapTable(column = "hidden"),
+            wrapTable(table = "hidden"),
+            wrapTable(table = "style='display:none !important; display:table'"),
+            wrapTable(table = "style='display:table!important; display:none!important'"),
+            wrapTable(table = "style='display:none;display:bogus!important'"),
+            wrapTable(table = "style='display:none;display:block inline'"),
+            wrapTable(table = "style='display:none;display:var(bogus)'")
+        )
+        for (hidden in hiddenTables) {
+            assertTrue(ActivityDetailParser.parse(hidden, title, source).isEmpty())
+            assertTrue(ActivityDetailParser.parse(hidden, title).none { it is TableRow })
+        }
+        val hiddenRow = article.replace("<tr><td>累计获得800", "<tr hidden><td>累计获得800")
+        assertTrue(ActivityDetailParser.parse(hiddenRow, title, source).isEmpty())
+        assertEquals(2, ActivityDetailParser.parse(hiddenRow, title).filterIsInstance<TableRow>().size)
+        val hiddenCellText = article.replace("<td>累计获得800个邦尼特大汉堡玩具</td>", "<td><b hidden>累计获得800个邦尼特大汉堡玩具</b></td>")
+        assertTrue(ActivityDetailParser.parse(hiddenCellText, title, source).isEmpty())
+    }
+
+    @Test fun inactiveTabStillContributesItsBodyButHiddenParagraphDoesNot() {
+        val html = article.replace(
+            "<div class=\"resp-tab-content game-story\"><div class=\"poem\"><p>敬请",
+            "<div class='resp-tab-content game-story' style='display:none'><p hidden><b class='item-icon'></b>隐藏说明</p>" +
+                "<div class='poem'><p><b style='display:none!important;display:inline' class='item-icon'></b>敬请"
+        ).replace("</table>", "<tr style='display:none'><td><b class='item-icon'></b></td></tr></table>")
+        assertEquals(ActivityDetailParser.parse(article, title), ActivityDetailParser.parse(html, title))
+    }
+
+    @Test fun hiddenTocChecksCompletenessWithoutRenderingHiddenContent() {
+        val complete = article.replace("<div class=\"toc\">目录</div>",
+            "<div style='display:none'><div class='toc'><span class='toctext'>奖励</span></div>" +
+                "<p>隐藏说明</p></div>")
+        assertEquals(ActivityDetailParser.parse(article, title), ActivityDetailParser.parse(complete, title))
+
+        val missing = complete.replace("<h2><span class=\"mw-headline\">奖励</span>",
+            "<h2 hidden><span class=\"mw-headline\">奖励</span>")
+        assertTrue(ActivityDetailParser.parse(missing, title).isEmpty())
+    }
+
     @Test fun sectionlessShortArticleAndTransportFailuresHaveDistinctOutcomes() = runBlocking {
         val short = "<div class='mw-parser-output'><div class='klbq-event-header'><b class='klbq-event-header__title'>$title</b></div><p>参与即可领取。</p></div>"
         val store = ArticlePublicationFixture(articlePayload(title, "{{活动}}\n参与即可领取。", short))
@@ -72,7 +132,7 @@ class ActivityDetailParserTest {
         store.response = articlePayload(title, "{{活动}}\n== 参与说明 ==\n参与即可领取。", short)
         assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(read()).kind)
         // An old HTML-only cache can also disprove its own completeness through its surviving TOC.
-        store.disk = articlePayload(title, null, short.replace("<p>", "<div class='toc'><span class='toctext'>奖励</span></div><p>"))
+        store.disk = articlePayload(title, null, short.replace("<p>", "<div class='toc' hidden><span class='toctext'>奖励</span></div><p>"))
         assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(ActivityDetailApi.fetch(title, cacheOnly = true, load = store.load)).kind)
         store.disk = null
         store.response = null

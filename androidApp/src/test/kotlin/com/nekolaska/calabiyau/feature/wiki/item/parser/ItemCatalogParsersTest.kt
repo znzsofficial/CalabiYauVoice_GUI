@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.item.parser
 import com.nekolaska.calabiyau.feature.wiki.item.model.Quality
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ItemCatalogParsersTest {
 
@@ -89,6 +90,40 @@ class ItemCatalogParsersTest {
         assertEquals(Quality.SUPERIOR, item.quality)
         assertEquals("比赛获得，可解锁角色和部分外观物品。", item.description)
         assertEquals("https://patchwiki.biligame.com/images/klbq/2/23/ge71imt32rw400mpfpoydjw6ylka3wi.png", item.iconUrl)
+    }
+
+    @Test
+    fun namelessOuterCardCannotClaimCapturedCardThroughTwoWrappers() {
+        val original = fixture("items_pc_card.html")
+        val wrapped = original.replace("<div class=\"gallerygrid\">",
+            "<div class=\"gallerygrid\"><div class=\"klbq-item-card\" data-param1=\"消耗品\"><div><div>") +
+            "</div></div></div>"
+
+        assertEquals(ItemCatalogParsers.parseItems(original), ItemCatalogParsers.parseItems(wrapped))
+        assertNull(ItemCatalogParsers.parseCompleteItems(wrapped))
+    }
+
+    @Test
+    fun namedOuterCardCannotClaimNestedDescriptionOrIcon() {
+        val inner = fixture("items_pc_card.html")
+        val wrapped = """<div class="mw-parser-output"><div class="klbq-item-card">
+            <div class="klbq-item-card__name">外层</div>
+            <div class="klbq-item-card__desc">外层说明$inner</div></div></div>"""
+        val items = ItemCatalogParsers.parseCompleteItems(wrapped).orEmpty()
+
+        assertEquals(listOf("外层", "理想币"), items.map { it.name })
+        assertEquals("外层说明", items.first().description)
+        assertNull(items.first().iconUrl)
+    }
+
+    @Test
+    fun strictCatalogOnlyReadsCardsInsideTheArticleRoot() {
+        val original = fixture("items_pc_card.html")
+        val stray = """<div class="klbq-item-card"><span class="klbq-item-card__name">外部道具</span></div>"""
+
+        assertNull(ItemCatalogParsers.parseCompleteItems("<div class='mw-parser-output'></div>$stray"))
+        assertEquals(ItemCatalogParsers.parseCompleteItems(original), ItemCatalogParsers.parseCompleteItems(stray + original))
+        assertEquals("外部道具", ItemCatalogParsers.parseCompleteItems(stray)?.single()?.name)
     }
 
     @Test

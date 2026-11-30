@@ -4,17 +4,43 @@ import com.nekolaska.calabiyau.feature.wiki.game.api.GameModeApi
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock.Kind
 import com.nekolaska.calabiyau.feature.wiki.hub.*
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_MAP
-import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_PAGE
+import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_URL
 import com.nekolaska.calabiyau.feature.wiki.map.parser.MapDetailParsers
 import data.SharedJson
 import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
 import org.junit.Assume.assumeTrue
 import java.io.File
+import java.net.URI
 import kotlin.test.*
 
 class ExtractionFieldGuideTest {
     private val mode = GameModeApi.EXTRACTION_MODE
+
+    @Test fun nowikiExamplesDoNotAddMapsOrChaptersToTheGuide() {
+        val source = """
+            输入<nowiki>/ready</nowiki>。
+            <nowiki>
+            * 模式地图：[[假地图]]
+            == 假章节 ==
+            </nowiki>
+            == 模式设定 ==
+            * 模式地图：[[维里昂裂隙]]
+            == 任务系统 ==
+            准备阶段说明
+            <nowiki>
+            === 假小节 ===
+            </nowiki>
+        """.trimIndent()
+        val html = """<div class="mw-parser-output">
+            <h2><span class="mw-headline">任务系统</span></h2><p>准备阶段说明</p>
+            <p>=== 假小节 ===</p></div>"""
+        val detail = assertNotNull(GameModeParsers.validatedExtraction(mode, source, emptyList(), html))
+        assertEquals("输入/ready。", detail.summary)
+        assertEquals(listOf(RIFT_MAP), detail.maps)
+        assertEquals(listOf("任务系统"), detail.chapters.map { it.title })
+        assertTrue(detail.chapters.single().blocks.none { it.kind == Kind.HEADING })
+    }
 
     @Test fun chapterKeepsTheBranchCaptionItsOwnColumnsAndLinkedMap() {
         val html = """<div class="mw-parser-output"><div id="toc"><h2>目录</h2></div>
@@ -60,12 +86,17 @@ class ExtractionFieldGuideTest {
         assertTrue(assertNotNull(MapDetailParsers.parseMapWikitext("404基地", wt, html)).chapters.isEmpty())
     }
 
-    @Test fun widgetUsesItsOwnInAppWebDocumentAndSpecificSearchesFindNativeReaders() {
-        val widget = extractionGuideLinks.single { it.article == "用户:5205017/StrinovaMapTest" }
-        assertContains(widget.label, "测试页")
+    @Test fun widgetUsesThePublishedMapSectionAndSpecificSearchesFindNativeReaders() {
+        val widget = extractionGuideLinks.single { it.label == "互动地图" }
+        assertEquals(RIFT_WIDGET_URL, widget.originalUrl)
+        val url = URI(widget.originalUrl)
+        assertEquals("/klbq/维里昂裂隙", url.path)
+        assertEquals("互动地图", url.fragment)
         assertNull(widget.route)
         assertNull(nativeWikiRoute(widget.originalUrl, maps = setOf(RIFT_MAP)))
         assertTrue(WikiNavigationPolicy.mayLoadDocument(widget.originalUrl))
+        val guide = extractionGuideLinks.single { it.label == "维里昂裂隙资料" }
+        assertEquals(WikiRoute.MapDetail(RIFT_MAP, null), nativeWikiRoute(guide.originalUrl, maps = setOf(RIFT_MAP)))
         assertEquals(WikiRoute.MapDetail(RIFT_MAP, null), matchingHubEntries("弦溯互动地图").first().targetRoute)
         assertEquals(WikiRoute.ExtractionMode, matchingHubEntries("局内事件").first().targetRoute)
         assertEquals(WikiRoute.ExtractionMode, matchingHubEntries("调查等级").first().targetRoute)
@@ -85,12 +116,22 @@ class ExtractionFieldGuideTest {
         assertEquals("4203", widget.select(".sm-app[data-map]").single().attr("data-map"))
         assertContains(captured("120758.txt"), "{{#widget:StrinovaMap}}")
         assertContains(widget.select("script").joinToString { it.data() }, "MediaWiki:维里昂裂隙Map.json")
-        assertEquals(RIFT_WIDGET_PAGE, extractionGuideLinks.single { "测试页" in it.label }.article)
-
-        val map = assertNotNull(MapDetailParsers.parseMapWikitext(RIFT_MAP, captured("120781.txt"), captured("120781.html")))
+        val mapSource = captured("120781.txt")
+        val mapHtml = captured("120781.html")
+        val map = assertNotNull(MapDetailParsers.validatedRift(mapSource, mapHtml))
         assertEquals(listOf("概览", "难度与准入", "八大主区域", "楼层结构", "钥匙卡与钥匙房"), map.chapters.map { it.title })
         assertEquals(listOf(0, 11, 8, 4, 10), map.chapters.map { c -> c.blocks.count { it.kind == Kind.RECORD } })
         assertTrue(map.chapters.last().blocks.any { "石室（隐藏区域）" in it.content.text })
+
+        // Replay the 121314 source addition on the captured article; the live HTML is not part of this fixture.
+        val mapWithWidget = Jsoup.parse(mapHtml)
+        val article = assertNotNull(mapWithWidget.selectFirst(".mw-parser-output"))
+        article.append("""<h2><span id="互动地图" class="mw-headline">互动地图</span></h2>""")
+        article.appendChild(widget.select(".sm-app[data-map]").single().clone())
+        assertEquals(map, MapDetailParsers.validatedRift(
+            "$mapSource\n\n== 互动地图 ==\n{{#widget:StrinovaMap}}", mapWithWidget.outerHtml()
+        ))
+
         val overview = GameModeParsers.parseModeWikitext(mode, captured("120798.txt"), emptyList(), captured("120798.html"))
         assertEquals(listOf("等级成长系统", "角色天赋", "任务系统", "局内事件"), overview.chapters.map { it.title })
         assertEquals(listOf(112, 18, 54, 18), overview.chapters.map { c -> c.blocks.count { it.kind == Kind.RECORD } })

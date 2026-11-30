@@ -5,6 +5,7 @@ import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import com.nekolaska.calabiyau.core.wiki.fetchBatchImageUrls
+import com.nekolaska.calabiyau.core.wiki.wikiListHtml
 import data.ApiResult
 import data.ErrorKind
 import data.SharedJson
@@ -18,8 +19,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import util.buildParseUrl
 import util.buildWikiUrl
@@ -116,12 +115,7 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
                     "请求 $faction 失败，且无离线缓存",
                     kind = ErrorKind.NETWORK
                 )
-            val body = result.payload
-            val json = SharedJson.parseToJsonElement(body).jsonObject
-            val html = json["parse"]
-                ?.jsonObject?.get("text")
-                ?.jsonObject?.get("*")
-                ?.jsonPrimitive?.content
+            val html = wikiListHtml(result.payload)
                 ?: return ApiResult.Error("解析 $faction HTML 失败", kind = ErrorKind.PARSE)
 
             val characters = parseCharactersFromHtml(html)
@@ -158,11 +152,7 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
 
             if (!CharacterListParser.isValidPayload(entry.content))
                 return ApiResult.Error("$faction 缓存结构不完整，请联网刷新", kind = ErrorKind.PARSE)
-            val json = SharedJson.parseToJsonElement(entry.content).jsonObject
-            val html = json["parse"]
-                ?.jsonObject?.get("text")
-                ?.jsonObject?.get("*")
-                ?.jsonPrimitive?.content
+            val html = wikiListHtml(entry.content)
                 ?: return ApiResult.Error("解析 $faction 缓存 HTML 失败", kind = ErrorKind.PARSE)
 
             val characters = parseCharactersFromHtml(html)
@@ -241,12 +231,7 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
                     try {
                         val url = buildParseUrl(API, char.name, "text")
                         val body = WikiEngine.safeGet(url) ?: return@withPermit
-                        val json = SharedJson.parseToJsonElement(body).jsonObject
-                        val html = json["parse"]
-                            ?.jsonObject?.get("text")
-                            ?.jsonObject?.get("*")
-                            ?.jsonPrimitive?.content
-                            ?: return@withPermit
+                        val html = wikiListHtml(body) ?: return@withPermit
                         val portraitSrc = Jsoup.parse(html).select("img[src][alt]")
                             .firstOrNull { img -> portraitPattern.matches(img.attr("alt").trim()) }
                             ?.attr("src")

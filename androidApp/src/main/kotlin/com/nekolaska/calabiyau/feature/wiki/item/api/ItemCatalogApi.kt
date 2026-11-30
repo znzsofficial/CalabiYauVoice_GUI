@@ -1,10 +1,11 @@
 package com.nekolaska.calabiyau.feature.wiki.item.api
 
 import com.nekolaska.calabiyau.core.cache.CachedWikiApi
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
-import com.nekolaska.calabiyau.feature.wiki.item.model.ItemInfo
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
+import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.feature.wiki.item.model.ItemCatalogPlatform
-import com.nekolaska.calabiyau.feature.wiki.item.parser.ItemCatalogParsers
+import com.nekolaska.calabiyau.feature.wiki.item.model.ItemInfo
 import com.nekolaska.calabiyau.feature.wiki.item.source.ItemCatalogRemoteSource
 import data.ApiResult
 import data.ErrorKind
@@ -23,32 +24,26 @@ object ItemCatalogApi {
 
 internal class PlatformCatalogApi(
     private val platform: ItemCatalogPlatform,
-    private val readCache: suspend (ItemCatalogPlatform) -> WikiHtmlPageSourceResult? = ItemCatalogRemoteSource::loadFromCache,
-    private val readNetwork: suspend (ItemCatalogPlatform, Boolean) -> WikiHtmlPageSourceResult? = ItemCatalogRemoteSource::fetchItems
+    private val load: WikiArticleLoader = WikiParseSource.articleLoader
 ) :
     CachedWikiApi<List<ItemInfo>>("ItemCatalogApi.${platform.name}") {
 
     override suspend fun fetchFromCache(): ApiResult<List<ItemInfo>> =
-        ioApiCall("获取道具图鉴失败") {
-            val sourceResult = readCache(platform)
-                ?: return@ioApiCall ApiResult.Error("无离线缓存", kind = ErrorKind.NETWORK)
-            val items = ItemCatalogParsers.parseItems(sourceResult.html)
-            if (items.isEmpty()) {
-                ApiResult.Error("未找到${platform.title}数据（${platform.pageName}）", kind = ErrorKind.NOT_FOUND)
-            } else {
-                ApiResult.Success(items, isOffline = true, cacheAgeMs = sourceResult.ageMs)
-            }
-        }
+        read(forceRefresh = false, cacheOnly = true)
 
     override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<List<ItemInfo>> =
+        read(forceRefresh, cacheOnly = false)
+
+    private suspend fun read(forceRefresh: Boolean, cacheOnly: Boolean): ApiResult<List<ItemInfo>> =
         ioApiCall("获取道具图鉴失败") {
-            val sourceResult = readNetwork(platform, forceRefresh)
-                ?: return@ioApiCall ApiResult.Error("请求失败，且无离线缓存", kind = ErrorKind.NETWORK)
-            val items = ItemCatalogParsers.parseItems(sourceResult.html)
-            if (items.isEmpty()) {
-                ApiResult.Error("未找到${platform.title}数据（${platform.pageName}）", kind = ErrorKind.NOT_FOUND)
-            } else {
-                ApiResult.Success(items, isOffline = sourceResult.isFromCache, cacheAgeMs = sourceResult.ageMs)
+            val snapshot = try {
+                ItemCatalogRemoteSource.readItems(platform, forceRefresh, cacheOnly, load)
+            } catch (e: UnusableWikiHtml) {
+                return@ioApiCall ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
             }
+            if (snapshot == null) return@ioApiCall ApiResult.Error(
+                if (cacheOnly) "无离线缓存" else "请求失败，且无离线缓存", kind = ErrorKind.NETWORK
+            )
+            ApiResult.Success(snapshot.value, isOffline = snapshot.isFromCache, cacheAgeMs = snapshot.ageMs)
         }
 }

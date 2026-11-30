@@ -72,21 +72,22 @@ object MechanicsParser {
         }
         fun table(element: Element) {
             val rows = element.select("tr").filter { it.closest("table") == element }
-            val headers = rows.firstOrNull()?.children().orEmpty().map { it.text().trim() }
+            val headerCells = rows.firstOrNull()?.children().orEmpty()
+            val headers = headerCells.map { it.text().trim() }
             val expected = when (subsection) {
                 "爆破模式" -> setOf("项目", "一般爆破模式", "排位赛模式")
                 "极限推进模式", "弦区争夺模式" -> setOf("项目", "增加点数")
                 "超弦爆破模式" -> setOf("项目", "获得点数")
                 else -> emptySet()
             }
-            if (headers.toSet() != expected || headers.size != expected.size || expected.isEmpty()) {
+            if (expected.isEmpty() || headers.size != expected.size || headers.toSet() != expected ||
+                headerCells.any { it.normalName() != "th" || hasUnsupportedSpan(it) }) {
                 issues += "$subsection：未知表头"; return
             }
             var validRows = 0
             rows.drop(1).forEach { row ->
                 val cells = row.children().filter { it.tagName() in setOf("th", "td") }
-                if (cells.size != headers.size || cells.any { (it.hasAttr("rowspan") && it.attr("rowspan") != "1") ||
-                    (it.hasAttr("colspan") && it.attr("colspan") != "1") }) {
+                if (cells.size != headers.size || cells.any(::hasUnsupportedSpan)) {
                     issues += "$subsection：不完整或未知合并行"; return@forEach
                 }
                 val values = cells.map { WikiRichTextParser.parse(it, kind.url) }
@@ -172,6 +173,10 @@ object MechanicsParser {
         }
         return MechanicsParseResult(MechanicsPage(sections), issues.distinct())
     }
+
+    private fun hasUnsupportedSpan(cell: Element): Boolean =
+        (cell.hasAttr("rowspan") && cell.attr("rowspan") != "1") ||
+            (cell.hasAttr("colspan") && cell.attr("colspan") != "1")
 
     private val blockTags = setOf("div", "section", "p", "ul", "ol", "li", "dl", "dt", "dd", "table", "h2", "h3", "h4", "h5", "h6", "script", "iframe")
 }

@@ -1,8 +1,10 @@
 package com.nekolaska.calabiyau.feature.wiki.stringer.api
 
 import com.nekolaska.calabiyau.core.cache.CachedWikiApi
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.feature.wiki.stringer.model.TalentPage
 import com.nekolaska.calabiyau.feature.wiki.stringer.parser.StringerTalentParsers
+import com.nekolaska.calabiyau.feature.wiki.stringer.source.StringerPageSourceResult
 import com.nekolaska.calabiyau.feature.wiki.stringer.source.StringerRemoteSource
 import data.ApiResult
 import data.ErrorKind
@@ -11,31 +13,34 @@ import data.ioApiCall
 object StringerTalentApi : CachedWikiApi<TalentPage>("StringerTalentApi") {
 
     private const val PAGE_NAME = "超弦体天赋"
+    private const val CACHE_KEY = "stringer_talent_page"
 
     override suspend fun fetchFromCache(): ApiResult<TalentPage> =
         ioApiCall("读取超弦体天赋缓存失败") {
-            val result = StringerRemoteSource.loadCachedPageHtml(PAGE_NAME, "stringer_talent_page")
+            val result = StringerRemoteSource.loadCachedPageHtml(PAGE_NAME, CACHE_KEY)
                 ?: return@ioApiCall ApiResult.Error("没有超弦体天赋缓存", kind = ErrorKind.NETWORK)
-            if (!StringerTalentParsers.isComplete(result.html)) {
-                return@ioApiCall ApiResult.Error("超弦体天赋缓存内容不完整", kind = ErrorKind.PARSE)
-            }
-            val page = StringerTalentParsers.parseHtml(result.html)
-            if (page.sections.isEmpty()) {
-                ApiResult.Error("未找到超弦体天赋缓存数据", kind = ErrorKind.NOT_FOUND)
-            } else {
-                ApiResult.Success(page, isOffline = result.isFromCache, cacheAgeMs = result.ageMs)
-            }
+            parseResult(result)
         }
 
     override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<TalentPage> =
+        loadNetwork(forceRefresh, StringerRemoteSource::fetchPageHtml)
+
+    internal suspend fun loadNetwork(
+        forceRefresh: Boolean,
+        fetch: suspend (String, String, Boolean) -> StringerPageSourceResult?
+    ): ApiResult<TalentPage> =
         ioApiCall("获取超弦体天赋失败") {
-            val result = StringerRemoteSource.fetchPageHtml(PAGE_NAME, "stringer_talent_page", forceRefresh)
-                ?: return@ioApiCall ApiResult.Error("获取超弦体天赋失败，且无离线缓存", kind = ErrorKind.NETWORK)
-            val page = StringerTalentParsers.parseHtml(result.html)
-            if (page.sections.isEmpty()) {
-                ApiResult.Error("未找到超弦体天赋数据", kind = ErrorKind.NOT_FOUND)
-            } else {
-                ApiResult.Success(page, isOffline = result.isFromCache, cacheAgeMs = result.ageMs)
-            }
+            val result = try {
+                fetch(PAGE_NAME, CACHE_KEY, forceRefresh)
+            } catch (e: UnusableWikiHtml) {
+                return@ioApiCall ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
+            } ?: return@ioApiCall ApiResult.Error("获取超弦体天赋失败，且无离线缓存", kind = ErrorKind.NETWORK)
+            parseResult(result)
         }
+
+    private fun parseResult(result: StringerPageSourceResult): ApiResult<TalentPage> {
+        val page = StringerTalentParsers.parseCompleteHtml(result.html)
+            ?: return ApiResult.Error("超弦体天赋内容不完整", kind = ErrorKind.PARSE)
+        return ApiResult.Success(page, result.isFromCache, result.ageMs)
+    }
 }

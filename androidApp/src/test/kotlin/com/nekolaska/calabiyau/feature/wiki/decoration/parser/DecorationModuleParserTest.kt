@@ -21,6 +21,22 @@ class DecorationModuleParserTest {
     }
 
     @Test
+    fun mobileChatUsesMobileFilesAndRendererIdOrder() {
+        val policy = (DecorationCatalogs.forPage("聊天气泡移动端").source as DecorationCatalogSource.Lua).copy(minimumItems = 2)
+        // Rows from 121389 and 121390, reversed to check the renderer's ordering rule.
+        val result = DecorationLuaCatalogParser.parse(policy, """return {
+            {id=70000085,name="国潮锦讯",quality=4,desc="水墨流光托起字句，把消息送进锦色长夜。"},
+            {id=70000083,name="镜头聚焦",quality=3,desc="镜头已开，现场等你发言"},
+        }""", """return {[70000083]={"双弦协奏"},[70000085]={"国韵风雅"}}""")
+        assertTrue(result.isComplete, result.issues.toString())
+        val items = result.sections.single().items
+        assertEquals(listOf(70000083, 70000085), items.map { it.id })
+        assertEquals(listOf("双弦协奏", "国韵风雅"), items.map { it.source })
+        assertEquals("聊天气泡移动端_70000085.png", items.last().icon.fileName)
+        assertEquals("移动端", items.last().platform)
+    }
+
+    @Test
     fun zeroQualityAndRoomPreviewsFollowCapturedRenderer() {
         val policy = (DecorationCatalogs.forPage("房间外观").source as DecorationCatalogSource.Lua).copy(minimumItems = 1)
         val result = DecorationLuaCatalogParser.parse(policy, """return {

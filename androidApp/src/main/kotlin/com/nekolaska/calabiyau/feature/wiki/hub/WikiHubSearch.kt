@@ -432,11 +432,19 @@ private val hubSearchEntries = listOf(
     ),
     searchEntry(
         "medals",
-        "勋章",
-        "勋章与荣誉展示",
+        "勋章（PC端）",
+        "PC 版勋章与荣誉展示",
         listOf("勋章", "徽章", "荣誉", "玩家装饰"),
         Icons.Outlined.MilitaryTech,
         WikiRoute.Medals
+    ),
+    searchEntry(
+        "mobile_medals",
+        "勋章（移动端）",
+        "移动端勋章与荣誉展示",
+        listOf("勋章移动端", "徽章", "荣誉", "手游"),
+        Icons.Outlined.Palette,
+        WikiRoute.MobileMedals
     ),
     searchEntry(
         "avatar_frames",
@@ -456,11 +464,19 @@ private val hubSearchEntries = listOf(
     ),
     searchEntry(
         "chat_bubbles",
-        "聊天气泡",
-        "聊天气泡外观",
-        listOf("聊天气泡", "气泡", "聊天框", "社交装饰"),
+        "聊天气泡（PC端）",
+        "PC 版聊天气泡外观",
+        listOf("聊天气泡", "气泡", "聊天框", "社交装饰", "PC端"),
         Icons.Outlined.Palette,
         WikiRoute.ChatBubbles
+    ),
+    searchEntry(
+        "mobile_chat_bubbles",
+        "聊天气泡（移动端）",
+        "移动端聊天气泡外观",
+        listOf("聊天气泡移动端", "气泡", "聊天框", "社交装饰", "手游"),
+        Icons.Outlined.Palette,
+        WikiRoute.MobileChatBubbles
     ),
     searchEntry(
         "headgear",

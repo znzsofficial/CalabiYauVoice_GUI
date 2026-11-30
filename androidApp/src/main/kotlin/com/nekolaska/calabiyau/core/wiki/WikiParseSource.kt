@@ -21,23 +21,29 @@ data class WikiParseSourceResult(
 internal class UnusableWikiHtml(page: String) : IllegalStateException("${page}页面内容不完整")
 
 internal data class WikiArticleRequest(
-    val page: String, val type: OfflineCache.Type, val key: String, val force: Boolean, val cacheOnly: Boolean
+    val page: String, val type: OfflineCache.Type, val key: String, val force: Boolean, val cacheOnly: Boolean,
+    val prop: String = "wikitext|text"
 )
 internal data class WikiArticleSnapshot<T>(val value: T, val isFromCache: Boolean, val ageMs: Long)
 internal typealias WikiArticleLoader = suspend (WikiArticleRequest, (raw: String, fromDisk: Boolean) -> Boolean) -> OfflineCache.CacheResult?
 
 object WikiParseSource {
     private const val API = "https://wiki.biligame.com/klbq/api.php"
+    internal val articleLoader: WikiArticleLoader = { request, valid -> loadArticle(request, valid) }
 
-    /** These readers need two views of one revision. Only disk may contain their older single-view format. */
+    /** Validate requested views of one revision before publishing. Dual-view readers may accept legacy disk formats. */
     internal suspend fun <T : Any> readArticle(
         request: WikiArticleRequest, load: WikiArticleLoader,
         parse: (wikitext: String?, html: String?) -> T?
     ): WikiArticleSnapshot<T>? {
+        val props = request.prop.split('|')
         var memo: Pair<String, T>? = null
         fun decode(raw: String, disk: Boolean): T? {
             val source = parsePayload(raw, disk, 0, expectedTitle = request.page) ?: return null
-            if (!disk && (source.html.isNullOrBlank() || source.wikitext.isNullOrBlank())) return null
+            if (!disk || props.size == 1) {
+                if ("text" in props && source.html.isNullOrBlank()) return null
+                if ("wikitext" in props && source.wikitext.isNullOrBlank()) return null
+            }
             return try { parse(source.wikitext, source.html) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { null }
@@ -58,7 +64,7 @@ object WikiParseSource {
         return OfflineCache.fetchWithPolicy(type, key, force, { valid(it, true) }) { ticket ->
             val route = OfflineCache.defaultRoute()
             fetchArticlePayload(page, valid, route == NetworkMonitor.Route.VALIDATED, route == NetworkMonitor.Route.UNVALIDATED,
-                network = { WikiEngine.safeGet(buildParseUrl(API, page, "wikitext|text")) }, read = ::disk,
+                network = { WikiEngine.safeGet(buildParseUrl(API, page, request.prop)) }, read = ::disk,
                 publish = { OfflineCache.put(ticket, it) })
         }
     }
@@ -150,9 +156,12 @@ object WikiParseSource {
             ("wikitext" !in prop.split('|') || result.wikitext != null)
     }.getOrDefault(false)
 
-    internal fun validDetail(payload: String, usable: (String, String) -> Boolean): Boolean {
-        val parsed = parsePayload(payload, false, 0) ?: return false
-        return usable(parsed.wikitext ?: return false, parsed.html ?: return false)
+    internal fun validDetail(payload: String, usable: (String, String) -> Boolean): Boolean =
+        decodeDetail(payload, usable) == true
+
+    internal fun <T : Any> decodeDetail(payload: String, decode: (String, String) -> T?): T? {
+        val parsed = parsePayload(payload, false, 0) ?: return null
+        return decode(parsed.wikitext ?: return null, parsed.html ?: return null)
     }
 
     private fun parsePayload(
@@ -164,7 +173,8 @@ object WikiParseSource {
         val root = runCatching { SharedJson.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
         if (root["error"] != null) return null
         val parse = root["parse"] as? JsonObject ?: return null
-        if (expectedTitle != null && (parse["title"] as? JsonPrimitive)?.content != expectedTitle) return null
+        val title = (parse["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (expectedTitle != null && title != expectedTitle) return null
         fun text(key: String): String? = ((parse[key] as? JsonObject)?.get("*") as? JsonPrimitive)
             ?.takeIf { it.isString }?.content
         val html = text("text")

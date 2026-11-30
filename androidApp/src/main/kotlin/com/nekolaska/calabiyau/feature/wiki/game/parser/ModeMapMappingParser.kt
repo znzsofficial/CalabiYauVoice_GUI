@@ -1,75 +1,55 @@
 package com.nekolaska.calabiyau.feature.wiki.game.parser
 
+import com.nekolaska.calabiyau.core.wiki.splitWikiTopLevel
+import com.nekolaska.calabiyau.core.wiki.wikiNamedArguments
+import com.nekolaska.calabiyau.core.wiki.wikiTemplates
+
 /** Read group/list pairs within the same template, including multiline and nested navboxes. */
 internal object ModeMapMappingParser {
     private val link = Regex("""\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]""")
-    // Consume the first opening marker and its entire region; markers inside it are literal.
-    private val ignoredMarkup = Regex(
-        """<!--.*?(?:-->|\z)|<nowiki(?:\s+[^>]*?)?(?:/>|>.*?</nowiki\s*>)""",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-    )
     private val navboxParameter = Regex("""(?:group|list)\d+""")
 
-    fun parse(raw: String): Map<String, List<String>> {
-        val text = raw.replace(ignoredMarkup, "")
-        val frames = mutableListOf<String>()
-        val starts = ArrayDeque<Int>()
-        var i = 0
-        while (i < text.length - 1) {
-            when {
-                text.startsWith("{{", i) -> { starts.addLast(i + 2); i += 2 }
-                text.startsWith("}}", i) -> {
-                    if (starts.isNotEmpty()) frames += text.substring(starts.removeLast(), i)
-                    i += 2
-                }
-                else -> i++
-            }
-        }
+    /** Identical definitions are usable for direct callers, but still reported as duplicates. */
+    data class Result(val mapping: Map<String, List<String>>, val duplicateModes: Set<String>)
+
+    fun parse(raw: String): Result {
+        val source = ModeWikitext(raw)
+        val text = source.markup
+        val frames = text.wikiTemplates().map { it.arguments }
         // Fixtures/older cached fragments can be a raw sequence of navbox parameters.
-        if (frames.isEmpty()) frames += text
+        val parameterLists = frames.ifEmpty { listOf(text.splitWikiTopLevel('|')) }
         val candidates = linkedMapOf<String, MutableList<List<String>>>()
-        frames.forEach { frame ->
-            val params = splitParameters(frame).mapNotNull { part ->
-                val key = part.substringBefore('=').trim()
-                if (navboxParameter.matches(key) && '=' in part) key to part.substringAfter('=') else null
-            }.groupBy({ it.first }, { it.second })
-            params.filterKeys { it.startsWith("group") }.forEach { (key, groups) ->
-                val group = groups.singleOrNull() ?: return@forEach
-                val list = params["list" + key.removePrefix("group")]?.singleOrNull() ?: return@forEach
-                // Nested navboxes own their children; don't mix their links into the outer group.
-                if ("{{" in group || "{{" in list) return@forEach
-                val modes = link.findAll(group).map { it.groupValues[1].trim() }
-                    .filter { it.startsWith("战斗模式/") }.map { it.removePrefix("战斗模式/") }.distinct().toList()
-                val maps = link.findAll(list).map { it.groupValues[1].trim().replace('_', ' ') }
-                    .filter { it.isNotBlank() && ':' !in it && '/' !in it }.distinct().toList()
-                if (maps.isNotEmpty()) modes.forEach { mode -> candidates.getOrPut(mode) { mutableListOf() }.add(maps) }
+        val duplicates = mutableSetOf<String>()
+        for (arguments in parameterLists) {
+            val params = arguments.wikiNamedArguments().filter { (key, _) -> navboxParameter.matches(key) }
+                .groupBy({ it.first }, { it.second })
+            for ((key, groups) in params.filterKeys { it.startsWith("group") }) {
+                val lists = params["list" + key.removePrefix("group")] ?: continue
+                val modes = groups.asSequence().flatMap { links(it, source) }
+                    .filter { it.startsWith("战斗模式/") }.map { it.removePrefix("战斗模式/") }
+                    .filter { it.isNotBlank() }.distinct().toList()
+                if (modes.isEmpty()) continue
+                val mapLists = lists.map { list ->
+                    links(list, source).map { it.replace('_', ' ') }
+                        .filter { it.isNotBlank() && ':' !in it && '/' !in it }.distinct().toList()
+                }
+                if (mapLists.all { it.isEmpty() }) continue
+                if (groups.size > 1 || lists.size > 1) {
+                    duplicates.addAll(modes)
+                    continue
+                }
+                for (mode in modes) candidates.getOrPut(mode) { mutableListOf() }.add(mapLists.single())
             }
         }
-        return candidates.mapNotNull { (mode, lists) -> lists.distinct().singleOrNull()?.let { mode to it } }.toMap()
+        duplicates.addAll(candidates.filterValues { it.size > 1 }.keys)
+        val mapping = candidates.mapNotNull { (mode, lists) ->
+            lists.distinct().singleOrNull()?.let { mode to it }
+        }.toMap()
+        return Result(mapping, duplicates)
     }
 
-    private fun splitParameters(text: String): List<String> {
-        val parts = mutableListOf<String>()
-        var start = 0
-        var templateDepth = 0
-        var linkDepth = 0
-        var i = 0
-        while (i < text.length) {
-            when {
-                text.startsWith("{{", i) -> { templateDepth++; i += 2 }
-                text.startsWith("}}", i) -> { templateDepth--; i += 2 }
-                text.startsWith("[[", i) -> { linkDepth++; i += 2 }
-                text.startsWith("]]", i) -> { linkDepth--; i += 2 }
-                else -> {
-                    if (text[i] == '|' && templateDepth == 0 && linkDepth == 0) {
-                        parts += text.substring(start, i)
-                        start = i + 1
-                    }
-                    i++
-                }
-            }
-        }
-        parts += text.substring(start)
-        return parts
-    }
+    // Nested navboxes own their children; don't mix their links into the outer group.
+    private fun links(value: String, source: ModeWikitext): Sequence<String> =
+        if ("{{" in value) emptySequence()
+        else link.findAll(value).map { it.groupValues[1].trim() }.filterNot(source::containsLiteral)
 }

@@ -14,8 +14,10 @@ internal object WeaponSupplementaryDataParser {
     private val basicHeadings = setOf("武器", "武器数据", "道具数据")
     private val performanceTerms = listOf("间隔", "换弹", "拉栓", "散布", "后坐力", "切枪", "射速", "弹匣", "射程")
 
-    fun performance(html: String, detailParams: Map<String, String>): List<WeaponDataSection> {
-        val document = Jsoup.parse(html)
+    fun performance(html: String, detailParams: Map<String, String>): List<WeaponDataSection> =
+        performance(Jsoup.parse(html), detailParams, html.isBlank())
+
+    fun performance(document: Document, detailParams: Map<String, String>, hasOnlyWikitext: Boolean): List<WeaponDataSection> {
         val sections = mutableListOf<WeaponDataSection>()
         var sourceNotice = ""
         for (heading in document.select("h2, h3")) {
@@ -53,7 +55,7 @@ internal object WeaponSupplementaryDataParser {
             if (text.isBlank() || text.contains("{{")) null else WeaponDataValue(key, text)
         }
         if (fallback.isNotEmpty()) sections += WeaponDataSection("详细参数（Wiki 原值）", fallback,
-            sourceNotice.ifBlank { if (html.isBlank()) "Wiki 模板原值，单位及来源说明请以原页面为准。" else "" })
+            sourceNotice.ifBlank { if (hasOnlyWikitext) "Wiki 模板原值，单位及来源说明请以原页面为准。" else "" })
         return sections.distinct()
     }
 

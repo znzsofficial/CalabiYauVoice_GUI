@@ -127,9 +127,9 @@ class ExtractionIntegrationTest {
             assertEquals("/klbq/${link.article}", uri.path)
             assertFalse(uri.rawPath.contains("%2F", ignoreCase = true))
             assertNull(uri.rawQuery)
-            assertNull(uri.rawFragment)
+            assertEquals(if (link.label == RIFT_WIDGET_LABEL) RIFT_WIDGET_LABEL else null, uri.fragment)
             assertEquals(link.route, nativeWikiRoute(link.originalUrl))
-            assertNull(nativeWikiRoute("${link.originalUrl}?action=edit"))
+            assertNull(nativeWikiRoute("${link.originalUrl.substringBefore('#')}?action=edit"))
             // Article routing above also covers MapDetail. Its saved-state codec uses Android Uri;
             // the fixed extraction route tokens can additionally round-trip on the plain JVM.
             link.route?.takeUnless { it is WikiRoute.MapDetail }?.let { assertEquals(it, decodeRoute(it.encode())) }

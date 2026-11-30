@@ -54,10 +54,10 @@ class WeaponSupplementaryDataParsingTest {
     @Test fun flamethrowerDamageExplanationIsNotMistakenForAMissingDamageTable() {
         val detail = WeaponDetailApi.parseWeaponWikitext("焚焰者", """
             {{武器-副武器|获得方式=账号等级8级解锁|弹匣容量=30|弦化伤害=135|射速=300
-            |伤害说明=对 3D 状态造成 15 点，对弦化状态造成 20 点。开火启动延迟为 0.3 秒；射程为 7.5 米。{{#info:隐藏注释|note}}}}
+            |伤害说明=对 3D 状态造成 15 点，对弦化状态造成 20 点。开火启动延迟为 0.3 秒；射程为 7.5 米，对范围内同一个面的敌人同时造成 15 点伤害。{{#info:伤害计算方式与普通枪械相同，但能对处于同一平面（而非同一直线）上的所有敌人同时造成伤害——即不具有穿透效果的“伪AOE”伤害。|note}}}}
         """.trimIndent())
         assertNotNull(detail)
-        assertEquals("对 3D 状态造成 15 点，对弦化状态造成 20 点。开火启动延迟为 0.3 秒；射程为 7.5 米。", detail.damageDescription)
+        assertEquals("对 3D 状态造成 15 点，对弦化状态造成 20 点。开火启动延迟为 0.3 秒；射程为 7.5 米，对范围内同一个面的敌人同时造成 15 点伤害。", detail.damageDescription)
         assertTrue(detail.damageTable.isEmpty()) // No invented distance/body rows.
         assertEquals("300", detail.fireRate)
     }

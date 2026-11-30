@@ -15,13 +15,13 @@ internal object DecorationLuaCatalogParser {
         val ways = DecorationWaysParser.parse(waysText)
         val issues = (data.issues + ways.issues).toMutableList()
         if (data.items.size < policy.minimumItems) issues += "条目数量 ${data.items.size} 小于已核验基线 ${policy.minimumItems}"
-        val ordered = if (policy.sortById) data.items.sortedBy { it.id } else data.items
-        val items = ordered.mapNotNull { row ->
+        val items = data.items.sortedBy { it.id }.mapNotNull { row ->
             if (row.id !in ways.ways) issues += "缺少途径记录: ${row.id}"
             if (policy.artwork == DecorationArtwork.VEHICLE && row.specialDescription == null) issues += "${row.id}: 缺少载具外观效果字段"
             val prefix = when (policy.artwork) {
                 DecorationArtwork.FILE_FIELD -> null
                 DecorationArtwork.CHAT -> "聊天气泡"
+                DecorationArtwork.MOBILE_CHAT -> "聊天气泡移动端"
                 DecorationArtwork.HEADGEAR -> "头套"
                 DecorationArtwork.ACTION -> "超弦体动作图标"
                 DecorationArtwork.ROOM -> "房间外观"

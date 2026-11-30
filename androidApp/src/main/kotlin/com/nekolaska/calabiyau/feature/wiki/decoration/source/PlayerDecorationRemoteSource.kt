@@ -1,17 +1,22 @@
 package com.nekolaska.calabiyau.feature.wiki.decoration.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
+import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
+import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.fetchBatchImageUrls
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationCatalogPolicy
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationCatalogSource
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationLuaSnapshot
+import com.nekolaska.calabiyau.feature.wiki.decoration.model.RawDecorationSection
+import com.nekolaska.calabiyau.feature.wiki.decoration.parser.DecorationHtmlParser
 import util.buildParseUrl
 
 internal interface DecorationSource {
-    suspend fun fetchPageHtml(pageName: String, forceRefresh: Boolean): WikiHtmlPageSourceResult?
-    suspend fun loadCachedPageHtml(pageName: String): WikiHtmlPageSourceResult?
+    suspend fun fetchPageHtml(pageName: String, forceRefresh: Boolean): WikiArticleSnapshot<List<RawDecorationSection>>?
+    suspend fun loadCachedPageHtml(pageName: String): WikiArticleSnapshot<List<RawDecorationSection>>?
     suspend fun fetchLuaCatalog(policy: DecorationCatalogPolicy, forceRefresh: Boolean): DecorationLuaSnapshot?
     suspend fun loadCachedLuaCatalog(policy: DecorationCatalogPolicy): DecorationLuaSnapshot?
     suspend fun fetchImageUrls(fileNames: List<String>, forceRefresh: Boolean): Map<String, String>
@@ -19,24 +24,17 @@ internal interface DecorationSource {
 }
 
 internal object PlayerDecorationRemoteSource : DecorationSource {
-    override suspend fun fetchPageHtml(pageName: String, forceRefresh: Boolean): WikiHtmlPageSourceResult? {
-        val result = OfflineCache.fetchWithCache(
-            type = OfflineCache.Type.DECORATIONS, key = pageCacheKey(pageName), forceRefresh = forceRefresh,
-            validatePayload = { DecorationHtmlCachePayload.isValid(pageName, it) }
-        ) {
-            WikiEngine.safeGet(buildParseUrl("https://wiki.biligame.com/klbq/api.php", pageName, "text"))
-        } ?: return null
-        return DecorationHtmlCachePayload.html(pageName, result.payload)?.let {
-            WikiHtmlPageSourceResult(it, result.isFromCache, result.ageMs)
-        }
-    }
+    override suspend fun fetchPageHtml(pageName: String, forceRefresh: Boolean) =
+        readHtmlCatalog(pageName, forceRefresh, cacheOnly = false)
 
-    override suspend fun loadCachedPageHtml(pageName: String): WikiHtmlPageSourceResult? {
-        val entry = OfflineCache.getEntry(OfflineCache.Type.DECORATIONS, pageCacheKey(pageName)) ?: return null
-        return DecorationHtmlCachePayload.html(pageName, entry.content)?.let {
-            WikiHtmlPageSourceResult(it, true, entry.ageMs)
-        }
-    }
+    override suspend fun loadCachedPageHtml(pageName: String) =
+        readHtmlCatalog(pageName, forceRefresh = false, cacheOnly = true)
+
+    suspend fun readHtmlCatalog(pageName: String, forceRefresh: Boolean, cacheOnly: Boolean,
+        load: WikiArticleLoader = WikiParseSource.articleLoader) = WikiParseSource.readArticle(
+        WikiArticleRequest(pageName, OfflineCache.Type.DECORATIONS, pageCacheKey(pageName), forceRefresh, cacheOnly, prop = "text"),
+        load
+    ) { _, html -> html?.let(DecorationHtmlParser::parseResult)?.takeIf { it.isComplete }?.sections }
 
     override suspend fun fetchLuaCatalog(policy: DecorationCatalogPolicy, forceRefresh: Boolean): DecorationLuaSnapshot? {
         val lua = policy.source as? DecorationCatalogSource.Lua ?: return null

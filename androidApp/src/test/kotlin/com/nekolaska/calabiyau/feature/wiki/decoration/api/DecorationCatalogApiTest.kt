@@ -2,12 +2,16 @@ package com.nekolaska.calabiyau.feature.wiki.decoration.api
 
 import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
+import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationCatalogPolicy
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationLuaSnapshot
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationSection
+import com.nekolaska.calabiyau.feature.wiki.decoration.model.RawDecorationSection
+import com.nekolaska.calabiyau.feature.wiki.decoration.parser.DecorationHtmlParser
 import com.nekolaska.calabiyau.feature.wiki.decoration.source.DecorationSource
 import data.ApiResult
+import data.ErrorKind
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
@@ -170,10 +174,13 @@ class DecorationCatalogApiTest {
                 forbidNetwork = cacheOnly
             }
             assertEquals(5, success(api(source).fetchDecoration("个性名片", cacheOnly = cacheOnly)).value.single().items.size)
-            assertIs<ApiResult.Error>(api(source).fetchDecoration("基板", cacheOnly = cacheOnly))
+            assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(api(source).fetchDecoration("基板", cacheOnly = cacheOnly)).kind)
             source.lua = pair().copy(isFromCache = true, ageMs = OfflineCache.Type.DECORATIONS.maxAgeMs + 1)
             source.cachedLua = source.lua
-            assertIs<ApiResult.Error>(api(source).fetchDecoration("个性名片", cacheOnly = cacheOnly))
+            assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(api(source).fetchDecoration("个性名片", cacheOnly = cacheOnly)).kind)
+            source.html = null
+            source.cachedHtml = null
+            assertEquals(ErrorKind.NETWORK, assertIs<ApiResult.Error>(api(source).fetchDecoration("个性名片", cacheOnly = cacheOnly)).kind)
         }
     }
 
@@ -266,11 +273,18 @@ class DecorationCatalogApiTest {
         override suspend fun loadCachedLuaCatalog(policy: DecorationCatalogPolicy): DecorationLuaSnapshot? {
             record("disk.lua:${policy.pageName}"); return cachedLua
         }
-        override suspend fun fetchPageHtml(pageName: String, forceRefresh: Boolean): WikiHtmlPageSourceResult? {
-            record("network.html:$pageName:$forceRefresh"); return html?.let { WikiHtmlPageSourceResult(it,htmlFromCache,htmlAge) }
+        override suspend fun fetchPageHtml(pageName: String, forceRefresh: Boolean): WikiArticleSnapshot<List<RawDecorationSection>>? {
+            record("network.html:$pageName:$forceRefresh")
+            return snapshot(pageName, html, htmlFromCache, htmlAge)
         }
-        override suspend fun loadCachedPageHtml(pageName: String): WikiHtmlPageSourceResult? {
-            record("disk.html:$pageName"); return cachedHtml?.let { WikiHtmlPageSourceResult(it,true,cachedHtmlAge) }
+        override suspend fun loadCachedPageHtml(pageName: String): WikiArticleSnapshot<List<RawDecorationSection>>? {
+            record("disk.html:$pageName")
+            return snapshot(pageName, cachedHtml, true, cachedHtmlAge)
+        }
+        private fun snapshot(pageName: String, html: String?, isFromCache: Boolean, ageMs: Long): WikiArticleSnapshot<List<RawDecorationSection>>? {
+            val parsed = html?.let(DecorationHtmlParser::parseResult) ?: return null
+            if (!parsed.isComplete) throw UnusableWikiHtml(pageName)
+            return WikiArticleSnapshot(parsed.sections, isFromCache, ageMs)
         }
         override suspend fun fetchImageUrls(fileNames: List<String>, forceRefresh: Boolean): Map<String,String> {
             record("network.images:$forceRefresh"); return images(fileNames)

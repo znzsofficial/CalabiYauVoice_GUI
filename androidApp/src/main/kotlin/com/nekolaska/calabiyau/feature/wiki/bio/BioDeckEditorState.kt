@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
 import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareCodecs
+import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareParsers
 
 internal const val MAX_PER_RARITY = 20
 internal val DECK_RARITY_THRESHOLDS = mapOf(
@@ -43,9 +44,10 @@ internal class BioDeckEditorState {
 
     fun importCode(cards: List<DeckCardOption>) {
         require(selectedFaction.isNotBlank()) { "尚未选择阵营" }
+        BioDeckShareParsers.validateCardOptions(cards)
         val name = BioDeckShareCodecs.extractDeckNameFromShareInput(shareCodeInput)
         val (ids, _) = BioDeckShareCodecs.decodeShareCode(shareCodeInput, selectedFaction,
-            cards.filter { it.cardId.isNotBlank() && it.index >= 0 }.associate { it.index to it.cardId })
+            cards.filter { it.index >= 0 }.associate { it.index to it.cardId })
         val byId = cards.associateBy { it.cardId }
         selectableIds.clear()
         selectableIds.addAll(ids.filter { byId[it]?.isDefault == false }.distinct())
@@ -66,9 +68,10 @@ internal class BioDeckEditorState {
     fun payload(cards: List<DeckCardOption>, loggedIn: Boolean, allowMissingShareCode: Boolean): SubmitDeckPayload {
         require(loggedIn) { "登录 Wiki 后可发布卡组" }
         require(deckName.isNotBlank() && selectedFaction.isNotBlank()) { "卡组名称或阵营未填写" }
-        val byId = cards.associateBy { it.cardId }
         val selected = selection(cards)
         require(selected.isNotEmpty()) { "至少需要选择 1 张卡牌" }
+        BioDeckShareParsers.validateCardOptions(cards)
+        val byId = cards.associateBy { it.cardId }
         require(selected.all { it in byId }) { "部分已选卡牌已失效，请重新选择" }
         val counts = rarityCounts(cards)
         val thresholds = DECK_RARITY_THRESHOLDS[selectedFaction].orEmpty()

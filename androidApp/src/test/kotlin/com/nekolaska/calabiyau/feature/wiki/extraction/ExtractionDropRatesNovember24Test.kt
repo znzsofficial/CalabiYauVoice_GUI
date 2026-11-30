@@ -96,11 +96,13 @@ class ExtractionDropRatesNovember24Test {
         val live = mutableMapOf(DROP_RATE_INDEX_TITLE to manifest, seven to fixture(7), six to fixture(6))
         val disk = mutableMapOf<String, Pair<Long, String>>()
         val requests = mutableListOf<String>()
+        val reads = mutableListOf<String>()
         var clock = 1000L
         private var bindings: String? = null
         override suspend fun readBindings() = bindings
         override suspend fun reserveBindings(): suspend (String) -> Unit = { bindings = it }
         fun api() = ExtractionDropRateApi(this, { clock }) { file, cacheOnly, _, valid ->
+            reads += file.cacheKey
             fun cached() = disk[file.cacheKey]?.let { (at, raw) -> OfflineCache.CacheResult(raw, true, clock - at) }
             if (cacheOnly) cached() else fetchValidatedCachePayload(online = true,
                 network = { requests += file.title; live[file.title]?.let { envelope(file.title, it) } }, read = { cached() },
@@ -162,6 +164,47 @@ class ExtractionDropRatesNovember24Test {
         checkOld("巧克力", api().fetch("巧克力", cacheOnly = true))
         assertIs<ApiResult.Error>(cold.fetch("新物品", cacheOnly = true))
         Unit
+    } }
+
+    @Test fun overlappingHistorySkipsUnreadableBindingsAndDoesNotRetryTheActiveShard() = runBlocking { with(Store()) {
+        val api = api()
+        val name = "切割器"
+        assertIs<ApiResult.Success<*>>(api.fetch(name))
+        val olderKey = disk.keys.single { it.startsWith("shard:7:") }
+        val middle = dropRateShardTitle(5)
+        val newest = dropRateShardTitle(4)
+        for ((part, title) in listOf(5 to middle, 4 to newest)) {
+            clock += 100
+            live[DROP_RATE_INDEX_TITLE] = manifest.replace(":7", ":$part")
+            live[title] = fixture(7).replace("0.936", "0.93$part")
+            assertFalse(assertIs<ApiResult.Success<*>>(api.fetch(name, forceRefresh = true)).isOffline)
+        }
+        val middleKey = disk.keys.single { it.startsWith("shard:5:") }
+        val newestKey = disk.keys.single { it.startsWith("shard:4:") }
+        val savedIndex = disk.remove(DROP_RATE_INDEX_TITLE)!!
+        clock += 42
+        val requestCount = requests.size
+        val cachedNewest = assertIs<ApiResult.Success<List<DropRate>>>(api().fetch(name, cacheOnly = true))
+        assertTrue(cachedNewest.isOffline)
+        assertEquals("0.934%", cachedNewest.value.first().displayPercent)
+        assertEquals(42L, cachedNewest.cacheAgeMs)
+
+        disk[newestKey] = clock to envelope(newest, "{}")
+        disk.remove(middleKey)
+        reads.clear()
+        val old = assertIs<ApiResult.Success<List<DropRate>>>(api().fetch(name, cacheOnly = true))
+        assertTrue(old.isOffline)
+        assertEquals(rows(name), old.value)
+        assertEquals(242L, old.cacheAgeMs)
+        assertEquals(listOf(DROP_RATE_INDEX_TITLE, newestKey, middleKey, olderKey), reads)
+        assertEquals(requestCount, requests.size)
+
+        disk[DROP_RATE_INDEX_TITLE] = savedIndex
+        live.remove(newest)
+        reads.clear()
+        assertEquals(old, api().fetch(name, forceRefresh = true))
+        assertEquals(listOf(DROP_RATE_INDEX_TITLE, newestKey, middleKey, olderKey), reads)
+        assertEquals(listOf(DROP_RATE_INDEX_TITLE, newest), requests.drop(requestCount))
     } }
 
     @Test fun cancelledSelectedShardIsRetryableAndDoesNotRequestAnotherShard() = runBlocking {

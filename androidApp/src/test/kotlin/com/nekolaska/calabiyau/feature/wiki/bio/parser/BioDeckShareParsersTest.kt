@@ -1,36 +1,117 @@
 package com.nekolaska.calabiyau.feature.wiki.bio.parser
 
-import data.SharedJson
+import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
+import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
 import com.nekolaska.calabiyau.feature.wiki.bio.model.DeckCardOption
+import com.nekolaska.calabiyau.feature.wiki.bio.source.BioDeckShareRemoteSource
+import data.ApiResult
+import data.ErrorKind
 import java.util.Base64
-import kotlinx.serialization.json.jsonArray
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class BioDeckShareParsersTest {
 
     @Test
-    fun parsesFactionCardsAndSkipsNameless() {
-        val cards = BioDeckShareParsers.parseFactionCards(
-            SharedJson.parseToJsonElement(
-                """
-                [
-                  {"name":"火力全开","cardid":"c1","quality":"4","default":"true","index":"2"},
-                  {"name":"  ","cardid":"skip"},
-                  {"name":"护盾","cardid":"c2","quality":"2","default":"false"}
-                ]
-                """.trimIndent()
-            ).jsonArray
+    fun officialIndexUsesTheMatchingPageAndAcceptsLegacyPreAndNumericStrings() = runBlocking {
+        val body = indexResponse(pageEntry("MediaWiki:Unrelated.json", "{}"), pageEntry(officialTitle,
+            "<PRE class='old'>\n$validTable\n</PRE>"))
+        val result = assertIs<ApiResult.Success<Map<String, List<DeckCardOption>>>>(
+            BioDeckShareApi.loadIndex(true) { url, key, force, accept ->
+                assertContains(url, "ZombieCardList.json")
+                assertEquals("bio_deck_card_map", key)
+                assertTrue(force)
+                assertTrue(accept(body))
+                OfflineCache.CacheResult(body, false, 0)
+            })
+        val cards = result.value.getValue("超弦体")
+        assertEquals(listOf("火力全开", "护盾"), cards.map { it.name }) // Named cards only; the reserved bit was validated.
+        assertEquals(listOf("101", "102"), cards.map { it.cardId })
+        assertTrue(cards[0].isDefault)
+        assertEquals(4095, cards[0].index)
+        assertFalse(cards[1].isDefault)
+        assertEquals(2, cards[1].index)
+        assertEquals(4095, result.value.getValue("晶源体").single().index) // Same bit is allowed in a different faction.
+        val pc = BioCardParsers.parsePcCards(checkNotNull(javaClass.getResource("/fixtures/bio/steal_pc.html"))
+            .readText(Charsets.UTF_8), emptyMap()).single()
+        val completed = BioDeckShareParsers.completeFromPcCatalog(result.value, listOf(pc.copy(cardId = "103")))
+        assertEquals(result.value, completed) // The reserved ID is also protected on the full API parse path.
+    }
+
+    @Test
+    fun invalidOfficialIndexCannotReplaceGoodDiskOrSucceedWithoutIt() = runBlocking {
+        val good = indexResponse(pageEntry(officialTitle, validTable))
+        val badTables = listOf(
+            validTable.replace("晶源体", "其他"),
+            validTable.replace("[{\"name\":\"晶体\",\"cardid\":201,\"index\":4095}]", "[]"),
+            validTable.replace("{\"name\":\"护盾\",\"cardid\":102,\"index\":2}", "null"),
+            validTable.replace(",\"index\":2}", "}"),
+            validTable.replace(",\"index\":3}", "}"),
+            validTable.replace("\"name\":\"护盾\",", ""),
+            validTable.replace("\"cardid\":102", "\"cardid\":\"  \""),
+            validTable.replace("\"cardid\":102", "\"cardid\":\"102,103\""),
+            validTable.replace("\"cardid\":102", "\"cardid\":101"),
+            validTable.replace("\"cardid\":201", "\"cardid\":103"),
+            validTable.replace("\"index\":3", "\"index\":4095")
+        ) + listOf("null", "\"\"", "\"bad\"", "1.5", "-1", "4096", "999999999999", "{}", "true").map { bad ->
+            validTable.replace("\"index\":2}", "\"index\":$bad}")
+        }
+        val badBodies = badTables.map { indexResponse(pageEntry(officialTitle, it)) } + listOf(
+            indexResponse(pageEntry("MediaWiki:Unrelated.json", validTable)),
+            indexResponse(pageEntry(officialTitle, validTable, "\"missing\":\"\",")),
+            indexResponse(pageEntry(officialTitle, validTable), pageEntry(officialTitle, validTable))
         )
 
-        assertEquals(listOf("火力全开", "护盾"), cards.map { it.name })
-        assertTrue(cards[0].isDefault)
-        assertEquals(2, cards[0].index)
-        assertFalse(cards[1].isDefault)
-        assertEquals(-1, cards[1].index)
+        for (body in badBodies) {
+            var disk = good
+            val result = assertIs<ApiResult.Success<Map<String, List<DeckCardOption>>>>(
+                BioDeckShareApi.loadIndex(true) { _, _, _, accept ->
+                    fetchValidatedCachePayload(true, { body }, { OfflineCache.CacheResult(disk, true, 42) }, { disk = it }, accept)
+                })
+            assertTrue(result.isOffline, body)
+            assertEquals(42L, result.cacheAgeMs)
+            assertEquals(good, disk)
+            val error = assertIs<ApiResult.Error>(BioDeckShareApi.loadIndex(true) { _, _, _, accept ->
+                body.takeIf(accept)?.let { OfflineCache.CacheResult(it, false, 0) }
+            })
+            assertEquals(ErrorKind.PARSE, error.kind, body)
+        }
+    }
+
+    @Test
+    fun rejectedIndexIsAParseErrorForBothReadersOfOneFlight() = runBlocking {
+        withContext(Dispatchers.IO) {
+            val networkCalls = AtomicInteger()
+            val response = CompletableDeferred<String?>()
+            val bad = indexResponse(pageEntry(officialTitle, validTable.replace(",\"index\":2}", "}")))
+            suspend fun load() = BioDeckShareApi.loadIndex(true) { _, key, force, accept ->
+                BioDeckShareRemoteSource.fetchIndexWithCache("${key}_shared_rejection_test", force, accept) {
+                    networkCalls.incrementAndGet()
+                    response.await()
+                }
+            }
+
+            val owner = async(start = CoroutineStart.UNDISPATCHED) { load() }
+            val follower = async(start = CoroutineStart.UNDISPATCHED) { load() }
+            response.complete(bad)
+            assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(owner.await()).kind)
+            assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(follower.await()).kind)
+            assertEquals(1, networkCalls.get())
+        }
     }
 
     /** 真实页面（2026-09-21 抓取）的分享串格式：`提示语｜卡组名｜分享码**` */
@@ -150,6 +231,18 @@ class BioDeckShareParsersTest {
     }
 
     private val fakeIndexes = mapOf("超弦体" to mapOf("a" to 1, "b" to 4), "晶源体" to mapOf("c" to 8))
+    private val officialTitle = "MediaWiki:ZombieCardList.json"
+    private val validTable = """{
+        "超弦体":[{"name":"火力全开","cardid":"101","quality":"4","default":"true","index":"4095"},
+            {"name":"护盾","cardid":102,"index":2},{"name":"","cardid":103,"index":3}],
+        "晶源体":[{"name":"晶体","cardid":201,"index":4095}]
+    }""".trimIndent()
+
+    private fun pageEntry(title: String, table: String, extra: String = "") =
+        """{$extra"title":${JsonPrimitive(title)},"revisions":[{"slots":{"main":{"*":${JsonPrimitive(table)}}}}]}"""
+
+    private fun indexResponse(vararg pages: String) =
+        """{"query":{"pages":{${pages.mapIndexed { index, page -> "\"${index + 1}\":$page" }.joinToString()}}}}"""
 
     private fun parseShareCell(cell: String, indexes: Map<String, Map<String, Int>> = fakeIndexes) =
         BioCardParsers.parseDecks(

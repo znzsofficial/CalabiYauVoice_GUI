@@ -71,8 +71,9 @@ class WeaponListImageTest {
         val mockApiResponse = """
             {
               "query": {
+                "normalized": [{"from": "文件:武器_大剑.png", "to": "文件:武器 大剑.png"}],
                 "redirects": [
-                  {"from": "文件:武器-大剑.png", "to": "文件:武器外观图鉴 15701001.png"},
+                  {"from": "文件:武器 大剑.png", "to": "文件:武器外观图鉴 15701001.png"},
                   {"from": "文件:武器-战镰.png", "to": "文件:武器外观图鉴 15401001.png"}
                 ],
                 "pages": {
@@ -91,12 +92,11 @@ class WeaponListImageTest {
             }
         """.trimIndent()
 
-        val result = fetchBatchImageUrls(listOf("武器-大剑.png", "武器-战镰.png")) { _ ->
+        val result = fetchBatchImageUrls(listOf("武器_大剑.png", "武器-战镰.png")) { _ ->
             mockApiResponse
         }
 
-        // 调用方传的是 "武器-大剑.png" 和 "武器-战镰.png"，应当能直接取到重定向目标的 URL
-        assertEquals("https://patchwiki.biligame.com/dajian.png", result["武器-大剑.png"])
+        assertEquals("https://patchwiki.biligame.com/dajian.png", result["武器_大剑.png"])
         assertEquals("https://patchwiki.biligame.com/zhanlian.png", result["武器-战镰.png"])
         // 同时目标文件名也能取到
         assertEquals("https://patchwiki.biligame.com/dajian.png", result["武器外观图鉴 15701001.png"])

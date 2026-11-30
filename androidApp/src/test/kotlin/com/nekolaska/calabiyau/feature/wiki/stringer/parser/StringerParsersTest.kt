@@ -1,5 +1,19 @@
 package com.nekolaska.calabiyau.feature.wiki.stringer.parser
 
+import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
+import com.nekolaska.calabiyau.feature.wiki.stringer.api.StringerPushCardApi
+import com.nekolaska.calabiyau.feature.wiki.stringer.api.StringerTalentApi
+import com.nekolaska.calabiyau.feature.wiki.stringer.model.CardPage
+import com.nekolaska.calabiyau.feature.wiki.stringer.model.TalentPage
+import com.nekolaska.calabiyau.feature.wiki.stringer.source.StringerPageSourceResult
+import com.nekolaska.calabiyau.feature.wiki.stringer.source.StringerRemoteSource
+import data.ApiResult
+import data.ErrorKind
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import org.jsoup.Jsoup
 import org.junit.Assume.assumeNotNull
 import java.io.File
@@ -7,9 +21,154 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class StringerParsersTest {
+
+    @Test fun renderedPushCatalogMatchesCapturedLuaDataModule() {
+        val path = System.getenv("WIKI_PUSH_CARD_AUDIT_DIR")
+        assumeNotNull(path)
+        val dir = File(requireNotNull(path))
+        val html = dir.resolve("push.html").readText(Charsets.UTF_8)
+        val expected = assertNotNull(StringerPushCardParsers.expectedCards(dir.resolve("data-current.lua").readText(Charsets.UTF_8)))
+        assertEquals(127, expected.values.sum())
+        assertTrue(StringerPushCardParsers.matchesExpectedCards(html, expected))
+    }
+
+    @Test
+    fun pushCatalogAcceptsOnlyCompleteCardCandidatesInsideItsSection() = runBlocking {
+        val first = pushCard("火力全开")
+        val second = pushCard("护盾强化")
+        val laterSection = """<div class="mw-heading mw-heading2"><h2 id="其他">其他</h2></div>
+            <div class="gallerygrid">${pushCard("不应出现")}</div>"""
+        val full = pushPage("""<div class="gallerygrid"><div class="gallerygrid-item">非卡牌画廊</div></div>
+            <h3>输出</h3><div><div class="gallerygrid">$first</div></div>
+            <h3>守护</h3><div class="gallerygrid">$second</div>$laterSection""")
+        val parsed = assertIs<ApiResult.Success<CardPage>>(StringerPushCardApi.loadNetwork(true) { page, key, force ->
+            assertEquals("战斗模式/超弦推进", page)
+            assertEquals("stringer_push_cards", key)
+            assertTrue(force)
+            StringerPageSourceResult(full, true, 42)
+        })
+        assertEquals(listOf("火力全开", "护盾强化"), parsed.value.cards.map { it.name })
+        assertTrue(parsed.isOffline)
+        assertEquals(42L, parsed.cacheAgeMs)
+
+        val brokenCards = listOf(
+            second.replace("护盾强化", ""),
+            second.replace("data-param2=\"4\"", "data-param2=\"bogus\""),
+            second.replace("data-param1=\"输出\"", ""),
+            second.replace("提升伤害", ""),
+            second.replace("gallerygrid-item mobile-card", "gallerygrid-item")
+        )
+        val brokenPages = brokenCards.map { full.replace(second, it) } + listOf(
+            pushPage(laterSection),
+            full.replace("<div class=\"gallerygrid\">$second</div>", "<div>$second</div>"),
+            full.replace("<div class=\"gallerygrid\">$second</div>", "<div class='mobile-card-name'>护盾强化</div>"),
+            full.replace(second, "<div>$second</div>")
+        )
+        var disk = full
+        for (html in brokenPages) {
+            val fallback = fetchValidatedCachePayload(true, { html }, { OfflineCache.CacheResult(disk, true, 42) },
+                { disk = it }, StringerPushCardParsers::isComplete)
+            assertEquals(OfflineCache.CacheResult(full, true, 42), fallback)
+            assertEquals(full, disk)
+            val error = assertIs<ApiResult.Error>(StringerPushCardApi.loadNetwork(true) { _, _, _ ->
+                StringerPageSourceResult(html, false, 0)
+            })
+            assertEquals(ErrorKind.PARSE, error.kind)
+        }
+        assertTrue(StringerPushCardParsers.isComplete(pushPage("""<div class="gallerygrid">$first</div>""")))
+    }
+
+    private fun pushCard(name: String, category: String = "输出", quality: Int = 4): String =
+        """<div class="gallerygrid-item mobile-card" data-param1="$category" data-param2="$quality">
+            <div class="mobile-card-name">$name</div>
+            <div class="mobile-card-desc"><span class="card-item-value">提升伤害</span></div></div>"""
+
+    private fun pushPage(body: String): String = """<div class="mw-parser-output">
+        <div class="mw-heading mw-heading2"><h2 id="卡牌">卡牌</h2></div>$body</div>"""
+
+    @Test
+    fun pushCatalogPublishesOnlyWhenFreshHtmlMatchesAllDataModuleRows() = runBlocking {
+        val page = "战斗模式/超弦推进"
+        val first = pushCard("弦能暴击", category = "敏捷", quality = 3)
+        val second = pushCard("近距过载", category = "伤害", quality = 3)
+        val full = pushPage("""<div class="gallerygrid">$first$second</div>""")
+        // Reduced to identity fields from 模块:超弦推进卡牌/Data revision 98002.
+        val lua = """return {
+            { id = 10013001, name = '弦能暴击', category = '敏捷', quality = 3, icon = 100050 },
+            { id = 10013002, name = '近距过载', category = '伤害', quality = 3, icon = 100050 },
+        }"""
+        fun listing(html: String, title: String = """"title":${JsonPrimitive(page)},""") =
+            """{"parse":{$title"text":{"*":${JsonPrimitive(html)}}}}"""
+        fun module(data: String, title: String = "模块:超弦推进卡牌/Data") =
+            """{"query":{"pages":[{"title":${JsonPrimitive(title)},"revisions":[{"slots":{"main":{"content":${JsonPrimitive(data)}}}}]}]}}"""
+        val old = listing(full, title = "")
+        var disk: String? = old
+        suspend fun load(html: String, data: String?) = StringerPushCardApi.loadNetwork(true) { pageName, key, force ->
+            StringerRemoteSource.fetchPushCards(pageName, key, force, fetch = { url ->
+                when {
+                    "action=parse" in url -> html
+                    "action=query" in url && "rvslots=main" in url -> data
+                    else -> error("Unexpected request: $url")
+                }
+            }) { accept, network ->
+                WikiParseSource.fetchArticlePayload(pageName, accept, online = true, tryNetworkOnMiss = false,
+                    network = network, read = { disk?.let { OfflineCache.CacheResult(it, true, 42) } },
+                    publish = { disk = it })
+            }
+        }
+
+        val invalid = listOf(
+            listing(full.replace(second, "")) to module(lua), // Complete-looking HTML with an entire card removed.
+            listing(full.replace(second, first)) to module(lua), // Same count, wrong identities.
+            listing(full.replace("data-param2=\"3\"", "data-param2=\"4\"")) to module(lua),
+            listing(full, title = """"title":"其他", """) to module(lua),
+            listing(full) to module(lua, title = "模块:其他"),
+            listing(full) to module(lua + "\nrun()"),
+            listing(full) to """{"error":{"code":"ratelimited"}}""",
+            listing(full) to null
+        )
+        for ((pageResponse, dataResponse) in invalid) {
+            val result = assertIs<ApiResult.Success<CardPage>>(load(pageResponse, dataResponse))
+            assertTrue(result.isOffline)
+            assertEquals(42L, result.cacheAgeMs)
+            assertEquals(old, disk)
+        }
+
+        disk = null
+        val error = assertIs<ApiResult.Error>(load(invalid.first().first, module(lua)))
+        assertEquals(ErrorKind.PARSE, error.kind)
+        assertEquals(null, disk)
+        val reordered = listing(full.replace("$first$second", "$second$first"))
+        val result = assertIs<ApiResult.Success<CardPage>>(load(reordered, module(lua)))
+        assertFalse(result.isOffline)
+        assertEquals(listOf("近距过载", "弦能暴击"), result.value.cards.map { it.name })
+        assertEquals(reordered, disk)
+    }
+
+    @Test
+    fun pushCacheOnlyAcceptsLegacyTitlelessHtmlAndRejectsADifferentDeclaredPage() = runBlocking {
+        val html = pushPage("""<div class="gallerygrid">${pushCard("弦能暴击")}</div>""")
+        suspend fun load(title: String?, present: Boolean = true) = StringerPushCardApi.loadCache { page, key ->
+            val titleField = title?.let { """"title":${JsonPrimitive(it)},""" }.orEmpty()
+            val payload = """{"parse":{$titleField"text":{"*":${JsonPrimitive(html)}}}}"""
+            StringerRemoteSource.loadCachedPushCards(page, key) {
+                if (present) OfflineCache.CacheEntry(payload, 57, expired = true) else null
+            }
+        }
+        for (title in listOf(null, "战斗模式/超弦推进")) {
+            val result = assertIs<ApiResult.Success<CardPage>>(load(title))
+            assertEquals("弦能暴击", result.value.cards.single().name)
+            assertTrue(result.isOffline)
+            assertEquals(57L, result.cacheAgeMs)
+        }
+        assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(load("其他页面")).kind)
+        assertEquals(ErrorKind.NETWORK, assertIs<ApiResult.Error>(load(null, present = false)).kind)
+    }
 
     @Test
     fun parsesPushCardsAndSkipsMobileNotice() {
@@ -53,8 +212,8 @@ class StringerParsersTest {
     }
 
     @Test
-    fun parsesTalentTablesBySection() {
-        val page = StringerTalentParsers.parseHtml(
+    fun parsesTalentTablesBySection() = runBlocking {
+        val html =
             """
             <div class="mw-parser-output">
               <h2><span class="mw-headline">机能</span></h2>
@@ -74,7 +233,9 @@ class StringerParsersTest {
               </table>
             </div>
             """.trimIndent()
-        )
+        val page = assertIs<ApiResult.Success<TalentPage>>(StringerTalentApi.loadNetwork(false) { _, _, _ ->
+            StringerPageSourceResult(html, true, 42)
+        }).value
 
         val section = page.sections.single()
         assertEquals("机能", section.title)
@@ -82,6 +243,19 @@ class StringerParsersTest {
         assertEquals("暴击强化", talent.name)
         assertEquals("1", talent.unlockLevel)
         assertEquals(listOf("1级:加5%", "2级:加10%"), talent.details)
+    }
+
+    @Test
+    fun talentMapsRejectedWikiHtmlToParseInsteadOfNetwork() = runBlocking {
+        val invalid = assertIs<ApiResult.Error>(StringerTalentApi.loadNetwork(true) { page, key, force ->
+            assertEquals("超弦体天赋", page)
+            assertEquals("stringer_talent_page", key)
+            assertTrue(force)
+            throw UnusableWikiHtml(page)
+        })
+        assertEquals(ErrorKind.PARSE, invalid.kind)
+        val missing = assertIs<ApiResult.Error>(StringerTalentApi.loadNetwork(true) { _, _, _ -> null })
+        assertEquals(ErrorKind.NETWORK, missing.kind)
     }
 
     @Test
@@ -105,12 +279,14 @@ class StringerParsersTest {
     }
 
     @Test
-    fun fullTalentRevisionRejectsMissingCardAndMissingLevel() {
+    fun fullTalentRevisionRejectsMissingCardAndMissingLevel() = runBlocking {
         val path = System.getenv("WIKI_TALENT_NOV28_AUDIT_FILE")
         assumeNotNull(path)
         val html = File(path!!).readText()
         assertTrue(StringerTalentParsers.isComplete(html))
-        val sections = StringerTalentParsers.parseHtml(html).sections
+        val sections = assertIs<ApiResult.Success<TalentPage>>(StringerTalentApi.loadNetwork(true) { _, _, _ ->
+            StringerPageSourceResult(html, false, 0)
+        }).value.sections
         assertEquals(listOf("机能", "生存", "续航", "输出"), sections.map { it.title })
         assertEquals(listOf(6, 6, 6, 6), sections.map { it.items.size })
         val first = sections.first().items.first()
@@ -121,7 +297,12 @@ class StringerParsersTest {
         assertTrue(sections.flatMap { it.items }.all { !it.imageUrl.isNullOrBlank() })
         val missingCard = Jsoup.parse(html).apply { selectFirst(".talent-card")!!.remove() }
         val missingValue = Jsoup.parse(html).apply { selectFirst(".talent-card .klbq-num")!!.remove() }
-        assertFalse(StringerTalentParsers.isComplete(missingCard.outerHtml()))
-        assertFalse(StringerTalentParsers.isComplete(missingValue.outerHtml()))
+        for (incomplete in listOf(missingCard.outerHtml(), missingValue.outerHtml())) {
+            assertFalse(StringerTalentParsers.isComplete(incomplete))
+            val error = assertIs<ApiResult.Error>(StringerTalentApi.loadNetwork(true) { _, _, _ ->
+                StringerPageSourceResult(incomplete, false, 0)
+            })
+            assertEquals(ErrorKind.PARSE, error.kind)
+        }
     }
 }

@@ -1,10 +1,12 @@
 package com.nekolaska.calabiyau.feature.wiki.gallery.parser
 
+import com.nekolaska.calabiyau.core.wiki.HtmlText
 import com.nekolaska.calabiyau.core.wiki.WikiParseLogger
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
 import com.nekolaska.calabiyau.core.wiki.htmlHeadingLevel
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
 import java.net.URLDecoder
 import kotlin.math.roundToInt
 
@@ -17,6 +19,9 @@ data class RawGalleryImage(
 )
 
 object GalleryParsers {
+    private const val FIELD_START = '\uE000'
+    private const val FIELD_END = '\uE001'
+    private val galleryField = Regex("""(?ms)$FIELD_START.*?$FIELD_END|(?:^|(?<=$FIELD_END))[ \t]*(?:获取|获得)方式[：:]""")
 
     fun parseHtml(pageName: String, html: String): List<Pair<String, List<RawGalleryImage>>> {
         val document = Jsoup.parse(html)
@@ -128,21 +133,28 @@ object GalleryParsers {
 
     private fun parseGalleryText(element: Element?): GalleryText {
         if (element == null) return GalleryText(null, null, null)
-        val caption = element.selectFirst("big")?.text()?.cleanText().takeUnless { it.isNullOrBlank() }
-        val description = com.nekolaska.calabiyau.core.wiki.HtmlText.detail(element.selectFirst("small")).ifBlank { null }
-        val fullText = element.text().trim()
-        val obtainMethod = extractObtainMethod(fullText)
+        val body = element.clone()
+        val inlineFields = body.select("big, small").filterNot { field ->
+            field.parents().any { it.normalName() == "big" || it.normalName() == "small" }
+        }
+        // Mark formatting boundaries without removing the text: <small> and <big> can also
+        // occur inside the acquisition value, and old markup omits the break after <small>.
+        for (field in inlineFields) {
+            field.before(TextNode(FIELD_START.toString()))
+            field.after(TextNode(FIELD_END.toString()))
+        }
+        val text = HtmlText.detail(body)
+        val fields = galleryField.findAll(text).toList()
+        val label = fields.firstOrNull { !it.value.startsWith(FIELD_START) }
+        val metadata = inlineFields.take(fields.takeWhile { it.value.startsWith(FIELD_START) }.size)
+        fun String.withoutFieldMarkers() = replace(FIELD_START.toString(), "").replace(FIELD_END.toString(), "")
+        val caption = metadata.firstOrNull { it.normalName() == "big" }?.text()?.cleanText()?.takeIf(String::isNotBlank)
+        val description = HtmlText.detail(metadata.firstOrNull { it.normalName() == "small" }).ifBlank { null }
         return GalleryText(
-            caption = caption ?: fullText.takeIf { it.isNotBlank() && obtainMethod == null },
+            caption = caption ?: element.text().trim().takeIf { it.isNotBlank() && label == null },
             description = description,
-            obtainMethod = obtainMethod
+            obtainMethod = label?.let { text.substring(it.range.last + 1).withoutFieldMarkers().trim().ifBlank { null } }
         )
-    }
-
-    private fun extractObtainMethod(text: String): String? {
-        val markers = listOf("获取方式：", "获取方式:")
-        val marker = markers.firstOrNull { text.contains(it) } ?: return null
-        return text.substringAfter(marker).trim().takeIf { it.isNotBlank() }
     }
 
     private fun extractFileName(link: Element): String? {

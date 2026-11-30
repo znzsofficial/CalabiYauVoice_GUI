@@ -19,7 +19,7 @@ internal val extractionDropRateApi = ExtractionDropRateApi().also {
     MemoryCacheRegistry.register("ExtractionDropRates", it::clearMemory)
 }
 
-// Each entry points only to a shard checked against these exact names. Latest binding wins on a move.
+// Each entry points only to a shard checked against these exact names, newest publication first.
 @Serializable
 private data class Binding(val number: Int, val names: Set<String>, val indexTime: Long) {
     val shard get() = DropRateShard(number, names)
@@ -68,15 +68,15 @@ internal class ExtractionDropRateApi(
 
         val result = when (val shard = readShard(key, cacheOnly, force)) {
             is ApiResult.Success -> shard
-            is ApiResult.Error -> return previous(name) ?: shard
+            is ApiResult.Error -> return previous(name, failedShard = key) ?: shard
         }
         // Persist routing only after a complete shard validated. Its disk timestamp belongs to the
         // raw shard; keep the index's original time separately even when siblings reuse memory.
         if (publish != null && !result.isOffline) {
             val binding = Binding(key.number, key.names, indexTime)
             val saved = bindings()
-            val covered = key.names.toMutableSet()
-            publish(SharedJson.encodeToString(listOf(binding) + saved.filter { covered.addAll(it.names) }))
+            // Keep overlapping memberships: a newer file can expire or become unreadable before an older one.
+            publish(SharedJson.encodeToString(listOf(binding) + saved.filterNot { it.shard == key }))
         }
         if (!result.isOffline) active?.shards?.set(key, result.value)
         val offline = manifest.isOffline || result.isOffline
@@ -89,10 +89,13 @@ internal class ExtractionDropRateApi(
         runCatching { SharedJson.decodeFromString<List<Binding>>(it) }.getOrNull()
     }.orEmpty()
 
-    private suspend fun previous(name: String): ApiResult.Success<List<DropRate>>? {
-        val binding = bindings().firstOrNull { name in it.names } ?: return null
-        val old = readShard(binding.shard, cacheOnly = true, force = false) as? ApiResult.Success ?: return null
-        return ApiResult.Success(old.value.getValue(name), true, maxOf(old.cacheAgeMs, now() - binding.indexTime))
+    private suspend fun previous(name: String, failedShard: DropRateShard? = null): ApiResult.Success<List<DropRate>>? {
+        for (binding in bindings()) {
+            if (name !in binding.names || binding.shard == failedShard) continue
+            val old = readShard(binding.shard, cacheOnly = true, force = false) as? ApiResult.Success ?: continue
+            return ApiResult.Success(old.value.getValue(name), true, maxOf(old.cacheAgeMs, now() - binding.indexTime, 0L))
+        }
+        return null
     }
 
     private suspend fun readShard(key: DropRateShard, cacheOnly: Boolean, force: Boolean) =

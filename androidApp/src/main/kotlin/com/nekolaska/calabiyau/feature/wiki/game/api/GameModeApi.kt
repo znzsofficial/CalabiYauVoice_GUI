@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.game.api
 import com.nekolaska.calabiyau.core.cache.CachedWikiApi
 import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
+import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.feature.wiki.game.model.GameModeDetail
 import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
@@ -65,7 +66,9 @@ object GameModeApi : CachedWikiApi<List<GameModeDetail>>("GameModeApi") {
     override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<List<GameModeDetail>> =
         fetchFromSource(forceRefresh = forceRefresh)
 
-    override fun shouldCache(value: List<GameModeDetail>) = value.size == MODES.size
+    // Regular modes get maps only from the navigation mapping. A missing mapping remains retryable.
+    override fun shouldCache(value: List<GameModeDetail>) =
+        value.size == MODES.size && value.any { it.name != EXTRACTION_MODE.displayName && it.maps.isNotEmpty() }
 
     internal suspend fun fetchFromSource(
         forceRefresh: Boolean = false,
@@ -75,13 +78,13 @@ object GameModeApi : CachedWikiApi<List<GameModeDetail>>("GameModeApi") {
     ): ApiResult<List<GameModeDetail>> =
         ioApiCall("获取游戏模式失败") {
             // The extraction article declares its maps; opening its introduction needs only this page.
-            val modeMapMapping = if (focusedMode == EXTRACTION_MODE) emptyMap() else fetchModeMapMapping(forceRefresh, cacheOnly)
+            val modeMapMapping = if (focusedMode?.pageName == EXTRACTION_MODE_PAGE) null else fetchModeMapMapping(forceRefresh, cacheOnly, load)
 
             val results = coroutineScope {
                 (focusedMode?.let(::listOf) ?: MODES).map { mode ->
                     async {
                         try {
-                            val snapshot = GameModeRemoteSource.readMode(mode, modeMapMapping[mode.displayName].orEmpty(),
+                            val snapshot = GameModeRemoteSource.readMode(mode, modeMapMapping?.value?.get(mode.displayName).orEmpty(),
                                 forceRefresh, cacheOnly, load)
                             snapshot?.let { ApiResult.Success(it.value, isOffline = it.isFromCache, cacheAgeMs = it.ageMs) }
                         } catch (e: CancellationException) { throw e }
@@ -95,22 +98,22 @@ object GameModeApi : CachedWikiApi<List<GameModeDetail>>("GameModeApi") {
             if (data.isEmpty()) {
                 results.filterIsInstance<ApiResult.Error>().firstOrNull() ?: ApiResult.Error("获取游戏模式失败", kind = ErrorKind.NETWORK)
             } else {
-                ApiResult.Success(data.map { it.value }, isOffline = data.any { it.isOffline }, cacheAgeMs = data.maxOf { it.cacheAgeMs })
+                ApiResult.Success(
+                    data.map { it.value },
+                    isOffline = modeMapMapping?.isFromCache == true || data.any { it.isOffline },
+                    cacheAgeMs = maxOf(modeMapMapping?.ageMs ?: 0L, data.maxOf { it.cacheAgeMs })
+                )
             }
         }
 
-    private suspend fun fetchModeMapMapping(forceRefresh: Boolean, cacheOnly: Boolean): Map<String, List<String>> {
+    private suspend fun fetchModeMapMapping(forceRefresh: Boolean, cacheOnly: Boolean,
+        load: WikiArticleLoader): WikiArticleSnapshot<Map<String, List<String>>>? {
         return try {
-            val wikitext = if (cacheOnly) {
-                GameModeRemoteSource.loadCachedModeMapMappingWikitext()
-            } else {
-                GameModeRemoteSource.fetchModeMapMappingWikitext(forceRefresh)
-            } ?: return emptyMap()
-            GameModeParsers.parseModeMapMapping(wikitext)
+            GameModeRemoteSource.readModeMapMapping(forceRefresh, cacheOnly, load)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            emptyMap()
+            null
         }
     }
 

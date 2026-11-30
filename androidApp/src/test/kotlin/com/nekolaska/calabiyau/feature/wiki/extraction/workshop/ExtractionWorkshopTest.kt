@@ -1,13 +1,17 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
+import com.nekolaska.calabiyau.core.cache.ReadSingleFlight
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.api.WorkshopApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.parser.WorkshopFormat
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.source.WorkshopRemoteSource
 import data.ApiResult
 import data.ErrorKind
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
@@ -35,12 +39,62 @@ class ExtractionWorkshopTest {
         assertEquals(listOf(WorkshopMaterial("材料乙", 3), WorkshopMaterial("合晶", 2)), tier.materials)
         assertEquals("1 小时 20 分", tier.duration); assertEquals(65, tier.speedupEnergy)
         assertTrue(page.recipes.searchRecipes("工具箱").isEmpty()) // upgrade-only material
-        assertEquals(WorkshopMaterial("工具箱", 3), page.rooms.single().upgrades.single().materials.single())
+        val (firstUpgrade, secondUpgrade) = page.rooms.single().upgrades
+        assertEquals(WorkshopMaterial("工具箱", 3), firstUpgrade.materials.single())
+        assertEquals("无需消耗", secondUpgrade.costNote)
         assertEquals("技术能手", page.staff.single().subtitle)
         assertEquals(WorkshopBuff("技术能手", "速度提升 3%", "器具研发舱"), page.buffs.single())
         assertEquals("含 22 件家具", page.decorations.single { it.title == "套装" }.cards.single().detail)
         val season = page.decorations.single { it.title == "赛季珍藏品" }
         assertEquals("「银河」", season.cards.single().name); assertContains(season.notes, "7 件尚未公布")
+    }
+
+    @Test fun rejectsSameCountChangesToDeclaredTierFieldsAndUpgradeMaterials() {
+        val changes = listOf(
+            "完美</span><span class=\"sec-ws-card__lv\">Lv.1" to "完美</span><span class=\"sec-ws-card__lv\">Lv.2",
+            "1 小时 20 分 · 加速 65" to "1 小时 30 分 · 加速 65",
+            "1 小时 20 分 · 加速 65" to "1 小时 20 分 · 加速 66",
+            "工具箱<em>×3" to "维修包<em>×3",
+            "工具箱<em>×3" to "工具箱<em>×4"
+        )
+        changes.forEach { (original, changed) ->
+            assertContains(html, original)
+            assertFailsWith<WorkshopFormat>(changed) { WorkshopRemoteSource.parsePayload(payload(html.replace(original, changed))) }
+        }
+    }
+
+    private val legacyPayload get() = payload(source = wt.lineSequence()
+        .filterNot { it.matches(Regex("""\|档\d+(级|耗时)=.*""")) }.joinToString("\n"))
+
+    @Test fun rejectsPartialTierDeclarationsEvenOnDisk() {
+        val level = "|档2级=Lv.1"
+        val timing = "|档2耗时=1 小时 20 分 · 加速 65"
+        val sources = listOf(wt.replace(level, ""), wt.replace(timing, ""), wt.replace(level, "").replace(timing, ""),
+            wt.replace(timing, timing.replace("档2", "档4")))
+        sources.forEach { source ->
+            assertNotEquals(wt, source)
+            assertFailsWith<WorkshopFormat> { WorkshopRemoteSource.parsePayload(payload(source = source), fromDisk = true) }
+            assertFailsWith<WorkshopFormat> { WorkshopRemoteSource.parsePayload(payload(source = source)) }
+        }
+    }
+
+    @Test fun equivalentEntitySpacingInDeclaredTierMatchesTheRenderedText() {
+        val source = wt.replace("|档2级=Lv.1", "|档2级=Lv.&nbsp;1")
+            .replace("|档2耗时=1 小时 20 分 · 加速 65", "|档2耗时=1&nbsp;小时 20 分 · 加速 65")
+        assertNotEquals(wt, source)
+        assertEquals(WorkshopRemoteSource.parsePayload(payload()), WorkshopRemoteSource.parsePayload(payload(source = source)))
+    }
+
+    @Test fun onlyDiskMayOmitAllTierLevelAndTimingDeclarations() = runBlocking {
+        val old = legacyPayload
+        assertFailsWith<WorkshopFormat> { WorkshopRemoteSource.parsePayload(old) }
+        val expected = WorkshopRemoteSource.parsePayload(payload())
+        assertEquals(expected, WorkshopRemoteSource.parsePayload(old, fromDisk = true))
+        // A follower may only see the result of the shared flight.
+        val snapshot = assertNotNull(WorkshopRemoteSource.fetchValidated { OfflineCache.CacheResult(old, true, 81L) })
+        assertTrue(snapshot.offline)
+        assertEquals(81L, snapshot.ageMs)
+        assertEquals(expected, snapshot.page)
     }
 
     @Test fun rejectsWrongPageAndTruncatedSectionsIncludingHiddenMiddleTier() {
@@ -75,18 +129,44 @@ class ExtractionWorkshopTest {
     }
 
     @Test fun invalidRefreshKeepsGoodDiskAgeAndDoesNotTurnParseFailureIntoNetworkFailure() = runBlocking {
-        val good = payload(); val bad = payload(html.replace("材料乙×3、合晶×2", "合晶×2"))
+        val good = legacyPayload
         var writes = 0
-        suspend fun load(disk: String?) = WorkshopApi.load(false) {
-            WorkshopRemoteSource.fetchValidated { validate -> fetchValidatedCachePayload(true, { bad },
-                { disk?.let { OfflineCache.CacheResult(it, true, 81L) } }, { writes++ }, validate) }
+        suspend fun load(fresh: String?, disk: String?) = WorkshopApi.load(false) {
+            WorkshopRemoteSource.fetchValidated { validate ->
+                WikiParseSource.fetchArticlePayload(WORKSHOP_PAGE, validate, online = true, tryNetworkOnMiss = false,
+                    network = { fresh }, read = { disk?.let { OfflineCache.CacheResult(it, true, 81L) } }, publish = { writes++ })
+            }
         }
-        val offline = assertIs<ApiResult.Success<WorkshopPage>>(load(good))
-        assertTrue(offline.isOffline); assertEquals(81L, offline.cacheAgeMs)
-        val failure = assertIs<ApiResult.Error>(load(null))
-        assertEquals(ErrorKind.PARSE, failure.kind)
-        assertEquals("暂时无法显示完整的工坊资料", failure.message)
-        assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(load(bad)).kind)
+        for (bad in listOf(good, payload(html.replace("加速 65", "加速 66")), payload(source = wt.replace("|档2级=Lv.1", "")))) {
+            val offline = assertIs<ApiResult.Success<WorkshopPage>>(load(bad, good))
+            assertTrue(offline.isOffline); assertEquals(81L, offline.cacheAgeMs)
+            val failure = assertIs<ApiResult.Error>(load(bad, null))
+            assertEquals(ErrorKind.PARSE, failure.kind)
+            assertEquals("暂时无法显示完整的工坊资料", failure.message)
+        }
+        assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(load(null, payload(html.replace("加速 65", "加速 66")))).kind)
+        assertEquals(ErrorKind.NETWORK, assertIs<ApiResult.Error>(load(null, null)).kind)
         assertEquals(0, writes)
+    }
+
+    @Test fun rejectedRefreshRemainsAParseFailureForCoalescedReaders() = runBlocking {
+        val flight = ReadSingleFlight<String, OfflineCache.CacheResult?>()
+        val release = CompletableDeferred<Unit>()
+        var requests = 0
+        suspend fun rejected() = assertFailsWith<WorkshopFormat> {
+            WorkshopRemoteSource.fetchValidated { validate ->
+                flight.run(WORKSHOP_PAGE) {
+                    WikiParseSource.fetchArticlePayload(WORKSHOP_PAGE, validate, online = true, tryNetworkOnMiss = false,
+                        network = { requests++; release.await(); legacyPayload }, read = { null },
+                        publish = { fail("An invalid response cannot be published") })
+                }
+            }
+        }
+        val owner = async(start = CoroutineStart.UNDISPATCHED) { rejected() }
+        val follower = async(start = CoroutineStart.UNDISPATCHED) { rejected() }
+        release.complete(Unit)
+        owner.await()
+        follower.await()
+        assertEquals(1, requests)
     }
 }

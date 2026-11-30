@@ -9,7 +9,7 @@ object BioDeckShareCodecs {
     private const val PREFIX_BASE = "000B"
     private const val HEX_LEN = 25
     // Safety ceiling, not a fixed card-table size: leave room for future official cards.
-    private const val MAX_CARD_BITS = 4096
+    internal const val MAX_CARD_BITS = 4096
     private const val MAX_HEX_LEN = MAX_CARD_BITS / 4
     private const val MAX_BASE64_LEN = ((10 + MAX_HEX_LEN + 2) / 3) * 4
     private val PAYLOAD = Regex("000B\\|(0002|0003)\\|[0-9A-Fa-f]{1,$MAX_HEX_LEN}")
@@ -21,6 +21,7 @@ object BioDeckShareCodecs {
     )
 
     private val CODE_FACTION = FACTION_CODE.entries.associate { (k, v) -> v to k }
+    internal val factions: Set<String> = FACTION_CODE.keys
 
     fun encodeShareCode(cardIndexes: List<Int>, faction: String): String {
         val factionCode = FACTION_CODE[faction]

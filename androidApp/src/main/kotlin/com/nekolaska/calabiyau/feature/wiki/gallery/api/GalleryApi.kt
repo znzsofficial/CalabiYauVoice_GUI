@@ -1,10 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.gallery.api
 
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
 import com.nekolaska.calabiyau.core.cache.KeyedCachedWikiApi
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.feature.wiki.gallery.model.GalleryImage
 import com.nekolaska.calabiyau.feature.wiki.gallery.model.GallerySection
-import com.nekolaska.calabiyau.feature.wiki.gallery.parser.GalleryParsers
 import com.nekolaska.calabiyau.feature.wiki.gallery.source.GalleryRemoteSource
 import data.ApiResult
 import data.ErrorKind
@@ -35,9 +34,7 @@ object GalleryApi : KeyedCachedWikiApi<String, List<GallerySection>>("GalleryApi
     override suspend fun fetchFromCache(key: String): ApiResult<List<GallerySection>> = fetchFromSource(
         pageName = key,
         forceRefresh = false,
-        cacheOnly = true,
-        loadSource = { GalleryRemoteSource.loadCachedPageHtml(key) },
-        networkErrorMessage = "无离线缓存"
+        cacheOnly = true
     )
 
     override suspend fun fetchFromNetwork(
@@ -46,34 +43,22 @@ object GalleryApi : KeyedCachedWikiApi<String, List<GallerySection>>("GalleryApi
     ): ApiResult<List<GallerySection>> = fetchFromSource(
         pageName = key,
         forceRefresh = forceRefresh,
-        cacheOnly = false,
-        loadSource = { GalleryRemoteSource.fetchPageHtml(key, forceRefresh) },
-        networkErrorMessage = "获取页面失败，且无离线缓存"
+        cacheOnly = false
     )
 
     private suspend fun fetchFromSource(
         pageName: String,
         forceRefresh: Boolean,
-        cacheOnly: Boolean,
-        loadSource: suspend () -> WikiHtmlPageSourceResult?,
-        networkErrorMessage: String
+        cacheOnly: Boolean
     ): ApiResult<List<GallerySection>> =
         withContext(Dispatchers.IO) {
             try {
-                val result = loadSource()
+                val result = GalleryRemoteSource.readGallery(pageName, forceRefresh, cacheOnly)
                     ?: return@withContext ApiResult.Error(
-                        networkErrorMessage,
+                        if (cacheOnly) "无离线缓存" else "获取页面失败，且无离线缓存",
                         kind = ErrorKind.NETWORK
                     )
-                val html = result.html
-
-                val rawSections = GalleryParsers.parseHtml(pageName, html)
-                if (rawSections.isEmpty()) {
-                    return@withContext ApiResult.Error(
-                        "未找到图片内容",
-                        kind = ErrorKind.NOT_FOUND
-                    )
-                }
+                val rawSections = result.value
 
                 val allFileNames = rawSections
                     .flatMap { s -> s.second.filter { it.directImageUrl.isNullOrBlank() }.map { it.fileName } }
@@ -105,6 +90,8 @@ object GalleryApi : KeyedCachedWikiApi<String, List<GallerySection>>("GalleryApi
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: UnusableWikiHtml) {
+                ApiResult.Error("未找到图片内容", kind = ErrorKind.PARSE)
             } catch (e: Exception) {
                 ApiResult.Error("网络异常: ${e.message}", kind = e.toErrorKind())
             }

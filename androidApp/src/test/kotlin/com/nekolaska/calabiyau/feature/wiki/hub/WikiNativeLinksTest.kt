@@ -26,4 +26,19 @@ class WikiNativeLinksTest {
         assertNull(decodeRoute("mechanics|UNKNOWN"))
         assertEquals(WikiRoute.GameTips, decodeRoute("gameTips"))
     }
+
+    @Test fun chatBubblePlatformsHaveSeparateNativeLinksAndSavedRoutes() {
+        assertEquals(WikiRoute.ChatBubbles, nativeWikiRoute("/klbq/聊天气泡"))
+        assertEquals(WikiRoute.MobileChatBubbles, nativeWikiRoute("/klbq/聊天气泡移动端"))
+        assertEquals(WikiRoute.ChatBubbles, decodeRoute("chatBubbles"))
+        assertEquals(WikiRoute.MobileChatBubbles, decodeRoute(WikiRoute.MobileChatBubbles.encode()))
+    }
+
+    @Test fun medalPlatformsHaveSeparateNativeLinksAndSavedRoutes() {
+        assertEquals(WikiRoute.Medals, nativeWikiRoute("/klbq/勋章"))
+        assertEquals(WikiRoute.MobileMedals, nativeWikiRoute("/klbq/勋章移动端"))
+        assertEquals(WikiRoute.Medals, decodeRoute("medals"))
+        assertEquals(WikiRoute.MobileMedals, decodeRoute(WikiRoute.MobileMedals.encode()))
+        assertEquals(WikiRoute.MobileMedals, matchingHubEntries("勋章移动端").first().targetRoute)
+    }
 }

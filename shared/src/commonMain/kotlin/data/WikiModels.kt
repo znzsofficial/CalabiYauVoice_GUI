@@ -27,7 +27,8 @@ data class WikiQuery(
     val search: List<SearchItem>? = null,
     val categorymembers: List<CategoryMember>? = null,
     val redirects: List<WikiRedirect>? = null,
-    val pages: Map<String, WikiPage>? = null
+    val pages: Map<String, WikiPage>? = null,
+    val normalized: List<WikiRedirect>? = null
 )
 
 @Serializable

@@ -5,6 +5,8 @@ import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.EXTRACTION_MODE_PAGE
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.core.wiki.HtmlText
+import com.nekolaska.calabiyau.core.wiki.replaceWikiTemplates
+import com.nekolaska.calabiyau.core.wiki.withoutWikiComments
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import util.wikiPathEncode
@@ -13,7 +15,6 @@ object GameModeParsers {
 
     private const val WIKI_BASE = "https://wiki.biligame.com/klbq/"
     private val GALLERY_REGEX = Regex("""<gallery[^>]*>[\s\S]*?</gallery>""", RegexOption.IGNORE_CASE)
-    private val KEY_TEMPLATE_REGEX = Regex("""\{\{按键\|([^}|]+)\}\}""")
     private val FILE_LINK_REGEX = Regex("""\[\[(?:文件|File):[^\]]*\]\]""", RegexOption.IGNORE_CASE)
     private val CATEGORY_LINK_REGEX = Regex("""\[\[(?:分类|Category):[^\]]*\]\]""", RegexOption.IGNORE_CASE)
     private val WIKI_LINK_ALIAS_REGEX = Regex("""\[\[([^\]|]*)\|([^\]]*)\]\]""")
@@ -30,50 +31,58 @@ object GameModeParsers {
     private val EMPTY_MAP_LINE_REGEX = Regex("""^[•\s]*模式地图：\s*$""")
     private val MARKUP_PREFIXES = charArrayOf('=', '_', '<', '*', ':', ';', '|')
 
-    fun parseModeMapMapping(wikitext: String): Map<String, List<String>> = ModeMapMappingParser.parse(wikitext)
+    fun parseModeMapMapping(wikitext: String): Map<String, List<String>> = ModeMapMappingParser.parse(wikitext).mapping
 
     // The overview already renders settings, win conditions and the tutorial. Music stays on the Wiki.
     private val overviewSections = setOf("模式介绍", "模式设定", "获胜条件", "玩法教学", "模式音乐")
     private fun isExtractionChapter(title: String) = title.isNotBlank() && title !in overviewSections
 
     fun parseModeWikitext(mode: ModeEntry, wikitext: String, maps: List<String>, html: String? = null): GameModeDetail =
-        readMode(mode, wikitext, maps, html?.takeIf { mode.pageName == EXTRACTION_MODE_PAGE && it.isNotBlank() }?.let(Jsoup::parse))
+        readMode(mode, ModeWikitext(wikitext), maps, html?.takeIf { mode.pageName == EXTRACTION_MODE_PAGE && it.isNotBlank() }?.let(Jsoup::parse))
+
+    internal fun validatedOrdinaryMode(mode: ModeEntry, wikitext: String, maps: List<String>): GameModeDetail? =
+        parseModeWikitext(mode, wikitext, maps).takeIf { detail ->
+            sequenceOf(detail.summary, detail.settings, detail.winCondition).any { it.any(Char::isLetterOrDigit) }
+        }
 
     internal fun validatedExtraction(mode: ModeEntry, wikitext: String, maps: List<String>, html: String?): GameModeDetail? {
         if (wikitext.isBlank() || (html != null && html.isBlank())) return null
         val document = html?.let(Jsoup::parse)
-        val detail = readMode(mode, wikitext, maps, document)
+        val source = ModeWikitext(wikitext)
+        val detail = readMode(mode, source, maps, document)
         if (document != null) {
             // The chapter picker and its saved reading positions are keyed by title.
             if (detail.chapters.distinctBy { it.title }.size != detail.chapters.size ||
-                !completeFieldGuide(wikitext, document, ::isExtractionChapter, detail.chapters)) return null
+                !completeFieldGuide(source.markup, document, ::isExtractionChapter, detail.chapters)) return null
         }
         return detail.takeIf { it.summary.isNotBlank() || it.settings.isNotBlank() || it.winCondition.isNotBlank() || it.chapters.isNotEmpty() }
     }
 
-    private fun readMode(mode: ModeEntry, wikitext: String, maps: List<String>, document: Document?): GameModeDetail {
-        val body = stripWikiTemplates(
-            KEY_TEMPLATE_REGEX.replace(GALLERY_REGEX.replace(wikitext, ""), "$1")
-        )
+    private fun readMode(mode: ModeEntry, source: ModeWikitext, maps: List<String>, document: Document?): GameModeDetail {
+        val visible = source.markup
+        val body = GALLERY_REGEX.replace(visible, "").replaceWikiTemplates { template ->
+            if (template.name == "按键") template.arguments.firstOrNull().orEmpty() else ""
+        }
         val enc = mode.pageName.wikiPathEncode()
         val extraction = mode.pageName == EXTRACTION_MODE_PAGE
-        val summary = firstProseLine(body.substringBefore("\n==")).ifBlank {
-            if (extraction) GALLERY_REGEX.find(wikitext)?.value.orEmpty().lineSequence()
+        val summary = firstProseLine(body.substringBefore("\n=="), source).ifBlank {
+            if (extraction) GALLERY_REGEX.find(visible)?.value.orEmpty().lineSequence()
                 .filter { it.trim().startsWith("文件:") || it.trim().startsWith("File:") }
                 .filter { '|' in it }.map { HtmlText.clean(it.substringAfter('|').replace("'''", "")) }
+                .map(source::restoreProse)
                 .filter { it.isNotBlank() }.joinToString("\n") else ""
         }
         val modeMaps = if (extraction && maps.isEmpty()) {
-            mapDeclaration.find(wikitext)?.groupValues?.get(1)
-                ?.let { line -> mapLink.findAll(line).map { it.groupValues[1].trim() }.toList() }
+            mapDeclaration.find(visible)?.groupValues?.get(1)
+                ?.let { line -> mapLink.findAll(line).map { it.groupValues[1].trim() }.filterNot(source::containsLiteral).toList() }
                 .orEmpty()
         } else maps
 
         return GameModeDetail(
             name = mode.displayName,
             summary = summary,
-            winCondition = cleanSection(extractSection(body, winHeading)),
-            settings = cleanSection(extractSection(body, settingsHeading)),
+            winCondition = source.restoreProse(cleanSection(extractSection(body, winHeading))),
+            settings = source.restoreProse(cleanSection(extractSection(body, settingsHeading))),
             maps = modeMaps,
             wikiUrl = "$WIKI_BASE$enc",
             chapters = if (extraction && document != null) {
@@ -82,7 +91,7 @@ object GameModeParsers {
         )
     }
 
-    private fun firstProseLine(text: String): String =
+    private fun firstProseLine(text: String, source: ModeWikitext): String =
         text.lineSequence()
             .map { line ->
                 line.trim()
@@ -90,43 +99,15 @@ object GameModeParsers {
                     .replace(BR_REGEX, "")
                     .trim()
             }
-            .firstOrNull { line ->
+            .filter { line ->
                 line.isNotBlank() &&
                     line.first() !in MARKUP_PREFIXES &&
                     !line.startsWith("[[分类:") &&
                     !line.startsWith("[[Category:")
             }
+            .map(source::restoreProse)
+            .firstOrNull { it.isNotBlank() }
             .orEmpty()
-
-    private fun stripWikiTemplates(text: String): String {
-        val result = StringBuilder(text.length)
-        var index = 0
-        while (index < text.length) {
-            if (index < text.length - 1 && text[index] == '{' && text[index + 1] == '{') {
-                var depth = 0
-                var cursor = index
-                while (cursor < text.length - 1) {
-                    when {
-                        text[cursor] == '{' && text[cursor + 1] == '{' -> {
-                            depth++
-                            cursor += 2
-                        }
-                        text[cursor] == '}' && text[cursor + 1] == '}' -> {
-                            depth--
-                            cursor += 2
-                            if (depth == 0) break
-                        }
-                        else -> cursor++
-                    }
-                }
-                index = if (depth == 0) cursor else text.length
-            } else {
-                result.append(text[index])
-                index++
-            }
-        }
-        return result.toString()
-    }
 
     private fun extractSection(wikitext: String, pattern: Regex): String {
         val match = pattern.find(wikitext) ?: return ""
@@ -168,5 +149,26 @@ object GameModeParsers {
                 pendingBlank = false
             }
         }.trim()
+    }
+}
+
+/** Nowiki is visible prose but its contents must be opaque to the mode markup readers. */
+internal class ModeWikitext(raw: String) {
+    private val uncommented = raw.withoutWikiComments()
+    private val prefix = generateSequence("\uE000") { it + '\uE000' }.first { it !in uncommented }
+    private val token = Regex("${prefix}(\\d+)\uE001")
+    private val literals = mutableListOf<String>()
+    val markup = nowiki.replace(uncommented) { match ->
+        val index = literals.size
+        literals.add(match.groupValues[1])
+        "$prefix$index\uE001"
+    }
+
+    fun containsLiteral(text: String): Boolean = token.containsMatchIn(text)
+
+    fun restoreProse(text: String): String = token.replace(text) { literals[it.groupValues[1].toInt()] }.trim()
+
+    private companion object {
+        val nowiki = Regex("""<nowiki(?:\s+[^>]*?)?\s*(?:/>|>([\s\S]*?)(?:</nowiki\s*>|\z))""", RegexOption.IGNORE_CASE)
     }
 }

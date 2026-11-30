@@ -3,11 +3,17 @@ package com.nekolaska.calabiyau.feature.character.detail
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
 import com.nekolaska.calabiyau.core.cache.VersionedMemoryCache
+import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
+import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
+import com.nekolaska.calabiyau.core.wiki.WikiTemplate
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
+import com.nekolaska.calabiyau.core.wiki.fetchBatchImageUrls
 import com.nekolaska.calabiyau.core.wiki.htmlHeadingLevel
+import com.nekolaska.calabiyau.core.wiki.wikiTemplates
+import com.nekolaska.calabiyau.core.wiki.withoutWikiComments
 import data.ApiResult
 import data.ErrorKind
 import data.SharedJson
@@ -249,22 +255,7 @@ object CharacterDetailApi {
                 .map { characterName ->
                     async {
                         try {
-                            val url = buildParseUrl(API, characterName, "wikitext")
-                            val result = OfflineCache.fetchWithCache(
-                                type = OfflineCache.Type.CHARACTER_DETAIL,
-                                key = "position_$characterName",
-                                forceRefresh = forceRefresh
-                            ) { WikiEngine.safeGet(url) } ?: return@async null
-
-                            val json = SharedJson.parseToJsonElement(result.payload).jsonObject
-                            val wikitext = json["parse"]?.jsonObject
-                                ?.get("wikitext")?.jsonObject
-                                ?.get("*")?.jsonPrimitive?.content
-                                ?: return@async null
-
-                            parseCharacterPositionFromWikitext(wikitext)?.let { position ->
-                                characterName to position
-                            }
+                            readCharacterPosition(characterName, forceRefresh)?.let { characterName to it }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -278,34 +269,35 @@ object CharacterDetailApi {
         }
     }
 
+    internal suspend fun readCharacterPosition(characterName: String, forceRefresh: Boolean,
+        load: WikiArticleLoader = WikiParseSource::loadArticle): String? {
+        val request = WikiArticleRequest(characterName, OfflineCache.Type.CHARACTER_DETAIL,
+            "position_$characterName", forceRefresh, cacheOnly = false, prop = "wikitext")
+        return WikiParseSource.readArticle(request, load) { wikitext, _ ->
+            wikitext?.let(::parseCharacterPositionFromWikitext)
+        }?.value
+    }
+
     /**
      * 从 wikitext 解析 `{{超弦体|...}}` 或 `{{晶源体|...}}` 模板参数。
      */
     /** internal：供离线审查测试直接解析线上抓取的 wikitext+HTML（不做网络 IO 以外的额外请求） */
     internal fun parseCharacterWikitext(name: String, wikitext: String, html: String? = null): CharacterDetail? {
         // 先尝试超弦体模板，再尝试晶源体模板
-        val isCrystal: Boolean
-        val templateContent: String
-        val superstring = extractTemplate(wikitext, "超弦体")
-        if (superstring != null) {
-            templateContent = superstring
-            isCrystal = false
-        } else {
-            templateContent = extractTemplate(wikitext, "晶源体") ?: return null
-            isCrystal = true
-        }
-
-        val params = parseTemplateParams(templateContent)
+        val templates = wikitext.wikiTemplates()
+        val template = templates.firstOrNull { it.name == "超弦体" }
+            ?: templates.firstOrNull { it.name == "晶源体" } ?: return null
+        val isCrystal = template.name == "晶源体"
+        val params = template.namedParameters()
 
         // 提取 {{页顶导航 ... }} 中的子页面
-        val navContent = extractTemplate(wikitext, "页顶导航")
-        val subPages = if (navContent != null) parseSubPages(navContent) else emptyList()
+        val subPages = templates.firstOrNull { it.name == "页顶导航" }
+            ?.namedParameters()?.let(::parseSubPages).orEmpty()
 
         val avatarUrl: String? = null
         val skills = parseSkills(name, wikitext, isCrystal, html)
         val augmentationModes = parseAugmentationModes(wikitext, html)
-        val stories = parseStories(wikitext)
-        val position = parseCharacterPositionFromWikitext(wikitext).orEmpty()
+        val stories = parseStories(wikitext.withoutWikiComments())
 
         // 晶源体的声优字段是合并的 "声优"，需拆分中/日
         val voiceRaw = if (isCrystal) clean(params["声优"]) else ""
@@ -327,7 +319,7 @@ object CharacterDetailApi {
             englishName = clean(params["英文名"]),
             japaneseName = clean(params["日文名"]),
             gender = clean(params["性别"]),
-            role = if (isCrystal) "晶源体" else position.ifBlank { clean(params["定位"]) },
+            role = characterPosition(templates, if (isCrystal) null else params["定位"]).orEmpty(),
             faction = if (isCrystal) "晶源体" else clean(params["阵营"]),
             summary = clean(params["角色简介"].takeUnless { it.isNullOrBlank() } ?: params["简介"]),
             identity = clean(params["身份"]),
@@ -384,14 +376,13 @@ object CharacterDetailApi {
         )
     }
 
-    private fun parseCharacterPositionFromWikitext(wikitext: String): String? {
-        extractTemplate(wikitext, "超弦体")?.let { templateContent ->
-            val position = clean(parseTemplateParams(templateContent)["定位"])
-            if (position.isNotBlank()) return position
-        }
-        if (extractTemplate(wikitext, "晶源体") != null) return "晶源体"
-        return null
+    internal fun parseCharacterPositionFromWikitext(wikitext: String): String? {
+        val templates = wikitext.wikiTemplates()
+        return characterPosition(templates, templates.firstOrNull { it.name == "超弦体" }?.namedParameters()?.get("定位"))
     }
+
+    private fun characterPosition(templates: List<WikiTemplate>, position: String?): String? =
+        clean(position).takeIf { it.isNotBlank() } ?: "晶源体".takeIf { templates.any { it.name == "晶源体" } }
 
     private val whitespace = Regex("""\s+""")
 
@@ -440,7 +431,6 @@ object CharacterDetailApi {
     private val skillVideoUrl = Regex("url=([^}]+)")
     private val skillMarker = Regex("""^__SKILL_IMAGE_(\d+)__$""")
     private val skillValueColor = Regex("""\{\{Color\|[^|}]*\|([^}]*?)\}\}""")
-    private val closedComment = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
 
     private fun parseVideoUrl(raw: String?): String? = raw?.let { skillVideoUrl.find(it)?.groupValues?.get(1)?.trim() }
 
@@ -454,8 +444,7 @@ object CharacterDetailApi {
         // 技能图片编号映射：超弦体 Q=1,P=2,X=3,E=4；晶源体 Q=1,X=3
 
         if (isCrystal) {
-            val skillTemplate = extractTemplate(wikitext, "晶源体技能") ?: return emptyList()
-            val params = parseTemplateParams(skillTemplate)
+            val params = wikitext.wikiTemplates("晶源体技能").firstOrNull()?.namedParameters() ?: return emptyList()
             val result = mutableListOf<SkillInfo>()
             val active = clean(params["主动技能解析"])
             if (active.isNotBlank()) {
@@ -469,9 +458,8 @@ object CharacterDetailApi {
             }
             skills = result
         } else {
-            val skillTemplate = extractTemplate(wikitext, "角色技能")
+            val params = wikitext.wikiTemplates("角色技能").firstOrNull()?.namedParameters()
                 ?: return html?.let { parseRenderedSkillFallback(characterName, it) }.orEmpty()
-            val params = parseTemplateParams(skillTemplate)
             skills = SKILL_SLOTS.mapNotNull { (num, slot, name) ->
                 val desc = clean(params["技能${num}解析"])
                 if (desc.isBlank()) return@mapNotNull null
@@ -593,35 +581,8 @@ object CharacterDetailApi {
 
     private fun parseSkillValueGroups(raw: String?): List<SkillValueGroup> {
         if (raw.isNullOrBlank()) return emptyList()
-        val groups = mutableListOf<SkillValueGroup>()
-        var searchFrom = 0
-        while (true) {
-            val start = raw.indexOf("{{角色技能/数值", searchFrom)
-            if (start == -1) break
-            var depth = 0
-            var i = start
-            var end = -1
-            while (i < raw.length - 1) {
-                when {
-                    raw[i] == '{' && raw[i + 1] == '{' -> {
-                        depth++
-                        i += 2
-                    }
-                    raw[i] == '}' && raw[i + 1] == '}' -> {
-                        depth--
-                        if (depth == 0) {
-                            end = i
-                            break
-                        }
-                        i += 2
-                    }
-                    else -> i++
-                }
-            }
-            if (end == -1) break
-
-            val content = raw.substring(start + "{{角色技能/数值".length, end).trimStart()
-            val params = parseTemplateParams(content)
+        return raw.wikiTemplates("角色技能/数值").mapNotNull { template ->
+            val params = template.namedParameters()
             val mode = clean(params["模式"]).ifBlank { "默认" }
             val values = params
                 .filterKeys { it != "模式" }
@@ -629,18 +590,13 @@ object CharacterDetailApi {
                     val cleaned = cleanSkillValue(value)
                     if (key.isBlank() || cleaned.isBlank()) null else InfoPair(key, cleaned)
                 }
-            if (values.isNotEmpty()) {
-                groups += SkillValueGroup(mode = mode, values = values)
-            }
-            searchFrom = end + 2
+            values.takeIf { it.isNotEmpty() }?.let { SkillValueGroup(mode = mode, values = it) }
         }
-        return groups
     }
 
     private fun cleanSkillValue(raw: String): String {
         return clean(raw)
             .replace(skillValueColor, "$1")
-            .replace(closedComment, "")
             .trim()
     }
 
@@ -654,14 +610,12 @@ object CharacterDetailApi {
     private val bracketedMode = Regex("【([^】]+)】")
 
     internal fun parseAugmentationModes(wikitext: String, html: String? = null): List<AugmentationMode> {
-        val tabsTemplate = extractTemplate(wikitext, "弦能增幅网络Tabs") ?: return emptyList()
-        val tabParams = parseTemplateParams(tabsTemplate)
+        val tabParams = wikitext.wikiTemplates("弦能增幅网络Tabs").firstOrNull()?.namedParameters() ?: return emptyList()
         val modeNames = tabParams.keys.map { clean(it) }
         val renderedLabels = html?.let { parseRenderedAugmentationLabels(it, modeNames) }.orEmpty()
         val explicitModes = tabParams.mapNotNull { (modeName, modeContent) ->
             val cleanModeName = clean(modeName)
-            val networkTemplate = extractTemplate(modeContent, "弦能增幅网络3") ?: return@mapNotNull null
-            val entries = parseTemplateParams(networkTemplate)
+            val entries = (modeContent.wikiTemplates("弦能增幅网络3").firstOrNull()?.namedParameters() ?: return@mapNotNull null)
                 .filterKeys { it !in augmentationMetadataKeys }
                 .mapNotNull { (key, value) ->
                     parseAugmentationEntry(key, value, renderedLabels["$cleanModeName|$key"])
@@ -671,7 +625,7 @@ object CharacterDetailApi {
                 entries = entries
             )
         }
-        return explicitModes + parseEquivalentAugmentationModes(wikitext, explicitModes)
+        return explicitModes + parseEquivalentAugmentationModes(wikitext.withoutWikiComments(), explicitModes)
     }
 
     private fun parseRenderedAugmentationLabels(html: String, modeNames: List<String>): Map<String, String> {
@@ -765,9 +719,6 @@ object CharacterDetailApi {
     //  角色故事解析
     // ────────────────────────────────────────
 
-    private val NAV_CHARA_REGEX = Regex(
-        """\{\{NavChara\|([^|]+)\|([^|]+)\|([^|}]+)"""
-    )
     private val characterStoryHeading = Regex("""===\s*角色故事\s*===""")
     private val relatedStoryHeading = Regex("""===\s*相关剧情\s*===""")
     private val nextStoryHeading = Regex("""===\s*[^=]+\s*===""")
@@ -780,10 +731,9 @@ object CharacterDetailApi {
 
         fun parseSection(text: String?, section: String) {
             if (text.isNullOrBlank()) return
-            NAV_CHARA_REGEX.findAll(text).forEach { match ->
-                val imageFile = match.groupValues[1].trim()
-                val pagePath = match.groupValues[2].trim()
-                val title = match.groupValues[3].trim()
+            text.wikiTemplates("NavChara").forEach { template ->
+                val (imageFile, pagePath, title) = template.arguments.takeIf { it.size >= 3 } ?: return@forEach
+                if (imageFile.isBlank() || pagePath.isBlank() || title.isBlank()) return@forEach
                 val encoded = pagePath.wikiPathEncode()
                 entries.add(
                     StoryEntry(
@@ -812,154 +762,22 @@ object CharacterDetailApi {
         return wikitext.substring(start, end)
     }
 
-    /** 批量获取图片 URL（最多 50 个） */
-    private suspend fun fetchImageUrls(fileNames: List<String>): Map<String, String> {
-        val result = mutableMapOf<String, String>()
-        try {
-            val titles = fileNames.joinToString("|") { "文件:$it" }
-            val url = buildWikiUrl(API, "action" to "query", "titles" to titles, "prop" to "imageinfo", "iiprop" to "url", "redirects" to "1", "format" to "json")
-            val body = WikiEngine.safeGet(url) ?: return result
-            val json = SharedJson.parseToJsonElement(body).jsonObject
-            val query = json["query"]?.jsonObject
-            // 完整标题（含 文件: 前缀）→ URL；重定向目标与普通页面统一记录
-            val urlByFullTitle = mutableMapOf<String, String>()
-            query?.get("pages")?.jsonObject?.values?.forEach { page ->
-                val pageObj = page.jsonObject
-                val pageTitle = pageObj["title"]?.jsonPrimitive?.content ?: return@forEach
-                val imageUrl = pageObj["imageinfo"]
-                    ?.let { it as? JsonArray }
-                    ?.firstOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.content
-                if (imageUrl != null) {
-                    urlByFullTitle[pageTitle] = imageUrl
-                    // 去掉 "文件:" 前缀还原文件名
-                    result[pageTitle.removePrefix("文件:")] = imageUrl
-                }
-            }
-            // 文件重定向（如 文件:武器-大剑.png -> 文件:武器外观图鉴 15701001.png）：
-            // 使按原始文件名查询的调用方（技能图标/剧情封面）也能命中目标图片
-            query?.get("redirects")
-                ?.let { it as? JsonArray }
-                ?.forEach { redirect ->
-                    val redirectObj = redirect.jsonObject
-                    val from = redirectObj["from"]?.jsonPrimitive?.content ?: return@forEach
-                    val to = redirectObj["to"]?.jsonPrimitive?.content ?: return@forEach
-                    urlByFullTitle[to]?.let { targetUrl ->
-                        result[from.removePrefix("文件:")] = targetUrl
-                    }
-                }
-        } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { }
-        return result
-    }
-
-    /**
-     * 提取指定名称的模板内容（处理嵌套大括号）。
-     */
-    private fun extractTemplate(wikitext: String, templateName: String): String? {
-        val startMarker = "{{$templateName"
-        var searchFrom = 0
-        while (true) {
-            val startIdx = wikitext.indexOf(startMarker, searchFrom)
-            if (startIdx == -1) return null
-            // 确保模板名后紧跟 | 或 \n 或 }}，避免前缀误匹配（如 "角色技能" 匹配 "角色技能/数值"）
-            val afterIdx = startIdx + startMarker.length
-            if (afterIdx < wikitext.length) {
-                val nextChar = wikitext[afterIdx]
-                if (nextChar != '|' && nextChar != '\n' && nextChar != '}' && nextChar != '\r') {
-                    searchFrom = afterIdx
-                    continue
-                }
-            }
-
-            var depth = 0
-            var i = startIdx
-            while (i < wikitext.length - 1) {
-                if (wikitext[i] == '{' && wikitext[i + 1] == '{') {
-                    depth++; i += 2
-                } else if (wikitext[i] == '}' && wikitext[i + 1] == '}') {
-                    depth--
-                    if (depth == 0) {
-                        return wikitext.substring(startIdx + startMarker.length, i).trimStart()
-                    }
-                    i += 2
-                } else {
-                    i++
-                }
-            }
-            return null
-        }
-    }
-
-    /**
-     * 解析模板参数 `|key=value` 对。
-     * 跳过包含嵌套模板的值中的 `|`。
-     */
-    private fun parseTemplateParams(content: String): Map<String, String> {
-        val params = mutableMapOf<String, String>()
-        val parts = splitTemplateParams(content)
-        for (part in parts) {
-            val eqIdx = part.indexOf('=')
-            if (eqIdx > 0) {
-                val key = part.substring(0, eqIdx).trim()
-                val value = part.substring(eqIdx + 1).trim()
-                if (key.isNotEmpty()) {
-                    params[key] = value
-                }
-            }
-        }
-        return params
-    }
-
-    /**
-     * 按 `|` 分割模板参数，但跳过嵌套 `{{...}}` 内的 `|`。
-     */
-    private fun splitTemplateParams(content: String): List<String> {
-        val parts = mutableListOf<String>()
-        var depth = 0
-        val current = StringBuilder()
-        for (i in content.indices) {
-            val c = content[i]
-            if (i < content.length - 1 && c == '{' && content[i + 1] == '{') {
-                depth++
-                current.append(c)
-            } else if (i < content.length - 1 && c == '}' && content[i + 1] == '}') {
-                depth--
-                current.append(c)
-            } else if (c == '|' && depth == 0) {
-                parts.add(current.toString())
-                current.clear()
-            } else {
-                current.append(c)
-            }
-        }
-        if (current.isNotEmpty()) parts.add(current.toString())
-        return parts
+    private suspend fun fetchImageUrls(fileNames: List<String>): Map<String, String> = try {
+        fetchBatchImageUrls(fileNames, API) { url -> WikiEngine.safeGet(url) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyMap()
     }
 
     /**
      * 从 {{页顶导航|...}} 解析子页面列表。
      */
-    private fun parseSubPages(navContent: String): List<SubPage> {
-        val pages = mutableListOf<SubPage>()
-        navContent.split("|").forEach { part ->
-            val eqIdx = part.indexOf('=')
-            if (eqIdx > 0) {
-                val pageTitle = part.substring(0, eqIdx).trim()
-                val displayName = part.substring(eqIdx + 1).trim()
-                if (pageTitle.isNotBlank() && displayName.isNotBlank()) {
-                    val encoded = pageTitle.wikiPathEncode()
-                    pages.add(
-                        SubPage(
-                            title = pageTitle,
-                            displayName = displayName,
-                            wikiUrl = "$WIKI_BASE/klbq/$encoded"
-                        )
-                    )
-                }
-            }
+    private fun parseSubPages(parameters: Map<String, String>): List<SubPage> =
+        parameters.mapNotNull { (pageTitle, value) ->
+            val displayName = clean(value).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            SubPage(pageTitle, displayName, "$WIKI_BASE/klbq/${pageTitle.wikiPathEncode()}")
         }
-        return pages
-    }
 
     /**
      * 获取角色头像 URL。

@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.decoration.api
 
 import com.nekolaska.calabiyau.core.cache.KeyedCachedWikiApi
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiParseLogger
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationCatalogPolicy
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationCatalogSource
@@ -9,7 +10,6 @@ import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationCatalogs
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationLuaSnapshot
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationSection
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.RawDecorationSection
-import com.nekolaska.calabiyau.feature.wiki.decoration.parser.DecorationHtmlParser
 import com.nekolaska.calabiyau.feature.wiki.decoration.parser.DecorationLuaCatalogParser
 import com.nekolaska.calabiyau.feature.wiki.decoration.source.DecorationSource
 import com.nekolaska.calabiyau.feature.wiki.decoration.source.PlayerDecorationRemoteSource
@@ -71,24 +71,29 @@ internal class DecorationCatalogApi(
                     if (luaSections != null) fallbackReason = if (cacheOnly) "当前读取离线资料" else "结构化资料更新失败"
                 }
 
-                val html = optionalRead { if (cacheOnly) source.loadCachedPageHtml(pageName) else source.fetchPageHtml(pageName, force) }
-                val htmlParsed = html?.html?.let(DecorationHtmlParser::parseResult)
-                val htmlSections = htmlParsed?.takeIf { it.isComplete }?.sections.orEmpty()
+                val html = try {
+                    if (cacheOnly) source.loadCachedPageHtml(pageName) else source.fetchPageHtml(pageName, force)
+                } catch (e: UnusableWikiHtml) {
+                    if (luaSections == null) return@withContext ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
                 // Compare the same complete snapshots for prefetch and normal offline reads.
                 // Fresh network HTML wins over cached Lua; tied cached snapshots prefer Lua.
-                val useLuaCache = luaSections != null && (htmlSections.isEmpty() ||
-                    ((cacheOnly || html?.isFromCache == true) && (pair?.ageMs ?: 0L) <= (html?.ageMs ?: 0L)))
+                val useLuaCache = luaSections != null && (html == null ||
+                    ((cacheOnly || html.isFromCache) && (pair?.ageMs ?: 0L) <= html.ageMs))
                 if (useLuaCache) return@withContext finish(luaSections, policy, force, cacheOnly, true,
                     pair?.ageMs ?: 0L, canCache = false,
                     notice = if (cacheOnly) "当前使用完整结构化缓存。" else "更新失败，当前使用完整结构化缓存；下次刷新将重试。")
-                if (htmlSections.isNotEmpty()) {
-                    return@withContext finish(htmlSections, policy, force, cacheOnly, html!!.isFromCache, html.ageMs,
+                if (html != null) {
+                    return@withContext finish(html.value, policy, force, cacheOnly, html.isFromCache, html.ageMs,
                         canCache = lua == null,
                         notice = fallbackReason?.let { "$it，当前使用 Wiki 页面兼容资料；下次刷新将重试。" })
                 }
-                ApiResult.Error(if (html == null) "获取${pageName}失败，且无可用离线资料"
-                    else "${pageName}目录不完整：${htmlParsed?.issues?.take(2)?.joinToString("；").orEmpty()}",
-                    kind = if (html == null) ErrorKind.NETWORK else ErrorKind.PARSE)
+                ApiResult.Error("获取${pageName}失败，且无可用离线资料", kind = ErrorKind.NETWORK)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

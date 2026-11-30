@@ -839,7 +839,17 @@ fun WikiHubScreen(
 
             is WikiRoute.ChatBubbles -> {
                 PlayerDecorationScreen(
-                    title = "聊天气泡",
+                    title = "聊天气泡（PC端）",
+                    pageName = "聊天气泡",
+                    isActive = { isCurrentPage() && !isOverlaid },
+                    onBack = { popBackStack() }
+                )
+            }
+
+            is WikiRoute.MobileChatBubbles -> {
+                PlayerDecorationScreen(
+                    title = "聊天气泡（移动端）",
+                    pageName = "聊天气泡移动端",
                     isActive = { isCurrentPage() && !isOverlaid },
                     onBack = { popBackStack() }
                 )
@@ -877,7 +887,17 @@ fun WikiHubScreen(
 
             is WikiRoute.Medals -> {
                 PlayerDecorationScreen(
-                    title = "勋章",
+                    title = "勋章（PC端）",
+                    pageName = "勋章",
+                    isActive = { isCurrentPage() && !isOverlaid },
+                    onBack = { popBackStack() }
+                )
+            }
+
+            is WikiRoute.MobileMedals -> {
+                PlayerDecorationScreen(
+                    title = "勋章（移动端）",
+                    pageName = "勋章移动端",
                     isActive = { isCurrentPage() && !isOverlaid },
                     onBack = { popBackStack() }
                 )

@@ -22,10 +22,16 @@ internal object SkinCatalogMarkup {
         crystal.replace("无", "").trim(), base.replace("无", "").trim()
     )
 
-    fun cardFields(card: Element): Fields = fields(
-        card.attr("data-param1"), card.attr("data-param2"), card.attr("data-param3"),
-        card.attr("data-param4"), card.attr("data-param5")
-    )
+    fun cardFields(card: Element, fallback: Element? = null): Fields {
+        fun optionalField(attribute: String): String =
+            if (card.hasAttr(attribute)) card.attr(attribute) else fallback?.attr(attribute).orEmpty()
+
+        return fields(
+            card.attr("data-param1").ifBlank { fallback?.attr("data-param1").orEmpty() },
+            optionalField("data-param2"), optionalField("data-param3"),
+            optionalField("data-param4"), optionalField("data-param5")
+        )
+    }
 
     fun legacyRows(html: String): Sequence<Pair<Fields, String>> = legacyRow.findAll(html).map { match ->
         val (owner, quality, sources, crystal, base, body) = match.destructured

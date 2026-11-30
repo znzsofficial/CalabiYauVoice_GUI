@@ -47,13 +47,12 @@ import com.nekolaska.calabiyau.core.ui.SkeletonSectionTitle
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.WikiContentSheet
-import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.feature.wiki.game.fieldGuideContent
 import com.nekolaska.calabiyau.feature.wiki.map.api.MapDetailApi
 import com.nekolaska.calabiyau.feature.wiki.map.model.MapDetail
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_MAP
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_LABEL
-import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_PAGE
+import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_URL
 import com.nekolaska.calabiyau.feature.wiki.map.model.UpdateEntry
 import util.wikiPathEncode
 
@@ -186,7 +185,7 @@ fun MapDetailScreen(
             }
 
             if (mapName == RIFT_MAP) {
-                FilledTonalButton(onClick = { onOpenWikiUrl(extractionArticleUrl(RIFT_WIDGET_PAGE)) },
+                FilledTonalButton(onClick = { onOpenWikiUrl(RIFT_WIDGET_URL) },
                     modifier = Modifier.padding(horizontal = HeaderCardPadding).heightIn(min = 48.dp), shape = AppShapes.compactCard) {
                     Icon(Icons.Outlined.Map, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))

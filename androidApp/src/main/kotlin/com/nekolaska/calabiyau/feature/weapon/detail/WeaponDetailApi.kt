@@ -4,7 +4,10 @@ import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.cache.KeyedCachedWikiApi
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
+import com.nekolaska.calabiyau.core.wiki.WikiTemplate
 import com.nekolaska.calabiyau.core.wiki.htmlHeadingLevel
+import com.nekolaska.calabiyau.core.wiki.wikiNamedArguments
+import com.nekolaska.calabiyau.core.wiki.wikiTemplates
 import com.nekolaska.calabiyau.core.wiki.withoutWikiComments
 import com.nekolaska.calabiyau.feature.weapon.detail.parser.TacticalItemEffectParser
 import com.nekolaska.calabiyau.feature.weapon.detail.parser.WeaponPublishedSections
@@ -24,6 +27,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import util.buildParseUrl
 import util.buildWikiUrl
@@ -113,47 +117,23 @@ object WeaponDetailApi {
         withContext(Dispatchers.IO) {
             try {
                 val url = buildParseUrl(API, weaponName, "wikitext|text")
+                fun decode(payload: String) = WikiParseSource.decodeDetail(payload) { wikitext, html ->
+                    parseVisibleWeaponWikitext(weaponName, wikitext.withoutWikiComments(), false, html)
+                }
+                var validated: Pair<String, ParsedWeaponDetail>? = null
 
                 val result = OfflineCache.fetchWithCache(
                     type = OfflineCache.Type.WEAPON_DETAIL,
                     key = weaponName,
-                    forceRefresh = forceRefresh, validatePayload = { validDetailPayload(weaponName, it) }
+                    forceRefresh = forceRefresh,
+                    validatePayload = { payload -> decode(payload)?.also { validated = payload to it } != null }
                 ) { WikiEngine.safeGet(url) }
                     ?: return@withContext ApiResult.Error(
                         "请求失败，且无离线缓存",
                         kind = ErrorKind.NETWORK
                     )
-                val body = result.payload
-
-                val json = SharedJson.parseToJsonElement(body).jsonObject
-                val parseObj = json["parse"]?.jsonObject
-                    ?: return@withContext ApiResult.Error(
-                        "无法获取页面内容",
-                        kind = ErrorKind.PARSE
-                    )
-                val wikitext = parseObj["wikitext"]?.jsonObject?.get("*")
-                    ?.jsonPrimitive?.content?.withoutWikiComments()
-                    ?: return@withContext ApiResult.Error(
-                        "无法获取页面内容",
-                        kind = ErrorKind.PARSE
-                    )
-                val renderedHtml = parseObj["text"]?.jsonObject?.get("*")
-                    ?.jsonPrimitive?.content
-                    .orEmpty()
-
-                val image = resolveWeaponImageUrl(
-                    weaponName = weaponName,
-                    wikitext = wikitext,
-                    forceRefresh = forceRefresh
-                )
-
-                val parsedDetail = parseVisibleWeaponWikitext(
-                    weaponName,
-                    wikitext,
-                    isTactical = false,
-                    renderedHtml = renderedHtml,
-                    resolvedImageUrl = image?.payload
-                )
+                // A coalesced request may return a payload this caller did not validate.
+                val parsed = validated?.takeIf { it.first == result.payload }?.second ?: decode(result.payload)
                     ?: return@withContext ApiResult.Error(
                         "未找到武器信息模板",
                         kind = ErrorKind.NOT_FOUND
@@ -161,10 +141,9 @@ object WeaponDetailApi {
 
                 // Current tactical pages embed the cooldown table. Only older payloads need
                 // the secondary request; pure parsing itself must never fetch the network.
-                val tactical = parsedDetail.type == "战术道具" ||
-                    extractTemplate(wikitext, "武器-战术道具") != null
-                val cooldown = if (tactical && parsedDetail.cooldowns.isEmpty()) fetchCooldowns(weaponName, forceRefresh) else null
-                val detail = cooldown?.let { parsedDetail.copy(cooldowns = it.value) } ?: parsedDetail
+                val image = resolveWeaponImageUrl(parsed.imageFiles, forceRefresh)
+                val cooldown = if (parsed.needsCooldown) fetchCooldowns(weaponName, forceRefresh) else null
+                val detail = parsed.detail.copy(imageUrl = image?.payload, cooldowns = cooldown?.value ?: parsed.detail.cooldowns)
 
                 ApiResult.Success(
                     detail,
@@ -184,43 +163,53 @@ object WeaponDetailApi {
         isTactical: Boolean = false,
         renderedHtml: String = "",
         resolvedImageUrl: String? = null
-    ): WeaponDetail? = parseVisibleWeaponWikitext(name, wikitext.withoutWikiComments(), isTactical, renderedHtml, resolvedImageUrl)
+    ): WeaponDetail? = parseVisibleWeaponWikitext(name, wikitext.withoutWikiComments(), isTactical, renderedHtml)
+        ?.detail?.copy(imageUrl = resolvedImageUrl)
+
+    private data class ParsedWeaponDetail(val detail: WeaponDetail, val imageFiles: List<String>, val needsCooldown: Boolean)
 
     private fun parseVisibleWeaponWikitext(
         name: String,
         visible: String,
         isTactical: Boolean,
-        renderedHtml: String,
-        resolvedImageUrl: String?
-    ): WeaponDetail? {
-        // 尝试多种模板名：{{武器|...}}、{{武器-近战武器|...}}、{{武器-副武器|...}}、{{武器-战术道具|...}}
+        renderedHtml: String
+    ): ParsedWeaponDetail? {
+        val templates = visible.wikiTemplates().groupBy { it.name }
         val templateNames = listOf("武器-近战武器", "武器-副武器", "武器-战术道具", "武器")
-        var weaponParams: Map<String, String> = emptyMap()
-        var matchedTemplate = ""
-        for (tpl in templateNames) {
-            val content = extractTemplate(visible, tpl)
-            if (content != null) {
-                weaponParams = parseTemplateParams(content)
-                matchedTemplate = tpl
-                break
-            }
-        }
+        val main = templateNames.firstNotNullOfOrNull { templates[it]?.firstOrNull() } ?: return null
+        val matchedTemplate = main.name
+        val weaponParams = main.namedParameters()
         if (weaponParams.isEmpty()) return null
 
         // 判断是否为战术道具
         val isTacticalEquipment = isTactical || matchedTemplate == "武器-战术道具" ||
             (weaponParams["类型"] ?: weaponParams["武器种类"]) == "战术道具"
 
-        // 解析伤害数值模板。Wiki 已将 {{武器伤害}} 改名为 {{武器详细数据}}，
-        // 距离伤害/基础伤害参数同时存在于主 {{武器}} 模板，读取时按 新模板 → 旧模板 → 主模板 回退。
-        val damageContent = extractTemplate(visible, "武器伤害")
-            ?: extractTemplate(visible, "武器详细数据")
-        val damageParams = if (damageContent != null) parseTemplateParams(damageContent) else emptyMap()
+        // If both sections exist, keep the legacy damage template first. The main template fills blanks.
+        val damage = templates["武器伤害"]?.firstOrNull() ?: templates["武器详细数据"]?.firstOrNull()
+        val damageParams = damage?.namedParameters().orEmpty()
         val allDamageParams: (String) -> String? = { key ->
             damageParams[key]?.takeIf { it.isNotBlank() } ?: weaponParams[key]?.takeIf { it.isNotBlank() }
         }
 
-        // 构建伤害表
+        val document = Jsoup.parse(renderedHtml)
+        val damageTable = readDamageRows(document, matchedTemplate, weaponParams, damageParams.isNotEmpty(), allDamageParams)
+        val subPages = templates["页顶导航"]?.firstOrNull()?.arguments?.wikiNamedArguments()?.mapNotNull { (pageTitle, displayName) ->
+            displayName.takeIf { it.isNotBlank() }?.let {
+                SubPage(pageTitle, it, "https://wiki.biligame.com/klbq/${pageTitle.wikiPathEncode()}")
+            }
+        }.orEmpty()
+        return assembleWeaponDetail(name, visible, matchedTemplate, weaponParams, damageParams, allDamageParams, subPages,
+            damageTable, document, renderedHtml.isBlank(), isTacticalEquipment)
+    }
+
+    private fun readDamageRows(
+        document: Document,
+        matchedTemplate: String,
+        weaponParams: Map<String, String>,
+        hasDamageTemplate: Boolean,
+        allDamageParams: (String) -> String?
+    ): List<DamageRow> {
         val damageTable = mutableListOf<DamageRow>()
 
         // 1. 尝试从模板解析 (PC / 霰弹枪单值)。新页面距离参数可能带"伤害"后缀（如 10米头部伤害）。
@@ -247,7 +236,7 @@ object WeaponDetailApi {
             val hasDistanceBodyParams = distances.any { d ->
                 weaponParams.containsKey("${d}米头部") || weaponParams.containsKey("${d}米头部伤害")
             }
-            if (damageParams.isNotEmpty() || weaponParams.containsKey("基础伤害") || hasDistanceBodyParams) {
+            if (hasDamageTemplate || weaponParams.containsKey("基础伤害") || hasDistanceBodyParams) {
                 distances.forEach { d ->
                     val head = allDamageParams("${d}米头部") ?: allDamageParams("${d}米头部伤害")
                     val upper = allDamageParams("${d}米上肢") ?: allDamageParams("${d}米上肢伤害")
@@ -294,8 +283,9 @@ object WeaponDetailApi {
             }
         }
         
-        // 2. 尝试从 HTML 解析 (移动端/副武器/近战)
-        val htmlDamages = parseWeaponDamageFromHtml(renderedHtml)
+        // 2. 尝试从 HTML 解析 (移动端/副武器/旧版近战)
+        val isMelee = matchedTemplate == "武器-近战武器"
+        val htmlDamages = parseWeaponDamageFromHtml(document, isMelee)
         if (htmlDamages.isNotEmpty()) {
             // 合并时去重，但由于移动端通常带有“移动端”前缀，故直接添加。
             // 谢幕曲等霰弹枪页面的"武器伤害"章节是性能参数键值表
@@ -312,36 +302,56 @@ object WeaponDetailApi {
                 }
             )
         }
+        if (isMelee) {
+            // Keep readable rendered values for overlapping rows; source parameters fill gaps.
+            for (sourceRow in parseMeleeDamageParams(weaponParams)) {
+                val label = sourceRow.distance
+                if (damageTable.none { rendered ->
+                    rendered.distance == label ||
+                        ('·' !in label && "移动端" !in rendered.distance && rendered.distance.substringAfterLast('·') == label)
+                }) {
+                    damageTable.add(sourceRow)
+                }
+            }
+        }
+        return damageTable
+    }
 
-        // 解析子页面
-        val navContent = extractTemplate(visible, "页顶导航")
-        val subPages = if (navContent != null) parseSubPages(navContent) else emptyList()
-
-        // 获取武器图片
+    private fun assembleWeaponDetail(
+        name: String,
+        visible: String,
+        matchedTemplate: String,
+        weaponParams: Map<String, String>,
+        damageParams: Map<String, String>,
+        allDamageParams: (String) -> String?,
+        subPages: List<SubPage>,
+        damageTable: List<DamageRow>,
+        document: Document,
+        hasOnlyWikitext: Boolean,
+        isTacticalEquipment: Boolean
+    ): ParsedWeaponDetail {
         val user = weaponParams["使用者"] ?: ""
-        val imageUrl = resolvedImageUrl
 
         // 清理 description 中的 wiki 标记
         val rawDesc = weaponParams["介绍"] ?: weaponParams["武器介绍"] ?: ""
         val cleanDesc = cleanDescription(rawDesc)
 
-        val cooldowns = if (isTacticalEquipment) parseCooldownTable(renderedHtml, name) else emptyMap()
+        val cooldowns = if (isTacticalEquipment) parseCooldownTable(document, name) else emptyMap()
         val itemEffect = if (isTacticalEquipment) {
-            TacticalItemEffectParser.parse(renderedHtml, weaponParams["效果"].orEmpty())
+            TacticalItemEffectParser.parse(document, weaponParams["效果"].orEmpty())
         } else ""
 
         // 重焰等页面：基础伤害/部位倍率仅存在于渲染的系数表中，模板参数缺失时回填
-        val coefficients = parseDamageCoefficientsFromHtml(renderedHtml)
-        val mobileCoefficients = parseDamageCoefficientsFromHtml(renderedHtml, mobile = true)
+        val coefficients = parseDamageCoefficientsFromHtml(document)
+        val mobileCoefficients = parseDamageCoefficientsFromHtml(document, mobile = true)
         val mobileValues = listOf("基础伤害", "头部倍率", "上肢倍率", "下肢倍率").map { key ->
             allDamageParams("${key}移动端") ?: allDamageParams("移动端$key")
         }
 
-        val document = Jsoup.parse(renderedHtml)
         val published = WeaponPublishedSections(document)
-        val upgrades = extractTemplates(WeaponPublishedSections.augmentationSource(visible), "弦能增幅网络3/武器")
-            .map(::parseTemplateParams)
-        return WeaponDetail(
+        val upgrades = WeaponPublishedSections.augmentationSource(visible).wikiTemplates("弦能增幅网络3/武器")
+            .asSequence().map(WikiTemplate::namedParameters)
+        val detail = WeaponDetail(
             name = name,
             user = user,
             type = weaponParams["类型"] ?: weaponParams["武器种类"] ?: "",
@@ -366,11 +376,11 @@ object WeaponDetailApi {
             headMultiplier = allDamageParams("头部倍率") ?: coefficients?.head ?: "",
             upperMultiplier = allDamageParams("上肢倍率") ?: coefficients?.upper ?: "",
             lowerMultiplier = allDamageParams("下肢倍率") ?: coefficients?.lower ?: "",
-            imageUrl = imageUrl,
+            imageUrl = null,
             subPages = subPages,
             cooldowns = cooldowns,
             itemEffect = itemEffect,
-            performanceData = WeaponSupplementaryDataParser.performance(renderedHtml, damageParams),
+            performanceData = WeaponSupplementaryDataParser.performance(document, damageParams, hasOnlyWikitext),
             mechanics = WeaponSupplementaryDataParser.mechanics(document),
             diagrams = published.diagrams(),
             augmentations = published.augmentations(upgrades),
@@ -389,6 +399,8 @@ object WeaponDetailApi {
                 )
             } else null
         )
+        return ParsedWeaponDetail(detail, weaponImageFiles(name, matchedTemplate, weaponParams["武器图片"]),
+            isTacticalEquipment && cooldowns.isEmpty())
     }
 
     private val spoiler = Regex("""\{\{黑幕\|([^}]*)\}\}""")
@@ -406,12 +418,11 @@ object WeaponDetailApi {
         .trim()
 
     private suspend fun resolveWeaponImageUrl(
-        weaponName: String,
-        wikitext: String,
+        fileNames: List<String>,
         forceRefresh: Boolean
     ): OfflineCache.CacheResult? {
         // 依次尝试候选文件名（不同页面时代的命名格式不同），命中即返回
-        for (fileName in extractWeaponImageFileNameCandidates(weaponName, wikitext)) {
+        for (fileName in fileNames) {
             val cacheResult = OfflineCache.fetchWithCache(
                 type = OfflineCache.Type.WEAPON_DETAIL,
                 key = "image_$fileName",
@@ -427,30 +438,45 @@ object WeaponDetailApi {
      * 2026-09 起副武器/近战/战术道具图库采用「武器-<名>.png」前缀格式，
      * 主武器仍为「<名>-weapon.png」；两种格式互为回退候选。
      */
-    private fun extractWeaponImageFileNameCandidates(weaponName: String, wikitext: String): List<String> {
-        val templateNames = listOf("武器-近战武器", "武器-副武器", "武器-战术道具", "武器")
-        for (tpl in templateNames) {
-            val content = extractTemplate(wikitext, tpl) ?: continue
-            val params = parseTemplateParams(content)
-            val explicitImage = params["武器图片"].orEmpty()
-            return if (explicitImage.isNotBlank()) {
-                listOf(explicitImage)
-            } else if (tpl == "武器") {
-                listOf("${weaponName}-weapon.png", "武器-$weaponName.png")
-            } else {
-                listOf("武器-$weaponName.png", "${weaponName}-weapon.png")
-            }
-        }
-        return emptyList()
+    private fun weaponImageFiles(name: String, template: String, explicit: String?): List<String> = when {
+        !explicit.isNullOrBlank() -> listOf(explicit)
+        template == "武器" -> listOf("$name-weapon.png", "武器-$name.png")
+        else -> listOf("武器-$name.png", "$name-weapon.png")
     }
 
     /** Wiki 将"武器伤害"章节改名为"武器详细数据"，两个标题都要能定位。 */
     private val damageSectionHeadings = setOf("武器伤害", "武器详细数据")
     private val distanceLabel = Regex("""\d+米""")
 
-    private fun parseWeaponDamageFromHtml(html: String): List<DamageRow> {
-        if (html.isBlank()) return emptyList()
-        val document = Jsoup.parse(html)
+    private fun parseMeleeDamageParams(params: Map<String, String>): List<DamageRow> = buildList {
+        fun addValue(key: String, label: String) {
+            val raw = params[key]?.takeIf { it.isNotBlank() } ?: return
+            val value = TacticalItemEffectParser.parse("", raw)
+            if (value.isNotBlank()) add(DamageRow(label, value, "", ""))
+        }
+        val damageGroups = listOf(
+            "" to "伤害·3D状态的敌方角色",
+            "弦化" to "伤害·弦化状态的敌方角色",
+            "移动端" to "伤害（移动端）·3D状态的敌方角色",
+            "移动端弦化" to "伤害（移动端）·弦化状态的敌方角色"
+        )
+        for ((prefix, label) in damageGroups) {
+            for (action in listOf("轻击", "冲刺攻击", "重击")) {
+                addValue(prefix + action, "$label·$action")
+            }
+        }
+        val attributes = listOf(
+            "攻击距离" to "攻击距离",
+            "攻击判定" to "攻击判定范围",
+            "冲刺判定" to "冲刺攻击触发判定范围",
+            "部位倍率" to "部位伤害倍率"
+        )
+        for ((key, label) in attributes) {
+            addValue(key, label)
+        }
+    }
+
+    private fun parseWeaponDamageFromHtml(document: Document, isMelee: Boolean): List<DamageRow> {
         val headline = damageSectionHeadings.firstNotNullOfOrNull { document.getElementById(it) }
             ?: document.select("span.mw-headline").firstOrNull { it.text().trim() in damageSectionHeadings }?.parent()
             ?: return emptyList()
@@ -461,7 +487,7 @@ object WeaponDetailApi {
 
         return sectionElements.flatMap { element ->
             when {
-                element.tagName() == "table" && element.hasClass("klbqtable") -> parseDamageTable(element)
+                element.tagName() == "table" && element.hasClass("klbqtable") -> parseDamageTable(element, isMelee)
                 // 章节内的补充说明段落（如重焰的「补充：射速为200发/分钟。」）
                 element.tagName() == "p" -> element.text().trim()
                     .takeIf { it.startsWith("补充：") }
@@ -478,9 +504,7 @@ object WeaponDetailApi {
      * 从「武器部位伤害系数」表提取基础伤害与部位倍率（重焰等副武器页面：
      * 模板不带这些参数，仅存在于渲染的系数表中）。按 mobile 分别读取 PC/移动端，不能交叉回填。
      */
-    private fun parseDamageCoefficientsFromHtml(html: String, mobile: Boolean = false): WeaponDamageCoefficients? {
-        if (html.isBlank()) return null
-        val document = Jsoup.parse(html)
+    private fun parseDamageCoefficientsFromHtml(document: Document, mobile: Boolean = false): WeaponDamageCoefficients? {
         val table = document.select("table.klbqtable").firstOrNull { t ->
             val title = t.selectFirst("tr")?.text().orEmpty()
             title.contains("武器部位伤害系数") && title.contains("移动端") == mobile
@@ -507,7 +531,7 @@ object WeaponDetailApi {
         return WeaponDamageCoefficients(base, head, upper, lower)
     }
 
-    private fun parseDamageTable(table: Element): List<DamageRow> {
+    private fun parseDamageTable(table: Element, isMelee: Boolean): List<DamageRow> {
         val caption = table.selectFirst("caption")?.text()?.trim().orEmpty()
         // 重焰等副武器页面的"武器部位伤害系数"表是倍率说明，不是伤害值，整体排除
         if (table.text().contains("武器部位伤害系数")) return emptyList()
@@ -537,7 +561,7 @@ object WeaponDetailApi {
         return if (hasDistanceHeader) {
             parseDistanceDamageTable(table, caption)
         } else {
-            parseSimpleDamageTable(table, caption)
+            parseSimpleDamageTable(table, caption, isMelee)
         }
     }
 
@@ -613,7 +637,7 @@ object WeaponDetailApi {
         }
     }
 
-    private fun parseSimpleDamageTable(table: Element, caption: String): List<DamageRow> {
+    private fun parseSimpleDamageTable(table: Element, caption: String, isMelee: Boolean): List<DamageRow> {
         val tablePrefix = caption
             .removePrefix("射击目标为靶场人形靶")
             .trim()
@@ -656,7 +680,12 @@ object WeaponDetailApi {
                                             if (currentGroup.isNotBlank()) append("·").append(currentGroup)
                                             if (actionName.isNotBlank()) append("·").append(actionName)
                                         }
-                                        val rowValue = damageValue.ifBlank { itemText }
+                                        // An explicit empty action is a source fallback gap; old undelimited items are values.
+                                        val rowValue = if (isMelee && parts.size == 2) {
+                                            damageValue
+                                        } else {
+                                            damageValue.ifBlank { itemText }
+                                        }
                                         if (rowLabel.isNotBlank() && rowValue.isNotBlank()) {
                                             expandedRows += DamageRow(rowLabel, rowValue, "", "")
                                         }
@@ -694,103 +723,6 @@ object WeaponDetailApi {
             ?: emptyList()
     }
 
-    /** 提取指定名称的模板内容（处理嵌套大括号）。
-     *  模板名后必须紧跟 `|`、`\n` 或 `}}` 以避免前缀误匹配。 */
-    private fun extractTemplate(wikitext: String, templateName: String): String? =
-        extractTemplates(wikitext, templateName).firstOrNull()
-
-    private fun extractTemplates(wikitext: String, templateName: String): Sequence<String> = sequence {
-        val startMarker = "{{$templateName"
-        var searchFrom = 0
-        while (true) {
-            val startIdx = wikitext.indexOf(startMarker, searchFrom)
-            if (startIdx == -1) break
-
-            // 检查模板名后的字符，确保是精确匹配而非前缀
-            val afterName = startIdx + startMarker.length
-            if (afterName < wikitext.length) {
-                val nextChar = wikitext[afterName]
-                if (nextChar != '|' && nextChar != '\n' && nextChar != '\r' && nextChar != '}') {
-                    searchFrom = afterName
-                    continue
-                }
-            }
-
-            var depth = 0
-            var i = startIdx
-            while (i < wikitext.length - 1) {
-                if (wikitext[i] == '{' && wikitext[i + 1] == '{') {
-                    depth++; i += 2
-                } else if (wikitext[i] == '}' && wikitext[i + 1] == '}') {
-                    depth--
-                    if (depth == 0) {
-                        yield(wikitext.substring(afterName, i).trimStart())
-                        searchFrom = i + 2
-                        break
-                    }
-                    i += 2
-                } else {
-                    i++
-                }
-            }
-            if (depth != 0) break
-        }
-    }
-
-    /** 解析模板参数 */
-    private fun parseTemplateParams(content: String): Map<String, String> {
-        val params = mutableMapOf<String, String>()
-        splitTemplateParams(content).forEach { part ->
-            val eqIdx = part.indexOf('=')
-            if (eqIdx > 0) {
-                val key = part.substring(0, eqIdx).trim()
-                val value = part.substring(eqIdx + 1).trim()
-                if (key.isNotEmpty()) params[key] = value
-            }
-        }
-        return params
-    }
-
-    /** 按 | 分割模板参数，跳过嵌套模板和 Wiki 链接显示名内的 |。 */
-    private fun splitTemplateParams(content: String): List<String> {
-        val parts = mutableListOf<String>()
-        var depth = 0
-        var linkDepth = 0
-        val current = StringBuilder()
-        var i = 0
-        while (i < content.length) {
-            when {
-                content.startsWith("{{", i) -> { depth++; current.append("{{"); i += 2 }
-                content.startsWith("}}", i) -> { depth--; current.append("}}"); i += 2 }
-                content.startsWith("[[", i) -> { linkDepth++; current.append("[["); i += 2 }
-                content.startsWith("]]", i) -> { linkDepth--; current.append("]]"); i += 2 }
-                content[i] == '|' && depth == 0 && linkDepth == 0 -> {
-                    parts.add(current.toString()); current.clear(); i++
-                }
-                else -> { current.append(content[i]); i++ }
-            }
-        }
-        if (current.isNotEmpty()) parts.add(current.toString())
-        return parts
-    }
-
-    /** 解析子页面 */
-    private fun parseSubPages(navContent: String): List<SubPage> {
-        val pages = mutableListOf<SubPage>()
-        navContent.split("|").forEach { part ->
-            val eqIdx = part.indexOf('=')
-            if (eqIdx > 0) {
-                val pageTitle = part.substring(0, eqIdx).trim()
-                val displayName = part.substring(eqIdx + 1).trim()
-                if (pageTitle.isNotBlank() && displayName.isNotBlank()) {
-                    val enc = pageTitle.wikiPathEncode()
-                    pages.add(SubPage(pageTitle, displayName, "https://wiki.biligame.com/klbq/$enc"))
-                }
-            }
-        }
-        return pages
-    }
-
     /** 获取图片 URL */
     private suspend fun fetchImageUrl(fileName: String): String? {
         return try {
@@ -820,7 +752,7 @@ object WeaponDetailApi {
             val json = SharedJson.parseToJsonElement(source.payload).jsonObject
             val html = json["parse"]?.jsonObject?.get("text")
                 ?.jsonObject?.get("*")?.jsonPrimitive?.content ?: return null
-            ApiResult.Success(parseCooldownTable(html, weaponName), source.isFromCache, source.ageMs)
+            ApiResult.Success(parseCooldownTable(Jsoup.parse(html), weaponName), source.isFromCache, source.ageMs)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -831,10 +763,8 @@ object WeaponDetailApi {
     /**
      * 解析冷却时间表 HTML，提取指定道具在各模式下的冷却时间。
      */
-    private fun parseCooldownTable(html: String, weaponName: String): Map<String, Int> {
+    private fun parseCooldownTable(document: Document, weaponName: String): Map<String, Int> {
         val result = mutableMapOf<String, Int>()
-        if (html.isBlank()) return result
-        val document = Jsoup.parse(html)
         document.select("table.klbqtable").forEach { table ->
             val modeName = table.selectFirst("caption")?.text()?.trim().orEmpty()
             if (modeName.isBlank()) return@forEach

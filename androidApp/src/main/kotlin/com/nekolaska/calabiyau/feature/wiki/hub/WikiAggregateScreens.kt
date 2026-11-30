@@ -359,7 +359,8 @@ internal fun WikiDecorationHubScreen(
                         "基板" to "基板",
                         "个性名片" to "个性名片",
                         "封装" to "封装",
-                        "勋章" to "勋章",
+                        "勋章（PC端）" to "勋章",
+                        "勋章（移动端）" to "勋章移动端",
                         "头像框" to "头像框"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
@@ -367,7 +368,8 @@ internal fun WikiDecorationHubScreen(
                         "基板" to { onNavigateTo(WikiRoute.Baseplates) },
                         "个性名片" to { onNavigateTo(WikiRoute.PersonalCards) },
                         "封装" to { onNavigateTo(WikiRoute.Encasings) },
-                        "勋章" to { onNavigateTo(WikiRoute.Medals) },
+                        "勋章（PC端）" to { onNavigateTo(WikiRoute.Medals) },
+                        "勋章（移动端）" to { onNavigateTo(WikiRoute.MobileMedals) },
                         "头像框" to { onNavigateTo(WikiRoute.AvatarFrames) }
                     ),
                     backdrop = pageBackdrop
@@ -379,14 +381,16 @@ internal fun WikiDecorationHubScreen(
                     icon = Icons.Outlined.Palette,
                     items = listOf(
                         "喷漆" to "喷漆",
-                        "聊天气泡" to "聊天气泡",
+                        "聊天气泡（PC端）" to "聊天气泡",
+                        "聊天气泡（移动端）" to "聊天气泡移动端",
                         "头套" to "头套",
                         "超弦体动作" to "超弦体动作"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
                         "喷漆" to { onNavigateTo(WikiRoute.Sprays) },
-                        "聊天气泡" to { onNavigateTo(WikiRoute.ChatBubbles) },
+                        "聊天气泡（PC端）" to { onNavigateTo(WikiRoute.ChatBubbles) },
+                        "聊天气泡（移动端）" to { onNavigateTo(WikiRoute.MobileChatBubbles) },
                         "头套" to { onNavigateTo(WikiRoute.Headgear) },
                         "超弦体动作" to { onNavigateTo(WikiRoute.StringerActions) }
                     ),

@@ -29,6 +29,7 @@
 | `WIKI_MAP_MODE_AUDIT_DIR` | 维里昂地图和模式阅读 | `ExtractionFieldGuideTest` 对照修订 120739／120758／120781／120798 的点位、测试页、原文与渲染表格。 |
 | `WIKI_MODE_NOV27_AUDIT_FILE` | 弦溯模式拆章后的完整响应 | 修订 121029 的 `action=parse&prop=wikitext\|text` JSON。`ExtractionModePublicationTest` 离线验证五章、表格记录、缓存重读与缺行回退。 |
 | `WIKI_TALENT_NOV28_AUDIT_FILE` | 超弦体天赋新版卡片 | 修订 121200 的 `parse.text.*` HTML。`StringerParsersTest` 核对四组共 24 张卡、逐级数值顺序以及缺卡或缺数值时拒收。 |
+| `WIKI_PUSH_CARD_AUDIT_DIR` | 超弦推进图库与渲染用数据 | `push.html`（渲染正文）和 `data-current.lua`（数据模块修订 98002）。`StringerParsersTest` 对照快照中 127 张卡的名称、分类和品质；生产读取不固定卡数。 |
 | `WEAPON_AUDIT_DIR` / `MAP_BIO_AUDIT_DIR` | 武器、地图、生化 | [武器](weapon-parsing-audit.md)、[地图与卡池](rift-bio-pool-followup.md) |
 | `WIKI_NOV21_AUDIT_DIR` | 11 月 21 日弦溯、指南、伏闪 | 弦溯读 `drops.html`、`table.html`、`loot.html`、`attachments.html`；指南读 `beginner.html`、`review-1121/120474.html`、`review-1121/historical-120474.json`；伏闪优先读 `fushan-current.json`，也可用 `fushan.html` 与 `120510.txt`。 |
 
@@ -75,6 +76,7 @@ Remove-Item Env:LIVE_WIKI_TEST
   新快照为 `build/live-wiki/items_pc.html`、`items_mobile.html`；不再读取旧 `items.html`。
   `fixtures/items/` 的两个跟踪样本覆盖现行卡片解析，不再以旧合并页的表格作为回归基线。
   移动端仅收录独有道具，共有道具仍在 PC 图鉴。`ItemCatalogPlatform` 管理两端的页名和缓存键，内存与磁盘均按平台隔离；不再请求合并页或读取旧 `item_catalog` 缓存。旧快捷入口和保存的 `WikiRoute.Items` 仍打开 PC，移动端使用独立的 `MobileItems`。
+  生产读取通过 `readArticle(prop = "text")` 先核对标题和目录，再提交缓存。已识别但缺名称的条目使整页拒收；缺图、简介或未知品质仍允许。错平台及残页应保留上次完整目录。
 
 - `fetchesAndParsesWeaponSkinModuleWhenEnabled`：2026-09-18 联网验证发现武器外观 Lua 模块的输出从
   `|- class="divsort" data-param*` 表格行改为 `div.klbq-skin-card[data-param*]` 卡片结构，
@@ -89,8 +91,8 @@ Remove-Item Env:LIVE_WIKI_TEST
 - Lua 模板：`{{#invoke:武器|武器外观筛选}}` 经 `action=parse` 渲染后交给 `parseWeaponSkinHtml`；
   另有 `{{#invoke:角色|角色时装筛选}}`（时装筛选）与 `{{游戏地图|一般爆破}}`（地图列表卡片）两个模板的联网解析校验。
 - 端到端（`fetchesAndParsesAnnouncementsAndWeaponsWhenEnabled`）：公告 ask 新属性查询、
-  静风/北极星/大剑/小蜜蜂四类武器详情 wikitext+HTML 解析，全部跑真实 parser 并按武器锁定关键结构
-  （静风多使用者、北极星移动端距离行、大剑近战嵌套行、小蜜蜂上肢列），任一解析路径回归都能定位。
+  静风/北极星/大剑/小蜜蜂四类武器详情 wikitext+HTML 解析，全部跑真实 parser 并按武器锁定关键结果
+  （静风多使用者、北极星移动端距离行、大剑 3D 轻击与弦化重击、小蜜蜂上肢列）。大剑新版模板与旧表格另有[离线回归](weapon-parsing-audit.md#2026-11-30近战伤害移入武器模板)。
 - 角色详情：`CharacterDetailLiveAuditTest` 读取 `build/char-audit/` 下的抓取
   （action=parse&page=<角色名>&prop=wikitext|text，超弦体×2 + 晶源体×1）跑完整 parser
   （`CharacterDetailApi.parseCharacterWikitext`，internal 供测试），

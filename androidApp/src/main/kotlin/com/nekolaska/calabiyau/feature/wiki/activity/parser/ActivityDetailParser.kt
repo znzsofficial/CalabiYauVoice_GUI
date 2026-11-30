@@ -12,6 +12,15 @@ internal object ActivityDetailParser {
     private val legacySet = Regex("""^\{\{#set\s*:([^{}]*)\}\}""")
     private val subpage = Regex("""\{\{[:/][^{}|]+\}\}""")
     private val thumbFile = Regex("""(?i)\[\[(?:file|文件):[^\]\n]+?\|thumb(?:\||\]\])""")
+    private val cssComment = Regex("""/\*[\s\S]*?\*/""")
+    private val displayDeclaration = Regex("""(?i)^\s*display\s*:\s*([\w-]+(?:\s+[\w-]+)*|(?:var\(\s*--[\w-]+|env\(\s*[\w-]+)[^;]*\))\s*(!\s*important)?\s*$""")
+    private val whitespace = Regex("""\s+""")
+    private val displayOuter = setOf("block", "inline", "run-in")
+    private val displayInner = setOf("flow", "flow-root", "table", "flex", "grid", "ruby", "math")
+    private val displaySingle = setOf("none", "contents", "inline-block", "inline-table", "inline-flex", "inline-grid",
+        "table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell", "table-column-group",
+        "table-column", "table-caption", "ruby-base", "ruby-text", "ruby-base-container", "ruby-text-container",
+        "inherit", "initial", "unset", "revert", "revert-layer", "-webkit-box", "-webkit-inline-box")
 
     private class Section(val level: Int = 0, val title: String = "", val anchor: String = "") {
         val nodes = mutableListOf<Element>()
@@ -20,6 +29,10 @@ internal object ActivityDetailParser {
 
     fun parse(html: String, pageTitle: String, wikitext: String? = null): List<ActivityDetailBlock> {
         val article = Jsoup.parse(html).selectFirst(".mw-parser-output") ?: return emptyList()
+        if (article.isExplicitlyHidden()) return emptyList()
+        // A collapsed TOC still declares expected sections, but contributes no article body.
+        val toc = article.select(".toc .toctext").eachText()
+        removeHiddenDescendants(article)
         val source = wikitext?.withoutWikiComments()
         if (source != null && source.isBlank()) return emptyList()
         val banner = article.selectFirst("> .klbq-event-header")
@@ -38,7 +51,6 @@ internal object ActivityDetailParser {
             crumb
         }
 
-        val toc = article.select(".toc .toctext").eachText()
         article.select("style, script, .resourceLoader, .toc, .mw-editsection, .smwtticon, .smwttcontent").remove()
         if (!expandIconLabels(article)) return emptyList()
         val sections = mutableListOf(Section())
@@ -81,6 +93,42 @@ internal object ActivityDetailParser {
             blocks += body
         }
         return blocks
+    }
+
+    private fun removeHiddenDescendants(parent: Element) {
+        for (child in parent.children()) {
+            // The widget hides inactive panes as a presentation choice; each pane still has article content.
+            val tabPane = child.hasClass("resp-tab-content") && parent.hasClass("resp-tabs-container") &&
+                parent.parent()?.hasClass("resp-tabs") == true
+            if (!tabPane && child.isExplicitlyHidden()) child.remove() else removeHiddenDescendants(child)
+        }
+    }
+
+    private fun Element.isExplicitlyHidden(): Boolean {
+        if (hasAttr("hidden")) return true
+        var display = ""
+        var important = false
+        for (declaration in attr("style").replace(cssComment, " ").split(';')) {
+            val match = displayDeclaration.matchEntire(declaration) ?: continue
+            val nextDisplay = match.groupValues[1].lowercase()
+            if (!isDisplayValue(nextDisplay)) continue
+            val nextImportant = match.groups[2] != null
+            if (!important || nextImportant) {
+                display = nextDisplay
+                important = nextImportant
+            }
+        }
+        return display == "none"
+    }
+
+    private fun isDisplayValue(value: String): Boolean {
+        if (value in displaySingle || value.startsWith("var(") || value.startsWith("env(")) return true
+        val words = value.split(whitespace)
+        val outer = words.count { it in displayOuter }
+        val inner = words.count { it in displayInner }
+        val listItem = words.count { it == "list-item" }
+        return outer + inner + listItem == words.size && outer <= 1 && inner <= 1 && listItem <= 1 &&
+            (listItem == 0 || words.none { it in displayInner && it != "flow" && it != "flow-root" })
     }
 
     // Quantities and decoration types are rendered by CSS pseudo-elements, also inside rule lists.

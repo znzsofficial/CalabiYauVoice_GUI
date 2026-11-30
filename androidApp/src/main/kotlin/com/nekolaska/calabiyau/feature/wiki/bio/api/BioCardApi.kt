@@ -4,6 +4,7 @@ import com.nekolaska.calabiyau.core.cache.CachedWikiApi
 import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
 import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioCardParsers
+import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareParsers
 import com.nekolaska.calabiyau.feature.wiki.bio.source.BioCardPageSourceResult
 import com.nekolaska.calabiyau.feature.wiki.bio.source.BioCardRemoteSource
 import data.ApiResult
@@ -74,8 +75,9 @@ internal class BioTabLoader(
                 val decks = BioCardParsers.parseDecks(raw.html, indexes)
                 if (decks.isEmpty()) return@ioApiCall ApiResult.Error("未找到卡组分享数据", kind = ErrorKind.PARSE)
                 val editorError = (mapResult as? ApiResult.Error)?.message ?: (pcResult as? ApiResult.Error)?.message
+                val editorCards = BioDeckShareParsers.completeFromPcCatalog(official, pc)
                 // Deck browsing remains available if editor-only dependencies fail; refresh retries them explicitly.
-                ApiResult.Success(empty.copy(pcCards = pc, decks = decks, deckCardMap = official, deckEditorError = editorError),
+                ApiResult.Success(empty.copy(pcCards = pc, decks = decks, deckCardMap = editorCards, deckEditorError = editorError),
                     isOffline = raw.isFromCache || (pcResult as? ApiResult.Success)?.isOffline == true || (mapResult as? ApiResult.Success)?.isOffline == true,
                     cacheAgeMs = maxOf(raw.ageMs, (pcResult as? ApiResult.Success)?.cacheAgeMs ?: 0L, (mapResult as? ApiResult.Success)?.cacheAgeMs ?: 0L))
             }

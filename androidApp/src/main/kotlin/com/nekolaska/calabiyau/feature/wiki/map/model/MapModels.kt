@@ -1,10 +1,12 @@
 package com.nekolaska.calabiyau.feature.wiki.map.model
 
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideChapter
+import util.wikiPathEncode
 
 internal const val RIFT_MAP = "维里昂裂隙"
-internal const val RIFT_WIDGET_PAGE = "用户:5205017/StrinovaMapTest"
-internal const val RIFT_WIDGET_LABEL = "互动地图（制作者测试页）"
+internal const val RIFT_WIDGET_LABEL = "互动地图"
+internal val RIFT_WIDGET_URL = extractionArticleUrl(RIFT_MAP) + "#" + RIFT_WIDGET_LABEL.wikiPathEncode()
 
 data class MapInfo(
     val name: String,

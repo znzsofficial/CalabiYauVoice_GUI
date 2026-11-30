@@ -110,7 +110,7 @@ class LiveWikiSnapshotTest {
     }
 
     private fun assertItemCatalog(platform: ItemCatalogPlatform, html: String) {
-        val items = ItemCatalogParsers.parseItems(html)
+        val items = assertNotNull(ItemCatalogParsers.parseCompleteItems(html), "${platform.pageName}: catalog rejected before cache publication")
         val anchor = if (platform == ItemCatalogPlatform.PC) "理想币" else "排位币"
         assertTrue(items.size >= if (platform == ItemCatalogPlatform.PC) 300 else 20,
             "${platform.pageName}: too few cards (${items.size})")
@@ -228,10 +228,11 @@ class LiveWikiSnapshotTest {
                     d.damageTable.any { it.distance.startsWith("移动端·") },
                     "北极星 mobile distance rows empty — new-gen mobile params drifted"
                 )
-                // 近战：嵌套列表展开的轻击/重击伤害行（对齐 dajian golden）
+                // 近战：3D 与弦化伤害都要可读，无论 Wiki 使用新版模板还是旧表格。
                 "大剑" -> assertTrue(
-                    d.damageTable.any { it.distance.contains("轻击") },
-                    "大剑 melee nested rows empty: ${d.damageTable.map { it.distance }}"
+                    d.damageTable.any { "3D状态" in it.distance && "轻击" in it.distance && it.head.isNotBlank() } &&
+                        d.damageTable.any { "弦化状态" in it.distance && "重击" in it.distance && it.head.isNotBlank() },
+                    "大剑 missing 3D light attack or stringified heavy attack: ${d.damageTable}"
                 )
                 // 副武器：距离表行且上肢列非空（对齐 xiaomifeng golden）
                 "小蜜蜂" -> assertTrue(

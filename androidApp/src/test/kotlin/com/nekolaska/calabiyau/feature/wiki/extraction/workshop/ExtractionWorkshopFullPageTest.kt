@@ -1,7 +1,11 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.parser.WorkshopFormat
+import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.parser.WorkshopParser
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.source.WorkshopRemoteSource
+import data.SharedJson
+import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
 import org.junit.Assume.assumeTrue
 import java.io.File
@@ -12,8 +16,10 @@ class ExtractionWorkshopFullPageTest {
         val path = System.getenv("EXTRACTION_SPLIT_AUDIT_DIR")
         assumeTrue("Set EXTRACTION_SPLIT_AUDIT_DIR to the November 21 evening captures", !path.isNullOrBlank())
         val dir = File(requireNotNull(path))
-        val page = WorkshopRemoteSource.parsePayload(dir.resolve("workshop.json").readText())
-        val html = Jsoup.parse(dir.resolve("workshop.html").readText())
+        val payload = dir.resolve("workshop.json").readText()
+        val page = WorkshopRemoteSource.parsePayload(payload)
+        val rendered = dir.resolve("workshop.html").readText()
+        val html = Jsoup.parse(rendered)
         assertEquals(119, html.select(".sec-ws-card").size)
         assertEquals(60, page.recipes.size); assertEquals(226, page.recipes.sumOf { it.tiers.size })
         assertEquals(7, page.rooms.size); assertEquals(31, page.rooms.sumOf { it.upgrades.size })
@@ -49,5 +55,16 @@ class ExtractionWorkshopFullPageTest {
         assertEquals(listOf("传说"), lateHit.materialTiers.map { it.quality })
         assertContains(page.rooms.single { it.overview.name == "收藏厅" }.upgrades.single().stats, "收集上限 200")
         assertContains(page.staffNotes, "600/秒"); assertContains(page.decorations.last().notes, "7 件尚未公布")
+
+        val rawSource = SharedJson.parseToJsonElement(payload).jsonObject.getValue("parse").jsonObject.getValue("wikitext")
+        val source = (if (rawSource is JsonObject) rawSource.getValue("*") else rawSource).jsonPrimitive.content
+        val tiers = Regex("""(?m)^\|档\d+(?:级|耗时)=.*$""")
+        val firstRecipe = assertNotNull(Regex("""(?s)\{\{弦溯战线工坊卡\s*\|类型=配方\s.*?\}\}""").find(source))
+        val partialSource = source.replaceRange(firstRecipe.range, tiers.replace(firstRecipe.value, ""))
+        assertNotEquals(source, partialSource)
+        val error = assertFailsWith<WorkshopFormat> {
+            WorkshopParser.parse(rendered, partialSource, allowLegacyTierDeclarations = true)
+        }
+        assertContains(error.message.orEmpty(), "缺少档1级")
     }
 }

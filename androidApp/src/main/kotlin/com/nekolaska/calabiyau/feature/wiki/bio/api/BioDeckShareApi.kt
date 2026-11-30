@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.bio.api
 
 import com.nekolaska.calabiyau.core.cache.CachedWikiApi
+import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiWriteOwner
 import com.nekolaska.calabiyau.feature.wiki.bio.model.DeckCardOption
@@ -18,7 +20,7 @@ import data.toErrorKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -41,11 +43,18 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
     private const val API = "https://wiki.biligame.com/klbq/api.php"
     private const val WIKI_JSON_PAGE = "MediaWiki:ZombieCardList.json"
     private const val TARGET_BASE = "晶源感染卡组分享"
+    private val preWrapper = Regex("^<pre\\b[^>]*>([\\s\\S]*)</pre>$", RegexOption.IGNORE_CASE)
 
     suspend fun fetchDeckCardMap(forceRefresh: Boolean = false): ApiResult<Map<String, List<DeckCardOption>>> =
         fetch(forceRefresh = forceRefresh)
 
     override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<Map<String, List<DeckCardOption>>> =
+        loadIndex(forceRefresh, BioDeckShareRemoteSource::httpGetWithCache)
+
+    internal suspend fun loadIndex(
+        forceRefresh: Boolean,
+        fetch: suspend (String, String, Boolean, (String) -> Boolean) -> OfflineCache.CacheResult?
+    ): ApiResult<Map<String, List<DeckCardOption>>> =
         ioApiCall("读取卡牌数据失败") {
             val url = buildWikiUrl(API,
                 "action" to "query",
@@ -56,59 +65,35 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
                 "format" to "json"
             )
 
-            val raw = BioDeckShareRemoteSource.httpGetWithCache(
-                url = url,
-                cacheKey = "bio_deck_card_map",
-                forceRefresh = forceRefresh, validate = { parseIndex(it) != null }
-            )
-                ?: return@ioApiCall ApiResult.Error("请求卡牌数据失败", kind = ErrorKind.NETWORK)
+            var rejected = false
+            val invalidIndex = ApiResult.Error("卡牌索引不完整", kind = ErrorKind.PARSE)
+            val raw = try {
+                fetch(url, "bio_deck_card_map", forceRefresh) { body ->
+                    (parseIndex(body) != null).also { if (!it) rejected = true }
+                }
+            } catch (_: UnusableWikiHtml) {
+                return@ioApiCall invalidIndex // The shared flight reports rejection to owners and followers.
+            } ?: return@ioApiCall if (rejected) invalidIndex else ApiResult.Error("请求卡牌数据失败", kind = ErrorKind.NETWORK)
 
-            val index = parseIndex(raw.payload) ?: return@ioApiCall ApiResult.Error("卡牌索引不完整", kind = ErrorKind.PARSE)
+            val index = parseIndex(raw.payload) ?: return@ioApiCall invalidIndex
             ApiResult.Success(index, raw.isFromCache, raw.ageMs)
         }
 
     private fun parseIndex(body: String): Map<String, List<DeckCardOption>>? = runCatching {
-            val root = SharedJson.parseToJsonElement(body).jsonObject
-            if ("error" in root) return null
-            val pages = root["query"]?.jsonObject?.get("pages")?.jsonObject
-                ?: return null
+        val root = SharedJson.parseToJsonElement(body).jsonObject
+        if ("error" in root) return null
+        val pages = root["query"]?.jsonObject?.get("pages")?.jsonObject ?: return null
+        val page = pages.values.filterIsInstance<JsonObject>().singleOrNull {
+            (it["title"] as? JsonPrimitive)?.content == WIKI_JSON_PAGE
+        } ?: return null
+        if ("missing" in page || "invalid" in page) return null
 
-            val page = pages.values.firstOrNull()?.jsonObject
-                ?: return null
-
-            if (page.containsKey("missing")) {
-                return null
-            }
-
-            val rawContent = page["revisions"]
-                ?.jsonArray
-                ?.firstOrNull()
-                ?.jsonObject
-                ?.get("slots")
-                ?.jsonObject
-                ?.get("main")
-                ?.jsonObject
-                ?.get("*")
-                ?.jsonPrimitive
-                ?.content
-                .orEmpty()
-
-            val jsonText = rawContent
-                .trim()
-                .replace(Regex("^<pre[^>]*>", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("</pre>$", RegexOption.IGNORE_CASE), "")
-                .trim()
-
-            val parsed = SharedJson.parseToJsonElement(jsonText).jsonObject
-            val result = buildMap {
-                parsed.forEach { (faction, value) ->
-                    if (value !is JsonArray) return@forEach
-                    put(faction, BioDeckShareParsers.parseFactionCards(value))
-                }
-            }
-
-            result.takeIf { !it["超弦体"].isNullOrEmpty() && !it["晶源体"].isNullOrEmpty() }
-        }.getOrNull()
+        val revision = page["revisions"]?.jsonArray?.firstOrNull()?.jsonObject ?: return null
+        val content = revision["slots"]?.jsonObject?.get("main")?.jsonObject?.get("*") as? JsonPrimitive
+        val raw = content?.takeIf { it.isString }?.content?.trim() ?: return null
+        val json = preWrapper.matchEntire(raw)?.groupValues?.get(1)?.trim() ?: raw
+        BioDeckShareParsers.parseOfficialTable(SharedJson.parseToJsonElement(json).jsonObject)
+    }.getOrNull()
 
     fun decodeShareCode(
         rawInput: String,

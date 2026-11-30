@@ -71,8 +71,10 @@ internal fun WikiRoute.encode(): String = when (this) {
     WikiRoute.PersonalCards -> "personalCards"
     WikiRoute.Encasings -> "encasings"
     WikiRoute.Medals -> "medals"
+    WikiRoute.MobileMedals -> "mobileMedals"
     WikiRoute.Sprays -> "sprays"
     WikiRoute.ChatBubbles -> "chatBubbles"
+    WikiRoute.MobileChatBubbles -> "mobileChatBubbles"
     WikiRoute.Headgear -> "headgear"
     WikiRoute.StringerActions -> "stringerActions"
     WikiRoute.StringerTalents -> "stringerTalents"
@@ -155,8 +157,10 @@ internal fun decodeRoute(encoded: String): WikiRoute? {
         "personalCards" -> WikiRoute.PersonalCards
         "encasings" -> WikiRoute.Encasings
         "medals" -> WikiRoute.Medals
+        "mobileMedals" -> WikiRoute.MobileMedals
         "sprays" -> WikiRoute.Sprays
         "chatBubbles" -> WikiRoute.ChatBubbles
+        "mobileChatBubbles" -> WikiRoute.MobileChatBubbles
         "headgear" -> WikiRoute.Headgear
         "stringerActions" -> WikiRoute.StringerActions
         "stringerTalents" -> WikiRoute.StringerTalents
