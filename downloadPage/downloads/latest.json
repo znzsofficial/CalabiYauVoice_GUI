@@ -1,8 +1,8 @@
 {
-    "versionName": "2.3.2",
-    "versionCode": 69,
-    "apkUrl": "/downloads/CalabiYauVoice-2.3.2.apk?build=732dce6bafa1d045",
-    "apkSize": 4280484,
+    "versionName": "2.3.3",
+    "versionCode": 70,
+    "apkUrl": "/downloads/CalabiYauVoice-2.3.3.apk?build=a66ff341f94bf366",
+    "apkSize": 4296868,
     "releaseUrl": "/",
     "changelog": [
         "修复大剑、忍锋和战镰更新后看不到伤害的问题。武器详情恢复轻击、冲刺和重击数据，忍锋的移动端伤害单独显示。",
@@ -11,8 +11,15 @@
         "生化卡组会核验官方分享索引，避免导入时选错卡。超弦推进能识别漏卡，刷新不完整时保留上次目录。",
         "活动、道具、装饰和地图遇到错页或残页时保留完整缓存。弦溯工坊逐档核对材料、等级和耗时，单件抽中率会回退到仍可读的旧资料。"
     ],
-    "publishedAt": "2026-11-28",
+    "publishedAt": "2026-11-30",
     "releases": [
+        {
+            "versionName": "2.3.3",
+            "versionCode": 70,
+            "apkUrl": "/downloads/CalabiYauVoice-2.3.3.apk?build=a66ff341f94bf366",
+            "apkSize": 4296868,
+            "publishedAt": "2026-11-30"
+        },
         {
             "versionName": "2.3.2",
             "versionCode": 69,
