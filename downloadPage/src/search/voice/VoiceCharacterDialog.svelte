@@ -669,10 +669,10 @@
   }
 </script>
 
-<dialog class="voice-dialog" bind:this={dialogRef} onclick={closeOnBackdrop} onclose={() => { metadataController.abort(); downloadAbortController?.abort(); onClose(); }}>
+<dialog class="voice-dialog" data-search-tour="character-dialog" aria-busy={status === 'loading'} bind:this={dialogRef} onclick={closeOnBackdrop} onclose={() => { metadataController.abort(); downloadAbortController?.abort(); onClose(); }}>
   <div class="voice-dialog-inner">
     <div class="voice-dialog-header">
-      <h2 class="voice-dialog-title">
+      <h2 class="voice-dialog-title" data-search-tour="voice-title">
         {#if character.thumbnail}
           <img class="voice-dialog-avatar" src={character.thumbnail} alt="">
         {/if}
@@ -809,7 +809,7 @@
                 {/if}
               </div>
               {#if zipPreview.rows.length === 0}
-                <div class="zip-preview-empty">勾选台词后，这里实时显示压缩包内的文件结构</div>
+                <div class="zip-preview-empty">暂无文件预览</div>
               {:else}
                 <div class="zip-preview-tree">
                   {#each zipPreview.rows as row (row.key)}
@@ -909,7 +909,7 @@
                   {@const lineHasAudio = hasAnyAudio(line)}
                   <div class:selected={selectedIndices.has(globalIndex)} class:voice-line-muted={!lineHasAudio} class:voice-line-highlighted={highlightedLineIndex === globalIndex} class="voice-line" data-voice-line={globalIndex}>
                     {#if lineHasAudio}
-                      <button class="voice-line-check" disabled={downloading} onclick={() => toggleLine(globalIndex)} aria-label="选择">
+                      <button class="voice-line-check" data-search-tour="voice-line" disabled={downloading} onclick={() => toggleLine(globalIndex)} aria-label="选择" aria-pressed={selectedIndices.has(globalIndex)}>
                         <iconify-icon icon={selectedIndices.has(globalIndex) ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
                       </button>
                     {:else}
@@ -951,7 +951,9 @@
               {allVisibleSelected ? '取消全选' : '全选'}
             </button>
             <span class="voice-footer-info">
-              {#if mergeMode === 'byLang'}
+              {#if totalSelectedLines === 0}
+                未选择台词
+              {:else if mergeMode === 'byLang'}
                 {totalSelectedLines} 条 · 按语言合并 · {totalAudioFileCount} 段 · {exportFormat === 'wav' ? `WAV ${wavBitDepth}-bit` : 'MP3'}
               {:else if mergeMode === 'all'}
                 {totalSelectedLines} 条 · 全部合并 · {totalAudioFileCount} 段 · {exportFormat === 'wav' ? `WAV ${wavBitDepth}-bit` : 'MP3'}
@@ -963,7 +965,7 @@
             {#if downloading}
               <button class="btn outline" type="button" onclick={cancelDownload}>取消</button>
             {:else}
-              <button class="btn primary" disabled={totalSelectedLines === 0} onclick={handleDownload}>
+              <button class="btn primary" data-search-tour="voice-download" disabled={totalSelectedLines === 0} onclick={handleDownload}>
                 <iconify-icon icon="lucide:download" style="margin-right:6px;"></iconify-icon>
                 下载
               </button>

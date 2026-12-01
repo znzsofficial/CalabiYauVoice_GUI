@@ -136,7 +136,7 @@
           </div>
           <div class="idle-portal-texts">
             <h2 class="idle-portal-title">Wiki 分类资源目录</h2>
-            <p class="idle-portal-desc">按 Wiki 分类结构检索资源集合，支持展开层级查看文件列表并批量打包导出。</p>
+            <p class="idle-portal-desc">角色、武器、时装等素材分类，支持文件预览与 ZIP 打包。</p>
           </div>
           <a class="idle-portal-btn" href="/nav/">
             <span>前往 Wiki 导航</span>

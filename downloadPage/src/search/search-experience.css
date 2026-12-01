@@ -1,5 +1,5 @@
 /* Task-first navigation; extend the existing search theme without changing result tools. */
-.search-controls-shell { --task-muted: color-mix(in srgb, var(--foreground) 65%, var(--card)); }
+.search-controls-shell { --task-muted: color-mix(in srgb, var(--foreground) 65%, var(--card)); margin-bottom: 20px; }
 .search-task-nav { display: flex; gap: 6px; padding: 5px; margin-bottom: 24px; background: var(--muted); border-radius: 12px; }
 .search-task-nav > button { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 12px; border: 0; border-radius: 8px; color: var(--task-muted); background: transparent; font: inherit; cursor: pointer; text-align: left; transition: background-color 160ms, color 160ms; }
 .search-task-nav > button:hover:not(:disabled) { color: var(--foreground); background: var(--accent); }
@@ -7,8 +7,12 @@
 .search-task-nav iconify-icon { font-size: 22px; flex-shrink: 0; }
 .search-task-nav strong { display: block; font-size: .875rem; font-weight: 650; }
 .search-task-nav small { display: block; font-size: .6875rem; line-height: 1.6; margin-top: 4px; color: var(--task-muted); }
-.search-task-intro h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.025em; margin: 0 0 8px; text-wrap: balance; }
+.search-task-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; }
+.search-task-intro h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.025em; margin: 0; text-wrap: balance; }
 .search-task-intro p { color: var(--task-muted); font-size: .8125rem; line-height: 1.8; max-width: 70ch; margin: 0 0 16px; }
+.search-tour-trigger { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--task-muted); font: inherit; font-size: .75rem; white-space: nowrap; cursor: pointer; }
+.search-tour-trigger:hover { background: var(--muted); color: var(--foreground); }
+.search-tour-trigger svg { width: 15px; height: 15px; }
 .task-search-options { margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
 .task-subnav { display: flex; flex-wrap: wrap; gap: 6px; }
 .task-subnav button { background: transparent; border: 1px solid var(--border); color: var(--task-muted); padding: 7px 12px; border-radius: 6px; font: inherit; font-size: .75rem; cursor: pointer; }
@@ -25,14 +29,11 @@
 .search-controls-shell .search-input-wrap:focus-within { border-color: var(--foreground); box-shadow: 0 0 0 2px color-mix(in srgb, var(--foreground) 12%, transparent); }
 .task-search-submit { display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--foreground); color: var(--background); border: 0; border-radius: 8px; padding: 0 18px; font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; }
 .task-search-submit:disabled { opacity: .45; cursor: default; }
-.search-task-hint { color: var(--task-muted); font-size: .6875rem; line-height: 1.8; margin: 9px 0 16px; }
-.search-task-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 20px; color: var(--task-muted); font-size: .75rem; }
+.search-task-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--task-muted); font-size: .75rem; }
 .search-task-examples button { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 5px; background: var(--muted); color: var(--foreground); padding: 6px 10px; font: inherit; cursor: pointer; }
 .search-task-examples button:hover { background: var(--accent); }
 .search-task-examples iconify-icon { font-size: 12px; }
-.voice-start-guide { margin-bottom: 16px; padding: 12px 16px; background: var(--muted); border-radius: 8px; color: color-mix(in srgb, var(--foreground) 70%, var(--card)); font-size: .75rem; line-height: 1.8; }
-.voice-start-guide strong { color: var(--foreground); }
-.search-task-nav button:focus-visible, .task-subnav button:focus-visible, .task-search-submit:focus-visible, .search-task-examples button:focus-visible, .task-advanced summary:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
+.search-task-nav button:focus-visible, .task-subnav button:focus-visible, .task-search-submit:focus-visible, .search-task-examples button:focus-visible, .task-advanced summary:focus-visible, .search-tour-trigger:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
 .search-task-nav button:disabled, .task-subnav button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 640px) {
     .search-task-nav { gap: 3px; padding: 4px; margin-bottom: 20px; }

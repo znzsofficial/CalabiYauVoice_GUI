@@ -98,7 +98,7 @@
       <div class="result-meta">
         找到 <strong>{totalHitsStr}</strong> 条结果
         {#if resultSuggestion}
-          · 你是不是要搜：<button class="suggestion-link" onclick={() => onSuggestion(resultSuggestion)}>{resultSuggestion}</button>
+          · 相关搜索：<button class="suggestion-link" onclick={() => onSuggestion(resultSuggestion)}>{resultSuggestion}</button>
         {/if}
       </div>
     {:else if status === 'idle'}
@@ -109,7 +109,7 @@
           </div>
           <div class="idle-portal-texts">
             <h2 class="idle-portal-title">{assetsMode ? '文件与媒体资源检索' : 'Wiki 全站词条检索'}</h2>
-            <p class="idle-portal-desc">{assetsMode ? '检索图片、音频及各类附件素材，支持大图预览、单文件下载与批量打包。' : '检索百科正文与资料条目，亦可通过 Wiki 导航按分类层级浏览。'}</p>
+            <p class="idle-portal-desc">{assetsMode ? '图片、音频及其他附件，支持大图预览、单文件下载与 ZIP 打包。' : '角色、武器、地图及玩法资料目录。'}</p>
           </div>
           <a class="idle-portal-btn" href="/nav/">
             <span>前往 Wiki 导航</span>

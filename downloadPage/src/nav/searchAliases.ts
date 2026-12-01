@@ -383,13 +383,13 @@ const PREF_ALIAS_SEARCH_KEY = 'calabiyau.search.alias.enabled';
 
 /** 别名联想总开关（持久化；缺省开启） */
 export function isAliasSearchEnabled(): boolean {
-  if (typeof localStorage === 'undefined') return true;
-  return localStorage.getItem(PREF_ALIAS_SEARCH_KEY) !== 'false';
+  try { return localStorage.getItem(PREF_ALIAS_SEARCH_KEY) !== 'false'; }
+  catch { return true; }
 }
 
 export function setAliasSearchEnabled(enabled: boolean): void {
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(PREF_ALIAS_SEARCH_KEY, enabled ? 'true' : 'false');
+  try { localStorage.setItem(PREF_ALIAS_SEARCH_KEY, enabled ? 'true' : 'false'); }
+  catch { /* The current page still uses the selected setting. */ }
 }
 
 /**

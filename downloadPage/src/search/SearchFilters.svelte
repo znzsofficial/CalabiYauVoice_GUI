@@ -36,7 +36,7 @@
           <option value="relevance">相关度</option><option value="last_edit_desc">最近编辑</option><option value="last_edit_asc">最早编辑</option><option value="create_timestamp_desc">最新创建</option><option value="incoming_links_desc">最多链接</option>
         </select></label>
         {#if activeProfile === 'advanced'}
-          <p class="task-advanced-note">高级选项：限定检索命名空间范围，配合标题与源码前缀语法使用。</p>
+          <p class="task-advanced-note">页面类型（命名空间）</p>
           <div class="chip-group"><button class="chip" disabled={disabled} onclick={onToggleAllNS}>全选 / 清空</button>
             {#each nsList as ns (ns.id)}<button class:active={selectedNS.includes(ns.id)} aria-pressed={selectedNS.includes(ns.id)} class="chip" disabled={disabled} onclick={() => onToggleNS(ns.id)}>{ns.name}</button>{/each}
           </div>

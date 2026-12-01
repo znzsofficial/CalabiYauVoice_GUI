@@ -155,9 +155,7 @@
       <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="m8 11 6 0"/></svg></div>
       <p>未找到「{query}」相关结果</p>
       {#if resultSuggestion}
-        <p class="empty-hint">你是不是要搜：<button class="suggestion-link" onclick={() => onSuggestion(resultSuggestion)}>{resultSuggestion}</button></p>
-      {:else}
-        <p class="empty-hint">试试换个关键词，或检查拼写</p>
+        <p class="empty-hint">相关搜索：<button class="suggestion-link" onclick={() => onSuggestion(resultSuggestion)}>{resultSuggestion}</button></p>
       {/if}
       <div class="empty-nav-jump">
         <a class="empty-nav-link" href="/nav/">
@@ -177,7 +175,7 @@
     {#each results as result (result.title)}
       <article class:category-tree-card={categorySearchActive && result.ns === 14} class="result-card" style={`animation-delay: ${result.delay}`}>
         {#if fileSelectionEnabled && result.file}
-          <div class:disabled={selectionDisabled} class="checkbox-container result-select" role="checkbox" aria-disabled={selectionDisabled} aria-checked={selectedFiles.has(result.title)} aria-label={`选择 ${result.title}`} tabindex={selectionDisabled ? -1 : 0} data-title={result.title} onclick={handleToggleFileClick} onkeydown={handleToggleFileKeydown}>
+          <div class:disabled={selectionDisabled} class="checkbox-container result-select" role="checkbox" aria-disabled={selectionDisabled} aria-checked={selectedFiles.has(result.title)} aria-label={`选择 ${result.title}`} tabindex={selectionDisabled ? -1 : 0} data-title={result.title} data-search-tour="file-select" onclick={handleToggleFileClick} onkeydown={handleToggleFileKeydown}>
             <iconify-icon icon={selectedFiles.has(result.title) ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
           </div>
         {/if}
@@ -190,10 +188,10 @@
         <div class="result-body">
           <div class="result-title-row">
             {#if result.nsName}<span class="result-ns">{result.nsName}</span>{/if}
-            <h3 class="result-title"><a class="result-title-link" href={result.url} target="_blank" rel="noopener noreferrer">{@html highlightMatch(result.title, query)}</a></h3>
+            <h3 class="result-title"><a class="result-title-link" data-search-tour="article" href={result.url} target="_blank" rel="noopener noreferrer">{@html highlightMatch(result.title, query)}</a></h3>
             <a class="result-open-link" href={result.url} target="_blank" rel="noopener noreferrer" aria-label={`打开 ${result.title}`}><iconify-icon icon="lucide:external-link"></iconify-icon></a>
             {#if categorySearchActive && result.ns === 14}
-              <button class="category-item-files" type="button" data-title={result.title} onclick={handleOpenCategoryFiles} title="查看文件">
+              <button class="category-item-files" type="button" data-search-tour="category-files" data-title={result.title} onclick={handleOpenCategoryFiles} title="查看文件">
                 <iconify-icon icon="lucide:files"></iconify-icon>
                 <span>查看文件</span>
               </button>

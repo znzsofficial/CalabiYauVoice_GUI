@@ -317,12 +317,11 @@
   }
 </script>
 
-<div class="voice-char-section">
-  <div class="voice-start-guide">点击任意角色卡片即可浏览其全部台词，支持单句在线试听与音频、多语言字幕打包导出。</div>
+<div class="voice-char-section" aria-busy={voiceCharsLoading}>
   {#if voiceCharsLoading}
     <div class="voice-char-skeleton">
       {#each Array(18) as _, i (i)}
-        <div class="voice-char-item"><span class="skeleton-line" style="width:48px;height:48px;border-radius:50%;margin:0 auto;"></span><span class="skeleton-line" style="width:56px;"></span></div>
+        <div class="voice-char-item" data-search-tour={i === 0 ? 'character-list' : undefined}><span class="skeleton-line" style="width:48px;height:48px;border-radius:50%;margin:0 auto;"></span><span class="skeleton-line" style="width:56px;"></span></div>
       {/each}
     </div>
   {:else if voiceCharsError && voiceCharacters.length === 0}
@@ -335,14 +334,14 @@
     <div class="voice-workbench">
       <section class="voice-character-pane">
         <div class="voice-pane-header">
-          <strong>角色列表</strong>
+          <strong data-search-tour="character-list">角色列表</strong>
           <span>{voiceFilterResult.characters.length} / {voiceCharacters.length}</span>
         </div>
         {#if voiceFilterResult.characters.length > 0}
           <div class="voice-char-grid">
             {#each voiceFilterResult.characters as character (character.pageid)}
               {@const state = characterIndexState(character.title)}
-              <button aria-label={`${character.title}：语音与字幕`} class:is-failed={state === 'failed'} class:is-no-voice={state === 'no-voice'} class:is-pending={state === 'pending' && voiceIndexAttempted} class="voice-char-item" onclick={() => openVoiceDialog(character)}>
+              <button aria-label={`${character.title}：语音与字幕`} data-search-tour={state === 'no-voice' ? undefined : 'character'} class:is-failed={state === 'failed'} class:is-no-voice={state === 'no-voice'} class:is-pending={state === 'pending' && voiceIndexAttempted} class="voice-char-item" onclick={() => openVoiceDialog(character)}>
                 <div class="voice-char-avatar">
                   {#if character.thumbnail}
                     <img src={character.thumbnail} alt="" loading="lazy">
@@ -405,17 +404,17 @@
             {/each}
           </div>
           {#if voiceFilterResult.hitTotal > VOICE_HIT_LIMIT}
-            <NoticeCard icon="lucide:list-filter" tone="muted" title={`仅显示前 ${VOICE_HIT_LIMIT} 条`} desc="结果较多，可缩小关键词继续筛选" />
+            <NoticeCard icon="lucide:list-filter" tone="muted" title={`显示前 ${VOICE_HIT_LIMIT} 条`} desc={`共 ${voiceFilterResult.hitTotal} 条匹配台词`} />
           {/if}
         {:else if query.trim()}
           <div class="voice-pane-empty">
             <iconify-icon icon="lucide:search-x"></iconify-icon>
-            <span>{voiceIndexReady || voiceIndexDone > 0 ? '无匹配台词' : '启用全量台词索引后支持对白全文搜索'}</span>
+            <span>{voiceIndexReady || voiceIndexDone > 0 ? '无匹配台词' : '暂无已加载台词'}</span>
           </div>
         {:else}
           <div class="voice-pane-empty">
             <iconify-icon icon="lucide:text-search"></iconify-icon>
-            <span>输入关键词检索台词与出处</span>
+            <span>暂无检索结果</span>
           </div>
         {/if}
 
@@ -427,7 +426,7 @@
             {/snippet}
           </NoticeCard>
         {:else if voiceIndexReady}
-          <button class="notice-card tone-success notice-card-action" type="button" onclick={rebuildVoiceIndex} title="点击重新建立索引">
+          <button class="notice-card tone-success notice-card-action" type="button" onclick={rebuildVoiceIndex} title="重新构建索引">
             <div class="notice-card-glow"></div>
             <div class="notice-card-head notice-card-head-default">
               <span class="notice-card-icon success"><iconify-icon icon={voiceIndexFromCache ? 'lucide:database' : 'lucide:check-circle-2'}></iconify-icon></span>
@@ -492,7 +491,7 @@
             {/snippet}
           </NoticeCard>
         {:else if voiceCharacters.length > 0}
-          <NoticeCard icon="lucide:text-search" tone="muted" title="台词全文检索" desc="首次使用需读取各角色台词数据；如仅浏览单个角色可不开启。">
+          <NoticeCard icon="lucide:text-search" tone="muted" title="台词全文检索" desc="跨角色查找台词与出处。">
             {#snippet actions()}<button class="btn outline" type="button" onclick={resumeIndexBuild}>开启台词全文索引</button>{/snippet}
           </NoticeCard>
         {/if}

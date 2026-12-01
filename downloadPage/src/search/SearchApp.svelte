@@ -8,14 +8,16 @@
   import { toError, categoryDisplayName } from './utils';
   import { isAliasSearchEnabled, resolveSearchAlias, setAliasSearchEnabled, type SearchAliasResolution } from '../nav/searchAliases';
   import SearchFilters from './SearchFilters.svelte';
-  import { SEARCH_TASKS, initialSearchProfile, searchGuide, searchTask } from './searchExperience';
+  import { SEARCH_TASKS, initialSearchProfile, searchGuide, searchTask, searchTourSteps } from './searchExperience';
   import SearchBox from './SearchBox.svelte';
+  import SearchTour from './SearchTour.svelte';
   import VoiceSubtitlePanel from './panels/VoiceSubtitlePanel.svelte';
   import WikiSearchPanel from './panels/WikiSearchPanel.svelte';
   import CategoryDownloadPanel from './panels/CategoryDownloadPanel.svelte';
 
   const PAGE_SIZE = 20;
   const SUGGEST_LIMIT = 8;
+  const TOUR_SEEN_KEY = 'calabiyau.search.tour.v1';
   const NS_PRIMARY: NamespaceOption[] = [
     { id: 0, name: '条目' }, { id: 6, name: '文件' }, { id: 14, name: '分类' },
     { id: 10, name: '模板' }, { id: 828, name: '模块' }, { id: 4, name: '项目' }, { id: 2, name: '用户' }
@@ -37,6 +39,8 @@
   let inputValue = $state('');
   let activeProfile = $state('voiceSubtitle' as ProfileValue);
   let guide = $derived(searchGuide(activeProfile));
+  let searchMain: HTMLElement | undefined = $state();
+  let tourOpen = $state(false);
   let selectedNS = $state([0]) as number[];
   let nsExpanded = $state(false);
   let activeSort = $state('relevance' as SortValue);
@@ -118,6 +122,9 @@
       query = urlQ;
       if (activeProfile !== 'voiceSubtitle') doSearch(urlQ);
     }
+    if (!urlQ?.trim() && !params.has('mode')) {
+      try { tourOpen = localStorage.getItem(TOUR_SEEN_KEY) !== '1'; } catch { /* Help remains available manually. */ }
+    }
     return () => {
       metadataLifetime.abort();
       abortActiveSearch();
@@ -126,6 +133,11 @@
       categoryAbortController?.abort();
     };
   });
+
+  function dismissTour(): void {
+    tourOpen = false;
+    try { localStorage.setItem(TOUR_SEEN_KEY, '1'); } catch { /* Storage may be disabled. */ }
+  }
 
   function toggleAliasSearch(): void {
     aliasSearchEnabled = !aliasSearchEnabled;
@@ -936,7 +948,7 @@
         type="button"
         aria-pressed={aliasSearchEnabled}
         onclick={toggleAliasSearch}
-        title={aliasSearchEnabled ? '别名联想已开启：小绘、糖猫、生化等别名将自动匹配为正式词条。点击关闭' : '别名联想已关闭：搜索词将原样发给 Wiki。点击开启'}
+        title={aliasSearchEnabled ? '别名联想已开启：匹配已知别名对应的正式词条' : '别名联想已关闭：按原关键词搜索'}
       >
         <iconify-icon icon="lucide:sparkles" class="ext-icon"></iconify-icon>
         <span class="btn-text-desktop">别名联想</span>
@@ -953,23 +965,31 @@
   </div>
 </header>
 
-<main class:main-wide={activeProfile === 'images' || categorySearchActive || voiceSubtitleActive} class="main">
+<main bind:this={searchMain} class:main-wide={activeProfile === 'images' || categorySearchActive || voiceSubtitleActive} class="main">
   <div class="search-controls-shell">
     <nav class="search-task-nav" aria-label="搜索模块">
       {#each SEARCH_TASKS as task (task.profile)}
-        <button type="button" class:task-active={searchTask(activeProfile) === searchTask(task.profile)} aria-pressed={searchTask(activeProfile) === searchTask(task.profile)} disabled={downloadBusy} onclick={() => { if (searchTask(activeProfile) !== searchTask(task.profile)) setProfile(task.profile); }}>
+        {@const active = searchTask(activeProfile) === searchTask(task.profile)}
+        <button type="button" class:task-active={active} aria-pressed={active} data-search-tour={active ? 'task' : undefined} disabled={downloadBusy} onclick={() => { if (!active) setProfile(task.profile); }}>
           <iconify-icon icon={task.icon}></iconify-icon><span><strong>{task.title}</strong><small>{task.description}</small></span>
         </button>
       {/each}
     </nav>
-    <div class="search-task-intro"><h2>{guide.title}</h2><p>{guide.description}</p></div>
+    <div class="search-task-intro">
+      <div class="search-task-heading">
+        <h2>{guide.title}</h2>
+        <button class="search-tour-trigger" type="button" aria-haspopup="dialog" onclick={() => tourOpen = true}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.6-2.5 2-2.5 4M12 17h.01"/></svg>
+          使用指引
+        </button>
+      </div>
+      <p>{guide.description}</p>
+    </div>
     <SearchFilters {activeProfile} {activeSort} {selectedNS} {nsList} {nsExpanded} disabled={downloadBusy} {voiceSubtitleActive} onSetProfile={setProfile} onSetSort={setSort} onToggleNS={toggleNamespace} onToggleAllNS={toggleAllNamespaces} onToggleNSExpanded={() => { if (!downloadBusy) nsExpanded = !nsExpanded; }} />
     <SearchBox bind:value={inputValue} bind:modePrefix={searchModePrefix} bind:modeLabel={searchModeLabel} {voiceSubtitleActive} suggestionScope={activeProfile + ':' + getActiveNSParam()} placeholder={guide.placeholder} showSearchMode={activeProfile === 'advanced'} disabled={downloadBusy} {status} fetchSuggestions={fetchSearchSuggestions} onInputChange={handleSearchInputChange} onSubmit={submitSearch} onClear={clearSearch} />
-    <p class="search-task-hint">{guide.hint}</p>
     {#if !inputValue.trim()}
       <div class="search-task-examples"><span>快捷检索：</span>{#each guide.examples as example (example)}<button type="button" disabled={downloadBusy} onclick={() => { if (voiceSubtitleActive) inputValue = example; else submitSearch(example); }}>{example}<iconify-icon icon="lucide:arrow-up-left"></iconify-icon></button>{/each}</div>
     {/if}
-
   </div>
 
   {#if voiceSubtitleActive}
@@ -982,6 +1002,10 @@
     <WikiSearchPanel assetsMode={activeProfile === 'images'} {status} {query} {resultSuggestion} {errorMessage} {results} {totalHitsStr} {fileSelectionEnabled} {fileResults} {selectedFileResults} selectedFilesTotal={selectedFilesTotal} {selectedFiles} {zipProgress} {zipDownloading} selectionDisabled={downloadBusy} {downloadConcurrency} {pages} {currentPage} {totalPages} onRetry={() => doSearch()} onSuggestion={searchSuggestion} aliasNotice={aliasNotice} onSearchTerm={searchCanonical} onToggleFile={toggleFileSelection} onOpenLightbox={openLightbox} onToggleAllFiles={() => setAllFileSelection(selectedFileResults.length !== fileResults.length)} onClearAllSelections={clearAllSelections} onDownloadFiles={downloadSelectedFilesZip} onCancelFiles={cancelSelectedFilesZip} onConcurrencyChange={setDownloadConcurrency} onGoPage={goPage} />
   {/if}
 </main>
+
+{#if tourOpen && searchMain}
+  <SearchTour scope={searchMain} steps={searchTourSteps(activeProfile)} onDismiss={dismissTour} />
+{/if}
 
 <footer class="footer"><p>数据来源：<a href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer">卡拉彼丘 Wiki</a> · Powered by MediaWiki API</p></footer>
 

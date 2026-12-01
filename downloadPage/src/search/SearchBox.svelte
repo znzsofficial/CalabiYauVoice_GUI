@@ -231,7 +231,7 @@
 </script>
 
 <div class="search-box">
-  <div class="search-input-wrap">
+  <div class="search-input-wrap" data-search-tour="query">
     {#if !voiceSubtitleActive && showSearchMode}
       <div class:open={modeOpen} class="mode-select">
         <button class="mode-trigger" type="button" aria-expanded={modeOpen} aria-haspopup="listbox" disabled={disabled} onclick={() => modeOpen = !modeOpen}><span class="mode-value">{modeLabel}</span><svg class="mode-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -262,7 +262,7 @@
           </button>
         {/each}
       {:else}
-        <div class="suggest-state">暂无实时建议，按 Enter 搜索</div>
+        <div class="suggest-state">暂无实时建议</div>
       {/if}
     </div>
   {/if}
