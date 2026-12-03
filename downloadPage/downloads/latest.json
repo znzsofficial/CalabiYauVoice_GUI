@@ -1,8 +1,8 @@
 {
-    "versionName": "2.3.3",
-    "versionCode": 70,
-    "apkUrl": "/downloads/CalabiYauVoice-2.3.3.apk?build=a66ff341f94bf366",
-    "apkSize": 4296868,
+    "versionName": "2.3.4",
+    "versionCode": 71,
+    "apkUrl": "/downloads/CalabiYauVoice-2.3.4.apk?build=076b1caba3361ef9",
+    "apkSize": 4346020,
     "releaseUrl": "/",
     "changelog": [
         "新增「平衡数据趋势」：从首页搜索或超弦体详情进入，最多对比 4 名角色。默认显示最近六季，也可自选起止赛季。",
@@ -11,8 +11,15 @@
         "在内置浏览器打开 Wiki 失败时，可重新加载原文；表单提交失败时可返回原页面，避免重复提交。",
         "活动、角色和武器资料刷新遇到错页或缺页时，会保留上次可用的内容。"
     ],
-    "publishedAt": "2026-11-30",
+    "publishedAt": "2026-12-03",
     "releases": [
+        {
+            "versionName": "2.3.4",
+            "versionCode": 71,
+            "apkUrl": "/downloads/CalabiYauVoice-2.3.4.apk?build=076b1caba3361ef9",
+            "apkSize": 4346020,
+            "publishedAt": "2026-12-03"
+        },
         {
             "versionName": "2.3.3",
             "versionCode": 70,
