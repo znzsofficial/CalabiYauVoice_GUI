@@ -83,6 +83,8 @@ For formatting-only metadata changes, compare the parsed JSON with the committed
 - Archive handling changes: check the relevant historical download(s).
 - User-requested full audit: run the explicitly requested expanded checks.
 
+`webDist` uses the build-tools version selected by AGP. Before upgrading it, recheck the signer output: build-tools 37.0.0 prints `V2 Signer: certificate SHA-256 digest:` for the 2.3.4 APK, which the current `Signer #n` check does not accept.
+
 Do not make all extra checks a routine checklist. Existing release reports retain their original evidence; this policy governs future work.
 
 Do not rebuild and silently replace a published version after generating its fingerprint: APK VCS metadata can change the bytes when Git HEAD changes, even if Kotlin source did not. If a rebuild is required, regenerate/upload/verify the corresponding metadata again rather than mixing artifacts.
