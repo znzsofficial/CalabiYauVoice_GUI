@@ -23,7 +23,7 @@ This project currently stores the app release version in a few separate places. 
   - `changelog`: edit before `webDist` (including `webDeploy`); the task copies the existing notes verbatim.
   - `publishedAt`
   - `apkUrl` / `apkSize`
-  - `releases`: archive list served by the homepage. `webDist` prepends the new entry and uploads the APK to the R2 bucket `calabiyau-releases` under `android/CalabiYauVoice-<version>.apk` and `android/CalabiYauVoice-latest.apk`. Keep older entries, including 2.1.6. APKs are ignored by Git.
+  - `releases`: archive list served by the homepage. `webDist` reads the release variant's APK output, verifies its signature and package/version, and uploads the same bytes to `android/CalabiYauVoice-<version>.apk` and `android/CalabiYauVoice-latest.apk` in `calabiyau-releases`. It atomically replaces `latest.json` after both uploads succeed. Keep older entries, including 2.1.6. APKs are ignored by Git.
   - `apkUrl` stays a same-origin path (`/downloads/CalabiYauVoice-<version>.apk?build=<fingerprint>`). The Pages Worker serves versioned and `latest` APKs from R2. Android `UpdateApi` resolves the URL for the native download; keep this flow out of WebView.
 
 ## Site build
@@ -54,7 +54,7 @@ Adjust the old values to match the release you are replacing.
 
 ### Readable JSON metadata
 
-`WebDistTask.toPrettyJson` uses `JsonOutput.prettyPrint(JsonOutput.toJson(value), true)` and writes UTF-8. The second argument disables Unicode escaping during formatting, so Chinese changelog entries remain readable. Keep JSON escapes for quotes, backslashes and control characters; never globally replace `\\uXXXX` sequences, which can corrupt literal text. `JsonBuilder.toPrettyString()` defaults to escaped Unicode and must not replace this formatter.
+`nextLatestJson` in `buildSrc/src/main/kotlin/buildlogic/WebRelease.kt` uses `JsonOutput.prettyPrint(JsonOutput.toJson(value), true)` and the task writes UTF-8. The second argument disables Unicode escaping during formatting, so Chinese changelog entries remain readable. Keep JSON escapes for quotes, backslashes and control characters; never globally replace `\\uXXXX` sequences, which can corrupt literal text. `JsonBuilder.toPrettyString()` defaults to escaped Unicode and must not replace this formatter.
 
 For formatting-only metadata changes, compare the parsed JSON with the committed version: all values, artifact URLs/fingerprints, sizes and archive entries must match. Do not run `webDist` to verify formatting: it rebuilds/uploads the release. Already deployed escaped JSON is semantically identical and can wait until the next normal site deployment.
 
@@ -70,7 +70,7 @@ For formatting-only metadata changes, compare the parsed JSON with the committed
 
 1. Review all changes since the last release, including already committed work. Update the version fields and concise changelog **before webDist**; preserve historical versions, especially 2.1.6.
 2. Complete the change-scoped checks above. Record what actually ran; optional fixture skips are not passes. If the Worker needs schema changes, check the pending migrations against this release and apply them to production **before deploying the Worker**. See [backend operations](user-system-backend.md#8-部署与运维); migrations already applied do not need repeating.
-3. Commit source/version preparation, then run `.\gradlew.bat webDist`. It builds the signed release from that commit, updates the size/hash URL/archive record and uploads the two R2 objects. Confirm task success and final metadata's version and nonzero size; never deploy a preparation-time apkSize=0.
+3. Commit source/version preparation, then run `.\gradlew.bat webDist`. It builds and verifies the signed release from that commit, uploads the two R2 objects, then publishes the size/hash URL/archive record. Confirm task success and final metadata's version and nonzero size; never deploy a preparation-time apkSize=0.
 4. Commit generated metadata and push normally, then run `.\gradlew.bat webPush`. Confirm deployment succeeds to the production project/branch. Avoid a separate duplicate website build.
 5. Check **the primary domain only** by default: `latest.json` has the expected version, notes and download URL; the versioned download responds successfully with the expected size (HEAD or one small Range request is enough). No mandatory full APK download, browser screenshot or historical-file sweep.
 6. Record the artifact, commits, deployment and checks in `docs/releases/<version>.md`. Add it to the [release archive](releases/README.md), update the [current release link](README.md#发布记录), and put outstanding device checks in [device acceptance](device-acceptance.md). Fold known evidence into the metadata commit where practical; use at most one necessary documentation closeout commit, push it, and leave the tree clean.

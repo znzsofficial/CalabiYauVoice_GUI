@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { readFile, readdir } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import { guestIdentity, hmac } from "../src/api/auth.js";
+import { cleanupAvatars, retireAvatar } from "../src/api/avatars.js";
+import { deleteComment } from "../src/api/comments.js";
+import { likes } from "../src/api/likes.js";
+import { notifications } from "../src/api/notifications.js";
+import { patchProfile } from "../src/api/profiles.js";
 
 let mf, db, assets, releases;
 const base = "https://example.test";
@@ -21,20 +27,69 @@ async function call(path, method = "GET", body, headers = {}) {
   return mf.dispatchFetch(base + path, { method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
 }
 async function reset() {
-  for (const table of ["admin_audit", "write_requests", "profile_comments", "profile_likes", "user_profiles", "write_throttle", "avatar_assets", "wiki_user_aliases", "wiki_user_names", "user_profile_archive"]) await db.prepare(`DELETE FROM ${table}`).run();
-  await db.prepare("DELETE FROM reply_notifications").run();
+  const tables = [
+    "admin_audit", "write_requests", "profile_comments", "profile_likes", "user_profiles", "write_throttle",
+    "avatar_assets", "wiki_user_aliases", "wiki_user_names", "user_profile_archive", "reply_notifications",
+    "maintenance_state", "app_usage_daily", "app_usage_history",
+  ];
+  await db.batch(tables.map(table => db.prepare(`DELETE FROM ${table}`)));
 }
 async function seed(bid) {
   await db.prepare("INSERT INTO user_profiles(bid,wiki_user_id) VALUES(?,?)").bind(bid, fixedWikiIds[bid] ?? 1).run();
+}
+
+async function migrate(database, { from = "0001", through = "9999" } = {}) {
+  const files = (await readdir("migrations")).filter(file => file.endsWith(".sql")).sort();
+  for (const file of files) {
+    const version = file.slice(0, 4);
+    if (version < from || version > through) continue;
+    const sql = await readFile(`migrations/${file}`, "utf8");
+    const statements = sql.replace(/^--.*$/gm, "").split(";").map(stmt => stmt.trim()).filter(Boolean);
+    await database.batch(statements.map(stmt => database.prepare(stmt)));
+  }
+}
+
+function beforeBatch(effect, batchNumber = 1) {
+  let batches = 0;
+  return {
+    prepare: sql => db.prepare(sql),
+    async batch(statements) {
+      if (++batches === batchNumber) await effect();
+      return db.batch(statements);
+    },
+  };
+}
+
+function mockWikiUser(t, id, name) {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ query: { userinfo: { id, name } } }));
 }
 
 before(async () => {
   const bundle = await build({ entryPoints: ["src/api/_worker.js"], bundle: true, format: "esm", write: false, platform: "browser" });
   mf = new Miniflare({
     modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-05-25",
-    d1Databases: ["DB", "MIGRATION_DB"], r2Buckets: ["USER_ASSETS", "RELEASES"],
+    d1Databases: ["DB", "MIGRATION_DB", "LEGACY_NOTIFICATION_DB"], r2Buckets: ["USER_ASSETS", "RELEASES"],
     bindings: { ADMIN_PASSWORD: "test-admin", GUEST_SECRET: secret },
     outboundService: async (request) => {
+      const url = new URL(request.url);
+      if (url.hostname === "wiki.biligame.com" && url.searchParams.get("list") === "search") {
+        assert.equal(request.headers.has("Cookie"), false);
+        assert.equal(url.searchParams.has("origin"), false);
+        return url.searchParams.get("srsearch") === "fixture-limited"
+          ? new Response(null, { status: 429, headers: { "Retry-After": "8" } })
+          : Response.json({ query: { search: [{ title: "Fixture result" }] } });
+      }
+      if (url.hostname === "wiki.biligame.com" && url.pathname === "/klbq/Special:Redirect/file/fixture.mp3") {
+        return Response.redirect("https://patchwiki.biligame.com/images/fixture.mp3", 302);
+      }
+      if (url.hostname === "patchwiki.biligame.com" && url.pathname === "/images/fixture.mp3") {
+        return new Response("fixture-audio", { headers: { "Content-Type": "audio/mpeg" } });
+      }
+      if (url.hostname === "klbq-prod-www.idreamsky.com" && url.pathname === "/api/common/ide") {
+        assert.equal(request.headers.has("X-Wiki-Cookie"), false);
+        assert.equal(request.method, "POST");
+        return Response.json({ input: await request.json() });
+      }
       const cookie = request.headers.get("Cookie");
       if (cookie === "upstream-fails") return new Response("blocked", { status: 567 });
       if (cookie === "malformed") return new Response("<html>blocked</html>");
@@ -46,11 +101,10 @@ before(async () => {
       return Response.json({ query: { userinfo: cookie === "expired" ? { id: 0, anon: true } : identity } });
     },
   });
-  db = await mf.getD1Database("DB"); assets = await mf.getR2Bucket("USER_ASSETS"); releases = await mf.getR2Bucket("RELEASES");
-  for (const file of (await readdir("migrations")).filter(f => f.endsWith(".sql")).sort()) {
-    const sql = await readFile(`migrations/${file}`, "utf8");
-    for (const stmt of sql.replace(/^--.*$/gm, "").split(";").map(s => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
-  }
+  db = await mf.getD1Database("DB");
+  assets = await mf.getR2Bucket("USER_ASSETS");
+  releases = await mf.getR2Bucket("RELEASES");
+  await migrate(db);
 });
 after(async () => { await mf?.dispose(); });
 
@@ -182,6 +236,51 @@ test("avatar ownership rejects copying another user's URL and admin patch preser
   assert.equal((await db.prepare("SELECT bio FROM user_profiles WHERE bid='Alice'").first()).bio, null);
 });
 
+test("admin patch applies to the live row and cannot restore retired assets or deleted profiles", async () => {
+  await reset();
+  const key = "avatars/patch-race.png";
+  const path = `/api/user/avatar/${key}`;
+  await assets.put(key, png);
+  await db.batch([
+    db.prepare("INSERT INTO user_profiles(bid,wiki_user_id,custom_name,avatar_url) VALUES('Alice',101,'Old',?)")
+      .bind(path),
+    db.prepare("INSERT INTO avatar_assets(object_key,owner_bid,owner_wiki_user_id,created_at) VALUES(?,'Alice',101,0)")
+      .bind(key),
+  ]);
+  const url = new URL("/api/admin/profile", base);
+  const patch = (body, DB, USER_ASSETS = assets) => patchProfile(new Request(url, {
+    method: "PUT", body: JSON.stringify({ bid: "Alice", ...body }),
+  }), { DB, USER_ASSETS }, url);
+
+  const concurrentlyEdited = beforeBatch(() => db.batch([
+    db.prepare("UPDATE user_profiles SET custom_name='Latest',avatar_url=NULL WHERE bid='Alice'"),
+    db.prepare("UPDATE avatar_assets SET state='deleting' WHERE object_key=?").bind(key),
+  ]));
+  const response = await patch({ bio: "Patched" }, concurrentlyEdited);
+  const { profile } = await response.json();
+  assert.equal(profile.customName, "Latest");
+  assert.equal(profile.avatarUrl, null);
+  assert.equal(profile.bio, "Patched");
+
+  await db.prepare("UPDATE avatar_assets SET state='active' WHERE object_key=?").bind(key).run();
+  const concurrentlyRetired = beforeBatch(() => db.prepare(
+    "UPDATE avatar_assets SET state='deleting' WHERE object_key=?",
+  ).bind(key).run());
+  await assert.rejects(() => patch({ avatarUrl: path }, concurrentlyRetired), { status: 409 });
+  const concurrentlyDeleted = beforeBatch(() => db.prepare("DELETE FROM user_profiles WHERE bid='Alice'").run());
+  await assert.rejects(() => patch({ bio: "Too late" }, concurrentlyDeleted), { status: 404 });
+
+  await seed("Alice");
+  await db.prepare("UPDATE avatar_assets SET state='active' WHERE object_key=?").bind(key).run();
+  const deletedDuringValidation = { async head() {
+    await db.prepare("DELETE FROM user_profiles WHERE bid='Alice'").run();
+    return null;
+  } };
+  await assert.rejects(() => patch({ avatarUrl: path }, db, deletedDuringValidation), { status: 404 });
+  assert.equal(await db.prepare("SELECT 1 FROM user_profiles WHERE bid='Alice'").first(), null);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM admin_audit").first()).n, 1);
+});
+
 test("legacy ownership uses exact BID and failed avatar save does not consume window", async () => {
   await reset();
   const key = "avatars/Alice_extra_0123456789abcdef.png";
@@ -223,6 +322,23 @@ test("like PUT and DELETE are idempotent under concurrent retries; legacy toggle
   }
   assert.equal((await (await call("/api/user/likes", "POST", { targetBid: "Alice" }, user("Bob"))).json()).liked, true);
   assert.equal((await (await call("/api/user/likes", "POST", { targetBid: "Alice" }, user("Bob"))).json()).liked, false);
+  const publicLike = await call("/api/user/likes", "PUT", { targetBid: "__public__" }, user("Bob"));
+  assert.equal(publicLike.status, 200);
+  assert.equal((await publicLike.json()).liked, true);
+});
+
+test("like mutations recheck the board after resolution in the write batch", async t => {
+  await reset();
+  mockWikiUser(t, 102, "Bob");
+  const url = new URL("/api/user/likes", base);
+  for (const method of ["PUT", "POST", "DELETE"]) {
+    await seed("Alice");
+    // The first batch records the verified identity; remove the board before the next batch.
+    const DB = beforeBatch(() => db.prepare("DELETE FROM user_profiles WHERE bid='Alice'").run(), 2);
+    const request = new Request(url, { method, body: JSON.stringify({ targetBid: "Alice" }), headers: user("Bob") });
+    await assert.rejects(() => likes(request, { DB }, url), { status: 404, message: "目标用户不存在" });
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM profile_likes").first()).n, 0);
+  }
 });
 
 test("APK responses implement full, HEAD, range, suffix, If-Range and unsatisfiable range", async () => {
@@ -239,15 +355,106 @@ test("APK responses implement full, HEAD, range, suffix, If-Range and unsatisfia
   assert.equal((await call(path, "GET", null, { "If-None-Match": head.headers.get("ETag") })).status, 304);
 });
 
-test("maintenance collects aged unreferenced avatars, keeps live references and expires request metadata", async () => {
+test("maintenance reports avatar failure while archiving usage and expiring request metadata", async () => {
   await reset();
   for (const key of ["avatars/orphan.png", "avatars/live.png"]) {
     await assets.put(key, png);
     await db.prepare("INSERT INTO avatar_assets(object_key,owner_bid,created_at) VALUES(?,'Alice',0)").bind(key).run();
   }
   await db.prepare("INSERT INTO user_profiles(bid,avatar_url) VALUES('Alice','/api/user/avatar/avatars/live.png')").run();
-  assert.equal((await call("/api/admin/maintenance", "POST", null, { "X-Admin-Password": "test-admin" })).status, 200);
-  assert.equal(await assets.head("avatars/orphan.png"), null); assert.ok(await assets.head("avatars/live.png"));
+  const old = Math.floor((Date.now() + 28800000) / 86400000) - 45;
+  await db.batch([
+    db.prepare("INSERT INTO write_throttle(key,last_at) VALUES('old',0)"),
+    db.prepare("INSERT INTO write_requests VALUES('guest','old','fingerprint',1,0)"),
+    db.prepare("INSERT INTO reply_notifications(recipient_bid,comment_id,root_id,read_at) VALUES('Alice',1,1,0)"),
+    db.prepare("INSERT INTO app_usage_daily VALUES(?,'old-install',?,'2.2.4',1,1,2,'{}')").bind(old, old),
+    db.prepare(`CREATE TRIGGER reject_avatar_cleanup BEFORE UPDATE OF state ON avatar_assets
+      BEGIN SELECT RAISE(ABORT,'test cleanup failure'); END`),
+  ]);
+  const maintenance = () => call("/api/admin/maintenance", "POST", null, { "X-Admin-Password": "test-admin" });
+  try {
+    const response = await maintenance();
+    assert.equal(response.status, 500);
+    const { success, steps } = await response.json();
+    assert.equal(success, false);
+    assert.equal(steps.avatars.success, false);
+    assert.equal(steps.database.success, true);
+    assert.deepEqual(await db.prepare("SELECT * FROM app_usage_history").first(), {
+      day: old, starts: 2, new_installs: 1,
+    });
+    for (const table of ["write_throttle", "write_requests", "reply_notifications", "app_usage_daily"]) {
+      assert.equal(await db.prepare(`SELECT 1 FROM ${table}`).first(), null);
+    }
+  } finally {
+    await db.prepare("DROP TRIGGER reject_avatar_cleanup").run();
+  }
+  assert.equal((await maintenance()).status, 200);
+  assert.equal(await assets.head("avatars/orphan.png"), null);
+  assert.ok(await assets.head("avatars/live.png"));
+});
+
+test("avatar maintenance batches a full page, keeps references and retries marked objects", async () => {
+  await reset();
+  const keys = Array.from({ length: 100 }, (_, i) => `avatars/Legacy${i}_0123456789abcdef.png`);
+  keys[2] = "avatars/Legacy 名称_0123456789abcdef.png";
+  const encodedPath = new URL(`/api/user/avatar/${keys[2]}`, base).pathname;
+  await db.prepare("INSERT INTO user_profiles(bid,avatar_url) VALUES('First',?),('Second',?),('Third',?),('Fourth',?)")
+    .bind(`/api/user/avatar/${keys[0]}`, `${base}/api/user/avatar/${keys[1]}`, encodedPath,
+      `https://published.example.test/api/user/avatar/${keys[3]}`).run();
+  const batches = [];
+  const listing = [];
+  const deletions = [];
+  const env = {
+    DB: { prepare: sql => db.prepare(sql), batch: statements => {
+      batches.push(statements.length);
+      return db.batch(statements);
+    } },
+    USER_ASSETS: {
+      async list({ cursor }) {
+        listing.push(cursor);
+        if (cursor) return { objects: [], truncated: false };
+        return { objects: keys.map(key => ({ key, uploaded: new Date(0) })), truncated: true, cursor: "page-2" };
+      },
+      async delete(marked) {
+        deletions.push(marked);
+        if (deletions.length === 1) throw new Error("test R2 failure");
+      },
+    },
+  };
+  await assert.rejects(() => cleanupAvatars(env, base), /test R2 failure/);
+  const findCursor = () => db.prepare("SELECT value FROM maintenance_state WHERE key='avatar_scan'").first("value");
+  assert.equal(await findCursor(), "page-2");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM avatar_assets WHERE state='deleting'").first()).n, 96);
+  await cleanupAvatars(env, base);
+  assert.deepEqual(batches, [2, 101, 2, 1]);
+  assert.deepEqual(listing, [undefined, "page-2"]);
+  assert.equal(await findCursor(), null);
+  assert.equal(deletions.length, 2);
+  for (const removed of deletions) assert.deepEqual(removed.toSorted(), keys.slice(4).toSorted());
+  const { results } = await db.prepare("SELECT object_key,state FROM avatar_assets ORDER BY object_key").all();
+  assert.deepEqual(results, keys.slice(0, 4).toSorted().map(object_key => ({ object_key, state: "active" })));
+});
+
+test("retiring an avatar keeps a reference from another site address", async () => {
+  await reset();
+  const key = "avatars/active-profile.png";
+  const path = `/api/user/avatar/${key}`;
+  await assets.put(key, png);
+  await db.batch([
+    db.prepare("INSERT INTO avatar_assets(object_key,owner_bid,created_at) VALUES(?,'Alice',0)").bind(key),
+    db.prepare("INSERT INTO user_profiles(bid,avatar_url) VALUES('Bob',?)")
+      .bind(`https://published.example.test${path}`),
+  ]);
+
+  const retire = () => retireAvatar({ DB: db, USER_ASSETS: assets }, path, "Alice", base);
+  await retire();
+  assert.ok(await assets.head(key));
+  assert.equal(await db.prepare("SELECT state FROM avatar_assets WHERE object_key=?").bind(key).first("state"), "active");
+
+  await db.prepare("UPDATE user_profiles SET avatar_url=NULL WHERE bid='Bob'").run();
+  await retire();
+  assert.equal(await assets.head(key), null);
+  assert.equal(await db.prepare("SELECT state FROM avatar_assets WHERE object_key=?").bind(key).first(), null);
 });
 
 test("guest service fails closed without an independent secret", async () => {
@@ -282,13 +489,61 @@ test("SQL failure during profile update rolls back gate and retains original dat
   } finally { await db.prepare("DROP TRIGGER reject_test_profile").run(); }
 });
 
-test("admin search treats percent literally and unknown API never falls through to HTML", async () => {
+test("admin search treats long UTF-8 input literally and resolves stable author profiles", async () => {
   await reset();
-  for (const content of ["100%", "1000"]) await db.prepare("INSERT INTO profile_comments(target_bid,author_bid,content) VALUES('__public__','anon',?)").bind(content).run();
-  const response = await call("/api/admin/comments?q=%25", "GET", null, { "X-Admin-Password": "test-admin" });
-  assert.equal(response.status, 200); assert.equal((await response.json()).total, 1);
+  const auth = { "X-Admin-Password": "test-admin" };
+  const search = (collection, q) => call(`/api/admin/${collection}?${new URLSearchParams({ q })}`, "GET", null, auth);
+  const needle = `${"长查询".repeat(8)}%_\\Part`;
+  await db.batch([
+    db.prepare(`INSERT INTO user_profiles(bid,wiki_user_id,custom_name)
+      VALUES(?,8101,'Stable nickname'),('anon',8102,'Registered nickname')`).bind(needle),
+    db.prepare(`INSERT INTO profile_comments(target_bid,author_bid,author_wiki_user_id,author_name,content)
+      VALUES('__public__','Renamed',8101,NULL,?),('__public__','anon',8102,NULL,?),
+        ('__public__','anon',NULL,'Visitor','Guest post')`).bind(needle, needle.replace("%", "X")),
+  ]);
+
+  const profiles = await search("profiles", needle.toLowerCase());
+  assert.equal(profiles.status, 200);
+  assert.deepEqual((await profiles.json()).profiles.map(row => row.bid), [needle]);
+  const comments = await search("comments", needle.toLowerCase());
+  assert.equal(comments.status, 200);
+  assert.deepEqual((await comments.json()).comments.map(row => row.content), [needle]);
+  assert.deepEqual((await (await search("profiles", "8101")).json()).profiles.map(row => row.bid), [needle]);
+  const renamed = await (await search("comments", "Stable nickname")).json();
+  assert.deepEqual(renamed.comments.map(row => row.authorBid), ["Renamed"]);
+  const registered = await (await search("comments", "Registered nickname")).json();
+  assert.deepEqual(registered.comments.map(row => row.authorName), ["Registered nickname"]);
+  const visitor = await (await search("comments", "Guest post")).json();
+  assert.deepEqual(visitor.comments.map(row => row.authorName), ["Visitor"]);
+});
+
+test("unknown API never falls through to HTML and admin search still requires authentication", async () => {
   assert.equal((await call("/api/missing")).status, 404);
   assert.equal((await call("/api/admin/comments")).status, 401);
+});
+
+test("public proxies keep Wiki limits, audio redirects and balance requests usable", async () => {
+  const wiki = "/api/wiki?action=query&list=search&origin=*&srsearch=";
+  const found = await call(wiki + "fixture", "GET", null, user("Alice"));
+  assert.equal(found.status, 200);
+  assert.deepEqual((await found.json()).query.search, [{ title: "Fixture result" }]);
+  const limited = await call(wiki + "fixture-limited");
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Retry-After"), "8");
+  assert.equal(limited.headers.get("Cache-Control"), "no-store");
+  assert.equal((await limited.json()).upstreamStatus, 429);
+
+  const file = "https://wiki.biligame.com/klbq/Special:Redirect/file/fixture.mp3";
+  const audio = await call(`/api/file-download?${new URLSearchParams({ url: file })}`);
+  assert.equal(audio.status, 200);
+  assert.equal(audio.headers.get("Content-Type"), "audio/mpeg");
+  assert.equal(await audio.text(), "fixture-audio");
+
+  const input = { season: "18" };
+  const balance = await call("/api/balance/data", "POST", input, user("Alice"));
+  assert.equal(balance.status, 200);
+  assert.deepEqual(await balance.json(), { input });
+  assert.equal((await call("/api/balance/data")).status, 404);
 });
 
 test("retired avatar cannot be reattached and deleted idempotent comment cannot be recreated", async () => {
@@ -302,7 +557,9 @@ test("retired avatar cannot be reattached and deleted idempotent comment cannot 
   const headers = { ...guest("203.0.113.31"), "Idempotency-Key": "deleted-request-01" };
   const post = await (await call("/api/user/comments", "POST", payload, headers)).json();
   await db.prepare("DELETE FROM profile_comments WHERE id=?").bind(post.comment.id).run();
-  assert.equal((await call("/api/user/comments", "POST", payload, headers)).status, 410);
+  const replay = await call("/api/user/comments", "POST", payload, headers);
+  assert.equal(replay.status, 410);
+  assert.equal((await replay.json()).errorCode, "IDEMPOTENT_RESULT_DELETED");
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM profile_comments").first()).n, 0);
 });
 
@@ -390,11 +647,16 @@ test("moderation hides entire threads and idempotent replay, restore retains con
   const headers = {...user('Bob'), 'Idempotency-Key':'moderation-reply-01'};
   const payload = {targetBid:'__public__',content:'reply secret',replyToId:root.id};
   const reply = (await (await call('/api/user/replies','POST',payload,headers)).json()).comment;
+  assert.equal(Object.hasOwn(reply, "fingerprint"), false);
+  assert.equal(Object.hasOwn(reply, "rootUnavailable"), false);
   const admin = {'X-Admin-Password':'test-admin'};
   assert.equal((await call('/api/admin/comment','PUT',{id:root.id,action:'hide',reason:'review'},admin)).status,200);
   assert.equal((await (await call('/api/user/comments?bid=__public__')).json()).total,0);
   assert.equal((await call(`/api/user/replies?rootId=${root.id}`)).status,404);
-  assert.equal((await call('/api/user/replies','POST',payload,headers)).status,410);
+  const replay = await call('/api/user/replies','POST',payload,headers);
+  assert.equal(replay.status, 410);
+  assert.equal((await replay.json()).errorCode, "IDEMPOTENT_RESULT_HIDDEN");
+  assert.equal((await call('/api/user/replies','POST',{ ...payload, content: "changed" },headers)).status, 409);
   assert.equal((await call('/api/admin/comment','PUT',{id:reply.id,action:'hide'},admin)).status,200);
   await call('/api/admin/comment','PUT',{id:root.id,action:'restore'},admin);
   const restored = await (await call(`/api/user/replies?rootId=${root.id}`)).json();
@@ -417,6 +679,8 @@ test("hidden reply author cannot leak through quotes and pin changes do not move
   assert.deepEqual(next.comments.map(c=>c.content),['2','1']); assert.equal(next.pinnedComments[0].id,ids[0]);
   const results=await Promise.all(ids.slice(1).map(id=>call('/api/admin/comment','PUT',{id,action:'pin'},admin)));
   assert.equal(results.filter(r=>r.status===200).length,2);
+  const limited = results.find(response => response.status === 409);
+  assert.equal((await limited?.json())?.error, "该留言板已有 3 条置顶");
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM profile_comments WHERE pinned_at IS NOT NULL').first()).n,3);
   const reply=(await (await call('/api/user/replies','POST',{targetBid:'__public__',replyToId:ids[0],content:'reply'},user('Bob'))).json()).comment;
   await call('/api/user/replies','POST',{targetBid:'__public__',replyToId:reply.id,content:'quote'},user('Carol'));
@@ -463,7 +727,15 @@ test("profile admin mutations are audited and hidden pins cannot reappear on res
   const admin={'X-Admin-Password':'test-admin'};
   assert.equal((await call('/api/admin/profile','PUT',{bid:'Alice',bio:'changed'},admin)).status,200);
   const root=(await (await call('/api/user/comments','POST',{targetBid:'__public__',content:'pin'},user('Bob'))).json()).comment;
-  for(const action of ['pin','hide','restore']) assert.equal((await call('/api/admin/comment','PUT',{id:root.id,action},admin)).status,200);
+  for (const action of ["pin", "hide"]) {
+    assert.equal((await call("/api/admin/comment", "PUT", { id: root.id, action }, admin)).status, 200);
+  }
+  const hidden = await call("/api/admin/comment", "PUT", { id: root.id, action: "pin" }, admin);
+  assert.equal(hidden.status, 409);
+  assert.equal((await hidden.json()).error, "隐藏的留言无法置顶");
+  // 0013 leaves already-hidden legacy pins alone; restoring visibility must not activate them.
+  await db.prepare("UPDATE profile_comments SET pinned_at=1 WHERE id=?").bind(root.id).run();
+  assert.equal((await call("/api/admin/comment", "PUT", { id: root.id, action: "restore" }, admin)).status, 200);
   assert.equal((await (await call('/api/user/comments?bid=__public__')).json()).pinnedComments.length,0);
   assert.equal((await call('/api/admin/profile?bid=Alice','DELETE',null,admin)).status,200);
   const audit=await (await call('/api/admin/audit','GET',null,admin)).json();
@@ -669,20 +941,37 @@ test("session resolves authoritative identity and errors carry structured codes"
   assert.equal((await focused.json()).errorCode, "FOCUS_UNAVAILABLE");
 });
 
-test("0009 backfill attaches legacy rows so renamed owners keep access", async () => {
-  await reset();
-  await db.prepare("INSERT INTO user_profiles(bid,wiki_user_id) VALUES('Legacy',8001)").run();
-  const root = (await db.prepare("INSERT INTO profile_comments(target_bid,author_bid,content,created_at) VALUES('__public__','Legacy','legacy root',unixepoch())").run()).meta.last_row_id;
-  const reply = (await db.prepare("INSERT INTO profile_comments(target_bid,author_bid,content,created_at,root_id,reply_to_id) VALUES('__public__','anon','legacy reply',unixepoch(),?,?)").bind(root, root).run()).meta.last_row_id;
-  await db.prepare("INSERT INTO reply_notifications(recipient_bid,comment_id,root_id) VALUES('Legacy',?,?)").bind(reply, root).run();
-  await db.prepare("UPDATE profile_comments SET author_wiki_user_id=(SELECT wiki_user_id FROM user_profiles p WHERE p.bid=profile_comments.author_bid) WHERE author_bid<>'anon' AND author_wiki_user_id IS NULL").run();
-  await db.prepare("UPDATE reply_notifications SET recipient_wiki_user_id=(SELECT parent.author_wiki_user_id FROM profile_comments reply JOIN profile_comments parent ON parent.id=reply.reply_to_id WHERE reply.id=reply_notifications.comment_id) WHERE recipient_wiki_user_id IS NULL").run();
-  await db.prepare("UPDATE reply_notifications SET recipient_wiki_user_id=(SELECT wiki_user_id FROM user_profiles p WHERE p.bid=reply_notifications.recipient_bid) WHERE recipient_wiki_user_id IS NULL").run();
-  const renamed = renamedUser(8001, "LegacyRenamed");
-  const notifications = await (await call("/api/user/notifications", "GET", null, renamed)).json();
-  assert.equal(notifications.unreadCount, 1);
-  assert.equal(notifications.notifications[0].authorName, "anon");
-  assert.equal((await call(`/api/user/comments?id=${root}`, "DELETE", null, renamed)).status, 200);
+test("0009 migrates pre-0009 rows so renamed owners keep access", async t => {
+  const legacy = await mf.getD1Database("LEGACY_NOTIFICATION_DB");
+  await migrate(legacy, { through: "0008" });
+  await legacy.prepare("INSERT INTO user_profiles(bid,wiki_user_id) VALUES('Legacy',8001),('anon',8002)").run();
+  const root = (await legacy.prepare(`INSERT INTO profile_comments(target_bid,author_bid,content)
+    VALUES('__public__','Legacy','legacy root')`).run()).meta.last_row_id;
+  const reply = (await legacy.prepare(`INSERT INTO profile_comments(target_bid,author_bid,content,root_id,reply_to_id)
+    VALUES('__public__','anon','legacy reply',?,?)`).bind(root, root).run()).meta.last_row_id;
+  await legacy.prepare(`INSERT INTO reply_notifications(recipient_bid,comment_id,root_id)
+    VALUES('HistoricalName',?,?),('Legacy',999,999)`)
+    .bind(reply, root).run();
+
+  await migrate(legacy, { from: "0009", through: "0009" });
+  const authorId = id => legacy.prepare("SELECT author_wiki_user_id FROM profile_comments WHERE id=?")
+    .bind(id).first("author_wiki_user_id");
+  assert.equal(await authorId(root), 8001);
+  assert.equal(await authorId(reply), null);
+  const noticeOwners = (await legacy.prepare("SELECT recipient_wiki_user_id FROM reply_notifications").all()).results;
+  assert.deepEqual(noticeOwners.map(row => row.recipient_wiki_user_id), [8001, 8001]);
+
+  await migrate(legacy, { from: "0010", through: "0010" });
+  mockWikiUser(t, 8001, "LegacyRenamed");
+  const env = { DB: legacy };
+  const headers = renamedUser(8001, "LegacyRenamed");
+  const inbox = new URL("/api/user/notifications", base);
+  const data = await (await notifications(new Request(inbox, { headers }), env, inbox)).json();
+  assert.equal(data.unreadCount, 2);
+  assert.equal(data.notifications.find(row => row.commentId === reply)?.authorName, "anon");
+  const comment = new URL(`/api/user/comments?id=${root}`, base);
+  const deletion = await deleteComment(new Request(comment, { method: "DELETE", headers }), env, comment);
+  assert.equal((await deletion.json()).deleted, true);
 });
 
 test("audit cursor pages stay stable when newer records arrive", async () => {
@@ -791,25 +1080,36 @@ test("admin exact lookup does not confuse a newer substring match with the reque
   assert.equal(result.profile.bid,'Exact'); assert.equal(result.profile.wikiUserId,9701);
 });
 
-test("0010 archives duplicate profiles and keeps aliases, boards, likes and avatar owners", async () => {
+test("0010 merges duplicate profiles and 0013 limits only the effective pins on the merged board", async () => {
   const migrationDb=await mf.getD1Database('MIGRATION_DB');
-  const sqlStatements=sql=>sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean);
-  const files=(await readdir('migrations')).filter(f=>f.endsWith('.sql')).sort();
-  for(const file of files.filter(f=>f<'0010_account_identity.sql')) {
-    for(const sql of sqlStatements(await readFile(`migrations/${file}`,'utf8'))) await migrationDb.prepare(sql).run();
-  }
+  await migrate(migrationDb, { through: "0009" });
   await migrationDb.prepare("INSERT INTO user_profiles(bid,wiki_user_id,custom_name,updated_at) VALUES('Old',9801,'Old profile',100),('New',9801,'Newest profile',101)").run();
   await migrationDb.prepare("INSERT INTO avatar_assets(object_key,owner_bid,created_at) VALUES('avatars/old.png','Old',100)").run();
-  await migrationDb.prepare("INSERT INTO profile_comments(target_bid,author_bid,content) VALUES('Old','Bob','kept board')").run();
+  await migrationDb.prepare(`INSERT INTO profile_comments(target_bid,author_bid,content,pinned_at,hidden_at,deleted_at,root_id)
+    VALUES ('Old','Bob','kept board',10,NULL,NULL,NULL),
+      ('Old','Bob','earliest tie',20,NULL,NULL,NULL),('Old','Bob','second tie',20,NULL,NULL,NULL),
+      ('New','Bob','latest tie',20,NULL,NULL,NULL),('New','Bob','newest',30,NULL,NULL,NULL),
+      ('New','Bob','hidden',40,1,NULL,NULL),('New','Bob','deleted',40,NULL,1,NULL),
+      ('New','Bob','reply',40,NULL,NULL,1),('__public__','Bob','public',10,NULL,NULL,NULL)`).run();
   await migrationDb.prepare("INSERT INTO profile_likes(target_bid,author_bid) VALUES('Old','Giver'),('New','Giver')").run();
-  await migrationDb.batch(sqlStatements(await readFile('migrations/0010_account_identity.sql','utf8')).map(sql=>migrationDb.prepare(sql)));
+  await migrate(migrationDb, { from: "0010", through: "0010" });
   assert.equal((await migrationDb.prepare('SELECT COUNT(*) AS n FROM user_profiles').first()).n,1);
   assert.equal((await migrationDb.prepare('SELECT custom_name FROM user_profiles').first()).custom_name,'Newest profile');
   assert.equal((await migrationDb.prepare('SELECT custom_name FROM user_profile_archive').first()).custom_name,'Old profile');
   assert.equal((await migrationDb.prepare("SELECT wiki_user_id FROM wiki_user_aliases WHERE bid='Old'").first()).wiki_user_id,9801);
   assert.equal((await migrationDb.prepare('SELECT owner_wiki_user_id FROM avatar_assets').first()).owner_wiki_user_id,9801);
-  assert.equal((await migrationDb.prepare('SELECT target_bid FROM profile_comments').first()).target_bid,'New');
+  assert.equal(await migrationDb.prepare("SELECT target_bid FROM profile_comments WHERE content='kept board'")
+    .first("target_bid"), "New");
   assert.equal((await migrationDb.prepare('SELECT COUNT(*) AS n FROM profile_likes').first()).n,1);
+
+  await migrate(migrationDb, { from: "0011", through: "0013" });
+  const pins = (await migrationDb.prepare(`SELECT content FROM profile_comments WHERE target_bid='New'
+    AND root_id IS NULL AND hidden_at IS NULL AND deleted_at IS NULL AND pinned_at IS NOT NULL
+    ORDER BY pinned_at DESC,id DESC`).all()).results;
+  assert.deepEqual(pins.map(row => row.content), ["newest", "latest tie", "second tie"]);
+  const otherPins = (await migrationDb.prepare(`SELECT content,pinned_at FROM profile_comments
+    WHERE content IN ('hidden','deleted','reply','public') ORDER BY id`).all()).results;
+  assert.deepEqual(otherPins.map(row => row.pinned_at), [40, 40, 40, 10]);
 });
 
 test("untracked legacy avatar aliases remain usable after profile canonicalization and are retired by ID", async () => {
@@ -824,5 +1124,11 @@ test("untracked legacy avatar aliases remain usable after profile canonicalizati
   assert.equal((await db.prepare('SELECT owner_wiki_user_id FROM avatar_assets WHERE object_key=?').bind(key).first()).owner_wiki_user_id,9901);
   await db.prepare('DELETE FROM write_throttle').run();
   assert.equal((await call('/api/user/profile','PUT',{avatarUrl:null},owner)).status,200);
-  assert.equal(await assets.head(key),null);
+  const deadline = Date.now() + 3000;
+  let object = await assets.head(key);
+  while (object && Date.now() < deadline) {
+    await delay(25);
+    object = await assets.head(key);
+  }
+  assert.equal(object, null);
 });

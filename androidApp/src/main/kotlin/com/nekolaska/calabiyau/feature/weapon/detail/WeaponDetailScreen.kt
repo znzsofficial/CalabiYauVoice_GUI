@@ -140,7 +140,6 @@ private fun weaponCardColors() = CardDefaults.cardColors(
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeaponDetailScreen(
     weaponName: String,
@@ -246,12 +245,12 @@ private fun WeaponSectionTabs(
 }
 
 @Composable
-private fun weaponSharedImageModifier(
+private fun Modifier.weaponSharedImageModifier(
     name: String,
     sharedScope: SharedTransitionScope?,
     visibilityScope: androidx.compose.animation.AnimatedVisibilityScope?
 ): Modifier {
-    val imageBounds = Modifier.fillMaxSize().padding(WeaponMediaInset)
+    val imageBounds = fillMaxSize().padding(WeaponMediaInset)
     return if (sharedScope != null && visibilityScope != null) with(sharedScope) {
         imageBounds.sharedElement(
             rememberSharedContentState(key = "weapon-image-$name"), visibilityScope,
@@ -423,7 +422,6 @@ internal fun WeaponDetailContent(
 //  头部卡片
 // ────────────────────────────────────────────
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeaponHeaderCard(
     detail: WeaponDetail,
@@ -472,7 +470,9 @@ private fun WeaponHeaderCard(
                             contentDescription = detail.name,
                             contentScale = ContentScale.Fit,
                             onError = { imageFailed = true },
-                            modifier = weaponSharedImageModifier(detail.name, sharedTransitionScope, animatedVisibilityScope)
+                            modifier = Modifier.weaponSharedImageModifier(
+                                detail.name, sharedTransitionScope, animatedVisibilityScope
+                            )
                         )
                         if (onPreviewImage != null) {
                             Surface(
@@ -600,23 +600,6 @@ private fun WeaponDescriptionCard(description: String, title: String = "武器�
 // ────────────────────────────────────────────
 //  武器数据卡片
 // ────────────────────────────────────────────
-
-private fun weaponStats(detail: WeaponDetail): List<Pair<String, String>> = buildList {
-    if (detail.fireRate.isNotBlank()) add("射速" to detail.fireRate)
-    if (detail.mobileFireRate.isNotBlank()) add("移动端射速" to detail.mobileFireRate)
-    if (detail.aimSpeed.isNotBlank()) add("瞄准速度" to detail.aimSpeed)
-    if (detail.spreadControl.isNotBlank()) add("散射控制" to detail.spreadControl)
-    if (detail.recoilControl.isNotBlank()) add("后坐力控制" to detail.recoilControl)
-    if (detail.reloadSpeed.isNotBlank()) add("装填速度" to detail.reloadSpeed)
-    if (detail.moveSpeedChange.isNotBlank()) add("移速变化" to detail.moveSpeedChange)
-    if (detail.stringDamage.isNotBlank()) add("弦化伤害" to detail.stringDamage)
-    if (detail.magCapacity.isNotBlank()) add("弹匣容量" to detail.magCapacity)
-    if (detail.mobileMagCapacity.isNotBlank()) add("移动端弹匣" to detail.mobileMagCapacity)
-    if (detail.maxAmmo.isNotBlank()) add("最大备弹数" to detail.maxAmmo)
-    if (detail.secondaryAttack.isNotBlank()) add("辅助攻击" to detail.secondaryAttack)
-    if (detail.magnification.isNotBlank()) add("放大倍率" to detail.magnification)
-    detail.extraStats.forEach { (label, value) -> add(label to value) }
-}
 
 @Composable
 private fun WeaponStatsCard(stats: List<Pair<String, String>>) {
@@ -780,7 +763,6 @@ private fun WeaponDiagramPreview(diagram: WeaponDiagram, onPreview: (PreviewImag
 //  伤害表卡片
 // ────────────────────────────────────────────
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeaponDamageCard(detail: WeaponDetail, distanceRows: List<WeaponDetailApi.DamageRow>) {
     var selectedPlatform by rememberSaveable(detail.name) { mutableStateOf("PC") }
@@ -1314,7 +1296,9 @@ internal fun WeaponDetailSkeleton(
                                 model = imageUrl,
                                 contentDescription = weaponName,
                                 contentScale = ContentScale.Fit,
-                                modifier = weaponSharedImageModifier(weaponName, sharedTransitionScope, animatedVisibilityScope)
+                                modifier = Modifier.weaponSharedImageModifier(
+                                    weaponName, sharedTransitionScope, animatedVisibilityScope
+                                )
                             )
                         } else {
                             ShimmerBox(

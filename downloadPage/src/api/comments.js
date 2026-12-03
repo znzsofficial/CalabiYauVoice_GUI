@@ -23,7 +23,8 @@ const COMMENT_COLUMNS = `c.id,c.target_bid AS targetBid,
       OR (parent.author_wiki_user_id IS NULL AND parent.author_bid<>'anon' AND up.bid=parent.author_bid)
     ORDER BY up.updated_at DESC LIMIT 1),''),parent.author_name,parent.author_bid) ELSE '已删除留言' END AS replyToName,
   CASE WHEN parent.hidden_at IS NULL AND parent.deleted_at IS NULL AND parent.author_wiki_user_id IS NULL AND parent.author_bid='anon' THEN parent.author_tag ELSE NULL END AS replyToTag`;
-const JOIN = `FROM profile_comments c LEFT JOIN profile_comments parent ON parent.id=c.reply_to_id`;
+const PARENT_JOIN = "LEFT JOIN profile_comments parent ON parent.id=c.reply_to_id";
+const JOIN = `FROM profile_comments c ${PARENT_JOIN}`;
 function absoluteComment(row, origin) {
   if (!row) return row;
   const { deletedAt, hiddenAt, ...comment } = row;
@@ -34,7 +35,7 @@ function absoluteComment(row, origin) {
 const VISIBLE_ROOT = `c.root_id IS NULL AND c.hidden_at IS NULL AND (c.deleted_at IS NULL OR EXISTS(
   SELECT 1 FROM profile_comments r WHERE r.root_id=c.id AND r.deleted_at IS NULL AND r.hidden_at IS NULL))`;
 
-export async function targetExists(db, bid) {
+async function resolveTargetBid(db, bid) {
   if (bid === "__public__") return bid;
   const stored = await storedProfileBid(db, bid);
   if (!stored) throw new HttpError(404, "目标用户不存在");
@@ -106,12 +107,18 @@ export async function listReplies(request, env, url) {
 }
 
 async function replay(db, actor, key, fingerprint, origin) {
-  const saved = await db.prepare("SELECT fingerprint,comment_id FROM write_requests WHERE actor=? AND request_key=?").bind(actor, key).first();
+  const saved = await db.prepare(`SELECT w.fingerprint, ${COMMENT_COLUMNS},
+    c.root_id IS NOT NULL AND (root.id IS NULL OR root.hidden_at IS NOT NULL) AS rootUnavailable
+    FROM write_requests w LEFT JOIN profile_comments c ON c.id=w.comment_id
+    ${PARENT_JOIN} LEFT JOIN profile_comments root ON root.id=c.root_id
+    WHERE w.actor=? AND w.request_key=?`).bind(actor, key).first();
   if (!saved) return null;
-  if (saved.fingerprint !== fingerprint) throw new HttpError(409, "请求编号已用于不同留言");
-  const comment = await db.prepare(`SELECT ${COMMENT_COLUMNS} ${JOIN} WHERE c.id=?`).bind(saved.comment_id).first();
-  if (!comment || comment.deletedAt != null) throw new HttpError(410, "该请求的留言已删除", {}, "IDEMPOTENT_RESULT_DELETED");
-  if (comment.hiddenAt != null || (comment.rootId != null && !(await db.prepare("SELECT 1 FROM profile_comments WHERE id=? AND hidden_at IS NULL").bind(comment.rootId).first()))) {
+  const { fingerprint: savedFingerprint, rootUnavailable, ...comment } = saved;
+  if (savedFingerprint !== fingerprint) throw new HttpError(409, "请求编号已用于不同留言");
+  if (comment.id == null || comment.deletedAt != null) {
+    throw new HttpError(410, "该请求的留言已删除", {}, "IDEMPOTENT_RESULT_DELETED");
+  }
+  if (comment.hiddenAt != null || rootUnavailable) {
     throw new HttpError(410, "该请求的留言已隐藏", {}, "IDEMPOTENT_RESULT_HIDDEN");
   }
   return json({ success: true, comment: absoluteComment(comment, origin) });
@@ -137,7 +144,7 @@ export async function postComment(request, env, url, reply = false) {
   const fingerprint = await sha256(JSON.stringify(reply ? [requestedTarget, content, name, replyToId] : [requestedTarget, content, name]));
   const previous = await replay(env.DB, actor, requestKey, fingerprint, url.origin);
   if (previous) return previous;
-  const target = await targetExists(env.DB, requestedTarget);
+  const target = await resolveTargetBid(env.DB, requestedTarget);
   let rootId = null;
   if (reply) {
     const parent = await env.DB.prepare("SELECT id,root_id,target_bid,deleted_at,hidden_at FROM profile_comments WHERE id=?").bind(replyToId).first();

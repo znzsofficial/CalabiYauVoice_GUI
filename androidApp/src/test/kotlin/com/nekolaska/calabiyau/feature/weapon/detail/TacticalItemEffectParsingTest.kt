@@ -1,6 +1,9 @@
 package com.nekolaska.calabiyau.feature.weapon.detail
 
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import com.nekolaska.calabiyau.feature.weapon.detail.parser.TacticalItemEffectParser
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -91,15 +94,31 @@ class TacticalItemEffectParsingTest {
         assertEquals("释放烟雾", detail.itemEffect)
     }
 
-    @Test fun reusesEmbeddedCooldownTableWithoutMixingItIntoTheEffect() {
-        val detail = WeaponDetailApi.parseWeaponWikitext("烟雾弹", "{{武器-战术道具|效果=释放烟雾}}", renderedHtml = """
+    @Test fun reusesEmbeddedCooldownTableWithoutMixingItIntoTheEffect() = runBlocking {
+        val name = "烟雾弹"
+        val source = "{{武器-战术道具|效果=释放烟雾}}"
+        val html = """
             <div class="klbq-tac-effect__body">持续8秒。</div>
             <table class="klbqtable"><caption>极限推进模式</caption>
             <tr><th>道具</th><th>冷却时间/秒</th></tr><tr><td>烟雾弹</td><td>45</td></tr>
             <tr><td>其它道具</td><td>20</td></tr></table>
-        """.trimIndent())
-        assertNotNull(detail)
-        assertEquals("持续8秒。", detail.itemEffect)
-        assertEquals(mapOf("极限推进模式" to 45), detail.cooldowns)
+        """.trimIndent()
+        val store = ArticlePublicationFixture(articlePayload(name, source, html))
+        suspend fun read() = assertNotNull(
+            WeaponDetailApi.readDetailArticle(name, forceRefresh = true, load = store.load)
+        )
+
+        val fresh = read().value
+        assertEquals("持续8秒。", fresh.detail.itemEffect)
+        assertEquals(mapOf("极限推进模式" to 45), fresh.detail.cooldowns)
+        assertFalse(fresh.needsCooldown)
+
+        store.response = null
+        store.disk = articlePayload(name, source, html = null)
+        val legacy = read()
+        assertTrue(legacy.isFromCache)
+        assertEquals("释放烟雾", legacy.value.detail.itemEffect)
+        assertTrue(legacy.value.needsCooldown)
+        assertEquals(listOf("武器-烟雾弹.png", "烟雾弹-weapon.png"), legacy.value.imageFiles)
     }
 }

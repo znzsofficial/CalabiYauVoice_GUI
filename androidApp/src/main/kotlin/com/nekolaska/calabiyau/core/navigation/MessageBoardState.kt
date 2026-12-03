@@ -121,8 +121,9 @@ internal class MessageBoardState(
         private set
     private val drafts = BoardDraftStore({ preferences.draftsJson }, { preferences.draftsJson = it })
     private var draftVersion by mutableIntStateOf(0)
-    val replyTargetUnavailable: Boolean
-        get() { draftVersion; return drafts.get(threadId).targetUnavailable }
+    val replyTargetIssue: String?
+        get() { draftVersion; return drafts.get(threadId).replyTargetIssue }
+    val replyTargetUnavailable: Boolean get() = replyTargetIssue != null
     var draft: String
         get() { draftVersion; return if (postingAsGuest || cookies() == identityCookie) drafts.get(threadId).content else "" }
         set(value) {
@@ -153,9 +154,21 @@ internal class MessageBoardState(
     var postingAsGuest by mutableStateOf(preferences.postAsGuest)
         private set
 
+    val canSend: Boolean
+        get() = canSubmitDraft && !replyTargetUnavailable
+
+    private val canSubmitDraft: Boolean
+        get() {
+            if (posting || loading || deletingId != null) return false
+            if (!postingAsGuest && !identityLoaded) return false
+            val discussionAcceptsReplies = threadId == null || root?.deleted == false
+            return discussionAcceptsReplies && draft.isNotBlank()
+        }
+
     fun togglePostingAsGuest() {
         if (posting || drafts.get(threadId).pending != null) {
-            error = "上次发送结果尚未确认，暂时无法切换身份；可核对留言或以原身份重试。"
+            error = if (posting) "留言正在发送，暂时无法切换身份。"
+                else "上次发送结果待确认，重试仍使用原身份。"
             return
         }
         postingAsGuest = !postingAsGuest
@@ -401,13 +414,14 @@ internal class MessageBoardState(
     }
 
     fun send() {
-        val content = draft.trim()
-        // 匿名发帖身份即本地访客标识，无需等待在线身份识别
-        if (posting || loading || deletingId != null || (!identityLoaded && !postingAsGuest) || content.isEmpty()) return
+        if (!canSubmitDraft) return
         val selected = threadId
-        if (selected != null && (root == null || root?.deleted == true)) return
         val cookie = if (postingAsGuest) null else cookies()
-        if (!postingAsGuest && cookie != identityCookie) { refreshIdentity(); error = "身份已变化，请确认后重新发送"; return }
+        if (!postingAsGuest && cookie != identityCookie) {
+            refreshIdentity()
+            error = "登录身份已切换，本次未发送"
+            return
+        }
         val authorName = if (cookie.isNullOrBlank()) nickname.trim().ifBlank { null } else null
         val actor = drafts.currentOwner ?: return
         val submissionActor = if (cookie.isNullOrBlank()) "guest:$guestId" else userInfo?.id?.let { "wiki:$it" } ?: return
@@ -436,7 +450,8 @@ internal class MessageBoardState(
                             error = "此前的留言已发送，但现在已被删除或隐藏。"
                             return@launch
                         }
-                        if (selected != null && (postingAsGuest || (cookie == identityCookie && identityLoaded)) && result.apiCode == "REPLY_TARGET_UNAVAILABLE") {
+                        val sameIdentity = postingAsGuest || (identityLoaded && identityCookie == cookie)
+                        if (selected != null && sameIdentity && result.apiCode == "REPLY_TARGET_UNAVAILABLE") {
                             drafts.markTargetUnavailable(selected)
                             draftVersion++
                         }

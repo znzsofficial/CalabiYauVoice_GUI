@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpServer
 import java.util.concurrent.atomic.AtomicInteger
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import kotlin.test.*
+import util.withSafeReadRetries
 
 class NetworkInfrastructureTest {
     @Test fun availableDoesNotImplyValidatedAndReplacedNetworksCannotChangeStatus() {
@@ -25,9 +26,10 @@ class NetworkInfrastructureTest {
         assertFalse(WikiEngine.client.retryOnConnectionFailure)
         for (method in listOf("POST", "PUT", "DELETE")) {
             var calls = 0
-            val client = OkHttpClient.Builder().addInterceptor(SafeReadRetryInterceptor(pause = {}, jitter = { 0 }))
+            val client = OkHttpClient.Builder().withSafeReadRetries(pause = {}, jitter = { 0 })
                 .addInterceptor { chain ->
                     calls++
+                    assertFalse(chain.retryOnConnectionFailure)
                     assertTrue(chain.request().body?.isOneShot() == true)
                     Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                         .code(503).message("fake").body("{}".toResponseBody()).build()
@@ -64,7 +66,7 @@ class NetworkInfrastructureTest {
 
     @Test fun getRetriesAreBoundedAndCancellationInterruptsBackoff() {
         var calls = 0
-        val client = OkHttpClient.Builder().addInterceptor(SafeReadRetryInterceptor(pause = {}, jitter = { 0 }))
+        val client = OkHttpClient.Builder().withSafeReadRetries(pause = {}, jitter = { 0 })
             .addInterceptor { chain ->
                 calls++
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
@@ -74,8 +76,8 @@ class NetworkInfrastructureTest {
         assertEquals(4, calls)
         lateinit var call: Call
         calls = 0
-        val cancelled = client.newBuilder().apply { interceptors().clear() }
-            .addInterceptor(SafeReadRetryInterceptor(pause = { call.cancel() }, jitter = { 0 }))
+        val cancelled = OkHttpClient.Builder()
+            .withSafeReadRetries(pause = { call.cancel() }, jitter = { 0 })
             .addInterceptor { chain ->
                 calls++
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)

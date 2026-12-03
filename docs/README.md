@@ -4,7 +4,7 @@
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 桌面端可从源码运行，本次发布只分发 Android APK。
 - **接续开发**：常用命令和仓库边界见[根协作指南](../AGENTS.md)。从 [Android 当前架构](android-architecture.md) 找模块；改界面视觉与组件样式先读 [Android 视觉设计规范](android-ui-design-guide.md)；新增 Wiki 页面看[分层与缓存约定](android-wiki-feature-guide.md)、[公共 UI 与状态](android-wiki-ui-architecture.md)。
-- **接续当前版本**：先看[发布记录](releases/2.3.3.md)与[设备验收清单](device-acceptance.md)。战术风与画册风的使用边界见[Android 视觉设计规范](android-ui-design-guide.md)；日常 Wiki 联网检查见[每日 CI 读法](live-wiki-tests.md#怎样判断每日-ci-是否真的联网)。[11 月 24 日交接](handoffs/2026-11-24-2.3.1.md)保留历史基线。
+- **接续当前开发**：先看[12 月 3 日交接](handoffs/2026-12-03-post-2.3.3.md)，里面区分线上版本、未发布改动、Wiki 核查截止点与验证范围；真机事项见[设备验收清单](device-acceptance.md)，日常 Wiki 联网检查见[每日 CI 读法](live-wiki-tests.md#怎样判断每日-ci-是否真的联网)。
 - **排查线上问题**：Wiki 登录或投票看[账号会话](android-webview-auth.md#cookie-会话边界)，图鉴读不到数据看[快照索引](live-wiki-tests.md)，后台数字看[统计口径](app-usage.md#面板与口径)。
 - **验证与发版**：[设备验收清单](device-acceptance.md)记录仍需实机操作的项目；[发布清单](release-version-checklist.md)列出签名、迁移和主站核验顺序。
 
@@ -27,6 +27,7 @@
 - [新人入坑指南](beginner-guide.md)：玩法入门、版本与下载、装备及设置建议、常见问题。
 - [PC 游戏设置](pc-game-settings.md)：设置、推荐和参考表的语义边界。
 - [弦化、角色定位与增幅网络](native-mechanics-pages.md)：三页原生阅读和完整导航分流。
+- [移动端战斗模式](native-mechanics-pages.md#移动端战斗模式)：排位赛季时间、段位奖励入口及丘丘大作战。
 - [弦溯战线](extraction-mode-implementation.md)：专题入口、单件抽中率与候选容器、弦溯装备、工坊及玩法资料。
 - [裂隙与生化卡池](rift-bio-pool-followup.md)：地图、双卡表、正式分享索引。
 
@@ -52,6 +53,8 @@
 ## 发布记录
 
 当前发布：[Android 2.3.3（70）](releases/2.3.3.md)，2026-11-30。该页保存本版变更、APK 指纹、生产部署与验证结果。查过去某次变更见[历版发布记录](releases/README.md)；客户端读取的版本、下载地址和完整 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+
+网站最近一次独立发布：[12 月 1 日搜索页导览](releases/2026-12-01-web-search.md)。Android 发版前后的历史基线分别见 [11 月 24 日交接](handoffs/2026-11-24-2.3.1.md)和 [11 月 30 日交接](handoffs/2026-11-30-2.3.3.md)。
 
 ## 归档与维护口径
 

@@ -5,7 +5,21 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -15,12 +29,31 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,19 +65,40 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.OfflineBanner
+import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.SearchBar
+import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
+import com.nekolaska.calabiyau.core.ui.WikiContentSheet
+import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
+import com.nekolaska.calabiyau.core.ui.rememberLoadState
+import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.ExtractionCatalogApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.extractionContainersApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.extractionDropRateApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.rememberDropArtwork
-import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropArtworkIndex
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropNavigation
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropRate
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropSourceRecord
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropSourceSearch
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropTask
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionDropView
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntry
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntryType
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.buildDropLookup
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.dropSourceRecords
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionEntriesForView
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.linkedDropContainer
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.linkedDropSharedPool
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
 import data.ErrorKind
 import data.SharedJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 
 private const val dropReferenceTitle = "掉落池与首领阶段"
 
@@ -124,7 +178,7 @@ internal fun ExtractionDropsScreen(
     val uiState = rememberSaveableStateHolder()
     val detailState = rememberSaveableStateHolder()
     val containerEntries = containers.data
-    val lookup = remember(containerEntries) { lazy(LazyThreadSafetyMode.NONE) { buildDropLookup(containerEntries) } }
+    val lookup by remember(containerEntries) { lazy(LazyThreadSafetyMode.NONE) { buildDropLookup(containerEntries) } }
     val sourceRecords = remember(containers.data, catalog.data) { dropSourceRecords(containers.data, catalog.data) }
     val contentKey = if (location.reference == null && location.task == DropTask.ITEMS && location.itemName != null)
         SharedJson.encodeToString(navigation.contentStatePath) else location.contentKey
@@ -261,7 +315,7 @@ internal fun ExtractionDropsScreen(
                                 )
                             }
                             else -> ExtractionDropLookupList(
-                                lookup.value, location.itemName, location.itemQuality,
+                                lookup, location.itemName, location.itemQuality,
                                 onChooseItem = { item -> if (item == null) goBack() else navigate { it.openItem(item) } },
                                 onSource = { source -> navigate { it.openContainer(source.id, location.itemName.orEmpty(), location.itemQuality) } },
                                 artwork = artwork, isActive = isActive(), rates = rates, onShowRates = { show -> navigate { it.showItemRates(show) } },

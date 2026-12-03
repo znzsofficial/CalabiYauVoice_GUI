@@ -42,7 +42,7 @@ internal class ExtractionDropRateApi(
 
     suspend fun fetch(name: String, cacheOnly: Boolean = false, forceRefresh: Boolean = false): ApiResult<List<DropRate>> =
         ioApiCall("单件抽中率加载失败") {
-            if (cacheOnly) lookup(name, true, false) else live.withLock { lookup(name, false, forceRefresh) }
+            if (cacheOnly) lookup(name, cacheOnly = true, force = false) else live.withLock { lookup(name, false, forceRefresh) }
         }
 
     private suspend fun lookup(name: String, cacheOnly: Boolean, force: Boolean): ApiResult<List<DropRate>> {
@@ -105,7 +105,7 @@ internal class ExtractionDropRateApi(
         var checked: String? = null
         var parsed: T? = null
         fun decode(raw: String): T? {
-            if (raw !== checked) {
+            if (raw != checked) {
                 parsed = Parser.content(raw, file.title)?.let(parse)
                 checked = raw
             }

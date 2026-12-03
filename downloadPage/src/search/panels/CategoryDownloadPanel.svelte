@@ -1,11 +1,8 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import BulkDownloadBar from '../BulkDownloadBar.svelte';
-  import Pagination from '../Pagination.svelte';
-  import SearchResults from '../SearchResults.svelte';
   import type { SearchAliasResolution } from '../../nav/searchAliases';
-  import type { ProfileValue, SearchResult, Status } from '../searchTypes';
-
-  type CategoryProfileValue = Extract<ProfileValue, 'voiceCategory' | 'categoryDownload'>;
+  import type { Status } from '../searchTypes';
 
   const QUICK_CATEGORIES: Array<{ label: string; icon: string; term: string }> = [
     { label: '角色', icon: 'lucide:users', term: '角色' },
@@ -16,101 +13,65 @@
   ];
 
   let {
-    activeProfile = 'categoryDownload' as CategoryProfileValue,
-    status = 'idle' as Status,
-    query = '',
-    errorMessage = '',
-    results = [] as SearchResult[],
-    categoryResults = [] as SearchResult[],
-    categoryResultsCountStr = '0',
-    categoryAllResultsCountStr = '0',
-    categoryShowAllResults = false,
-    categoryIncludeSubcats = false,
-    categorySelectionEnabled = false,
-    selectedCategoryResults = new Set<string>(),
-    selectedCategoryResultItems = [] as SearchResult[],
-    selectedCategoriesTotal = 0,
-    categoryStatusText = '',
-    categoryDownloading = false,
-    selectionDisabled = false,
-    downloadConcurrency = 4,
-    expandedCategories = new Set<string>(),
-    collapsedRootCategories = new Set<string>(),
-    categorySubcats = {} as Record<string, string[]>,
-    categorySubcatLoading = new Set<string>(),
-    categorySubcatErrors = {} as Record<string, string>,
-    pages = [] as Array<number | '...'>,
-    currentPage = 1,
-    totalPages = 0,
-    aliasNotice = null as SearchAliasResolution | null,
-    onRetry = () => {},
-    onQuickSearch = (_term: string) => {},
-    onSearchTerm = (_term: string) => {},
-    onToggleCategory = (title: string) => {},
-    onToggleCategoryExpanded = (title: string) => {},
-    onToggleRootCollapsed = (title: string) => {},
-    onOpenCategoryFiles = (title: string) => {},
-    onRetryCategorySubcats = (title: string) => {},
-    onToggleAllCategories = () => {},
-    onClearAllSelections = () => {},
-    onDownloadCategories = () => {},
-    onCancelCategories = () => {},
-    onConcurrencyChange = (value: number) => {},
-    onSetCategoryShowAllResults = (value: boolean) => {},
-    onSetCategoryIncludeSubcats = (value: boolean) => {},
-    onGoPage = (page: number) => {},
+    audioOnly,
+    status,
+    categoryCount,
+    allCategoryCount,
+    categoryShowAllResults,
+    categoryIncludeSubcats,
+    categorySelectionEnabled,
+    selectedCategoriesOnPage,
+    selectedCategoriesTotal,
+    categoryStatusText,
+    categoryDownloading,
+    downloadConcurrency,
+    aliasNotice,
+    onQuickSearch,
+    onSearchTerm,
+    onSelectPage,
+    onClearAllSelections,
+    onDownloadCategories,
+    onCancelCategories,
+    onConcurrencyChange,
+    onSetCategoryShowAllResults,
+    onToggleIncludeSubcats,
+    children,
   }: {
-    activeProfile?: CategoryProfileValue;
-    status?: Status;
-    query?: string;
-    errorMessage?: string;
-    results?: SearchResult[];
-    categoryResults?: SearchResult[];
-    categoryResultsCountStr?: string;
-    categoryAllResultsCountStr?: string;
-    categoryShowAllResults?: boolean;
-    categoryIncludeSubcats?: boolean;
-    categorySelectionEnabled?: boolean;
-    selectedCategoryResults?: Set<string>;
-    selectedCategoryResultItems?: SearchResult[];
-    selectedCategoriesTotal?: number;
-    categoryStatusText?: string;
-    categoryDownloading?: boolean;
-    selectionDisabled?: boolean;
-    downloadConcurrency?: number;
-    expandedCategories?: Set<string>;
-    collapsedRootCategories?: Set<string>;
-    categorySubcats?: Record<string, string[]>;
-    categorySubcatLoading?: Set<string>;
-    categorySubcatErrors?: Record<string, string>;
-    pages?: Array<number | '...'>;
-    currentPage?: number;
-    totalPages?: number;
-    aliasNotice?: SearchAliasResolution | null;
-    onRetry?: () => void;
-    onQuickSearch?: (term: string) => void;
-    onSearchTerm?: (term: string) => void;
-    onToggleCategory?: (title: string) => void;
-    onToggleCategoryExpanded?: (title: string) => void;
-    onToggleRootCollapsed?: (title: string) => void;
-    onOpenCategoryFiles?: (title: string) => void;
-    onRetryCategorySubcats?: (title: string) => void;
-    onToggleAllCategories?: () => void;
-    onClearAllSelections?: () => void;
-    onDownloadCategories?: () => void;
-    onCancelCategories?: () => void;
-    onConcurrencyChange?: (value: number) => void;
-    onSetCategoryShowAllResults?: (value: boolean) => void;
-    onSetCategoryIncludeSubcats?: (value: boolean) => void;
-    onGoPage?: (page: number) => void;
+    audioOnly: boolean;
+    status: Status;
+    categoryCount: number;
+    allCategoryCount: number;
+    categoryShowAllResults: boolean;
+    categoryIncludeSubcats: boolean;
+    categorySelectionEnabled: boolean;
+    selectedCategoriesOnPage: number;
+    selectedCategoriesTotal: number;
+    categoryStatusText: string;
+    categoryDownloading: boolean;
+    downloadConcurrency: number;
+    aliasNotice: SearchAliasResolution | null;
+    onQuickSearch: (term: string) => void;
+    onSearchTerm: (term: string) => void;
+    onSelectPage: (selected: boolean) => void;
+    onClearAllSelections: () => void;
+    onDownloadCategories: () => void;
+    onCancelCategories: () => void;
+    onConcurrencyChange: (value: number) => void;
+    onSetCategoryShowAllResults: (value: boolean) => void;
+    onToggleIncludeSubcats: () => void;
+    children: Snippet;
   } = $props();
 
-  let pageAllSelected = $derived(categoryResults.length > 0 && selectedCategoryResultItems.length === categoryResults.length);
-  let selectionInfo = $derived(
-    selectedCategoriesTotal > 0
-      ? `已选 ${selectedCategoriesTotal} 个分类${selectedCategoryResultItems.length > 0 && selectedCategoryResultItems.length !== selectedCategoriesTotal ? ` · 本页 ${selectedCategoryResultItems.length}` : ''}${categoryIncludeSubcats ? ' · 含子分类' : ''}`
-      : `本页 ${categoryResults.length} 个分类可选`
-  );
+  let pageAllSelected = $derived(categoryCount > 0 && selectedCategoriesOnPage === categoryCount);
+  let selectionInfo = $derived.by(() => {
+    if (selectedCategoriesTotal === 0) return `本页 ${categoryCount} 个分类可选`;
+    const parts = [`已选 ${selectedCategoriesTotal} 个分类`];
+    if (selectedCategoriesOnPage > 0 && selectedCategoriesOnPage !== selectedCategoriesTotal) {
+      parts.push(`本页 ${selectedCategoriesOnPage}`);
+    }
+    if (categoryIncludeSubcats) parts.push('含子分类');
+    return parts.join(' · ');
+  });
 </script>
 
 <div class={`category-workbench ${categorySelectionEnabled && status === 'ready' ? 'has-rail' : ''}`}>
@@ -158,9 +119,9 @@
     {#if status === 'ready'}
       <div class="category-result-toolbar">
         <div class="result-meta">
-          找到 <strong>{categoryResultsCountStr}</strong> 个分类
-          {#if !categoryShowAllResults && categoryAllResultsCountStr !== categoryResultsCountStr}
-            <span class="category-meta-muted">全部 {categoryAllResultsCountStr}</span>
+          找到 <strong>{categoryCount.toLocaleString()}</strong> 个分类
+          {#if !categoryShowAllResults && allCategoryCount !== categoryCount}
+            <span class="category-meta-muted">全部 {allCategoryCount.toLocaleString()}</span>
           {/if}
         </div>
         <div class="category-view-toggle" role="group" aria-label="分类显示范围">
@@ -170,12 +131,8 @@
       </div>
     {/if}
 
-    {#if status === 'ready' || status === 'loading' || status === 'empty' || status === 'error'}
-      <SearchResults {status} {query} {errorMessage} {results} categorySelectionEnabled={categorySelectionEnabled} categorySearchActive {selectionDisabled} selectedCategoryResults={selectedCategoryResults} expandedCategories={expandedCategories} collapsedRootCategories={collapsedRootCategories} categorySubcats={categorySubcats} categorySubcatLoading={categorySubcatLoading} categorySubcatErrors={categorySubcatErrors} onRetry={onRetry} onToggleCategory={onToggleCategory} onToggleCategoryExpanded={onToggleCategoryExpanded} onToggleRootCollapsed={onToggleRootCollapsed} onOpenCategoryFiles={onOpenCategoryFiles} onRetryCategorySubcats={onRetryCategorySubcats} />
-    {/if}
-
-    {#if pages.length > 0 && status === 'ready'}
-      <Pagination {pages} {currentPage} {totalPages} onGoPage={onGoPage} />
+    {#if status !== 'idle'}
+      {@render children()}
     {/if}
   </section>
 
@@ -183,7 +140,7 @@
     <aside class="category-download-rail">
       <BulkDownloadBar
         variant="rail"
-        title={activeProfile === 'voiceCategory' ? '语音分类打包' : '分类打包'}
+        title={audioOnly ? '语音分类打包' : '分类打包'}
         info={selectionInfo}
         progress={categoryStatusText}
         allSelected={pageAllSelected}
@@ -194,12 +151,12 @@
         includeSubcats={categoryIncludeSubcats}
         showIncludeSubcats={true}
         clearAllEnabled={selectedCategoriesTotal > 0}
-        onToggleAll={onToggleAllCategories}
+        onToggleAll={() => onSelectPage(!pageAllSelected)}
         onClearAll={onClearAllSelections}
         onDownload={onDownloadCategories}
         onCancel={onCancelCategories}
         onConcurrencyChange={onConcurrencyChange}
-        onToggleIncludeSubcats={() => onSetCategoryIncludeSubcats(!categoryIncludeSubcats)}
+        {onToggleIncludeSubcats}
       />
     </aside>
   {/if}

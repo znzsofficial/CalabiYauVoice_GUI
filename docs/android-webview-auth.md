@@ -6,6 +6,7 @@
 
 - Wiki登录通过网页右上角的**通知按钮**进入，界面指引必须保留这个具体控件名。
 - Hub完整导航可把已支持的文章转到原生路由，但不改WebView内部策略。原文按钮、带锚点/编辑/旧版本的URL、未知页面继续原地址；见[导航分流](native-mechanics-pages.md#完整导航的原生分流)。
+- 「游戏延伸 → 实用指南 → Wiki 客户端」打开 Wiki 的 `WIKI APP` 原文。跨平台项目和下载链接随原文更新；本应用的版本与更新入口仍使用自己的发布清单。
 
 ## 修复范围（2026-10-20）
 
@@ -49,6 +50,14 @@ userinfo 临时错误不恢复、文件选择串回调、临时 WebView 生命�
 - **这不是网络防火墙**：合法第三方登录子资源仍可联网，WebView 的请求拦截也不能提供完整重定向链审计。
   不应宣称它阻断了 WebView 的全部外站网络请求；真实登录跳转、验证码和跨站表单仍需设备回归。
 
+## 网页加载失败与重试
+
+- 当前 WebView 的允许地址若在主文档加载时触发可处理的 `onReceivedError`，立即隐藏原生错误文档。应用内按断网、代理连接／认证、DNS、超时、安全连接、循环跳转和连接失败显示不同提示；不明原因用「网页暂时无法打开」。
+- GET 失败时，错误页和工具栏都可重试失败地址。正常网页提交可见后才结束错误提示；中途停止会回到仍可操作的错误状态。POST 等失败时提供「返回原页面」：使用已显示过的历史项，同 URL 自提交按历史位置区分，并跳过内部空白页。无可用历史时返回 Wiki 首页。保持 WebView 默认不重发，应用不改写请求方法或自动重提。
+- 正文已经可见时停止加载子资源，保留正文及同文档章节历史。即使前一页已显示、资源仍在加载，新的表单请求也必须等待本次正文真正可见才能登记历史。顶栏与底栏共用外部打开、分享和文字缩放菜单。
+- 「查看错误详情」和「复制错误信息」只使用域名、WebView 数字错误码和可识别的 Chromium 错误码，不显示完整地址或原始错误描述。
+- 不用少数错误码作为白名单：Chromium 会把 `net::ERR_PROXY_CONNECTION_FAILED` 映射为 `ERROR_PROXY_AUTHENTICATION`。子资源失败、导航取消和 Safe Browsing 不触发网络错误覆盖层；服务端 HTTP 响应保持原有显示方式。
+
 ## 实例与弹窗所有权
 
 - 2.2.1中，`WikiWebViewLifetime`将宿主RESUMED状态同步到主实例及弹窗；后台新建的窗口也立即取得正确暂停状态。宿主恢复后调用各实例onResume，观察器在退出时移除。
@@ -76,14 +85,14 @@ userinfo 临时错误不恢复、文件选择串回调、临时 WebView 生命�
 - `CookieSessionGuardTest`：切号、退出、相同 Cookie 再出现、SHA-256 分区。
 - `WikiUserApiContractTest` / `WikiAccountStateTest`：真实 error 结构、匿名与登录身份、20 秒重试。
 - `WikiNavigationPolicyTest`：黑名单优先、伪后缀、opaque intent、fallback 解码、直接文档与 intent 的区别。
+- `WikiWebLoadStateTest` / `WikiWebLoadErrorTest`：错误后停止与迟到回调、GET 重试、表单返回路径、同文档锚点、错误分类和诊断脱敏。
 - `WikiFileChooserStateTest`：重叠请求、同实例换页、渲染恢复、重建墓碑、启动失败及 dispose。
 - `WikiWebViewLifetimeTest`：父子释放、迟到实例、渲染退出、定时器清理和窗口数量上限。
 - 外部临时 `webview-review-20261020/WebViewAuthRegressionTest` 用本机 HTTP 服务执行实际原生请求/回写链路，
   仅 CookieManager 和时钟使用测试替身；已验证旧响应不覆盖 B、退出 ABA 票据失效、hash 冲突分别取 token、maxlag 后可重试。
   这些 Android 包名替身**不入库、不随 App 打包**；旧异常证据用例不应当成修复后的回归断言。
 
-没有线上 Wiki 请求，也没有连接的真机。设备回归至少覆盖登录/切号/退出交错、选择器打开时渲染退出、
-外站表单和 intent fallback、弹窗关闭/超时，以及缩放后渲染恢复。
+2026-10-20 阶段未请求线上 Wiki，也未连接真机。当前错误恢复、登录、文件选择及渲染恢复的设备场景统一记录在[设备验收清单](device-acceptance.md)。
 
 2026-10-20阶段验证：Android 237 项（9 项可选测试跳过）、shared JVM 42 项、Desktop 28 项，均无失败或错误。
 新增的 26 项正式回归及 3 项临时实际 HTTP 链路回归通过；assembleDebug 成功，lintDebug 0 errors / 20 warnings。

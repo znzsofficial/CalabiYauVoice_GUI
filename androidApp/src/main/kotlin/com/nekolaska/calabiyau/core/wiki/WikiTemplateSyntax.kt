@@ -15,7 +15,7 @@ internal fun String.replaceWikiTemplates(replacement: (WikiTemplate) -> String):
     return buildString {
         var from = 0
         for (template in templates) {
-            if (template.range.first < from || template.range.first >= end) continue
+            if (template.range.first !in from..<end) continue
             append(this@replaceWikiTemplates, from, template.range.first)
             append(replacement(template))
             from = template.range.last + 1
@@ -95,7 +95,7 @@ internal fun String.withoutWikiLiterals(removeNowiki: Boolean = true): String {
             visible.append(this, start, index)
             start = end
         }
-        index = indexOf('<', end ?: index + 1)
+        index = indexOf('<', end ?: (index + 1))
     }
     return visible.append(this, start, length).toString()
 }

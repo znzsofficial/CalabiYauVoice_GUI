@@ -2,61 +2,25 @@
   import CategoryTreeNode from './CategoryTreeNode.svelte';
   import NoticeCard from './NoticeCard.svelte';
   import { highlightMatch, categoryDisplayName } from './utils';
-  import type { SearchResult, Status } from './searchTypes';
+  import type { CategoryTree, ResultSelection, SearchResult, Status } from './searchTypes';
 
-  let {
-    status = 'idle' as Status,
-    query = '',
-    resultSuggestion = '',
-    errorMessage = '',
-    results = [] as SearchResult[],
-    fileSelectionEnabled = false,
-    categorySelectionEnabled = false,
-    categorySearchActive = false,
-    selectionDisabled = false,
-    selectedFiles = new Set<string>(),
-    selectedCategoryResults = new Set<string>(),
-    expandedCategories = new Set<string>(),
-    collapsedRootCategories = new Set<string>(),
-    categorySubcats = {} as Record<string, string[]>,
-    categorySubcatLoading = new Set<string>(),
-    categorySubcatErrors = {} as Record<string, string>,
-    onRetry = () => {},
-    onSuggestion = (_value: string) => {},
-    onToggleFile = (_title: string) => {},
-    onToggleCategory = (_title: string) => {},
-    onOpenLightbox = (_src: string) => {},
-    onToggleCategoryExpanded = (_title: string) => {},
-    onToggleRootCollapsed = (_title: string) => {},
-    onOpenCategoryFiles = (_title: string) => {},
-    onRetryCategorySubcats = (_title: string) => {},
-  }: {
-    status?: Status;
-    query?: string;
-    resultSuggestion?: string;
-    errorMessage?: string;
-    results?: SearchResult[];
-    fileSelectionEnabled?: boolean;
-    categorySelectionEnabled?: boolean;
-    categorySearchActive?: boolean;
-    selectionDisabled?: boolean;
-    selectedFiles?: Set<string>;
-    selectedCategoryResults?: Set<string>;
-    expandedCategories?: Set<string>;
-    collapsedRootCategories?: Set<string>;
-    categorySubcats?: Record<string, string[]>;
-    categorySubcatLoading?: Set<string>;
-    categorySubcatErrors?: Record<string, string>;
-    onRetry?: () => void;
-    onSuggestion?: (value: string) => void;
-    onToggleFile?: (title: string) => void;
-    onToggleCategory?: (title: string) => void;
-    onOpenLightbox?: (src: string) => void;
-    onToggleCategoryExpanded?: (title: string) => void;
-    onToggleRootCollapsed?: (title: string) => void;
-    onOpenCategoryFiles?: (title: string) => void;
-    onRetryCategorySubcats?: (title: string) => void;
-  } = $props();
+  type Props = {
+    status: Status;
+    query: string;
+    errorMessage: string;
+    results: SearchResult[];
+    onRetry: () => void;
+  } & (
+    | { categoryTree: CategoryTree; fileSelection?: never; onOpenLightbox?: never; suggestion?: never }
+    | {
+        categoryTree?: never;
+        fileSelection?: ResultSelection;
+        onOpenLightbox: (src: string) => void;
+        suggestion?: { text: string; select: (value: string) => void };
+      }
+  );
+
+  let { status, query, errorMessage, results, onRetry, categoryTree, fileSelection, onOpenLightbox, suggestion }: Props = $props();
 
   function cleanSnippet(html: string): string {
     const div = document.createElement('div');
@@ -69,83 +33,38 @@
     return div.innerHTML;
   }
 
-  function imageFull(image: SearchResult['image']): string {
-    return image?.full || '';
+  function runResultAction(event: Event, action: (value: string) => void, value: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    action(value);
   }
 
-  function resultSnippet(result: SearchResult): string {
-    return result.snippet || '';
-  }
-
-  function handleToggleFileClick(e: MouseEvent): void {
-    e.preventDefault(); e.stopPropagation();
-    if (selectionDisabled) return;
-    const title = (e.currentTarget as HTMLElement).dataset.title;
-    if (title) onToggleFile(title);
-  }
-
-  function handleToggleFileKeydown(e: KeyboardEvent): void {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault(); e.stopPropagation();
-      if (selectionDisabled) return;
-      const title = (e.currentTarget as HTMLElement).dataset.title;
-      if (title) onToggleFile(title);
-    }
-  }
-
-  function handleToggleCategoryClick(e: MouseEvent): void {
-    e.preventDefault(); e.stopPropagation();
-    if (selectionDisabled) return;
-    const title = (e.currentTarget as HTMLElement).dataset.title;
-    if (title) onToggleCategory(title);
-  }
-
-  function handleToggleCategoryKeydown(e: KeyboardEvent): void {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault(); e.stopPropagation();
-      if (selectionDisabled) return;
-      const title = (e.currentTarget as HTMLElement).dataset.title;
-      if (title) onToggleCategory(title);
-    }
-  }
-
-  function handleLightboxClick(e: MouseEvent, image: { thumb: string; full: string }): void {
-    e.preventDefault(); e.stopPropagation();
-    onOpenLightbox(imageFull(image));
-  }
-
-  function handleToggleRootCollapsed(e: MouseEvent): void {
-    e.preventDefault(); e.stopPropagation();
-    const title = (e.currentTarget as HTMLElement).dataset.title;
-    if (title) onToggleRootCollapsed(title);
-  }
-
-  function handleOpenCategoryFiles(e: MouseEvent): void {
-    e.preventDefault(); e.stopPropagation();
-    const title = (e.currentTarget as HTMLElement).dataset.title;
-    if (title) onOpenCategoryFiles(title);
-  }
-
-  function handleRetryRootSubcats(e: MouseEvent): void {
-    e.preventDefault(); e.stopPropagation();
-    const title = (e.currentTarget as HTMLElement).dataset.title;
-    if (title) onRetryCategorySubcats(title);
-  }
-
-  function rootChildCount(title: string): number | null {
-    const children = categorySubcats[title];
-    return Array.isArray(children) ? children.length : null;
-  }
-
-  function rootKnownEmpty(title: string): boolean {
-    const children = categorySubcats[title];
-    return Array.isArray(children) && children.length === 0;
-  }
-
-  function rootCollapsed(title: string): boolean {
-    return collapsedRootCategories.has(title);
+  function toggleSelection(event: Event, selection: ResultSelection, title: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!selection.disabled) selection.onToggle(title);
   }
 </script>
+
+{#snippet selectionBox(title: string, label: string, selection: ResultSelection, tourTarget: string | undefined)}
+  {@const checked = selection.selected.has(title)}
+  <div
+    class:disabled={selection.disabled}
+    class="checkbox-container result-select"
+    role="checkbox"
+    aria-disabled={selection.disabled}
+    aria-checked={checked}
+    aria-label={label}
+    tabindex={selection.disabled ? -1 : 0}
+    data-search-tour={tourTarget}
+    onclick={(event) => toggleSelection(event, selection, title)}
+    onkeydown={(event) => {
+      if (event.key === 'Enter' || event.key === ' ') toggleSelection(event, selection, title);
+    }}
+  >
+    <iconify-icon icon={checked ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
+  </div>
+{/snippet}
 
 <div class="results" id="results">
   {#if status === 'loading'}
@@ -154,8 +73,9 @@
     <div class="empty-state">
       <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="m8 11 6 0"/></svg></div>
       <p>未找到「{query}」相关结果</p>
-      {#if resultSuggestion}
-        <p class="empty-hint">相关搜索：<button class="suggestion-link" onclick={() => onSuggestion(resultSuggestion)}>{resultSuggestion}</button></p>
+      {#if suggestion}
+        {@const { text, select } = suggestion}
+        <p class="empty-hint">相关搜索：<button class="suggestion-link" onclick={() => select(text)}>{text}</button></p>
       {/if}
       <div class="empty-nav-jump">
         <a class="empty-nav-link" href="/nav/">
@@ -173,25 +93,37 @@
     </NoticeCard>
   {:else}
     {#each results as result (result.title)}
-      <article class:category-tree-card={categorySearchActive && result.ns === 14} class="result-card" style={`animation-delay: ${result.delay}`}>
-        {#if fileSelectionEnabled && result.file}
-          <div class:disabled={selectionDisabled} class="checkbox-container result-select" role="checkbox" aria-disabled={selectionDisabled} aria-checked={selectedFiles.has(result.title)} aria-label={`选择 ${result.title}`} tabindex={selectionDisabled ? -1 : 0} data-title={result.title} data-search-tour="file-select" onclick={handleToggleFileClick} onkeydown={handleToggleFileKeydown}>
-            <iconify-icon icon={selectedFiles.has(result.title) ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
-          </div>
+      {@const tree = result.ns === 14 ? categoryTree : undefined}
+      {@const openLightbox = onOpenLightbox}
+      <article class:category-tree-card={!!tree} class="result-card" style:animation-delay={result.delay}>
+        {#if fileSelection && result.file}
+          {@render selectionBox(result.title, `选择 ${result.title}`, fileSelection, 'file-select')}
+        {:else if tree}
+          {@render selectionBox(result.title, `选择分类 ${result.title}`, tree.selection, undefined)}
         {/if}
-        {#if categorySelectionEnabled && result.ns === 14}
-          <div class:disabled={selectionDisabled} class="checkbox-container result-select" role="checkbox" aria-disabled={selectionDisabled} aria-checked={selectedCategoryResults.has(result.title)} aria-label={`选择分类 ${result.title}`} tabindex={selectionDisabled ? -1 : 0} data-title={result.title} onclick={handleToggleCategoryClick} onkeydown={handleToggleCategoryKeydown}>
-            <iconify-icon icon={selectedCategoryResults.has(result.title) ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
-          </div>
+        {#if result.image && openLightbox}
+          {@const image = result.image}
+          <button
+            type="button"
+            class="result-thumb"
+            onclick={(event) => runResultAction(event, openLightbox, image.full)}
+          >
+            <img src={image.thumb} alt="" loading="lazy">
+          </button>
         {/if}
-        {#if result.image}<button type="button" class="result-thumb" onclick={(e) => handleLightboxClick(e, result.image!)}><img src={result.image.thumb} alt="" loading="lazy"></button>{/if}
         <div class="result-body">
           <div class="result-title-row">
             {#if result.nsName}<span class="result-ns">{result.nsName}</span>{/if}
             <h3 class="result-title"><a class="result-title-link" data-search-tour="article" href={result.url} target="_blank" rel="noopener noreferrer">{@html highlightMatch(result.title, query)}</a></h3>
             <a class="result-open-link" href={result.url} target="_blank" rel="noopener noreferrer" aria-label={`打开 ${result.title}`}><iconify-icon icon="lucide:external-link"></iconify-icon></a>
-            {#if categorySearchActive && result.ns === 14}
-              <button class="category-item-files" type="button" data-search-tour="category-files" data-title={result.title} onclick={handleOpenCategoryFiles} title="查看文件">
+            {#if tree}
+              <button
+                class="category-item-files"
+                type="button"
+                data-search-tour="category-files"
+                onclick={(event) => runResultAction(event, tree.onOpenFiles, result.title)}
+                title="查看文件"
+              >
                 <iconify-icon icon="lucide:files"></iconify-icon>
                 <span>查看文件</span>
               </button>
@@ -199,31 +131,39 @@
           </div>
           {#if result.redirecttitle}<div class="result-redirect">重定向自：<span>{@html highlightMatch(result.redirecttitle, query)}</span></div>{/if}
           {#if result.sectiontitle}<span class="result-section">§ {result.sectiontitle}</span>{/if}
-          {#if !categorySearchActive}
-            <p class="result-snippet">{@html cleanSnippet(resultSnippet(result))}</p>
-            <div class="result-meta-row"><span title="最后编辑">{result.dateStr}</span>{#if result.wordCountStr}<span title="字数">{result.wordCountStr} 字</span>{/if}{#if result.fileSize}<span title="文件大小">{result.fileSize}</span>{:else if result.pageSizeKB}<span title="页面大小">{result.pageSizeKB}</span>{/if}</div>
+          {#if !categoryTree}
+            <p class="result-snippet">{@html cleanSnippet(result.snippet ?? '')}</p>
+            <div class="result-meta-row">
+              <span title="最后编辑">{result.dateStr}</span>
+              {#if result.wordCountStr}<span title="字数">{result.wordCountStr} 字</span>{/if}
+              {#if result.fileSize}
+                <span title="文件大小">{result.fileSize}</span>
+              {:else if result.pageSizeKB}
+                <span title="页面大小">{result.pageSizeKB}</span>
+              {/if}
+            </div>
           {/if}
-          {#if categorySearchActive && result.ns === 14}
-            {@const isCollapsed = rootCollapsed(result.title)}
-            {@const childCount = rootChildCount(result.title)}
-            {@const knownEmpty = rootKnownEmpty(result.title)}
-            {#if knownEmpty}
+          {#if tree}
+            {@const isCollapsed = tree.collapsedRoots.has(result.title)}
+            {@const children = tree.subcategories[result.title]}
+            {@const loading = tree.loading.has(result.title)}
+            {@const error = tree.errors[result.title]}
+            {#if children?.length === 0}
               <div class="category-tree-hint-row">无子分类</div>
             {:else}
               <div class="subcategory-panel" class:collapsed={isCollapsed} role="tree" aria-label={`${categoryDisplayName(result.title)} 子分类`}>
                 <div class="subcategory-tree-head">
                   <span class="subcategory-tree-head-icon"><iconify-icon icon="lucide:folder-tree"></iconify-icon></span>
                   <span class="subcategory-tree-head-title">直接子分类</span>
-                  {#if childCount != null}
-                    <span class="subcategory-tree-head-count">{childCount} 项</span>
-                  {:else if categorySubcatLoading.has(result.title)}
+                  {#if children}
+                    <span class="subcategory-tree-head-count">{children.length} 项</span>
+                  {:else if loading}
                     <span class="subcategory-tree-head-count">加载中…</span>
                   {/if}
                   <button
                     class="subcategory-collapse-btn"
                     type="button"
-                    data-title={result.title}
-                    onclick={handleToggleRootCollapsed}
+                    onclick={(event) => runResultAction(event, tree.onToggleRootCollapsed, result.title)}
                     aria-expanded={!isCollapsed}
                     title={isCollapsed ? '展开子分类' : '折叠子分类'}
                   >
@@ -232,29 +172,21 @@
                   </button>
                 </div>
                 {#if !isCollapsed}
-                  {#if categorySubcatLoading.has(result.title) && !categorySubcats[result.title]}
+                  {#if loading && !children}
                     <div class="subcategory-loading"><span class="suggest-spinner"></span><span>加载子分类…</span></div>
-                  {:else if categorySubcatErrors[result.title]}
+                  {:else if error}
                     <div class="subcategory-error">
-                      <span>{categorySubcatErrors[result.title]}</span>
-                      <button class="category-tree-action" type="button" data-title={result.title} onclick={handleRetryRootSubcats}>重试</button>
+                      <span>{error}</span>
+                      <button
+                        class="category-tree-action"
+                        type="button"
+                        onclick={(event) => runResultAction(event, tree.onRetrySubcats, result.title)}
+                      >重试</button>
                     </div>
-                  {:else if categorySubcats[result.title]?.length > 0}
+                  {:else if children}
                     <div class="subcategory-tree-list">
-                      {#each categorySubcats[result.title] as subcat (subcat)}
-                        <CategoryTreeNode
-                          title={subcat}
-                          depth={0}
-                          {selectionDisabled}
-                          {selectedCategoryResults}
-                          {expandedCategories}
-                          {categorySubcats}
-                          {categorySubcatLoading}
-                          {categorySubcatErrors}
-                          {onToggleCategory}
-                          {onToggleCategoryExpanded}
-                          {onOpenCategoryFiles}
-                        />
+                      {#each children as subcat (subcat)}
+                        <CategoryTreeNode title={subcat} depth={0} {tree} />
                       {/each}
                     </div>
                   {:else}

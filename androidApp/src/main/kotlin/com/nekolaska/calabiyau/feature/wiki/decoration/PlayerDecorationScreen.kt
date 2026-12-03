@@ -35,7 +35,6 @@ fun PlayerDecorationScreen(title: String, pageName: String = title, onBack: () -
     key(pageName) { DecorationCatalogScreen(title, pageName, onBack, isActive) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () -> Unit, isActive: () -> Boolean) {
     val state = rememberLoadState(

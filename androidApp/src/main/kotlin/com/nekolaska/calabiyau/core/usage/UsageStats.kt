@@ -171,9 +171,17 @@ internal object UsageStats {
                     if (!enabled || generation != epoch) return@execute
                     client.newCall(request).also { call = it }
                 }
-                try { current.execute().use { it.code == 200 && it.header("Content-Type").orEmpty().startsWith("application/json") &&
-                    it.peekBody(256).string().let { reply -> SharedJson.parseToJsonElement(reply).jsonObject["accepted"]?.jsonPrimitive?.booleanOrNull == true } } }
-                finally { synchronized(this) { if (call === current) call = null } }
+                try {
+                    current.execute().use { response ->
+                        val isJson = response.header("Content-Type").orEmpty().startsWith("application/json")
+                        if (response.code != 200 || !isJson) return@use false
+                        val reply = response.peekBody(256).string()
+                        val acknowledgement = SharedJson.parseToJsonElement(reply).jsonObject
+                        acknowledgement["accepted"]?.jsonPrimitive?.booleanOrNull == true
+                    }
+                } finally {
+                    synchronized(this) { if (call === current) call = null }
+                }
             }.getOrDefault(false)
             serial.execute { if (enabled && generation == epoch) {
                 sending = false

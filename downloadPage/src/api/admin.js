@@ -1,70 +1,117 @@
-import { HttpError, json, text, integer, escapeLike, absoluteProfile } from "./http.js";
+import { HttpError, json, text, integer, absoluteProfile } from "./http.js";
 import { requireAdmin } from "./auth.js";
-import { PROFILE_COLUMNS, saveProfile, getProfile } from "./profiles.js";
+import { PROFILE_COLUMNS, patchProfile, getProfile } from "./profiles.js";
 import { storedProfileBid } from "./identity.js";
 import { deleteComment } from "./comments.js";
-import { avatarPath, retireAvatar, cleanupAvatars } from "./avatars.js";
+import { retireAvatar, cleanupAvatars } from "./avatars.js";
 import { moderate, auditList, auditStatement } from "./moderation.js";
 import { usageSummary, archiveUsage } from "./usage.js";
 
 export async function admin(request, env, url, ctx) {
   await requireAdmin(request, env);
-  if (request.method === "GET" && url.pathname === "/api/admin/usage") return usageSummary(env.DB);
-  if (request.method === "GET" && url.pathname === "/api/admin/profile") return getProfile(request, env, url);
-  if (request.method === "PUT" && url.pathname === "/api/admin/comment") return moderate(request, env);
-  if (request.method === "GET" && url.pathname === "/api/admin/audit") return auditList(env, url);
-  if (request.method === "PUT" && url.pathname === "/api/admin/profile") return saveProfile(request, env, url, true, ctx);
-  if (request.method === "DELETE" && url.pathname === "/api/admin/comment") return deleteComment(request, env, url, true);
-  if (request.method === "POST" && url.pathname === "/api/admin/maintenance") {
-    await cleanupAvatars(env, url.origin, 100);
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM write_throttle WHERE key IN (SELECT key FROM write_throttle WHERE last_at < unixepoch()-86400 LIMIT 1000)"),
-      env.DB.prepare("DELETE FROM write_requests WHERE rowid IN (SELECT rowid FROM write_requests WHERE created_at < unixepoch()-604800 LIMIT 1000)"),
-      env.DB.prepare("DELETE FROM reply_notifications WHERE rowid IN (SELECT rowid FROM reply_notifications WHERE read_at < unixepoch()-7776000 LIMIT 1000)"),
-      ...archiveUsage(env.DB),
-    ]);
-    return json({ success: true });
+  switch (`${request.method} ${url.pathname}`) {
+    case "GET /api/admin/usage": return usageSummary(env.DB);
+    case "GET /api/admin/profile": return getProfile(request, env, url);
+    case "PUT /api/admin/comment": return moderate(request, env);
+    case "GET /api/admin/audit": return auditList(env, url);
+    case "PUT /api/admin/profile": return patchProfile(request, env, url, ctx);
+    case "DELETE /api/admin/comment": return deleteComment(request, env, url, true);
+    case "POST /api/admin/maintenance": return maintenance(env, url.origin);
+    case "DELETE /api/admin/profile": return deleteProfile(env, url, ctx);
+    case "GET /api/admin/profiles": return listRecords(env.DB, url, "profiles");
+    case "GET /api/admin/comments": return listRecords(env.DB, url, "comments");
+    default: throw new HttpError(404, "管理接口不存在");
   }
-  if (request.method === "DELETE" && url.pathname === "/api/admin/profile") {
-    const requestedBid = text(url.searchParams.get("bid"), "bid", 128, true);
-    const bid = await storedProfileBid(env.DB, requestedBid) ?? requestedBid;
-    const results = await env.DB.batch([
-      env.DB.prepare("SELECT avatar_url FROM user_profiles WHERE bid=?").bind(bid),
-      env.DB.prepare("DELETE FROM user_profiles WHERE bid=?").bind(bid),
-      auditStatement(env.DB, "delete_profile", bid),
-      env.DB.prepare("DELETE FROM profile_comments WHERE target_bid=?").bind(bid),
-      env.DB.prepare("DELETE FROM profile_likes WHERE target_bid=?").bind(bid),
-    ]);
-    const old = results[0].results[0]?.avatar_url;
-    if (old) ctx.waitUntil(retireAvatar(env, avatarPath(old, url.origin), bid, url.origin)
-      .catch(error => console.error(JSON.stringify({ event: "avatar_cleanup_failed", error: String(error) }))));
-    return json({ success: true, deleted: results[1].meta.changes > 0 });
-  }
-  if (request.method === "GET" && ["/api/admin/profiles", "/api/admin/comments"].includes(url.pathname)) {
-    const profiles = url.pathname.endsWith("profiles");
-    const q = text(url.searchParams.get("q"), "q", 200);
-    const page = integer(url.searchParams.get("page"), 1, 100000);
-    const size = integer(url.searchParams.get("size"), 20, 50);
-    let where = "", bindings = [];
-    if (q) {
-      if (profiles) {
-        where = "WHERE bid LIKE ? ESCAPE '\\' OR custom_name LIKE ? ESCAPE '\\' OR wiki_user_id=? OR wiki_user_id IN (SELECT wiki_user_id FROM wiki_user_names WHERE current_bid LIKE ? ESCAPE '\\')";
-        bindings = [escapeLike(q), escapeLike(q), /^\d+$/.test(q) && Number.isSafeInteger(Number(q)) ? Number(q) : -1, escapeLike(q)];
-      } else {
-        where = "WHERE c.content LIKE ? ESCAPE '\\' OR c.author_bid LIKE ? ESCAPE '\\' OR c.target_bid LIKE ? ESCAPE '\\' OR c.author_name LIKE ? ESCAPE '\\' OR p.custom_name LIKE ? ESCAPE '\\' OR c.author_tag LIKE ? ESCAPE '\\'";
-        bindings = Array(6).fill(escapeLike(q));
-      }
+}
+
+async function maintenance(env, origin) {
+  const [avatars, database] = await Promise.allSettled([
+    cleanupAvatars(env, origin),
+    cleanupDatabase(env.DB),
+  ]);
+  const steps = {};
+  let status = 200;
+  for (const [step, result] of [["avatars", avatars], ["database", database]]) {
+    if (result.status === "fulfilled") {
+      steps[step] = { success: true };
+      continue;
     }
-    const from = profiles ? "FROM user_profiles" : "FROM profile_comments c LEFT JOIN user_profiles p ON p.bid=c.author_bid AND c.author_bid<>'anon'";
-    const columns = profiles ? PROFILE_COLUMNS : `c.id,c.target_bid AS targetBid,c.author_bid AS authorBid,
-      COALESCE(NULLIF(p.custom_name,''),c.author_name,c.author_bid) AS authorName,c.author_tag AS authorTag,
-      CASE WHEN c.deleted_at IS NULL THEN c.content ELSE '该留言已删除' END AS content,
-      c.root_id AS rootId,c.reply_to_id AS replyToId,c.deleted_at AS deletedAt,c.hidden_at AS hiddenAt,c.pinned_at AS pinnedAt,c.created_at AS createdAt`;
-    const [count, rows] = await env.DB.batch([
-      env.DB.prepare(`SELECT COUNT(*) AS count ${from} ${where}`).bind(...bindings),
-      env.DB.prepare(`SELECT ${columns} ${from} ${where} ORDER BY ${profiles ? "updated_at DESC,bid" : "c.created_at DESC,c.id DESC"} LIMIT ? OFFSET ?`).bind(...bindings, size, (page - 1) * size),
-    ]);
-    return json({ total: count.results[0].count, page, size, [profiles ? "profiles" : "comments"]: profiles ? rows.results.map(p => absoluteProfile(p, url.origin)) : rows.results });
+    const error = result.reason;
+    const knownError = error instanceof HttpError;
+    console.error(JSON.stringify({ event: "maintenance_failed", step, error: String(error) }));
+    steps[step] = { success: false, error: knownError ? error.message : "该维护步骤暂未完成" };
+    if (status !== 500) status = knownError ? error.status : 500;
   }
-  throw new HttpError(404, "管理接口不存在");
+  if (status === 200) return json({ success: true, steps });
+  return json({ success: false, error: "维护未全部完成，请稍后重试", steps }, status);
+}
+
+async function cleanupDatabase(db) {
+  await db.batch([
+    db.prepare(`DELETE FROM write_throttle WHERE key IN (
+      SELECT key FROM write_throttle WHERE last_at < unixepoch()-86400 LIMIT 1000)`),
+    db.prepare(`DELETE FROM write_requests WHERE rowid IN (
+      SELECT rowid FROM write_requests WHERE created_at < unixepoch()-604800 LIMIT 1000)`),
+    db.prepare(`DELETE FROM reply_notifications WHERE rowid IN (
+      SELECT rowid FROM reply_notifications WHERE read_at < unixepoch()-7776000 LIMIT 1000)`),
+    ...archiveUsage(db),
+  ]);
+}
+
+async function deleteProfile(env, url, ctx) {
+  const db = env.DB;
+  const requestedBid = text(url.searchParams.get("bid"), "bid", 128, true);
+  const bid = await storedProfileBid(db, requestedBid) ?? requestedBid;
+  const [previous, deleted] = await db.batch([
+    db.prepare("SELECT avatar_url FROM user_profiles WHERE bid=?").bind(bid),
+    db.prepare("DELETE FROM user_profiles WHERE bid=?").bind(bid),
+    auditStatement(db, "delete_profile", bid),
+    db.prepare("DELETE FROM profile_comments WHERE target_bid=?").bind(bid),
+    db.prepare("DELETE FROM profile_likes WHERE target_bid=?").bind(bid),
+  ]);
+  const old = previous.results[0]?.avatar_url;
+  if (old) ctx.waitUntil(retireAvatar(env, old, bid, url.origin)
+    .catch(error => console.error(JSON.stringify({ event: "avatar_cleanup_failed", error: String(error) }))));
+  return json({ success: true, deleted: deleted.meta.changes > 0 });
+}
+
+const ADMIN_COMMENT_FROM = `FROM profile_comments c LEFT JOIN user_profiles p
+  ON p.wiki_user_id=c.author_wiki_user_id
+    OR (c.author_wiki_user_id IS NULL AND c.author_bid<>'anon' AND p.bid=c.author_bid)`;
+const ADMIN_COMMENT_COLUMNS = `c.id,c.target_bid AS targetBid,c.author_bid AS authorBid,
+  COALESCE(NULLIF(p.custom_name,''),c.author_name,c.author_bid) AS authorName,c.author_tag AS authorTag,
+  CASE WHEN c.deleted_at IS NULL THEN c.content ELSE '该留言已删除' END AS content,
+  c.root_id AS rootId,c.reply_to_id AS replyToId,c.deleted_at AS deletedAt,
+  c.hidden_at AS hiddenAt,c.pinned_at AS pinnedAt,c.created_at AS createdAt`;
+
+// SQLite lower() preserves the ASCII case folding of LIKE, and instr() treats the whole query literally.
+const PROFILE_SEARCH = `WHERE instr(lower(bid),lower(?1))>0 OR instr(lower(custom_name),lower(?1))>0
+  OR wiki_user_id=?2 OR wiki_user_id IN (
+    SELECT wiki_user_id FROM wiki_user_names WHERE instr(lower(current_bid),lower(?1))>0)`;
+const COMMENT_SEARCH = `WHERE instr(lower(c.content),lower(?1))>0
+  OR instr(lower(c.author_bid),lower(?1))>0 OR instr(lower(c.target_bid),lower(?1))>0
+  OR instr(lower(c.author_name),lower(?1))>0 OR instr(lower(p.custom_name),lower(?1))>0
+  OR instr(lower(c.author_tag),lower(?1))>0`;
+
+async function listRecords(db, url, collection) {
+  const profiles = collection === "profiles";
+  const q = text(url.searchParams.get("q"), "q", 200);
+  const page = integer(url.searchParams.get("page"), 1, 100000);
+  const size = integer(url.searchParams.get("size"), 20, 50);
+  const columns = profiles ? PROFILE_COLUMNS : ADMIN_COMMENT_COLUMNS;
+  const from = profiles ? "FROM user_profiles" : ADMIN_COMMENT_FROM;
+  const order = profiles ? "updated_at DESC,bid" : "c.created_at DESC,c.id DESC";
+  const search = q ? (profiles ? PROFILE_SEARCH : COMMENT_SEARCH) : "";
+  const bindings = q ? [q] : [];
+  if (q && profiles) {
+    const wikiId = /^\d+$/.test(q) ? Number(q) : NaN;
+    bindings.push(Number.isSafeInteger(wikiId) ? wikiId : null);
+  }
+  const [count, rows] = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS count ${from} ${search}`).bind(...bindings),
+    db.prepare(`SELECT ${columns} ${from} ${search} ORDER BY ${order} LIMIT ? OFFSET ?`)
+      .bind(...bindings, size, (page - 1) * size),
+  ]);
+  const data = profiles ? rows.results.map(row => absoluteProfile(row, url.origin)) : rows.results;
+  return json({ total: count.results[0].count, page, size, [collection]: data });
 }

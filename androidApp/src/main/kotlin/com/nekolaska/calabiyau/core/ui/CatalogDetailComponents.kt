@@ -287,7 +287,6 @@ data class CatalogPreviewImage(
     val background: Color = Color.Transparent
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CatalogDetailSheet(
     title: String,

@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nekolaska.calabiyau.core.media.audio.PcmWavData
+import com.nekolaska.calabiyau.core.media.audio.SpectrogramConfig
 import io.github.composefluent.ExperimentalFluentApi
 import io.github.composefluent.FluentTheme
 import io.github.composefluent.component.Button
@@ -124,7 +125,7 @@ internal fun AudioToolsTab(
         onLog("时间轴：${step.label}")
     }
 
-    fun currentSpectrogramConfig(): DesktopSpectrogramConfig = DesktopSpectrogramConfig(
+    fun currentSpectrogramConfig(): SpectrogramConfig = SpectrogramConfig(
         windowSize = spectrogramWindowSize.toIntOrNull()?.coerceIn(256, 8192) ?: 1024,
         hopRatio = (spectrogramHopPercent.toIntOrNull()?.coerceIn(5, 100) ?: 25) / 100f,
         maxTimeBins = spectrogramTimeBins.toIntOrNull()?.coerceIn(120, 128000) ?: 2400,

@@ -1,10 +1,16 @@
 package com.nekolaska.calabiyau.feature.wiki.activity.parser
 
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import com.nekolaska.calabiyau.core.wiki.wikiListHtml
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ACTIVITY_PAGE_URL
+import com.nekolaska.calabiyau.feature.wiki.activity.source.ActivityRemoteSource
+import kotlinx.coroutines.runBlocking
 import org.jsoup.Jsoup
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -32,7 +38,7 @@ class ActivityParsersTest {
         )
 
         assertEquals(1, items.size)
-        val entry = items.single().entry
+        val entry = items.single()
         assertEquals("错季花园签到", entry.title)
         assertEquals("2026年9月15日 12:00", entry.startTime)
         assertEquals("2026年10月13日 05:59", entry.endTime)
@@ -51,7 +57,39 @@ class ActivityParsersTest {
         val links = Jsoup.parse(html).select(".klbq-event-card__title a[href]")
         assertEquals(98, links.size)
         assertEquals(links.map { it.attr("title") to "https://wiki.biligame.com${it.attr("href")}" },
-            ActivityParsers.parseActivities(html).map { it.detailPageTitle to it.entry.wikiUrl })
+            ActivityParsers.parseActivities(html).map { it.detailPageTitle to it.wikiUrl })
+    }
+
+    @Test
+    fun refreshPreservesAnAcceptedListingWhenTheNewPageIsWrongOrIncomplete() = runBlocking {
+        val original = checkNotNull(javaClass.getResource("/fixtures/activity_parse.json"))
+            .readText().removePrefix("\uFEFF")
+        val originalHtml = assertNotNull(wikiListHtml(original))
+        val store = ArticlePublicationFixture(original)
+        suspend fun refresh() = assertNotNull(ActivityRemoteSource.readActivities(true, false, store.load))
+
+        val first = refresh()
+        assertEquals(98, first.value.size)
+        assertFalse(first.isFromCache)
+        for (candidate in listOf(
+            articlePayload("另一页", null, originalHtml),
+            articlePayload("活动", null, "<p>建设中</p>"),
+            articlePayload("活动", null, originalHtml + "<div class='klbq-event-card'></div>")
+        )) {
+            store.response = candidate
+            val fallback = refresh()
+            assertEquals(first.value, fallback.value)
+            assertTrue(fallback.isFromCache)
+            assertEquals(123L, fallback.ageMs)
+            assertEquals(original, store.disk)
+        }
+
+        val legacy = "<table class='klbqtable'><tr><td>旧活动</td><td>更新后</td><td>常驻</td><td>签到</td></tr></table>"
+        store.disk = articlePayload("活动", null, legacy)
+        val cached = assertNotNull(ActivityRemoteSource.readActivities(false, true, store.load))
+        assertEquals("旧活动", cached.value.single().title)
+        assertTrue(cached.isFromCache)
+        assertEquals(4, store.requests)
     }
 
     @Test
@@ -63,7 +101,7 @@ class ActivityParsersTest {
             <tr><th>时空之音</th><td>开服后开始</td><td>常驻</td><td>签到活动</td></tr>
             <tr><td>枪王特训</td><td>更新后</td><td>赛季结束时</td><td>完成任务领取奖励</td></tr>
             <tr><td>异星来客</td><td>更新后</td><td>常驻</td><td>详见活动说明和奖励简介</td></tr>
-            </table>""").map { it.entry }
+            </table>""")
         assertEquals(listOf("时空之音", "枪王特训", "异星来客"), entries.map { it.title })
         assertEquals("详见活动说明和奖励简介", entries.last().description)
     }
@@ -111,7 +149,7 @@ class ActivityParsersTest {
         fun card(imageHref: String) = ActivityParsers.parseActivities("""
             <div class="klbq-event-card"><div class="klbq-event-card__imagebox"><a href="$imageHref"><img src="cover.jpg"></a></div>
             <div class="klbq-event-card__title">七日签到</div>
-            <div class="klbq-event-card__desc"><a href="/klbq/道具">奖励道具</a></div></div>""").single().entry
+            <div class="klbq-event-card__desc"><a href="/klbq/道具">奖励道具</a></div></div>""").single()
         assertEquals("时空之音", card("/klbq/时空之音").detailPageTitle)
         val coverOnly = card("/klbq/文件:封面.jpg")
         assertNull(coverOnly.detailPageTitle)
@@ -130,7 +168,7 @@ class ActivityParsersTest {
     }
 
     private fun legacyEntry(titleCell: String) = ActivityParsers.parseActivities("""
-        <table class="klbqtable"><tr><td>$titleCell</td><td>更新后</td><td>常驻</td><td>签到</td></tr></table>""").single().entry
+        <table class="klbqtable"><tr><td>$titleCell</td><td>更新后</td><td>常驻</td><td>签到</td></tr></table>""").single()
 
     @Test
     fun extractFirstFileTitleFromDetailLinks() {

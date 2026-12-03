@@ -12,8 +12,11 @@ test('voice download is the first task and the default landing surface', () => {
 test('legacy query links still open wiki; explicit task links work', () => {
   assert.equal(initialSearchProfile(new URLSearchParams('q=星绘')), 'default');
   assert.equal(initialSearchProfile(new URLSearchParams('q=星绘&mode=voiceSubtitle')), 'voiceSubtitle');
+  assert.equal(initialSearchProfile(new URLSearchParams('q=星绘&mode=voiceCategory')), 'voiceCategory');
+  assert.equal(initialSearchProfile(new URLSearchParams('q=星绘&mode=categoryDownload')), 'categoryDownload');
   assert.equal(initialSearchProfile(new URLSearchParams('mode=images')), 'images');
   assert.equal(initialSearchProfile(new URLSearchParams('mode=bogus')), 'voiceSubtitle');
+  assert.equal(initialSearchProfile(new URLSearchParams('q=星绘&mode=bogus')), 'default');
 });
 
 test('every legacy tool stays reachable under a clear task', () => {

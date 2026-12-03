@@ -2,20 +2,20 @@ package com.nekolaska.calabiyau.core.wiki
 
 import com.nekolaska.calabiyau.CalabiYauApplication
 import com.nekolaska.calabiyau.CrashContextStore
-import com.nekolaska.calabiyau.core.network.SafeReadRetryInterceptor
 import data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
-import util.awaitGetString
+import util.HttpStatusFailure
 import util.awaitGetToFile
+import util.awaitSuccessfulGetString
 import util.downloadResourceAtomically
-import kotlin.time.Duration.Companion.milliseconds
+import util.withSafeReadRetries
 
 object WikiEngine {
 
@@ -49,7 +49,7 @@ object WikiEngine {
                 .build()
             chain.proceed(req)
         }
-        .addInterceptor(SafeReadRetryInterceptor())
+        .withSafeReadRetries()
         .build()
 
     private val jsonParser = SharedJson
@@ -61,55 +61,53 @@ object WikiEngine {
     /**
      * 安全的 JSON GET 请求。
      * - 自动检测 CDN 拦截页面（返回 HTML 而非 JSON）
-     * - 捕获所有异常，失败返回 null
+     * - 保留取消，读取失败返回 null，供可回退的页面与图片查询使用
      */
     suspend fun safeGet(url: String): String? {
         return try {
-                val body = publicReadClient.awaitGetString(url) ?: return null
-                val root = runCatching { SharedJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
-                if (root == null || root["error"] != null) {
-                    CalabiYauApplication.instanceOrNull?.let {
-                        CrashContextStore.recordWikiRequest(
-                            it,
-                            "WikiEngine.safeGet",
-                            url,
-                            outcome = "non-json response"
-                        )
-                    }
-                    return null
+            val body = fetchString(url)
+            val root = runCatching { jsonParser.parseToJsonElement(body) as? JsonObject }.getOrNull()
+            if (root == null || root["error"] != null) {
+                val outcome = when {
+                    body.trimStart().trimStart('\uFEFF').trimStart().startsWith("<") -> "HTML response"
+                    root != null -> "MediaWiki API error"
+                    else -> "non-JSON response"
                 }
-                body
+                recordReadFailure(url, outcome)
+                return null
+            }
+            body
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            CalabiYauApplication.instanceOrNull?.let {
-                CrashContextStore.recordWikiRequest(
-                    it,
-                    "WikiEngine.safeGet",
-                    url,
-                    outcome = "exception=${e::class.java.simpleName}"
-                )
-            }
+            val status = (e as? HttpStatusFailure)?.status
+            recordReadFailure(url, if (status != null) "HTTP $status" else "exception=${e::class.java.simpleName}")
             null
+        }
+    }
+
+    private fun recordReadFailure(url: String, outcome: String) {
+        CalabiYauApplication.instanceOrNull?.let {
+            CrashContextStore.recordWikiRequest(it, "WikiEngine.safeGet", url, outcome = outcome)
         }
     }
 
     // === 委托给 WikiEngineCore 的公共 API ===
 
     suspend fun getAllCharacterNames(): List<String> =
-        WikiEngineCore.getAllCharacterNames(::fetchStringSimple, jsonParser)
+        WikiEngineCore.getAllCharacterNames(::fetchString, jsonParser)
 
     suspend fun searchAndGroupCharacters(keyword: String, voiceOnly: Boolean = true): List<CharacterGroup> =
-        WikiEngineCore.searchAndGroupCharacters(keyword, voiceOnly, ::fetchStringSimple, jsonParser, nameCache)
+        WikiEngineCore.searchAndGroupCharacters(keyword, voiceOnly, ::fetchString, jsonParser, nameCache)
 
     suspend fun scanCategoryTree(rootCategory: String): List<String> =
-        WikiEngineCore.scanCategoryTree(rootCategory, ::fetchStringSimple, jsonParser)
+        WikiEngineCore.scanCategoryTree(rootCategory, ::fetchString, jsonParser)
 
     suspend fun scanCategoryTrees(roots: List<String>): List<String> =
-        WikiEngineCore.scanCategoryTrees(roots, ::fetchStringSimple, jsonParser)
+        WikiEngineCore.scanCategoryTrees(roots, ::fetchString, jsonParser)
 
     suspend fun fetchFilesInCategory(category: String, audioOnly: Boolean = true): List<Pair<String, String>> =
-        WikiEngineCore.fetchFilesInCategory(category, audioOnly, { fetchString(it, propagateFinalFailure = true) }, jsonParser)
+        WikiEngineCore.fetchFilesInCategory(category, audioOnly, ::fetchString, jsonParser)
 
     suspend fun downloadSpecificFiles(
         files: List<Pair<String, String>>,
@@ -134,8 +132,12 @@ object WikiEngine {
         keyword: String,
         audioOnly: Boolean,
         onLog: ((String) -> Unit)? = null
-    ): List<Pair<String, String>> = WikiEngineCore.searchFiles(keyword, audioOnly,
-        { url -> fetchString(url) { onLog?.invoke("[文件搜索] $it") } }, jsonParser)
+    ): List<Pair<String, String>> = try {
+        WikiEngineCore.searchFiles(keyword, audioOnly, ::fetchString, jsonParser)
+    } catch (e: IOException) {
+        onLog?.invoke("[文件搜索] ${e.message}")
+        throw e
+    }
 
     /**
      * 通用：批量获取文件名→图片 URL 映射。
@@ -143,7 +145,7 @@ object WikiEngine {
      * @return Map<fileName, url>
      */
     suspend fun fetchImageUrls(fileNames: List<String>): Map<String, String> {
-        return fetchBatchImageUrls(fileNames, fetchJson = ::fetchStringSimple)
+        return fetchBatchImageUrls(fileNames, fetchJson = ::safeGet)
     }
 
     /**
@@ -157,26 +159,5 @@ object WikiEngine {
         return urlMap.mapKeys { (k, _) -> k.removeSuffix("头像.png") }
     }
 
-    // === 平台特定的网络方法 ===
-
-    /** 简单版本 fetchString（无日志），供 WikiEngineCore 委托使用 */
-    private suspend fun fetchStringSimple(url: String): String? = fetchString(url, onError = null)
-
-    /** 带错误回调的 fetchString */
-    private suspend fun fetchString(url: String, propagateFinalFailure: Boolean = false, onError: ((String) -> Unit)? = null): String? = withContext(Dispatchers.IO) {
-        repeat(2) { attempt ->
-            try {
-                val result = client.awaitGetString(url)
-                if (result != null) return@withContext result
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onError?.invoke("网络异常: ${e.javaClass.simpleName}: ${e.message}")
-                if (attempt == 1 && propagateFinalFailure) throw e
-            }
-            if (attempt == 0) delay(500.milliseconds)
-        }
-        null
-    }
-
+    private suspend fun fetchString(url: String): String = publicReadClient.awaitSuccessfulGetString(url)
 }

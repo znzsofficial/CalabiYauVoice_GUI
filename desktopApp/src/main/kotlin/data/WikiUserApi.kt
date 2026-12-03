@@ -337,7 +337,7 @@ object WikiUserApi {
             )
         }
         if (mode == UserLookupMode.WIKI_ID && !normalized.all { it.isDigit() }) {
-            return@withContext ApiResult.Error("WikiID 必须为纯数字")
+            return@withContext ApiResult.Error("Wiki ID 格式有误，应为数字")
         }
         val userParam = when (mode) {
             UserLookupMode.BID -> "ususers" to normalized

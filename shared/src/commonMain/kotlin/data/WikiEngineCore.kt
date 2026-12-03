@@ -5,7 +5,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.joinAll
@@ -25,7 +24,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
 import util.buildWikiUrl
 import util.atomicReplaceFile
 
@@ -131,21 +129,11 @@ object WikiEngineCore {
     ): List<CharacterGroup> = withContext(Dispatchers.IO) {
         val url = buildWikiUrl(API_BASE_URL, "action" to "query", "list" to "search", "srsearch" to keyword, "srnamespace" to "14", "format" to "json", "srlimit" to "200")
 
-        var lastError: Exception? = null
-        repeat(3) { attempt ->
-            try {
-                val responseString = requireWikiJson(fetchStringFn(url), "搜索")
-                val rawList = jsonParser.decodeFromString<WikiResponse>(responseString).query?.search?.map { it.title } ?: emptyList()
-                val filteredList = if (voiceOnly) rawList.filter { it.endsWith("语音") } else rawList
-                return@withContext groupCategories(filteredList, voiceOnly, fetchStringFn, jsonParser, nameCache)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lastError = e
-                if (attempt < 2) delay(1000L + Random.nextLong(2000))
-            }
-        }
-        throw lastError ?: WikiQueryFailure("搜索失败")
+        val responseString = requireWikiJson(fetchStringFn(url), "搜索")
+        val rawList = jsonParser.decodeFromString<WikiResponse>(responseString).query?.search.orEmpty().map { it.title }
+        val filteredList = if (voiceOnly) rawList.filter { it.endsWith("语音") } else rawList
+        if (filteredList.isEmpty()) return@withContext emptyList()
+        groupCategories(filteredList, voiceOnly, fetchStringFn, jsonParser, nameCache)
     }
 
     /**
@@ -242,7 +230,7 @@ object WikiEngineCore {
                 sroffset = nextOffset
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: WikiQueryFailure) {
+            } catch (e: IOException) {
                 throw e
             } catch (e: Exception) {
                 throw WikiQueryFailure("文件全文搜索解析失败", e)
@@ -463,20 +451,23 @@ object WikiEngineCore {
 
     private fun writeDownloadManifest(file: File, manifest: Map<String, DownloadManifestEntry>) {
         val parent = checkNotNull(file.parentFile)
-        if (!parent.isDirectory && !parent.mkdirs()) throw IOException("Could not create download records directory: $parent")
-        val temp = File(parent, "${file.name}.tmp")
+        if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+            throw IOException("Could not create download records directory: $parent")
+        }
         val content = manifest.entries
             .sortedBy { it.key }
             .joinToString("\n", postfix = if (manifest.isEmpty()) "" else "\n") { (url, target) ->
                 require(!url.contains('\t') && !url.contains('\r') && !url.contains('\n')) { "Invalid download URL" }
                 "${target.name}\t$url\t${target.size ?: ""}\t${target.sha256 ?: ""}"
         }
-        temp.writeText(content)
+        val temp = File.createTempFile(".wiki-manifest-", ".tmp", parent)
         try {
+            temp.writeText(content)
             atomicReplaceFile(temp, file)
         } catch (error: IOException) {
-            temp.delete()
             throw IOException("Could not publish download manifest", error)
+        } finally {
+            temp.delete()
         }
     }
 
@@ -591,9 +582,14 @@ object WikiEngineCore {
 
     private fun requireWikiJson(body: String?, action: String): String {
         if (body.isNullOrBlank()) throw WikiQueryFailure("${action}请求失败")
-        if (body.trimStart().startsWith("<")) throw WikiQueryFailure("${action}被拦截")
-        val root = try { SharedJson.parseToJsonElement(body).jsonObject }
-            catch (e: Exception) { throw WikiQueryFailure("${action}响应不是有效 JSON", e) }
+        if (body.trimStart().trimStart('\uFEFF').trimStart().startsWith("<")) {
+            throw WikiQueryFailure("${action}返回了 HTML，可能被 CDN 拦截")
+        }
+        val root = try {
+            SharedJson.parseToJsonElement(body).jsonObject
+        } catch (e: Exception) {
+            throw WikiQueryFailure("${action}响应不是有效 JSON", e)
+        }
         root["error"]?.let { throw WikiQueryFailure("${action}接口错误: $it") }
         if ("query" !in root && "batchcomplete" !in root) throw WikiQueryFailure("${action}响应缺少查询结果")
         return body

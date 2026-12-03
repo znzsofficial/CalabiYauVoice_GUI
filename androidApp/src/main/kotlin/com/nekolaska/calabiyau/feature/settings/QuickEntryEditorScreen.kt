@@ -78,7 +78,6 @@ import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryColumns
 import kotlinx.coroutines.launch
 
 /** Hosts must disable their pop handler here and deactivate outgoing editor instances. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit) {
     val active = isActive()

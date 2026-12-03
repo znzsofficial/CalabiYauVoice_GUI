@@ -1,6 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FlashOn
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -49,17 +47,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDropdownMenuItem
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -69,15 +68,17 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.ErrorState
@@ -87,12 +88,12 @@ import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceSettings
 import com.nekolaska.calabiyau.feature.wiki.balance.model.CharacterMeta
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
 import com.nekolaska.calabiyau.feature.wiki.balance.model.HeroBalanceData
 import com.nekolaska.calabiyau.feature.wiki.balance.model.PositionMeta
+import data.BalanceSeasons
 import com.nekolaska.calabiyau.feature.wiki.balance.BalanceSortOrder as SortOrder
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric as SortField
 
@@ -107,19 +108,22 @@ private val BalanceFilterStateSaver = listSaver<BalanceFilterState, String>(
 
 @Composable
 fun BalanceDataScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialTrendCharacter: String? = null,
+    initialTrend: Boolean = initialTrendCharacter != null
 ) {
 
     val requests = remember { BalanceScreenState() }
     val settings = requests.settings
-    val balanceResult = requests.result
     val isLoadingSettings = requests.isLoadingSettings
     val isLoadingData = requests.isLoadingData
     val settingsError = requests.settingsError
     val dataError = requests.dataError
     var settingsRetryTrigger by remember { mutableIntStateOf(0) }
-    var forceSettingsRefresh by remember { mutableStateOf(false) }
+    var settingsRefreshForTrend by remember { mutableStateOf(false) }
     var dataRetryTrigger by remember { mutableIntStateOf(0) }
+    var showTrend by rememberSaveable(initialTrendCharacter, initialTrend) { mutableStateOf(initialTrend) }
+    val tabState = rememberSaveableStateHolder()
 
     var filterState by rememberSaveable(stateSaver = BalanceFilterStateSaver) {
         mutableStateOf(BalanceFilterState())
@@ -128,6 +132,7 @@ fun BalanceDataScreen(
     val selectedMap = settings?.maps?.find { it.code == filterState.applied.map }
     val selectedSeason = settings?.seasons?.find { it.code == filterState.applied.season }
     val selectedSeason2 = settings?.seasons?.find { it.code == filterState.applied.compareSeason }
+    val seasonCode = filterState.applied.season.orEmpty()
     val selectedRanks = settings?.ranks?.filter { it.code in filterState.applied.ranks }.orEmpty()
     val showAttackers = filterState.showAttackers
     val sortField = filterState.sortField
@@ -137,63 +142,78 @@ fun BalanceDataScreen(
     val characterMap = remember(settings) {
         settings?.characters?.associateBy { it.code.toIntOrNull() ?: 0 } ?: emptyMap()
     }
+    val initialHeroId = remember(settings?.characters, initialTrendCharacter) {
+        initialTrendCharacter?.let { resolveBalanceTrendHeroId(it, settings?.characters.orEmpty()) }
+    }
     val positionMap = remember(settings) {
         settings?.positions?.associateBy { it.code } ?: emptyMap()
     }
 
     // ── 加载设置 ──
-    fun loadSettings(forceRefresh: Boolean = false) {
-        forceSettingsRefresh = forceSettingsRefresh || forceRefresh
+    fun reloadSettings() {
+        settingsRefreshForTrend = showTrend
         settingsRetryTrigger++
     }
 
     LaunchedEffect(settingsRetryTrigger) {
-        val forceRefresh = forceSettingsRefresh
-        forceSettingsRefresh = false
-        requests.loadSettings(forceRefresh)?.let { fresh ->
-            filterState = filterState.reconcile(fresh)
-            dataRetryTrigger++
-        }
+        val forTrend = settingsRefreshForTrend
+        val fresh = if (forTrend) {
+            requests.refreshTrendSettings()
+        } else {
+            requests.loadSettings(force = settingsRetryTrigger != 0)
+        } ?: return@LaunchedEffect
+        filterState = filterState.reconcile(fresh)
+        if (!forTrend) dataRetryTrigger++
     }
 
     // Only an applied query or an explicit retry/refresh can trigger a POST, never draft/side/sort edits.
     val query = if (settings != null) filterState.applied.queryOrNull() else null
-    LaunchedEffect(query, dataRetryTrigger) {
-        requests.loadData(query)
+    val trendScope = query?.copy(season = "0", compareSeason = "0")
+    val trendSeasonOptions = requests.trendSeasonOptions
+    val trendSeasonRange = filterState.applied.trendSeasonRange
+    val trendSeasons = remember(trendSeasonOptions, trendSeasonRange) {
+        selectTrendSeasons(trendSeasonOptions, trendSeasonRange)
     }
+    val trend = requests.trend
+    var loadedRanking by remember { mutableStateOf<Pair<BalanceDataQuery, Int>?>(null) }
+    val rankingRequest = query?.let { it to dataRetryTrigger }
+    LaunchedEffect(rankingRequest, showTrend) {
+        if (!showTrend && (rankingRequest == null || rankingRequest != loadedRanking)) {
+            loadedRanking = null
+            requests.loadData(query)
+            if (requests.result != null) loadedRanking = rankingRequest
+        }
+    }
+    LaunchedEffect(trendScope, trendSeasons, showTrend, trend.loadTrigger) {
+        if (showTrend && trendScope != null) trend.load(trendScope, trendSeasons)
+    }
+    fun retryFailedTrendSeasons() {
+        if (!requests.isLoadingSettings && !trend.isLoading) trend.requestFailedRetry()
+    }
+    fun refreshCurrentTab() {
+        if (showTrend && (requests.isLoadingSettings || trend.isLoading)) return
+        reloadSettings()
+    }
+    val isRefreshing = isLoadingSettings || if (showTrend) trend.isLoading else isLoadingData
+    val balanceResult = requests.result.takeIf { rankingRequest != null && loadedRanking == rankingRequest }
 
     // 排序后的列表
-    val sortedList = remember(balanceResult, showAttackers, sortField, sortOrder) {
-        val list = if (showAttackers) balanceResult?.attackers else balanceResult?.defenders
-        list?.filter { it.winRate > 0 }?.let { filtered ->
-            val comparator = compareBy<HeroBalanceData> {
-                when (sortField) {
-                    SortField.WIN_RATE -> it.winRate
-                    SortField.SELECT_RATE -> it.selectRate
-                    SortField.KD -> it.kd
-                    SortField.DAMAGE -> it.damageAve
-                    SortField.SCORE -> it.score
-                }
-            }
-            if (sortOrder == SortOrder.DESC) filtered.sortedWith(comparator.reversed())
-            else filtered.sortedWith(comparator)
-        } ?: emptyList()
+    val sortedList = remember(balanceResult, showAttackers, sortField, sortOrder, seasonCode) {
+        val heroes = if (showAttackers) balanceResult?.attackers else balanceResult?.defenders
+        filterState.rankHeroes(heroes.orEmpty())
     }
 
+    val trendPalette = rememberBalanceTrendPalette()
+    val activeTrendPalette = trendPalette.takeIf { showTrend }
     Scaffold(
+        containerColor = activeTrendPalette?.page ?: MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         topBar = {
-            TopAppBar(
-                title = { Text("平衡数据", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    BackNavButton(onClick = onBack)
-                },
-                actions = {
-                    RefreshActionButton(
-                        onClick = { loadSettings(forceRefresh = true) },
-                        enabled = !isLoadingSettings && !isLoadingData
-                    )
-                }
+            BalanceDataTopBar(
+                onBack = onBack,
+                onRefresh = ::refreshCurrentTab,
+                refreshEnabled = !isRefreshing,
+                containerColor = activeTrendPalette?.page ?: Color.Unspecified
             )
         }
     ) { padding ->
@@ -205,38 +225,79 @@ fun BalanceDataScreen(
                 ErrorState(
                     message = settingsError.message,
                     kind = settingsError.kind,
-                    onRetry = { loadSettings(forceRefresh = true) },
+                    onRetry = ::reloadSettings,
                     modifier = Modifier.padding(padding)
                 )
             }
             settings != null -> {
                 PullToRefreshBox(
-                    isRefreshing = isLoadingSettings || isLoadingData,
-                    onRefresh = { loadSettings(forceRefresh = true) },
+                    isRefreshing = isRefreshing,
+                    onRefresh = ::refreshCurrentTab,
                     state = rememberPullToRefreshState(),
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
                 ) {
                     Column(Modifier.fillMaxSize()) {
+                        BalanceDataTabs(showTrend, activeTrendPalette) { showTrend = it }
                         // 模式 / 赛季 / 地图 / 段位收进弹层，避免短屏上把角色列表挤没。
-                        FilterSummaryBar(
-                            mode = selectedMode?.name,
-                            season = selectedSeason?.name,
-                            map = selectedMap?.name,
-                            rankNames = selectedRanks.map { it.name },
-                            compareSeason = selectedSeason2?.name,
-                            onOpen = { filterState = filterState.beginEditing(settings) }
-                        )
+                        val openFilters = { filterState = filterState.beginEditing(settings) }
+                        if (!showTrend) {
+                            FilterSummaryBar(
+                                mode = selectedMode?.name,
+                                season = selectedSeason?.name,
+                                map = selectedMap?.name,
+                                rankNames = selectedRanks.map { it.name },
+                                compareSeason = selectedSeason2?.name,
+                                onOpen = openFilters
+                            )
+                        }
                         filterState.draft?.let { draft ->
                             BalanceFilterSheet(
                                 settings = settings,
                                 draft = draft,
+                                showSeasonFilters = !showTrend,
+                                trendSeasonOptions = trendSeasonOptions,
                                 onDraftChange = { filterState = filterState.changeDraft(it, settings) },
-                                onReset = { filterState = filterState.resetDraft(settings) },
+                                onReset = { filterState = filterState.resetDraft(settings, forTrend = showTrend) },
                                 onApply = { filterState = filterState.applyDraft(settings) },
                                 onDismiss = { filterState = filterState.cancelDraft() }
                             )
+                        }
+
+                        if (showTrend) {
+                            if (settingsError != null) {
+                                Text(
+                                    "赛季设置刷新失败，仍使用上次加载的赛季。",
+                                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            val trendSummary = balanceFilterSummary(
+                                mode = selectedMode?.name,
+                                season = null,
+                                map = selectedMap?.name,
+                                rankNames = selectedRanks.map { it.name },
+                                compareSeason = null
+                            )
+                            tabState.SaveableStateProvider("trend") {
+                                BalanceTrendPanel(
+                                    seasons = trendSeasons,
+                                    results = trend.seasonsFor(trendScope),
+                                    isLoading = isRefreshing,
+                                    scopeLabels = trendSummary.scopeLabels,
+                                    onOpenScope = openFilters,
+                                    showAttackers = showAttackers,
+                                    onSideToggle = { filterState = filterState.copy(showAttackers = it) },
+                                    characterMap = characterMap,
+                                    palette = trendPalette,
+                                    onRetry = ::retryFailedTrendSeasons,
+                                    initialHeroId = initialHeroId,
+                                    unmatchedCharacterName = initialTrendCharacter.takeIf { initialHeroId == null }
+                                )
+                            }
+                            return@Column
                         }
 
                         // ── 进攻/防守切换 + 排序 ──
@@ -244,63 +305,48 @@ fun BalanceDataScreen(
                             showAttackers = showAttackers,
                             sortField = sortField,
                             sortOrder = sortOrder,
-                            scoreAvailable = data.BalanceSeasons.supportsScore(selectedSeason?.code.orEmpty()),
-                            onSideToggle = {
-                                if (showAttackers != it) {
-                                    filterState = filterState.copy(showAttackers = it)
-                                }
-                            },
+                            scoreAvailable = BalanceSeasons.supportsScore(seasonCode),
+                            onSideToggle = { filterState = filterState.copy(showAttackers = it) },
                             onSortChange = { field ->
-                                if (sortField == field) {
-                                    filterState = filterState.copy(sortOrder = if (sortOrder == SortOrder.DESC) SortOrder.ASC else SortOrder.DESC)
+                                filterState = if (sortField == field) {
+                                    filterState.copy(sortOrder = if (sortOrder == SortOrder.DESC) SortOrder.ASC else SortOrder.DESC)
                                 } else {
-                                    filterState = filterState.copy(sortField = field, sortOrder = SortOrder.DESC)
+                                    filterState.copy(sortField = field, sortOrder = SortOrder.DESC)
                                 }
                             }
                         )
 
                         // ── 数据列表 ──
                         Box(Modifier.fillMaxSize()) {
-                            if (isLoadingData) {
-                                BalanceHeroListSkeleton(Modifier.fillMaxSize())
-                            } else if (dataError != null && balanceResult == null) {
-                                ErrorState(
-                                    message = dataError.message,
-                                    kind = dataError.kind,
-                                    onRetry = { dataRetryTrigger++ },
+                            val loadError = (dataError ?: settingsError).takeIf { balanceResult == null }
+                            when {
+                                isLoadingData -> BalanceHeroListSkeleton(Modifier.fillMaxSize())
+                                loadError != null -> ErrorState(
+                                    message = loadError.message,
+                                    kind = loadError.kind,
+                                    onRetry = {
+                                        if (dataError != null) dataRetryTrigger++ else reloadSettings()
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
-                            } else if (settingsError != null && balanceResult == null) {
-                                ErrorState(
-                                    message = settingsError.message,
-                                    kind = settingsError.kind,
-                                    onRetry = { loadSettings(forceRefresh = true) },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else if (sortedList.isEmpty() && !isLoadingData) {
-                                Text(
+                                sortedList.isEmpty() -> Text(
                                     "暂无数据，试试其他赛季或筛选条件。",
                                     Modifier.align(Alignment.Center),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            } else {
-                                val compareMap = if (showAttackers) {
-                                    balanceResult?.compareData?.attackers
-                                } else {
-                                    balanceResult?.compareData?.defenders
+                                else -> {
+                                    val compareData = balanceResult?.compareData
+                                    HeroBalanceList(
+                                        list = sortedList,
+                                        listKey = "$showAttackers-${sortField.name}-${sortOrder.name}-$seasonCode-${selectedSeason2?.code.orEmpty()}",
+                                        characterMap = characterMap,
+                                        positionMap = positionMap,
+                                        sortField = sortField,
+                                        compareMap = if (showAttackers) compareData?.attackers else compareData?.defenders,
+                                        seasonCode = seasonCode,
+                                        compareSeason = selectedSeason2
+                                    )
                                 }
-                                HeroBalanceList(
-                                    list = sortedList,
-                                    listKey = "$showAttackers-${sortField.name}-${sortOrder.name}-${selectedSeason?.code.orEmpty()}-${selectedSeason2?.code.orEmpty()}",
-                                    characterMap = characterMap,
-                                    positionMap = positionMap,
-                                    sortField = sortField,
-                                    compareMap = compareMap,
-                                    scoreAvailable = data.BalanceSeasons.supportsScore(selectedSeason?.code.orEmpty()),
-                                    compareScoreAvailable = data.BalanceSeasons.supportsScore(selectedSeason2?.code.orEmpty()),
-                                    compareSeasonName = selectedSeason2?.name,
-                                    isLoading = isLoadingData
-                                )
                             }
                         }
                     }
@@ -310,11 +356,52 @@ fun BalanceDataScreen(
     }
 }
 
+@Composable
+internal fun BalanceDataTopBar(
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    refreshEnabled: Boolean,
+    containerColor: Color = Color.Unspecified
+) {
+    TopAppBar(
+        title = { Text("平衡数据", fontWeight = FontWeight.Bold) },
+        navigationIcon = { BackNavButton(onClick = onBack) },
+        actions = { RefreshActionButton(onClick = onRefresh, enabled = refreshEnabled) },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = containerColor)
+    )
+}
+
+@Composable
+internal fun BalanceDataTabs(showTrend: Boolean, palette: BalanceTrendPalette?, onShowTrend: (Boolean) -> Unit) {
+    val selectedIndex = if (showTrend) 1 else 0
+    val activeColor = if (palette == null) TabRowDefaults.primaryContentColor else MaterialTheme.colorScheme.primary
+    val inactiveColor = if (palette == null) activeColor else MaterialTheme.colorScheme.onSurfaceVariant
+    PrimaryTabRow(
+        selectedTabIndex = selectedIndex,
+        containerColor = palette?.page ?: TabRowDefaults.primaryContainerColor,
+        indicator = {
+            if (palette == null) {
+                TabRowDefaults.PrimaryIndicator(Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = true), width = Dp.Unspecified)
+            } else {
+                TabRowDefaults.SecondaryIndicator(
+                    Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = false),
+                    height = 2.dp,
+                    color = activeColor
+                )
+            }
+        }
+    ) {
+        Tab(selected = !showTrend, onClick = { onShowTrend(false) }, text = { Text("排名") },
+            selectedContentColor = activeColor, unselectedContentColor = inactiveColor)
+        Tab(selected = showTrend, onClick = { onShowTrend(true) }, text = { Text("趋势") },
+            selectedContentColor = activeColor, unselectedContentColor = inactiveColor)
+    }
+}
+
 // ────────────────────────────────────────────
 //  筛选摘要 + 底部弹层
 // ────────────────────────────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FilterSummaryBar(
     mode: String?,
@@ -358,11 +445,12 @@ internal fun FilterSummaryBar(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BalanceFilterSheet(
     settings: BalanceSettings,
     draft: BalanceFilterCodes,
+    showSeasonFilters: Boolean,
+    trendSeasonOptions: List<FilterOption>,
     onDraftChange: (BalanceFilterCodes) -> Unit,
     onReset: () -> Unit,
     onApply: () -> Unit,
@@ -371,7 +459,6 @@ private fun BalanceFilterSheet(
     val selectedMode = settings.modes.find { it.code == draft.mode }
     val selectedSeason = settings.seasons.find { it.code == draft.season }
     val selectedSeason2 = settings.seasons.find { it.code == draft.compareSeason }
-    val colors = MaterialTheme.colorScheme
     WikiSheetFrame(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
             Column(
@@ -394,23 +481,29 @@ private fun BalanceFilterSheet(
                     onSelect = { onDraftChange(draft.copy(mode = it.code)) },
                     modifier = Modifier.fillMaxWidth()
                 )
-                FilterDropdown(
-                    label = "赛季",
-                    options = settings.seasons,
-                    selected = selectedSeason,
-                    onSelect = { onDraftChange(draft.copy(season = it.code)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FilterDropdown(
-                    label = "对比赛季",
-                    options = settings.seasons.filter { it.code != selectedSeason?.code },
-                    selected = selectedSeason2,
-                    onSelect = { onDraftChange(draft.copy(compareSeason = it.code)) },
-                    onClearSelection = { onDraftChange(draft.copy(compareSeason = null)) },
-                    clearLabel = "不对比",
-                    placeholderText = "不对比",
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (showSeasonFilters) {
+                    FilterDropdown(
+                        label = "赛季",
+                        options = settings.seasons,
+                        selected = selectedSeason,
+                        onSelect = { onDraftChange(draft.copy(season = it.code)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FilterDropdown(
+                        label = "对比赛季",
+                        options = settings.seasons.filter { it.code != selectedSeason?.code },
+                        selected = selectedSeason2,
+                        onSelect = { onDraftChange(draft.copy(compareSeason = it.code)) },
+                        onClearSelection = { onDraftChange(draft.copy(compareSeason = null)) },
+                        clearLabel = "不对比",
+                        placeholderText = "不对比",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (trendSeasonOptions.isNotEmpty()) {
+                    TrendSeasonRangeFields(trendSeasonOptions, draft.trendSeasonRange) { range ->
+                        onDraftChange(draft.copy(trendSeasonRange = range))
+                    }
+                }
                 FilterChipGroup(
                     label = "地图",
                     options = settings.maps,
@@ -458,6 +551,49 @@ private fun BalanceFilterSheet(
             }
         }
     }
+}
+
+@Composable
+private fun TrendSeasonRangeFields(
+    options: List<FilterOption>,
+    range: IntRange?,
+    onRangeChange: (IntRange?) -> Unit
+) {
+    val seasons = selectTrendSeasons(options, range)
+    val first = seasons.firstOrNull()
+    val last = seasons.lastOrNull()
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("赛季区间", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        TextButton(onClick = { onRangeChange(null) }, enabled = range != null) { Text("最近六季") }
+    }
+    FilterDropdown(
+        modifier = Modifier.fillMaxWidth(),
+        label = "起始赛季",
+        options = options,
+        selected = first,
+        optionLabel = FilterOption::trendSeasonLabel,
+        onSelect = {
+            val start = it.code.toInt()
+            val end = last?.code?.toInt() ?: start
+            onRangeChange(start..maxOf(start, end))
+        }
+    )
+    FilterDropdown(
+        modifier = Modifier.fillMaxWidth(),
+        label = "结束赛季",
+        options = options,
+        selected = last,
+        optionLabel = FilterOption::trendSeasonLabel,
+        onSelect = {
+            val end = it.code.toInt()
+            val start = first?.code?.toInt() ?: end
+            onRangeChange(minOf(start, end)..end)
+        }
+    )
 }
 
 @Composable
@@ -543,7 +679,8 @@ private fun FilterDropdown(
     onSelect: (FilterOption) -> Unit,
     onClearSelection: (() -> Unit)? = null,
     clearLabel: String? = null,
-    placeholderText: String? = null
+    placeholderText: String? = null,
+    optionLabel: (FilterOption) -> String = FilterOption::name
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -553,7 +690,7 @@ private fun FilterDropdown(
         modifier = modifier
     ) {
         OutlinedTextField(
-            value = selected?.name ?: "",
+            value = selected?.let(optionLabel).orEmpty(),
             onValueChange = {},
             readOnly = true,
             label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -581,7 +718,7 @@ private fun FilterDropdown(
             }
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option.name) },
+                    text = { Text(optionLabel(option)) },
                     onClick = {
                         onSelect(option)
                         expanded = false
@@ -690,68 +827,54 @@ private fun HeroBalanceList(
     positionMap: Map<String, PositionMeta>,
     sortField: SortField,
     compareMap: Map<Int, HeroBalanceData>?,
-    scoreAvailable: Boolean,
-    compareScoreAvailable: Boolean,
-    compareSeasonName: String?,
-    isLoading: Boolean
+    seasonCode: String,
+    compareSeason: FilterOption?
 ) {
+    val compareSeasonSupportsScore = compareSeason == null || BalanceSeasons.supportsScore(compareSeason.code)
     key(listKey) {
         val listState = rememberLazyListState()
 
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (compareSeasonName != null) {
-                    item(key = "comparison-legend") {
-                        Text(
-                            "对比 $compareSeasonName · pp 表示百分点",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (!scoreAvailable || (compareSeasonName != null && !compareScoreAvailable)) {
-                    item(key = "score-availability") {
-                        Text(
-                            "表现分从 S8 赛季开始提供。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                itemsIndexed(list, key = { _, item -> item.id }) { index, hero ->
-                    val meta = characterMap[hero.id]
-                    val position = meta?.let { positionMap[it.positionCode] }
-                    val compareHero = compareMap?.get(hero.id)
-
-                    BalanceHeroCard(
-                        rank = index + 1,
-                        hero = hero,
-                        compareHero = compareHero,
-                        meta = meta,
-                        positionName = position?.name ?: "",
-                        highlightField = sortField,
-                        hasCompare = compareSeasonName != null,
-                        scoreAvailable = scoreAvailable,
-                        compareScoreAvailable = compareScoreAvailable
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (compareSeason != null) {
+                item(key = "comparison-legend") {
+                    Text(
+                        "对比 ${compareSeason.name} · pp 表示百分点",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                item(key = "bottom-nav-spacer") {
-                    Spacer(Modifier.navigationBarsPadding())
+            }
+            if (!BalanceSeasons.supportsScore(seasonCode) || !compareSeasonSupportsScore) {
+                item(key = "score-availability") {
+                    Text(
+                        "表现分从 S8 赛季开始提供。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
+            itemsIndexed(list, key = { _, item -> item.id }) { index, hero ->
+                val meta = characterMap[hero.id]
+                val position = meta?.let { positionMap[it.positionCode] }
 
-            // 保留筛选刷新时的加载反馈。
-            if (isLoading) {
-                CircularProgressIndicator(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 16.dp)
+                BalanceHeroCard(
+                    rank = index + 1,
+                    hero = hero,
+                    compareHero = compareMap?.get(hero.id),
+                    meta = meta,
+                    positionName = position?.name.orEmpty(),
+                    highlightField = sortField,
+                    seasonCode = seasonCode,
+                    compareSeasonCode = compareSeason?.code
                 )
+            }
+            item(key = "bottom-nav-spacer") {
+                Spacer(Modifier.navigationBarsPadding())
             }
         }
     }

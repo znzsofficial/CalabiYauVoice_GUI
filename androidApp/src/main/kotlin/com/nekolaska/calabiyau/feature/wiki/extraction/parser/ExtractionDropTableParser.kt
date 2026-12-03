@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.parser
 
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import org.jsoup.nodes.Element
+import kotlin.math.pow
 
 internal object ExtractionDropTableParser {
     private val poolHeaders = setOf("掉落池条目(完整)", "掉落池条目(按稀有度分行)")
@@ -141,7 +142,7 @@ internal object ExtractionDropTableParser {
             if (amount !in 0.0..100.0) return false
             sum += amount
             // Four one-decimal cells can total 99.9% (stage 6) or 100.1%, for example.
-            rounding += 0.5 * Math.pow(0.1, match.groupValues[2].length.toDouble())
+            rounding += 0.5 * 0.1.pow(match.groupValues[2].length.toDouble())
         }
         return kotlin.math.abs(sum - 100) <= rounding + 1e-9
     }

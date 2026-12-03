@@ -46,6 +46,12 @@ class WikiTemplateSyntaxTest {
         assertEquals("卡片 外面的方括号]后续", source.replaceWikiTemplates { it.name })
     }
 
+    @Test fun replacingOuterTemplatesKeepsAdjacentTemplatesAndDropsAnUnfinishedTail() {
+        val source = "前{{外层|{{内层}}}}{{并列}}后{{未闭合|{{尾部内层}}"
+
+        assertEquals("前[外层][并列]后", source.replaceWikiTemplates { "[${it.name}]" })
+    }
+
     @Test fun externalLinkKeepsNestedTemplateAndParameterArgumentsTogether() {
         val link = "[https://example.test/?a=b|c [[页面|{{标签|文字={{{文字|默认=值}}}}}]] 尾部|说明]"
         val source = "{{卡片|网址=$link|值=留下}}"

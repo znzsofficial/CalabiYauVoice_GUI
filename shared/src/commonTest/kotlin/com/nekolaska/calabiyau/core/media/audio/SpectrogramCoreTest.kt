@@ -65,6 +65,16 @@ class SpectrogramCoreTest {
         assertTrue(pixels.argb.last() != pixels.argb.first())
     }
 
+    @Test
+    fun normalizesToClosestSupportedWindowAndRoundsMidpointDown() {
+        assertEquals(256, normalizeSpectrogramWindowSize(Int.MIN_VALUE))
+        assertEquals(256, normalizeSpectrogramWindowSize(383))
+        assertEquals(256, normalizeSpectrogramWindowSize(384))
+        assertEquals(512, normalizeSpectrogramWindowSize(385))
+        assertEquals(1024, normalizeSpectrogramWindowSize(1024))
+        assertEquals(8192, normalizeSpectrogramWindowSize(Int.MAX_VALUE))
+    }
+
     private fun silentWav(frameCount: Int, channels: Int): PcmWavData = PcmWavData(
         pcmData = ByteArray(frameCount * channels * 2),
         channels = channels,

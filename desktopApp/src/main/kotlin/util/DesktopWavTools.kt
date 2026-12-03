@@ -16,6 +16,8 @@ import com.nekolaska.calabiyau.core.media.audio.convertPcmWavChannels
 import com.nekolaska.calabiyau.core.media.audio.expectedPcmBlockAlign
 import com.nekolaska.calabiyau.core.media.audio.removePcmWavDcOffset
 import com.nekolaska.calabiyau.core.media.audio.trimPcmWavSilence
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -56,32 +58,6 @@ data class DesktopWavMeta(
     val bitsPerSample: Int,
     val durationMs: Long,
     val peakPercent: Double
-)
-
-data class DesktopSpectrogramConfig(
-    val windowSize: Int = 1024,
-    val hopRatio: Float = 0.25f,
-    val maxTimeBins: Int = 720,
-    val maxFrequencyBins: Int = 256,
-    val cutoffFrequencyHz: Int = 0,
-    val lowColorArgb: Int = 0xFF0F172A.toInt(),
-    val highColorArgb: Int = 0xFF38BDF8.toInt(),
-    val gainDb: Double = 0.0,
-    val gamma: Double = 1.0,
-    val floorDb: Double = -60.0
-)
-
-private fun DesktopSpectrogramConfig.toSharedConfig(): SpectrogramConfig = SpectrogramConfig(
-    windowSize = windowSize,
-    hopRatio = hopRatio,
-    maxTimeBins = maxTimeBins,
-    maxFrequencyBins = maxFrequencyBins,
-    cutoffFrequencyHz = cutoffFrequencyHz,
-    lowColorArgb = lowColorArgb,
-    highColorArgb = highColorArgb,
-    gainDb = gainDb,
-    gamma = gamma,
-    floorDb = floorDb
 )
 
 fun inspectDesktopWav(file: File): DesktopWavMeta {
@@ -211,17 +187,20 @@ fun applyDesktopWavPhase(inputFile: File, outputDir: File, mode: DesktopWavPhase
 
 suspend fun buildDesktopSpectrogramImage(
     inputFile: File,
-    config: DesktopSpectrogramConfig = DesktopSpectrogramConfig()
+    config: SpectrogramConfig = SpectrogramConfig()
 ): BufferedImage {
+    currentCoroutineContext().ensureActive()
     val wav = readPcmWav(inputFile) ?: error("仅支持 PCM WAV")
     return buildDesktopSpectrogramImage(wav, config)
 }
 
 internal suspend fun buildDesktopSpectrogramImage(
     wav: PcmWavData,
-    config: DesktopSpectrogramConfig = DesktopSpectrogramConfig()
+    config: SpectrogramConfig = SpectrogramConfig()
 ): BufferedImage {
-    val pixels = buildSpectrogramPixels(wav, config.toSharedConfig())
+    val context = currentCoroutineContext()
+    val pixels = buildSpectrogramPixels(wav, config, checkCancelled = context::ensureActive)
+    context.ensureActive()
     val image = BufferedImage(pixels.width, pixels.height, BufferedImage.TYPE_INT_ARGB)
     image.setRGB(0, 0, pixels.width, pixels.height, pixels.argb, 0, pixels.width)
     return image

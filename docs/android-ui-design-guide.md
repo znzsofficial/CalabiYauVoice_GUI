@@ -97,6 +97,7 @@ B 语域已抽离为公共 Compose 样式与组件包 [`core/ui/TacticalStyle.kt
 - **平衡数据（`BalanceDataScreen` / `BalanceHeroCard`）**：顶部「统计范围」摘要卡使用带 `2dp` 主色顶线的 `TacticalCard` 与 `TacticalFramedIcon`；前三名角色卡带 `2dp` 主色顶线与高亮 `#1–#3` 徽标，其余名次用中性细顶线；胜率主读数与下方四项指标（选取率、KD、场均伤害、表现分）全部使用 `tacticalTabular()` 与 `TacticalSpecTile` 对齐，赛季对比差值在瓦片内直接成组展示。筛选弹层使用 `WikiSheetFrame`、细框分组卡与底部紧凑双动作栏。
 - **PC 游戏设置（`PcGameSettingsScreen` / `PcGameSettingsComponents`）**：分区标题统一使用 `TacticalSectionHeader`（移除旧版左侧 `4dp` 竖条）；推荐速查项（`isQuickReference`）使用带 `2dp` 主色顶线的 `TacticalCard` 与高亮「Wiki 建议」徽标；技术参考表（如超分渲染比例）使用 `TacticalSpecTile` 双列规格网格；详情弹层中的默认值、附加字段与本节说明全部统一为 `12dp` 细框战术卡。
 - **平衡数据窄屏收尾**：「统计范围」的条件独占一行并允许自然换行，对比赛季留在标题旁；排序栏常驻当前指标与升降序，点指标打开纵向菜单，点方向直接切换，避免把选项藏在横滑列表里。
+- **平衡趋势**：保留选定测算板的紧凑筛选、图板顶线、淡横网格和右对齐读数。页面、图板、页签、控件、游标和数值标签取当前主题，标签用主题的成对前景／底色，涨跌沿用平衡数据的 `tertiary`／`error`。只有折线及其图中节点使用固定系列色，深浅色采用同色系不同明度；图下用主题色的对应形状识别角色。图内只直标主线的选中值与最低值；胜率 `50%` 和 K/D `1.00` 仅落在坐标范围内时画基准虚线。改版时用相同的双角色、六赛季示例和 App 的动态配色生成器，核对不同主题的原生画面，同时覆盖深色、AMOLED 和 320dp 大字号。
 
 ---
 

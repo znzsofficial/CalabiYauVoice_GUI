@@ -1,82 +1,60 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import BulkDownloadBar from '../BulkDownloadBar.svelte';
-  import Pagination from '../Pagination.svelte';
-  import SearchResults from '../SearchResults.svelte';
   import type { SearchAliasResolution } from '../../nav/searchAliases';
-  import type { SearchResult, Status } from '../searchTypes';
+  import type { Status } from '../searchTypes';
 
   let {
-    status = 'idle' as Status,
-    assetsMode = false,
-    query = '',
-    resultSuggestion = '',
-    errorMessage = '',
-    results = [] as SearchResult[],
-    totalHitsStr = '0',
-    fileSelectionEnabled = false,
-    fileResults = [] as SearchResult[],
-    selectedFileResults = [] as SearchResult[],
-    selectedFilesTotal = 0,
-    selectedFiles = new Set<string>(),
-    zipProgress = '',
-    zipDownloading = false,
-    selectionDisabled = false,
-    downloadConcurrency = 4,
-    pages = [] as Array<number | '...'>,
-    currentPage = 1,
-    totalPages = 0,
-    aliasNotice = null as SearchAliasResolution | null,
-    onRetry = () => {},
-    onSuggestion = (value: string) => {},
-    onSearchTerm = (_term: string) => {},
-    onToggleFile = (title: string) => {},
-    onOpenLightbox = (src: string) => {},
-    onToggleAllFiles = () => {},
-    onClearAllSelections = () => {},
-    onDownloadFiles = () => {},
-    onCancelFiles = () => {},
-    onConcurrencyChange = (value: number) => {},
-    onGoPage = (page: number) => {},
+    status,
+    assetsMode,
+    resultSuggestion,
+    totalHits,
+    fileSelectionEnabled,
+    fileCount,
+    selectedFilesOnPage,
+    selectedFilesTotal,
+    zipProgress,
+    zipDownloading,
+    downloadConcurrency,
+    aliasNotice,
+    onSuggestion,
+    onSearchTerm,
+    onSelectPage,
+    onClearAllSelections,
+    onDownloadFiles,
+    onCancelFiles,
+    onConcurrencyChange,
+    children,
   }: {
-    status?: Status;
-    assetsMode?: boolean;
-    query?: string;
-    resultSuggestion?: string;
-    errorMessage?: string;
-    results?: SearchResult[];
-    totalHitsStr?: string;
-    fileSelectionEnabled?: boolean;
-    fileResults?: SearchResult[];
-    selectedFileResults?: SearchResult[];
-    selectedFilesTotal?: number;
-    selectedFiles?: Set<string>;
-    zipProgress?: string;
-    zipDownloading?: boolean;
-    selectionDisabled?: boolean;
-    downloadConcurrency?: number;
-    pages?: Array<number | '...'>;
-    currentPage?: number;
-    totalPages?: number;
-    aliasNotice?: SearchAliasResolution | null;
-    onRetry?: () => void;
-    onSuggestion?: (value: string) => void;
-    onSearchTerm?: (term: string) => void;
-    onToggleFile?: (title: string) => void;
-    onOpenLightbox?: (src: string) => void;
-    onToggleAllFiles?: () => void;
-    onClearAllSelections?: () => void;
-    onDownloadFiles?: () => void;
-    onCancelFiles?: () => void;
-    onConcurrencyChange?: (value: number) => void;
-    onGoPage?: (page: number) => void;
+    status: Status;
+    assetsMode: boolean;
+    resultSuggestion: string;
+    totalHits: number;
+    fileSelectionEnabled: boolean;
+    fileCount: number;
+    selectedFilesOnPage: number;
+    selectedFilesTotal: number;
+    zipProgress: string;
+    zipDownloading: boolean;
+    downloadConcurrency: number;
+    aliasNotice: SearchAliasResolution | null;
+    onSuggestion: (value: string) => void;
+    onSearchTerm: (term: string) => void;
+    onSelectPage: (selected: boolean) => void;
+    onClearAllSelections: () => void;
+    onDownloadFiles: () => void;
+    onCancelFiles: () => void;
+    onConcurrencyChange: (value: number) => void;
+    children: Snippet;
   } = $props();
 
-  let pageAllSelected = $derived(fileResults.length > 0 && selectedFileResults.length === fileResults.length);
-  let selectionInfo = $derived(
-    selectedFilesTotal > 0
-      ? `已选 ${selectedFilesTotal} 个文件${selectedFileResults.length > 0 && selectedFileResults.length !== selectedFilesTotal ? ` · 本页 ${selectedFileResults.length}` : ''}`
-      : `本页 ${fileResults.length} 个文件可选`
-  );
+  let pageAllSelected = $derived(fileCount > 0 && selectedFilesOnPage === fileCount);
+  let selectionInfo = $derived.by(() => {
+    if (selectedFilesTotal === 0) return `本页 ${fileCount} 个文件可选`;
+    const selectedLabel = `已选 ${selectedFilesTotal} 个文件`;
+    if (selectedFilesOnPage === 0 || selectedFilesOnPage === selectedFilesTotal) return selectedLabel;
+    return `${selectedLabel} · 本页 ${selectedFilesOnPage}`;
+  });
 </script>
 
 <div class={`wiki-workbench ${status === 'ready' && fileSelectionEnabled ? 'has-rail' : ''}`}>
@@ -96,7 +74,7 @@
     {/if}
     {#if status === 'ready'}
       <div class="result-meta">
-        找到 <strong>{totalHitsStr}</strong> 条结果
+        找到 <strong>{totalHits.toLocaleString()}</strong> 条结果
         {#if resultSuggestion}
           · 相关搜索：<button class="suggestion-link" onclick={() => onSuggestion(resultSuggestion)}>{resultSuggestion}</button>
         {/if}
@@ -127,18 +105,30 @@
       </div>
     {/if}
 
-    {#if status === 'ready' || status === 'loading' || status === 'empty' || status === 'error'}
-      <SearchResults {status} {query} {resultSuggestion} {errorMessage} {results} {fileSelectionEnabled} {selectionDisabled} {selectedFiles} onRetry={onRetry} onSuggestion={onSuggestion} onToggleFile={onToggleFile} onOpenLightbox={onOpenLightbox} />
-    {/if}
-
-    {#if pages.length > 0 && status === 'ready'}
-      <Pagination {pages} {currentPage} {totalPages} onGoPage={onGoPage} />
+    {#if status !== 'idle'}
+      {@render children()}
     {/if}
   </section>
 
   {#if status === 'ready' && fileSelectionEnabled}
     <aside class="wiki-download-rail">
-      <BulkDownloadBar variant="rail" title="批量下载" info={selectionInfo} progress={zipProgress} allSelected={pageAllSelected} disabled={selectedFilesTotal === 0} downloading={zipDownloading} concurrency={downloadConcurrency} downloadingLabel="打包中…" clearAllEnabled={selectedFilesTotal > 0} onToggleAll={onToggleAllFiles} onClearAll={onClearAllSelections} onDownload={onDownloadFiles} onCancel={onCancelFiles} onConcurrencyChange={onConcurrencyChange} />
+      <BulkDownloadBar
+        variant="rail"
+        title="批量下载"
+        info={selectionInfo}
+        progress={zipProgress}
+        allSelected={pageAllSelected}
+        disabled={selectedFilesTotal === 0}
+        downloading={zipDownloading}
+        concurrency={downloadConcurrency}
+        downloadingLabel="打包中…"
+        clearAllEnabled={selectedFilesTotal > 0}
+        onToggleAll={() => onSelectPage(!pageAllSelected)}
+        onClearAll={onClearAllSelections}
+        onDownload={onDownloadFiles}
+        onCancel={onCancelFiles}
+        {onConcurrencyChange}
+      />
     </aside>
   {/if}
 </div>

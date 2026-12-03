@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.balance.model
 
+import data.BalanceSeasons
+
 /** 筛选选项（code + 显示名） */
 data class FilterOption(val code: String, val name: String)
 
@@ -33,12 +35,27 @@ data class BalanceSettings(
 data class HeroBalanceData(
     val id: Int,
     val heroName: String,
-    val winRate: Double,
-    val selectRate: Double,
-    val kd: Double,
-    val damageAve: Double,
-    val score: Double
-)
+    val winRate: Double?,
+    val selectRate: Double?,
+    val kd: Double?,
+    val damageAve: Double?,
+    val score: Double?
+) {
+    // Only a complete, explicitly all-zero row is the service's no-match placeholder.
+    internal val isPlaceholder = winRate == 0.0 && selectRate == 0.0 && kd == 0.0 &&
+        damageAve == 0.0 && score == 0.0
+
+    internal fun valueFor(metric: BalanceMetric, seasonCode: String): Double? {
+        if (isPlaceholder) return null
+        return when (metric) {
+            BalanceMetric.WIN_RATE -> winRate
+            BalanceMetric.SELECT_RATE -> selectRate
+            BalanceMetric.KD -> kd
+            BalanceMetric.DAMAGE -> damageAve
+            BalanceMetric.SCORE -> score?.takeIf { BalanceSeasons.supportsScore(seasonCode) }
+        }?.takeIf(Double::isFinite)
+    }
+}
 
 /** 对比赛季的同侧数据 */
 data class CompareSideData(

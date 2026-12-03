@@ -2,6 +2,18 @@
 
 本文记录武器详情的解析边界。11 月 2 日全目录巡检随 [2.1.24（54）](releases/2.1.24.md) 交付。
 
+## 2026-12-03：移动端散射控制
+
+[潮音修订 121619](https://wiki.biligame.com/klbq/index.php?oldid=121619) 增加了主模板参数 `散射控制移动端=6`，原 `散射控制=11` 仍然有效。原生「武器详情 → 数据」紧接原数值展示「移动端散射控制」。缺少移动端参数时只显示原有数值，明确的 `0` 仍显示。旧缓存仍按原始模板读取。
+
+`WeaponSupplementaryDataParsingTest` 核对两项数值的展示顺序和空值处理。`WeaponRealPageAuditTest.chaoyinPublishesBothSpreadScoresAndItsOldSourceOnlyPublishesTheBaseScore` 用 `WIKI_CHAOYIN_AUDIT_DIR` 中的 `chaoyin-121619.json`（新版双视图）和 `revision-texts.json`（含旧版 117804 的源码）离线回放。
+
+晚间 [潮音 121630](https://wiki.biligame.com/klbq/index.php?oldid=121630) 将 PC 散射控制从 11 改为 **10**、最大备弹数从 70 改为 **64**，移动端散射控制仍是 **6**。同期 [警探 121624](https://wiki.biligame.com/klbq/index.php?oldid=121624) 将移动端弹匣从 25 改为 **33**，移除移动端射速字段并补入 10–50 米移动端伤害；[逆焰 121639](https://wiki.biligame.com/klbq/index.php?oldid=121639) 恢复射速 **600**，当天后坐力控制净变化为 67 → **60**。晚间数据来自原始修订对照；上面的离线用例仍对应上午样本。
+
+警探 `121624` 的完整双视图已用现有 `WeaponRealPageAuditTest` 回放。现有解析器读出 PC／移动端各五档三部位伤害及移动端基础伤害 **24.0**；移动端弹匣和可省略的射速也沿用 2.3.3 已有的字段。晚间 PC 数值及增幅改动沿用原参数，未发现需要新增字段；潮音移动端散射控制仍由上午开发版改动提供。
+
+生产详情同样走 `WikiParseSource.readArticle`：新稿应有匹配标题的源码与渲染正文，只含源码的同名旧盘仍可读。`WeaponStat` 统一基础项的来源、标签与顺序；只给移动端弦化伤害时只显示该平台的数值。
+
 ## 2026-11-30：近战伤害移入武器模板
 
 [每日联网检查](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/46343214507)发现大剑伤害行为空。大剑 `121346`、忍锋 `121344`、战镰 `121345` 都移除了独立「武器伤害」表，将数值放进 `武器-近战武器` 模板。详情按模板读取轻击、冲刺攻击、重击和攻击判定等字段；PC、移动端的 3D／弦化数值分开，未提供的移动端字段不从 PC 补值。旧快照仍读原有嵌套表格，缓存无需迁移。

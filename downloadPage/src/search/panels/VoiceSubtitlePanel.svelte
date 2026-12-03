@@ -15,6 +15,7 @@
   let voiceCharsError = $state('');
   let voiceIndexReady = $state(false);
   let voiceIndexLoading = $state(false);
+  let voiceIndexError = $state('');
   let voiceIndexFromCache = $state(false);
   let voiceIndexBuiltAt = $state(0);
   let voiceIndexDone = $state(0);
@@ -25,7 +26,6 @@
   let voiceSearchQuery = $state('');
   let voiceDialogOpen = $state(false);
   let voiceDialogCharacter = $state(null) as CategoryPage | null;
-  let voiceDialogRef = $state(null) as HTMLDialogElement | null;
   let voiceDialogNavSection = $state(0);
   let voiceDialogNavLine = $state(undefined) as number | undefined;
   let voiceDialogNavQuery = $state('');
@@ -157,47 +157,40 @@
     return true;
   }
 
-  async function loadVoiceCharactersAndIndex(forceRebuild = false): Promise<void> {
+  async function loadVoiceCharactersAndIndex(): Promise<void> {
     if (voiceCharsLoading) return;
+    voiceCharsLoading = true;
     voiceCharsError = '';
-    let chars = voiceCharacters;
-    if (chars.length === 0) {
-      voiceCharsLoading = true;
-      try {
-        chars = await fetchAllCharacters(charactersAbortController.signal);
-        if (disposed) return;
-        voiceCharacters = chars;
-      } catch (err) {
-        if (disposed || charactersAbortController.signal.aborted) return;
-        voiceCharsError = toError(err).message || '加载角色列表失败';
-        return;
-      } finally {
-        if (!disposed) voiceCharsLoading = false;
-      }
-    }
-
-    if (!forceRebuild) {
-      const cached = await loadVoiceIndexCache();
+    let chars: CategoryPage[];
+    try {
+      chars = await fetchAllCharacters(charactersAbortController.signal);
       if (disposed) return;
-      if (cached && applyCachedIndex(chars, cached)) {
-        const missing = missingTitles(chars, voiceSearchIndex, voiceIndexFailures);
-        const failedTitles = voiceIndexFailures.map(item => item.title);
-        if (failedTitles.length > 0 || missing.length > 0) {
-          void runIndexBuild(chars, {
-            keepExisting: true,
-            onlyTitles: [...new Set([...failedTitles, ...missing])],
-            background: true,
-          });
-        } else if (!isVoiceIndexFresh(cached.builtAt)) {
-          void runIndexBuild(chars, { keepExisting: true, revalidateAll: true, background: true });
-        }
-        return;
-      }
+      voiceCharacters = chars;
+    } catch (err) {
+      if (disposed || charactersAbortController.signal.aborted) return;
+      voiceCharsError = toError(err).message || '加载角色列表失败';
+      return;
+    } finally {
+      if (!disposed) voiceCharsLoading = false;
     }
 
+    if (chars.length === 0) return;
     // First-time visitors can open any character immediately. Full-text search is
     // opt-in rather than fetching every voice page just by opening this default tab.
-    if (forceRebuild) await runIndexBuild(chars, { keepExisting: false, background: false });
+    const cached = await loadVoiceIndexCache();
+    if (disposed || !cached || !applyCachedIndex(chars, cached)) return;
+
+    const missing = missingTitles(chars, voiceSearchIndex, voiceIndexFailures);
+    const failedTitles = voiceIndexFailures.map(item => item.title);
+    if (failedTitles.length > 0 || missing.length > 0) {
+      void runIndexBuild(chars, {
+        keepExisting: true,
+        onlyTitles: [...new Set([...failedTitles, ...missing])],
+        background: true,
+      });
+    } else if (!isVoiceIndexFresh(cached.builtAt)) {
+      void runIndexBuild(chars, { keepExisting: true, revalidateAll: true, background: true });
+    }
   }
 
   async function runIndexBuild(
@@ -216,7 +209,7 @@
     indexAbortController = controller;
     voiceIndexLoading = true;
     voiceIndexAttempted = true;
-    voiceCharsError = '';
+    voiceIndexError = '';
     if (!options.background) voiceIndexFromCache = false;
     voiceIndexDone = 0;
     voiceIndexTotal = 0;
@@ -245,7 +238,7 @@
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (indexAbortController !== controller) return;
       if (!voiceIndexReady) {
-        voiceCharsError = toError(err).message || '建立索引失败';
+        voiceIndexError = toError(err).message || '建立索引失败';
       }
     } finally {
       // Only the active controller may clear loading (avoids racing a newer build).
@@ -317,18 +310,18 @@
   }
 </script>
 
-<div class="voice-char-section" aria-busy={voiceCharsLoading}>
+<div class="voice-char-section" data-search-tour="character-list-region" data-search-tour-error={voiceCharsError || undefined} aria-busy={voiceCharsLoading}>
   {#if voiceCharsLoading}
     <div class="voice-char-skeleton">
       {#each Array(18) as _, i (i)}
         <div class="voice-char-item" data-search-tour={i === 0 ? 'character-list' : undefined}><span class="skeleton-line" style="width:48px;height:48px;border-radius:50%;margin:0 auto;"></span><span class="skeleton-line" style="width:56px;"></span></div>
       {/each}
     </div>
-  {:else if voiceCharsError && voiceCharacters.length === 0}
+  {:else if voiceCharsError}
     <div class="balance-placeholder text-muted">
       <iconify-icon icon="lucide:alert-circle"></iconify-icon>
       <p>{voiceCharsError}</p>
-      <button class="btn outline" style="margin-top:8px;" onclick={() => loadVoiceCharactersAndIndex(true)}>重试</button>
+      <button class="btn outline" style="margin-top:8px;" onclick={loadVoiceCharactersAndIndex}>重试</button>
     </div>
   {:else if voiceCharacters.length > 0}
     <div class="voice-workbench">
@@ -478,15 +471,15 @@
         {:else if voiceCharacters.length > 0 && voiceIndexAttempted}
           <!-- 未就绪且未在构建：取消后的死态 / 首次构建失败，都给出重启入口 -->
           <NoticeCard
-            icon={voiceCharsError ? 'lucide:alert-circle' : 'lucide:database-zap'}
-            tone={voiceCharsError ? 'error' : 'muted'}
-            role={voiceCharsError ? 'alert' : 'status'}
-            title={voiceCharsError ? '索引构建失败' : '台词索引未完成'}
-            desc={voiceCharsError || '索引尚未完整构建，已缓存部分依然有效'}
+            icon={voiceIndexError ? 'lucide:alert-circle' : 'lucide:database-zap'}
+            tone={voiceIndexError ? 'error' : 'muted'}
+            role={voiceIndexError ? 'alert' : 'status'}
+            title={voiceIndexError ? '索引构建失败' : '台词索引未完成'}
+            desc={voiceIndexError || '索引尚未完整构建，已缓存部分依然有效'}
           >
             {#snippet actions()}
               <button class="btn outline" type="button" onclick={resumeIndexBuild}>
-                {voiceCharsError ? '重试构建' : '继续构建'}
+                {voiceIndexError ? '重试构建' : '继续构建'}
               </button>
             {/snippet}
           </NoticeCard>
@@ -506,5 +499,5 @@
 </div>
 
 {#if voiceDialogOpen && voiceDialogCharacter}
-  <VoiceCharacterDialog bind:dialogRef={voiceDialogRef} character={voiceDialogCharacter} initialSection={voiceDialogNavSection} initialLineIndex={voiceDialogNavLine} highlightQuery={voiceDialogNavQuery} onClose={() => voiceDialogOpen = false} />
+  <VoiceCharacterDialog character={voiceDialogCharacter} initialSection={voiceDialogNavSection} initialLineIndex={voiceDialogNavLine} highlightQuery={voiceDialogNavQuery} onClose={() => voiceDialogOpen = false} />
 {/if}

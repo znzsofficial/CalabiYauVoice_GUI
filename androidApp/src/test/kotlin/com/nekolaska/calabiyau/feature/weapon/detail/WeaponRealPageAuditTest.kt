@@ -1,17 +1,85 @@
 package com.nekolaska.calabiyau.feature.weapon.detail
 
+import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import data.SharedJson
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Optional captured-page audit. Never fetches Wiki; a fresh checkout skips without snapshots. */
 class WeaponRealPageAuditTest {
+    @Test fun chaoyinPublishesBothSpreadScoresAndItsOldSourceOnlyPublishesTheBaseScore() = runBlocking {
+        val path = System.getenv("WIKI_CHAOYIN_AUDIT_DIR")
+        assumeTrue("Set WIKI_CHAOYIN_AUDIT_DIR to the December 3 captures", !path.isNullOrBlank())
+        val dir = File(requireNotNull(path))
+        val current = SharedJson.parseToJsonElement(dir.resolve("chaoyin-121619.json").readText(Charsets.UTF_8))
+            .jsonObject.getValue("parse").jsonObject
+        val name = "潮音"
+        assertEquals(name, current.getValue("title").jsonPrimitive.content)
+        assertEquals(121619, current.getValue("revid").jsonPrimitive.int)
+        val revisions = SharedJson.parseToJsonElement(dir.resolve("revision-texts.json").readText(Charsets.UTF_8))
+            .jsonObject
+        val source = current.getValue("wikitext").jsonPrimitive.content
+        val html = current.getValue("text").jsonPrimitive.content
+        val full = articlePayload(name, source, html)
+        val store = ArticlePublicationFixture(full)
+        suspend fun read() = WeaponDetailApi.readDetailArticle(name, forceRefresh = true) { request, valid ->
+            assertEquals(name, request.page)
+            assertEquals(name, request.key)
+            assertEquals(OfflineCache.Type.WEAPON_DETAIL, request.type)
+            assertEquals("wikitext|text", request.prop)
+            assertTrue(request.force)
+            store.load(request, valid)
+        }
+        fun spreadStats(detail: WeaponDetailApi.WeaponDetail) =
+            weaponStats(detail).filter { (label, _) -> "散射控制" in label }
+
+        val both = listOf("散射控制" to "11", "移动端散射控制" to "6")
+        val fresh = assertNotNull(read())
+        assertFalse(fresh.isFromCache)
+        assertEquals(both, spreadStats(fresh.value.detail))
+        assertEquals(full, store.disk)
+
+        store.response = articlePayload(name, source, html = null)
+        val beforeMissingHtml = assertNotNull(read())
+        assertTrue(beforeMissingHtml.isFromCache)
+        assertEquals(123L, beforeMissingHtml.ageMs)
+        assertEquals(fresh.value, beforeMissingHtml.value)
+        assertEquals(full, store.disk)
+
+        store.disk = store.response
+        val withoutHtml = assertNotNull(read())
+        assertTrue(withoutHtml.isFromCache)
+        assertEquals(both, spreadStats(withoutHtml.value.detail))
+
+        val oldSource = revisions.getValue("117804").jsonPrimitive.content
+        store.response = articlePayload("另一武器", source, html)
+        for (oldHtml in listOf(null, "")) {
+            val old = articlePayload(name, oldSource, oldHtml)
+            store.disk = old
+            val cached = assertNotNull(read())
+            assertTrue(cached.isFromCache)
+            assertEquals(123L, cached.ageMs)
+            assertEquals(listOf("散射控制" to "11"), spreadStats(cached.value.detail))
+            assertEquals(old, store.disk)
+        }
+        store.disk = null
+        assertFailsWith<UnusableWikiHtml> { read() }
+        assertNull(store.disk)
+    }
+
     @Test fun fushanPublishesFiveDistancesAndThreeStagesButNoCommentedPerformanceSection() {
         val path = System.getenv("WIKI_NOV21_AUDIT_DIR")
         assumeTrue("Set WIKI_NOV21_AUDIT_DIR to the November 21 captures", !path.isNullOrBlank())

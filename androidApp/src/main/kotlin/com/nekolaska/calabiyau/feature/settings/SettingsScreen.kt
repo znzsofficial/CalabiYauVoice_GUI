@@ -139,7 +139,6 @@ fun SettingsScreen(isActive: () -> Boolean = { true }, onBack: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsPageLayout(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(

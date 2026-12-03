@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -84,7 +85,6 @@ internal fun endReadingBlock(visible: IntRange, atStart: Boolean, selected: Int)
 }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
 private fun FieldGuideContents(
     sections: List<FieldGuideSection>, current: FieldGuideSection?,
     onDismiss: () -> Unit, onSelect: (FieldGuideSection) -> Unit
@@ -120,6 +120,14 @@ internal fun LazyListScope.fieldGuideContent(chapter: FieldGuideChapter, openLin
         when (block.kind) {
             Kind.HEADING -> WikiRichText(block.content, openLink, Modifier.padding(top = 4.dp).semantics { heading() }, heading = true)
             Kind.TEXT -> WikiRichText(block.content, openLink)
+            Kind.LINK -> TextButton(
+                onClick = { block.content.spans.single().url?.let(openLink) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = AppShapes.compactCard
+            ) {
+                Text(block.content.text, Modifier.weight(1f, fill = false))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+            }
             Kind.RECORD -> Surface(shape = AppShapes.compactCard, color = MaterialTheme.colorScheme.surfaceContainer) {
                 WikiRichText(block.content, openLink, Modifier.fillMaxWidth().padding(14.dp))
             }

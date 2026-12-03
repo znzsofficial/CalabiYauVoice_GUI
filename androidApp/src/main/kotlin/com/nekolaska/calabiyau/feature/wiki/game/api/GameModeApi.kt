@@ -5,11 +5,11 @@ import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
 import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
-import com.nekolaska.calabiyau.feature.wiki.game.model.GameModeDetail
-import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
-import com.nekolaska.calabiyau.feature.wiki.game.parser.GameModeParsers
-import com.nekolaska.calabiyau.feature.wiki.game.source.GameModeRemoteSource
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.EXTRACTION_MODE_PAGE
+import com.nekolaska.calabiyau.feature.wiki.game.model.GameModeDetail
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
+import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
+import com.nekolaska.calabiyau.feature.wiki.game.source.GameModeRemoteSource
 import data.ApiResult
 import data.ErrorKind
 import data.ioApiCall
@@ -27,13 +27,17 @@ import kotlinx.coroutines.coroutineScope
  */
 object GameModeApi : CachedWikiApi<List<GameModeDetail>>("GameModeApi") {
 
+    const val MOBILE_MODES_PAGE = MobileGameModes.PAGE_NAME
     val EXTRACTION_MODE = ModeEntry("弦溯战线", EXTRACTION_MODE_PAGE)
+    val SOLO_MODE = MobileGameModes.SOLO
+    val QIUQIU_MODE = MobileGameModes.QIUQIU
     val MODES = listOf(
         EXTRACTION_MODE,
         ModeEntry("一般爆破", "战斗模式/一般爆破"),
         ModeEntry("团队乱斗", "战斗模式/团队乱斗"),
         ModeEntry("排位爆破", "战斗模式/排位爆破"),
-        ModeEntry("个人乱斗", "战斗模式/个人乱斗"),
+        SOLO_MODE,
+        QIUQIU_MODE,
         ModeEntry("无限团竞", "战斗模式/无限团竞"),
         ModeEntry("极限推进", "战斗模式/极限推进"),
         ModeEntry("超弦推进", "战斗模式/超弦推进"),
@@ -77,8 +81,11 @@ object GameModeApi : CachedWikiApi<List<GameModeDetail>>("GameModeApi") {
         load: WikiArticleLoader = WikiParseSource::loadArticle
     ): ApiResult<List<GameModeDetail>> =
         ioApiCall("获取游戏模式失败") {
-            // The extraction article declares its maps; opening its introduction needs only this page.
-            val modeMapMapping = if (focusedMode?.pageName == EXTRACTION_MODE_PAGE) null else fetchModeMapMapping(forceRefresh, cacheOnly, load)
+            // Extraction declares its own maps; Qiuqiu has a plain-text map name in its settings.
+            val modeMapMapping = when (focusedMode?.pageName) {
+                EXTRACTION_MODE_PAGE, MobileGameModes.QIUQIU.pageName -> null
+                else -> fetchModeMapMapping(forceRefresh, cacheOnly, load)
+            }
 
             val results = coroutineScope {
                 (focusedMode?.let(::listOf) ?: MODES).map { mode ->

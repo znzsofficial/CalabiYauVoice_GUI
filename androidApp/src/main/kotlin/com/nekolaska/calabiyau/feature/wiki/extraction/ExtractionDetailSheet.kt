@@ -218,7 +218,6 @@ private fun DetailInfoGroupCard(fields: List<ExtractionField>, modifier: Modifie
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExtractionDetailSheet(
     entry: ExtractionEntry, query: String, resource: LoadState<List<ExtractionEntry>>,

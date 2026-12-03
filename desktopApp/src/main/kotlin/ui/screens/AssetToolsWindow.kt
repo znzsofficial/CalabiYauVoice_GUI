@@ -40,6 +40,8 @@ import io.github.composefluent.icons.Icons
 import io.github.composefluent.icons.regular.*
 import io.github.composefluent.surface.Card
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ui.components.ComboBox
@@ -53,7 +55,7 @@ import java.awt.Graphics2D
 import java.awt.image.BufferedImage
 import java.io.BufferedReader
 import java.io.File
-import java.io.StringReader
+import java.nio.file.Files
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
@@ -67,22 +69,33 @@ import kotlin.math.roundToInt
 private enum class AssetToolTab(val title: String) { IMAGE("图片"), TEXT("文本"), AUDIO("音频") }
 private enum class ImageToolMode(val label: String) { COMPRESS("压缩/转换"), NINE_GRID("九宫格"), CROP("居中裁切"), GIF_SPLIT("GIF 分解"), GIF_COMPOSE("GIF 合成") }
 private enum class ImageExportFormat(val label: String, val ext: String) { JPG("JPG", "jpg"), PNG("PNG", "png") }
-private enum class GifComposeScaleMode(val label: String) {
+internal enum class GifComposeScaleMode(val label: String) {
     FIT_LETTERBOX("适应（留黑边）"),
     FILL_CROP("填充（裁切）"),
     STRETCH("拉伸")
 }
-private enum class TimelineExportFormat(val label: String, val ext: String) { SRT("SRT", "srt"), LRC("LRC", "lrc"), VTT("VTT", "vtt"), ASS("ASS", "ass"), SSA("SSA", "ssa") }
+internal enum class TimelineExportFormat(val label: String, val ext: String) {
+    SRT("SRT", "srt"),
+    LRC("LRC", "lrc"),
+    VTT("VTT", "vtt"),
+    ASS("ASS", "ass"),
+    SSA("SSA", "ssa")
+}
 
-private data class TimelineClip(val id: Long, val startMs: Long, val endMs: Long, val text: String)
-private data class ParsedTimeline(val clips: List<TimelineClip>, val truncated: Boolean)
+internal data class TimelineClip(val id: Long, val startMs: Long, val endMs: Long, val text: String)
+internal data class ParsedTimeline(
+    val clips: List<TimelineClip>,
+    val truncated: Boolean,
+    val invalidTimingCount: Int
+)
 
 private const val MIN_CLIP_MS = 100L
 private const val MAX_CLIPS = 8000
 private val timelineShiftInputRegex = Regex("-?\\d*")
 private val lrcTimestampRegex = Regex("\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?]")
-private val srtTimestampRegex = Regex("(\\d+):(\\d{2}):(\\d{2})[,.](\\d{1,3})")
-private val assTimestampRegex = Regex("(\\d+):(\\d{2}):(\\d{2})[.](\\d{1,2})")
+private val srtTimestampRegex = Regex("""(\d+):([0-5]\d):([0-5]\d)[,.](\d{1,3})""")
+private val vttTimestampRegex = Regex("""(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})""")
+private val assTimestampRegex = Regex("""(\d+):([0-5]\d):([0-5]\d)\.(\d{1,2})""")
 
 private suspend inline fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> {
     return try {
@@ -269,6 +282,8 @@ private fun ImageToolsTab(
         val selectedGifFps = gifFps.toIntOrNull()?.coerceIn(1, 60) ?: 10
         val selectedGifLoopCount = gifLoopCount.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val selectedGifQuantizeSample = gifQuantizeSample.toIntOrNull()?.coerceIn(1, 30) ?: 10
+        val selectedGifDither = gifDitherEnabled
+        val selectedGifScaleMode = gifScaleMode
         scope.launch {
             onBusyChange(true)
             runCatchingCancellable {
@@ -300,14 +315,16 @@ private fun ImageToolsTab(
                     }
                     if (selectedMode == ImageToolMode.GIF_COMPOSE) {
                         val out = uniqueOutputFile(outDir, "composed_${System.currentTimeMillis()}", "gif")
+                        val context = currentCoroutineContext()
                         composeGif(
                             files = selectedFiles,
                             out = out,
                             fps = selectedGifFps,
                             loopCount = selectedGifLoopCount,
                             quantizeSample = selectedGifQuantizeSample,
-                            ditherEnabled = gifDitherEnabled,
-                            scaleMode = gifScaleMode
+                            ditherEnabled = selectedGifDither,
+                            scaleMode = selectedGifScaleMode,
+                            checkCancelled = { context.ensureActive() }
                         )
                         count = 1
                     }
@@ -383,7 +400,11 @@ private fun TextToolsTab(
                 .onSuccess {
                     inputFile = file
                     clips = it.clips
-                    onLog("已导入 ${it.clips.size} 条时间轴${if (it.truncated) "（已截断）" else ""}: ${file.name}")
+                    val details = buildString {
+                        if (it.truncated) append("（已截断）")
+                        if (it.invalidTimingCount > 0) append("（已跳过 ${it.invalidTimingCount} 条无效时间）")
+                    }
+                    onLog("已导入 ${it.clips.size} 条时间轴$details: ${file.name}")
                 }
                 .onFailure { onLog("导入失败：${it.message ?: it::class.simpleName}") }
             onBusyChange(false)
@@ -704,38 +725,57 @@ private fun deepCopy(source: BufferedImage): BufferedImage =
         }
     }
 
-private fun composeGif(
+internal fun composeGif(
     files: List<File>,
     out: File,
     fps: Int,
     loopCount: Int = 0,
     quantizeSample: Int = 10,
     ditherEnabled: Boolean = false,
-    scaleMode: GifComposeScaleMode = GifComposeScaleMode.FIT_LETTERBOX
+    scaleMode: GifComposeScaleMode = GifComposeScaleMode.FIT_LETTERBOX,
+    checkCancelled: () -> Unit
 ) {
-    val images = files.filter { it.extension.lowercase() in setOf("jpg", "jpeg", "png", "bmp") }
+    val frameFiles = files.filter { it.extension.lowercase() in setOf("jpg", "jpeg", "png", "bmp") }
         .sortedBy { it.name.lowercase() }
-        .map(::readImage)
-    require(images.isNotEmpty()) { "请选择用于合成 GIF 的静态图片" }
-    val width = images.first().width
-    val height = images.first().height
-    val encoder = AnimatedGifEncoder()
-    encoder.setSize(width, height)
-    encoder.setDelay((1000 / fps.coerceIn(1, 60)).coerceAtLeast(1))
-    encoder.setRepeat(loopCount.coerceAtLeast(0))
-    encoder.setQuality(quantizeSample.coerceIn(1, 30))
-    if (!encoder.start(out.absolutePath)) error("GIF 编码器启动失败")
-    var writtenFrames = 0
-    var skippedFrames = 0
-    images.forEach { image ->
-        val normalized = normalizeGifFrame(image, width, height, scaleMode)
-        val prepared = if (ditherEnabled) applyOrderedDither(normalized) else normalized
-        val pixels = IntArray(prepared.width * prepared.height)
-        prepared.getRGB(0, 0, prepared.width, prepared.height, pixels, 0, prepared.width)
-        if (encoder.addFrame(pixels, prepared.width, prepared.height)) writtenFrames++ else skippedFrames++
+    require(frameFiles.isNotEmpty()) { "请选择用于合成 GIF 的静态图片" }
+    checkCancelled()
+
+    val target = out.toPath().toAbsolutePath()
+    val staged = Files.createTempFile(target.parent, ".gif-compose-", ".tmp")
+    try {
+        AnimatedGifEncoder(checkCancelled).use { encoder ->
+            encoder.setDelay(1000 / fps.coerceIn(1, 60))
+            encoder.setRepeat(loopCount.coerceAtLeast(0))
+            encoder.setQuality(quantizeSample.coerceIn(1, 30))
+            var width = 0
+            var height = 0
+            frameFiles.forEachIndexed { index, file ->
+                checkCancelled()
+                val image = readImage(file)
+                checkCancelled()
+                if (index == 0) {
+                    width = image.width
+                    height = image.height
+                    encoder.setSize(width, height)
+                    check(encoder.start(staged.toString())) { "GIF 编码器启动失败" }
+                }
+
+                val normalized = normalizeGifFrame(image, width, height, scaleMode)
+                val prepared = if (ditherEnabled) applyOrderedDither(normalized, checkCancelled) else normalized
+                val pixels = IntArray(width * height)
+                prepared.getRGB(0, 0, width, height, pixels, 0, width)
+                check(encoder.addFrame(pixels, width, height)) { "GIF 第 ${index + 1} 帧写入失败：${file.name}" }
+            }
+            checkCancelled()
+            check(encoder.finish()) { "GIF 结束写入失败" }
+        }
+
+        checkCancelled()
+        // The staging file is a complete GIF. Keep the no-replace policy if the name was taken meanwhile.
+        Files.move(staged, target)
+    } finally {
+        Files.deleteIfExists(staged)
     }
-    if (writtenFrames <= 0) error("未写入任何帧，已跳过 $skippedFrames 帧")
-    if (!encoder.finish()) error("GIF 结束写入失败")
 }
 
 private fun normalizeGifFrame(source: BufferedImage, targetWidth: Int, targetHeight: Int, mode: GifComposeScaleMode): BufferedImage {
@@ -779,7 +819,7 @@ private fun normalizeGifFrame(source: BufferedImage, targetWidth: Int, targetHei
     }
 }
 
-private fun applyOrderedDither(source: BufferedImage): BufferedImage {
+private fun applyOrderedDither(source: BufferedImage, checkCancelled: () -> Unit): BufferedImage {
     val width = source.width
     val height = source.height
     val out = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
@@ -790,6 +830,7 @@ private fun applyOrderedDither(source: BufferedImage): BufferedImage {
         intArrayOf(15, 7, 13, 5)
     )
     for (y in 0 until height) {
+        checkCancelled()
         for (x in 0 until width) {
             val color = source.getRGB(x, y)
             val threshold = matrix[y and 3][x and 3] - 8
@@ -847,72 +888,110 @@ private fun parseRatio(value: String): Pair<Int, Int> {
     return if (parts.size >= 2 && parts[0] > 0 && parts[1] > 0) parts[0] to parts[1] else 1 to 1
 }
 
-private fun parseTimelineFile(file: File): ParsedTimeline {
-    val text = file.readText()
-    return when (file.extension.lowercase()) {
-        "lrc" -> parseLrcStream(BufferedReader(StringReader(text)))
-        "ass", "ssa" -> parseAssStream(BufferedReader(StringReader(text)))
-        else -> parseSrtStream(BufferedReader(StringReader(text)))
-    }.let { ParsedTimeline(it.first, it.second) }
+internal fun parseTimelineFile(file: File): ParsedTimeline = file.bufferedReader().use { reader ->
+    reader.mark(1)
+    if (reader.read() != '\uFEFF'.code) reader.reset()
+    when (file.extension.lowercase()) {
+        "vtt" -> parseCueStream(reader, webVtt = true)
+        "lrc" -> parseLrcStream(reader)
+        "ass", "ssa" -> parseAssStream(reader)
+        else -> parseCueStream(reader, webVtt = false)
+    }
 }
 
-private fun parseSrtStream(reader: BufferedReader): Pair<List<TimelineClip>, Boolean> {
+private fun parseCueStream(reader: BufferedReader, webVtt: Boolean): ParsedTimeline {
+    val timestampRegex = if (webVtt) vttTimestampRegex else srtTimestampRegex
     val clips = mutableListOf<TimelineClip>()
-    var id = 1L
     var truncated = false
+    var invalidTimingCount = 0
     val block = mutableListOf<String>()
     fun flush() {
-        val timeLine = block.firstOrNull { it.contains("-->") } ?: return
-        val parts = timeLine.split("-->")
-        if (parts.size < 2) return
-        val timeIndex = block.indexOf(timeLine)
+        if (webVtt && block.firstOrNull()?.takeWhile { !it.isWhitespace() } == "NOTE") return
+        val timeIndex = block.indexOfFirst { "-->" in it }
+        if (timeIndex < 0) return
+
+        val timing = block[timeIndex]
+        val start = parseTimelineTimestamp(timing.substringBefore("-->").trim(), timestampRegex)
+        val endToken = timing.substringAfter("-->").trimStart().takeWhile { !it.isWhitespace() }
+        val end = parseTimelineTimestamp(endToken, timestampRegex)
+        if (start == null || end == null || end <= start) {
+            invalidTimingCount++
+            return
+        }
+        if (clips.size == MAX_CLIPS) {
+            truncated = true
+            return
+        }
         val text = block.drop(timeIndex + 1).joinToString("\n").trim()
-        clips += TimelineClip(id++, parseSrtTime(parts[0].trim()), parseSrtTime(parts[1].trim()), text)
+        clips += TimelineClip(clips.size + 1L, start, end, text)
     }
-    reader.lineSequence().forEach { line ->
-        if (clips.size >= MAX_CLIPS) { truncated = true; return@forEach }
-        if (line.isBlank()) { flush(); block.clear() } else block += line
+    for (line in reader.lineSequence()) {
+        if (line.isBlank()) {
+            flush()
+            block.clear()
+            if (truncated) break
+        } else {
+            block += line
+        }
     }
-    if (block.isNotEmpty() && clips.size < MAX_CLIPS) flush()
-    return clips to truncated
+    if (!truncated) flush()
+    return ParsedTimeline(clips, truncated, invalidTimingCount)
 }
 
-private fun parseLrcStream(reader: BufferedReader): Pair<List<TimelineClip>, Boolean> {
+private fun parseLrcStream(reader: BufferedReader): ParsedTimeline {
     val entries = mutableListOf<Pair<Long, String>>()
     var truncated = false
-    reader.lineSequence().forEach { line ->
-        if (entries.size >= MAX_CLIPS) { truncated = true; return@forEach }
-        val matches = lrcTimestampRegex.findAll(line).toList()
-        if (matches.isNotEmpty()) {
-            val text = line.substringAfterLast(']').trim()
-            matches.forEach { match ->
-                val min = match.groupValues[1].toLong()
-                val sec = match.groupValues[2].toLong()
-                val frac = match.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
-                entries += ((min * 60 + sec) * 1000 + frac) to text
+    var invalidTimingCount = 0
+    for (line in reader.lineSequence()) {
+        if (entries.size >= MAX_CLIPS) {
+            truncated = true
+            break
+        }
+        val text = line.substringAfterLast(']').trim()
+        for (match in lrcTimestampRegex.findAll(line)) {
+            val (minutes, seconds, fraction) = match.destructured
+            val second = seconds.toLong()
+            if (second >= 60) {
+                invalidTimingCount++
+                continue
             }
+            val timestamp = (minutes.toLong() * 60 + second) * 1000 + fraction.padEnd(3, '0').toLong()
+            entries += timestamp to text
         }
     }
     val sorted = entries.sortedBy { it.first }.take(MAX_CLIPS)
-    return sorted.mapIndexed { index, entry ->
+    val clips = sorted.mapIndexed { index, entry ->
         val end = sorted.getOrNull(index + 1)?.first ?: (entry.first + 2000)
         TimelineClip(1L + index, entry.first, max(entry.first + MIN_CLIP_MS, end), entry.second)
-    } to truncated
+    }
+    return ParsedTimeline(clips, truncated || entries.size > MAX_CLIPS, invalidTimingCount)
 }
 
-private fun parseAssStream(reader: BufferedReader): Pair<List<TimelineClip>, Boolean> {
+private fun parseAssStream(reader: BufferedReader): ParsedTimeline {
     val clips = mutableListOf<TimelineClip>()
-    var id = 1L
     var truncated = false
-    reader.lineSequence().forEach { line ->
-        if (clips.size >= MAX_CLIPS) { truncated = true; return@forEach }
-        if (line.startsWith("Dialogue:", ignoreCase = true)) {
-            val payload = line.substringAfter(':').trim()
-            val parts = payload.split(',', limit = 10)
-            if (parts.size >= 10) clips += TimelineClip(id++, parseAssTime(parts[1]), parseAssTime(parts[2]), parts[9].replace("\\N", "\n"))
+    var invalidTimingCount = 0
+    for (line in reader.lineSequence()) {
+        if (!line.startsWith("Dialogue:", ignoreCase = true)) continue
+        val fields = line.substringAfter(':').trim().split(',', limit = 10)
+        if (fields.size < 10) {
+            invalidTimingCount++
+            continue
         }
+        val start = parseTimelineTimestamp(fields[1].trim(), assTimestampRegex)
+        val end = parseTimelineTimestamp(fields[2].trim(), assTimestampRegex)
+        if (start == null || end == null || end <= start) {
+            invalidTimingCount++
+            continue
+        }
+        if (clips.size == MAX_CLIPS) {
+            truncated = true
+            break
+        }
+        val text = fields[9].replace("\\N", "\n")
+        clips += TimelineClip(clips.size + 1L, start, end, text)
     }
-    return clips to truncated
+    return ParsedTimeline(clips, truncated, invalidTimingCount)
 }
 
 private fun prepareTimeline(source: List<TimelineClip>, shiftMs: Int, normalize: Boolean, skipEmpty: Boolean): List<TimelineClip> {
@@ -923,39 +1002,90 @@ private fun prepareTimeline(source: List<TimelineClip>, shiftMs: Int, normalize:
         var cursor = 0L
         clips = clips.map { clip ->
             val start = max(cursor, max(0L, clip.startMs))
-            val end = max(start + MIN_CLIP_MS, clip.endMs)
+            val end = max(Math.addExact(start, MIN_CLIP_MS), clip.endMs)
             cursor = end
             clip.copy(startMs = start, endMs = end)
         }
     }
+    val shift = shiftMs.toLong()
     return clips.map {
-        val start = max(0L, it.startMs + shiftMs)
-        val end = max(start + MIN_CLIP_MS, it.endMs + shiftMs)
+        val start = max(0L, Math.addExact(it.startMs, shift))
+        val end = max(Math.addExact(start, MIN_CLIP_MS), Math.addExact(it.endMs, shift))
         it.copy(startMs = start, endMs = end)
     }
 }
 
-private fun serializeTimeline(clips: List<TimelineClip>, format: TimelineExportFormat): String = when (format) {
-    TimelineExportFormat.SRT -> buildString { clips.forEachIndexed { i, c -> appendLine(i + 1); appendLine("${formatSrt(c.startMs)} --> ${formatSrt(c.endMs)}"); appendLine(c.text); appendLine() } }
-    TimelineExportFormat.LRC -> buildString { clips.forEach { appendLine("[${lrcTime(it.startMs)}]${it.text.replace('\n', ' ')}") } }
-    TimelineExportFormat.VTT -> buildString { appendLine("WEBVTT"); appendLine(); clips.forEach { appendLine("${formatVttTime(it.startMs)} --> ${formatVttTime(it.endMs)}"); appendLine(it.text); appendLine() } }
-    TimelineExportFormat.ASS -> buildString { appendLine("[Script Info]"); appendLine("ScriptType: v4.00+"); appendLine("[Events]"); appendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"); clips.forEach { appendLine("Dialogue: 0,${formatAssTime(it.startMs)},${formatAssTime(it.endMs)},Default,,0,0,0,,${it.text.replace('\n', ' ')}") } }
-    TimelineExportFormat.SSA -> buildString { appendLine("[Script Info]"); appendLine("ScriptType: v4.00"); appendLine("[Events]"); appendLine("Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"); clips.forEach { appendLine("Dialogue: Marked=0,${formatAssTime(it.startMs)},${formatAssTime(it.endMs)},Default,,0,0,0,,${it.text.replace('\n', ' ')}") } }
+internal fun serializeTimeline(clips: List<TimelineClip>, format: TimelineExportFormat): String = buildString {
+    when (format) {
+        TimelineExportFormat.SRT -> clips.forEachIndexed { index, clip ->
+            appendLine(index + 1)
+            appendLine("${formatSrt(clip.startMs)} --> ${formatSrt(clip.endMs)}")
+            appendLine(clip.text)
+            appendLine()
+        }
+        TimelineExportFormat.LRC -> clips.forEach { clip ->
+            val text = clip.text.replace('\n', ' ')
+            appendLine("[${lrcTime(clip.startMs)}]$text")
+        }
+        TimelineExportFormat.VTT -> {
+            appendLine("WEBVTT")
+            appendLine()
+            clips.forEach { clip ->
+                appendLine("${formatVttTime(clip.startMs)} --> ${formatVttTime(clip.endMs)}")
+                appendLine(clip.text)
+                appendLine()
+            }
+        }
+        TimelineExportFormat.ASS, TimelineExportFormat.SSA -> {
+            val legacy = format == TimelineExportFormat.SSA
+            val scriptType = if (legacy) "v4.00" else "v4.00+"
+            val firstColumn = if (legacy) "Marked" else "Layer"
+            appendLine("[Script Info]")
+            appendLine("ScriptType: $scriptType")
+            appendLine("[Events]")
+            appendLine(
+                "Format: $firstColumn, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
+            )
+
+            val dialogueStart = if (legacy) "Dialogue: Marked=0," else "Dialogue: 0,"
+            clips.forEach { clip ->
+                append(dialogueStart)
+                append(formatAssTime(clip.startMs))
+                append(',')
+                append(formatAssTime(clip.endMs))
+                append(",Default,,0,0,0,,")
+                appendLine(clip.text.replace('\n', ' '))
+            }
+        }
+    }
 }
 
-private fun parseSrtTime(value: String): Long {
-    val match = srtTimestampRegex.find(value) ?: return 0L
-    return match.groupValues[1].toLong() * 3_600_000 + match.groupValues[2].toLong() * 60_000 + match.groupValues[3].toLong() * 1000 + match.groupValues[4].padEnd(3, '0').take(3).toLong()
+private fun parseTimelineTimestamp(value: String, timestampRegex: Regex): Long? {
+    val (hourText, minutes, seconds, fraction) = timestampRegex.matchEntire(value)?.destructured ?: return null
+    val hours = hourText.ifEmpty { "0" }.toLongOrNull() ?: return null
+    val minuteMs = minutes.toLong() * 60_000
+    val secondMs = seconds.toLong() * 1_000
+    val fractionMs = fraction.padEnd(3, '0').toLong()
+    val partialMs = minuteMs + secondMs + fractionMs
+    if (hours > (Long.MAX_VALUE - partialMs) / 3_600_000) return null
+    return hours * 3_600_000 + partialMs
 }
 
-private fun parseAssTime(value: String): Long {
-    val match = assTimestampRegex.find(value.trim()) ?: return 0L
-    return match.groupValues[1].toLong() * 3_600_000 + match.groupValues[2].toLong() * 60_000 + match.groupValues[3].toLong() * 1000 + match.groupValues[4].padEnd(2, '0').take(2).toLong() * 10
-}
+private fun formatSrt(ms: Long): String = "%02d:%02d:%02d,%03d".format(
+    ms / 3_600_000,
+    (ms / 60_000) % 60,
+    (ms / 1000) % 60,
+    ms % 1000
+)
 
-private fun formatSrt(ms: Long): String = "%02d:%02d:%02d,%03d".format(ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60, ms % 1000)
 private fun formatVttTime(ms: Long): String = formatSrt(ms).replace(',', '.')
 private fun lrcTime(ms: Long): String = "%02d:%02d.%02d".format(ms / 60_000, (ms / 1000) % 60, (ms % 1000) / 10)
-private fun formatAssTime(ms: Long): String = "%d:%02d:%02d.%02d".format(ms / 3_600_000, (ms / 60_000) % 60, (ms / 1000) % 60, (ms % 1000) / 10)
+private fun formatAssTime(ms: Long): String = "%d:%02d:%02d.%02d".format(
+    ms / 3_600_000,
+    (ms / 60_000) % 60,
+    (ms / 1000) % 60,
+    (ms % 1000) / 10
+)
+
 private fun formatShortTime(ms: Long): String = "%02d:%02d.%03d".format((ms / 60_000) % 60, (ms / 1000) % 60, ms % 1000)
 internal fun formatDuration(ms: Long): String = "%02d:%02d.%03d".format(ms / 60_000, (ms / 1000) % 60, ms % 1000)

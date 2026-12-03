@@ -10,10 +10,6 @@ import org.jsoup.nodes.Element
 import java.net.URI
 import java.net.URLDecoder
 
-data class ParsedActivity(val entry: ActivityEntry) {
-    val detailPageTitle: String? get() = entry.detailPageTitle
-}
-
 object ActivityParsers {
 
     private val pageBase = URI("https://wiki.biligame.com/klbq/")
@@ -23,20 +19,19 @@ object ActivityParsers {
         "文件", "file", "图像", "image", "媒体", "media", "特殊", "special", "分类", "category", "模板", "template"
     )
 
-    fun parseActivities(html: String): List<ParsedActivity> {
+    fun parseActivities(html: String): List<ActivityEntry> {
         val document = Jsoup.parse(html)
         // 现网结构：div.klbq-event-card 卡片网格（klbq-event-card__title/time-item/desc/imagebox）
         val cards = document.select("div.klbq-event-card")
         if (cards.isNotEmpty()) {
-            val cardParsed = cards.mapNotNull { card -> parseEventCard(card) }
-            if (cardParsed.isNotEmpty()) {
-                return WikiParseLogger.finishList("ActivityApi.parseActivities", cardParsed, html, "cards=${cards.size}")
-            }
+            val entries = cards.mapNotNull(::parseEventCard)
+            if (entries.size != cards.size) return emptyList()
+            return WikiParseLogger.finishList("ActivityApi.parseActivities", entries, html, "cards=${cards.size}")
         }
         return parseLegacyActivityTable(document, html)
     }
 
-    private fun parseEventCard(card: Element): ParsedActivity? {
+    private fun parseEventCard(card: Element): ActivityEntry? {
         val titleBox = card.selectFirst("[class*=title]") ?: return null
         val title = titleBox.text().trim()
         if (title.isBlank()) return null
@@ -54,20 +49,18 @@ object ActivityParsers {
 
         val destination = activityDestination(titleBox.select("a[href]") + card.select("[class*=imagebox] a[href]"))
 
-        return ParsedActivity(
-            entry = ActivityEntry(
-                title = title,
-                startTime = startTime,
-                endTime = endTime,
-                description = card.selectFirst("[class*=desc]")?.text()?.trim().orEmpty(),
-                imageUrl = card.selectFirst("[class*=imagebox] img")?.attr("src"),
-                wikiUrl = destination.url,
-                detailPageTitle = destination.pageTitle
-            )
+        return ActivityEntry(
+            title = title,
+            startTime = startTime,
+            endTime = endTime,
+            description = card.selectFirst("[class*=desc]")?.text()?.trim().orEmpty(),
+            imageUrl = card.selectFirst("[class*=imagebox] img")?.attr("src"),
+            wikiUrl = destination.url,
+            detailPageTitle = destination.pageTitle
         )
     }
 
-    private fun parseLegacyActivityTable(document: Document, html: String): List<ParsedActivity> {
+    private fun parseLegacyActivityTable(document: Document, html: String): List<ActivityEntry> {
         val rows = document.select("table.klbqtable tr")
 
         val parsed = rows.mapNotNull { row ->
@@ -90,16 +83,14 @@ object ActivityParsers {
             if (title.isBlank() || hasColumnLabels) return@mapNotNull null
             val destination = activityDestination(titleCell.select("a[href]"))
 
-            ParsedActivity(
-                entry = ActivityEntry(
-                    title = title,
-                    startTime = startTime,
-                    endTime = endTime,
-                    description = description,
-                    imageUrl = titleCell.selectFirst("img")?.attr("src"),
-                    wikiUrl = destination.url,
-                    detailPageTitle = destination.pageTitle
-                )
+            ActivityEntry(
+                title = title,
+                startTime = startTime,
+                endTime = endTime,
+                description = description,
+                imageUrl = titleCell.selectFirst("img")?.attr("src"),
+                wikiUrl = destination.url,
+                detailPageTitle = destination.pageTitle
             )
         }
 

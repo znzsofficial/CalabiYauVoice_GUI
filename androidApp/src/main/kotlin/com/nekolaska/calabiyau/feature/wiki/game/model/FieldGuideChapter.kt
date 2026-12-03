@@ -10,9 +10,11 @@ data class FieldGuideBlock(
     val content: GuideText,
     val headingLevel: Int = 0,
     /** On a caption only: number of following reading blocks that belong to this table. */
-    val captionedBlockCount: Int = 0
+    val captionedBlockCount: Int = 0,
+    /** A link rendered by 游戏模式按钮; its article identity is checked before publishing. */
+    val isModeButton: Boolean = false,
 ) {
-    enum class Kind { HEADING, TEXT, RECORD }
+    enum class Kind { HEADING, TEXT, RECORD, LINK }
 }
 
 internal data class FieldGuideSection(val label: String, val blocks: IntRange, val depth: Int)

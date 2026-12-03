@@ -11,7 +11,10 @@ internal object DecorationText {
     private val externalLink = Regex("""\[(https?://\S+)\s+([^\]]+)\]""")
     fun read(element: Element?): String = element?.html()?.let(::read).orEmpty()
 
-    fun description(element: Element?): String = element?.html()?.let { parse(it, true, false) }.orEmpty()
+    fun description(element: Element?): String = element?.html()?.let { parse(it,
+        keepLines = true,
+        literalLines = false
+    ) }.orEmpty()
 
     fun read(raw: String): String = parse(raw, false)
 

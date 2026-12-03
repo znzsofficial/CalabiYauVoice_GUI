@@ -180,12 +180,12 @@ internal fun themeMeshColors(scheme: ColorScheme): List<Color> {
     }
 }
 
-private fun aboutMeshStrength(row: Int, column: Int): Float = when {
-    row == 3 -> 0.08f
-    row == 0 && (column == 0 || column == 3) -> 0.46f
-    row == 0 -> 0.62f
-    row == 1 && (column == 1 || column == 2) -> 0.9f
-    row == 2 && (column == 1 || column == 2) -> 0.66f
+private fun aboutMeshStrength(row: Int, column: Int): Float = when (row) {
+    3 -> 0.08f
+    0 if (column == 0 || column == 3) -> 0.46f
+    0 -> 0.62f
+    1 if (column == 1 || column == 2) -> 0.9f
+    2 if (column == 1 || column == 2) -> 0.66f
     else -> 0.52f
 }
 

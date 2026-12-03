@@ -59,7 +59,6 @@ export function requireDb(env) {
   if (!env.DB) throw new HttpError(503, "D1 database not configured");
   return env.DB;
 }
-export const escapeLike = (value) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
 export function absoluteProfile(profile, origin) {
   return profile?.avatarUrl?.startsWith("/") ? { ...profile, avatarUrl: origin + profile.avatarUrl } : profile;
 }

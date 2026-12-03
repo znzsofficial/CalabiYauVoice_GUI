@@ -32,7 +32,7 @@ export const CATGIRL_TOOLBOX_MODAL: CollectionModalData = {
   icon: 'lucide:box',
   color: '#06b6d4',
   wikiUrl: 'https://wiki.biligame.com/klbq/WIKI_APP',
-  footerTip: '工具均由玩家社区与创作者开发维护，点击即可在新窗口直接使用',
+  footerTip: '由玩家社区与创作者维护，工具在新窗口打开。',
   items: [
     {
       title: '生化卡牌生成器',

@@ -182,3 +182,7 @@ HTML 完整性按正文实际识别出的最外层 `.gallerygrid-item` / `li.gal
 - 角色表情 **121393/121394** 合并渲染在[表情包](https://wiki.biligame.com/klbq/表情包)页面 **115979**，包括 `60001078–60001081`。Android 的表情包入口打开原生画廊；来源字段识别「获得方式：」和旧「获取方式：」，与名称、简介分开，并保留来源列表换行与 `【移动端】` 标记。网页导航直接链接 Wiki 原文。
 - `DecorationModuleParserTest`、`GalleryParsersTest` 和 `WikiNativeLinksTest` 有离线小样本回归。可选 `DecorationSourceAuditTest.november30MobileCatalogsMatchCapturedUpstreamData` 使用 `DECORATION_NOV30_AUDIT_DIR` 下的 `deco-<revision>.txt` 与 `decoration-nov30-{mobile-chat,mobile-badges,sprays,stickers}.html`，核对本次真实捕获；旧 11 月 14 日快照测试仍单独运行。
 - 装饰、画廊和 Hub 定向回归 101 项全部通过，11 月 14 日及 11 月 30 日快照均实际回放。
+
+## 2026-12-02：移动端 S4 段位勋章
+
+条目表 **121603** 和获得方式表 **121604** 新增 `33004045–33004053`，从「至纯物质-S4」到「奇点-S4」。勋章移动端正文仍为 **112217**，渲染结果随模块同步；玩家在原生移动端勋章目录刷新即可查阅。PC 勋章继续读自己的页面，不合并目录。离线回放入口为 `DecorationSourceAuditTest.december2SeasonMedalsLoadThroughTheExistingMobileCatalogOnly`，用 `WIKI_DEC02_AUDIT_DIR` 加载 `mobile-badges.html` 与 `pc-badges.html`。

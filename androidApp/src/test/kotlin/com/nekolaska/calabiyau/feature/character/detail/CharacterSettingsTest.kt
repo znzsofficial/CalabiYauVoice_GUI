@@ -58,10 +58,10 @@ class CharacterSettingsTest {
 
     @Test fun mergeSuppressesOnlyIdenticalMainFieldsAndKeepsDifferentValuesAndTraits() {
         val base = CharacterDetailApi.CharacterDetail(name = "米雪儿·李", englishName = "", japaneseName = "",
-            gender = "", role = "", faction = "", summary = "主页面简介", identity = "", activeArea = "",
+            gender = "", role = "支援", faction = "", summary = "主页面简介", identity = "", activeArea = "",
             height = "", weight = "", birthday = "3月25日", age = "", cnVoiceActor = "", jpVoiceActor = "",
             weaponName = "", weaponType = "", weaponIntro = "", traits = "", hobbies = "", diet = "",
-            quote = "", description = "", observerQuote = "", avatarUrl = null, subPages = emptyList(),
+            quote = "", description = "档案：简介", observerQuote = "观察：语录", avatarUrl = null, subPages = emptyList(),
             skills = emptyList(), augmentationModes = emptyList(), stories = emptyList())
         val extra = CharacterSettingsParser.parse(fixture()).entries.getValue("米雪儿李")
         val merged = CharacterDetailApi.mergeExtraInfo(base, extra)
@@ -69,7 +69,15 @@ class CharacterSettingsTest {
         assertTrue(merged.lifeInfo.any { it.label == "萌点" })
         assertEquals(extra.settingSummary, merged.settingSummary)
         assertEquals(base.summary, merged.summary)
+        assertEquals("支援", merged.positionName)
         assertTrue(CharacterDetailApi.mergeExtraInfo(base.copy(birthday = "未知"), extra).lifeInfo.any { it.label == "生日" })
+
+        for (summary in listOf(" 主页面简介 ", "档案 : 简介")) {
+            val duplicates = extra.copy(settingSummary = summary, settingObserverQuote = "观察 : 语录")
+            val deduplicated = CharacterDetailApi.mergeExtraInfo(base, duplicates)
+            assertEquals("", deduplicated.settingSummary)
+            assertEquals("", deduplicated.settingObserverQuote)
+        }
     }
 
     @Test fun failedAndOfflineSettingsRemainRetryableWhileSuccessfulRefreshReplacesMemory() = runBlocking {

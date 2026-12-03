@@ -475,7 +475,7 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
             lookupFilesJob?.cancel()
             lookupLogJob?.cancel()
             resetLookupState(clearQuery = false)
-            _lookupError.value = "⚠️ WikiID 必须为纯数字"
+            _lookupError.value = "Wiki ID 格式有误，应为数字"
             return
         }
 
@@ -603,7 +603,7 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
         val info = userInfo.value?.takeIf { it.isLoggedIn } ?: return
         if (_isLoadingInfo.value) return
         if (!customProfileLoaded) {
-            _statusMessage.value = "请先刷新并确认自定义资料，再打开编辑"
+            _statusMessage.value = "自定义资料未加载，刷新后可编辑"
             return
         }
         val profileId = _customProfile.value?.wikiUserId
@@ -633,7 +633,7 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
             _editError.value = "未登录 Wiki"
             return
         }
-        if (expectedId == null) { _editError.value = "请先确认当前登录身份"; return }
+        if (expectedId == null) { _editError.value = "编辑会话已失效，可重新打开编辑"; return }
         scope.launch {
             _isUploadingAvatar.value = true
             _editError.value = null
@@ -666,7 +666,7 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
             _editError.value = "未登录 Wiki"
             return
         }
-        if (expectedId == null) { _editError.value = "请先确认当前登录身份"; return }
+        if (expectedId == null) { _editError.value = "编辑会话已失效，可重新打开编辑"; return }
         scope.launch {
             _isSavingProfile.value = true
             _editError.value = null

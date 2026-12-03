@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,12 +49,23 @@ internal fun BalanceHeroCard(
     meta: CharacterMeta?,
     positionName: String,
     highlightField: BalanceMetric,
-    hasCompare: Boolean,
-    scoreAvailable: Boolean,
-    compareScoreAvailable: Boolean
+    seasonCode: String,
+    compareSeasonCode: String?
 ) {
-    // An absent/zero-filled comparison record is not a measured baseline.
-    val baseline = compareHero?.takeIf { it.winRate > 0 }
+    fun baselineValue(metric: BalanceMetric): Double? =
+        compareSeasonCode?.let { compareHero?.valueFor(metric, it) }
+
+    val hasCompare = compareSeasonCode != null
+    val winRate: @Composable (Alignment.Horizontal) -> Unit = { alignment ->
+        BalancePrimaryMetric(
+            field = BalanceMetric.WIN_RATE,
+            current = hero.valueFor(BalanceMetric.WIN_RATE, seasonCode),
+            baseline = baselineValue(BalanceMetric.WIN_RATE),
+            hasCompare = hasCompare,
+            isHighlight = highlightField == BalanceMetric.WIN_RATE,
+            alignment = alignment
+        )
+    }
     val colors = MaterialTheme.colorScheme
     val topRank = rank <= 3
     TacticalCard(
@@ -69,13 +81,7 @@ internal fun BalanceHeroCard(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (compact) {
                     HeroIdentity(rank, hero, meta, positionName, topRank)
-                    BalancePrimaryMetric(
-                        field = BalanceMetric.WIN_RATE,
-                        current = hero.winRate,
-                        baseline = baseline?.winRate,
-                        hasCompare = hasCompare,
-                        isHighlight = highlightField == BalanceMetric.WIN_RATE
-                    )
+                    winRate(Alignment.Start)
                 } else {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -83,14 +89,7 @@ internal fun BalanceHeroCard(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         HeroIdentity(rank, hero, meta, positionName, topRank, Modifier.weight(1f))
-                        BalancePrimaryMetric(
-                            field = BalanceMetric.WIN_RATE,
-                            current = hero.winRate,
-                            baseline = baseline?.winRate,
-                            hasCompare = hasCompare,
-                            isHighlight = highlightField == BalanceMetric.WIN_RATE,
-                            alignment = Alignment.End
-                        )
+                        winRate(Alignment.End)
                     }
                 }
 
@@ -100,27 +99,13 @@ internal fun BalanceHeroCard(
                 // Four columns normally; two columns for narrow screens or large accessibility fonts.
                 metrics.chunked(if (compact) 2 else 4).forEach { row ->
                     Row(
-                        Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         row.forEach { metric ->
-                            val current = when (metric) {
-                                BalanceMetric.SELECT_RATE -> hero.selectRate
-                                BalanceMetric.KD -> hero.kd
-                                BalanceMetric.DAMAGE -> hero.damageAve
-                                BalanceMetric.SCORE -> hero.score.takeIf { scoreAvailable }
-                                BalanceMetric.WIN_RATE -> hero.winRate
-                            }
-                            val previous = baseline?.let {
-                                when (metric) {
-                                    BalanceMetric.SELECT_RATE -> it.selectRate
-                                    BalanceMetric.KD -> it.kd
-                                    BalanceMetric.DAMAGE -> it.damageAve
-                                    BalanceMetric.SCORE -> it.score.takeIf { compareScoreAvailable }
-                                    BalanceMetric.WIN_RATE -> it.winRate
-                                }
-                            }
-                            val difference = if (hasCompare) metric.difference(current, previous) else null
+                            val current = hero.valueFor(metric, seasonCode)
+                            val previous = baselineValue(metric)
+                            val difference = metric.difference(current, previous)
                             TacticalSpecTile(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 label = metric.label,
@@ -129,7 +114,7 @@ internal fun BalanceHeroCard(
                                 tabular = true,
                                 supportingText = if (hasCompare) "对比 ${metric.format(previous)}" else null,
                                 deltaText = difference,
-                                deltaColor = deltaColor(difference)
+                                deltaColor = balanceDeltaColor(difference)
                             )
                         }
                     }
@@ -209,7 +194,7 @@ private fun BalancePrimaryMetric(
     baseline: Double?,
     hasCompare: Boolean,
     isHighlight: Boolean,
-    alignment: Alignment.Horizontal = Alignment.Start
+    alignment: Alignment.Horizontal
 ) {
     val colors = MaterialTheme.colorScheme
     val difference = field.difference(current, baseline)
@@ -241,7 +226,7 @@ private fun BalancePrimaryMetric(
                         difference,
                         style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                         fontWeight = FontWeight.SemiBold,
-                        color = deltaColor(difference)
+                        color = balanceDeltaColor(difference)
                     )
                 }
             }
@@ -250,9 +235,8 @@ private fun BalancePrimaryMetric(
 }
 
 @Composable
-private fun deltaColor(difference: String?) = when {
-    difference == null -> MaterialTheme.colorScheme.onSurfaceVariant
-    difference.startsWith("+") -> MaterialTheme.colorScheme.tertiary
-    difference.startsWith("−") -> MaterialTheme.colorScheme.error
+internal fun balanceDeltaColor(difference: String?) = when (difference?.firstOrNull()) {
+    '+' -> MaterialTheme.colorScheme.tertiary
+    '−' -> MaterialTheme.colorScheme.error
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }

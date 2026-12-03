@@ -31,7 +31,7 @@ internal object PlayerDecorationRemoteSource : DecorationSource {
         readHtmlCatalog(pageName, forceRefresh = false, cacheOnly = true)
 
     suspend fun readHtmlCatalog(pageName: String, forceRefresh: Boolean, cacheOnly: Boolean,
-        load: WikiArticleLoader = WikiParseSource.articleLoader) = WikiParseSource.readArticle(
+        load: WikiArticleLoader = WikiParseSource::loadArticle) = WikiParseSource.readArticle(
         WikiArticleRequest(pageName, OfflineCache.Type.DECORATIONS, pageCacheKey(pageName), forceRefresh, cacheOnly, prop = "text"),
         load
     ) { _, html -> html?.let(DecorationHtmlParser::parseResult)?.takeIf { it.isComplete }?.sections }

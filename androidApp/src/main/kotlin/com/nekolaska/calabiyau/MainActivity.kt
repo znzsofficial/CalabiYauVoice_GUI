@@ -51,6 +51,7 @@ import com.nekolaska.calabiyau.core.webkit.WebViewWarmup
 import data.PortraitRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : ComponentActivity() {
 
@@ -117,7 +118,7 @@ class MainActivity : ComponentActivity() {
                     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         while (true) {
                             UsageStats.foreground()
-                            delay(UsageStats.untilTomorrow())
+                            delay(UsageStats.untilTomorrow().milliseconds)
                         }
                     }
                 }

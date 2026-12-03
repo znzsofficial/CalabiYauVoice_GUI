@@ -53,7 +53,7 @@ fun trimPcmWavSilence(
 ): PcmWavTrimOutput? {
     val frameCount = pcmFrameCount(wav)
     if (frameCount <= 0) return null
-    val minSilenceFrames = max(1, (wav.sampleRate * minSilenceMs / 1000.0).roundToInt())
+    val minSilenceFrames = millisecondsToFrames(wav.sampleRate, minSilenceMs).coerceAtLeast(1)
 
     var startFrame = 0
     var silentRun = 0
@@ -168,20 +168,27 @@ fun applyPcmWavNoiseGate(wav: PcmWavData, thresholdPercent: Double, reductionDb:
 fun applyPcmWavFade(wav: PcmWavData, fadeInMs: Int, fadeOutMs: Int): PcmWavData? {
     val frameCount = pcmFrameCount(wav)
     if (frameCount <= 0) return null
-    val fadeInFrames = (wav.sampleRate * fadeInMs.coerceAtLeast(0) / 1000.0).roundToInt().coerceAtMost(frameCount)
-    val fadeOutFrames = (wav.sampleRate * fadeOutMs.coerceAtLeast(0) / 1000.0).roundToInt().coerceAtMost(frameCount)
+    val fadeInFrames = millisecondsToFrames(wav.sampleRate, fadeInMs).coerceIn(0, frameCount)
+    val fadeOutFrames = millisecondsToFrames(wav.sampleRate, fadeOutMs).coerceIn(0, frameCount)
+    val fadeOutStartFrame = frameCount - fadeOutFrames
+    val lastFrame = frameCount - 1
     val bytesPerSample = wav.bitsPerSample / 8
     val maxValue = maxSignedValue(wav.bitsPerSample)
     val minValue = minSignedValue(wav.bitsPerSample)
     val out = ByteArray(wav.pcmData.size)
     repeat(frameCount) { frame ->
-        val inGain = if (fadeInFrames > 0 && frame < fadeInFrames) frame.toDouble() / fadeInFrames else 1.0
-        val outGain = if (fadeOutFrames > 0 && frame >= frameCount - fadeOutFrames) (frameCount - frame - 1).coerceAtLeast(0).toDouble() / fadeOutFrames else 1.0
+        val inGain = if (frame < fadeInFrames) frame.toDouble() / fadeInFrames else 1.0
+        val outGain = if (frame >= fadeOutStartFrame) {
+            (lastFrame - frame).toDouble() / fadeOutFrames
+        } else {
+            1.0
+        }
         val gain = min(inGain, outGain).coerceIn(0.0, 1.0)
         val frameOffset = frame * wav.blockAlign
         repeat(wav.channels) { channel ->
             val offset = frameOffset + channel * bytesPerSample
-            val value = (readSignedSample(wav.pcmData, offset, wav.bitsPerSample) * gain).roundToInt().coerceIn(minValue, maxValue)
+            val sample = readSignedSample(wav.pcmData, offset, wav.bitsPerSample)
+            val value = (sample * gain).roundToInt().coerceIn(minValue, maxValue)
             writeSignedSample(out, offset, value, wav.bitsPerSample)
         }
     }
@@ -313,6 +320,9 @@ fun writeSignedSample(data: ByteArray, offset: Int, value: Int, bits: Int) {
         }
     }
 }
+
+private fun millisecondsToFrames(sampleRate: Int, milliseconds: Int): Int =
+    (sampleRate.toDouble() * milliseconds / 1000.0).roundToInt()
 
 private fun smoothingCoefficient(sampleRate: Int, timeMs: Double): Double {
     val samples = (sampleRate * timeMs / 1000.0).coerceAtLeast(1.0)

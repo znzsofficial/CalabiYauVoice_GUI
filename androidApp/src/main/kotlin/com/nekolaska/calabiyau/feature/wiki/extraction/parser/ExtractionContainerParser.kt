@@ -59,7 +59,7 @@ internal object ExtractionContainerParser {
                 val category = fields.getValue("来源类别")
                 val pool = fields.getValue("掉落池")
                 val poolCell = cells[headers.indexOf("掉落池")]
-                val toggles = poolCell.getAllElements().flatMap { element ->
+                val toggles = poolCell.allElements.flatMap { element ->
                     element.classNames().filter { it.startsWith("mw-customtoggle-sec-c-") }
                 }
                 val id = toggles.singleOrNull()?.let { togglePattern.matchEntire(it)?.groupValues?.get(1) }

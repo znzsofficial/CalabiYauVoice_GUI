@@ -60,6 +60,7 @@ local.properties
 *.p12
 *.keystore
 *.apk
+/androidApp/release/
 !downloadPage/downloads/.gitkeep
 
 ### Tools & Samples ###

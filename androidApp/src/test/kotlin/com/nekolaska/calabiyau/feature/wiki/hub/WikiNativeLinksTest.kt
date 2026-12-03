@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.feature.wiki.game.api.GameModeApi
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
+import com.nekolaska.calabiyau.feature.wiki.game.parser.GameModeParsers
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
 import kotlin.test.*
 
@@ -40,5 +43,51 @@ class WikiNativeLinksTest {
         assertEquals(WikiRoute.Medals, decodeRoute("medals"))
         assertEquals(WikiRoute.MobileMedals, decodeRoute(WikiRoute.MobileMedals.encode()))
         assertEquals(WikiRoute.MobileMedals, matchingHubEntries("勋章移动端").first().targetRoute)
+    }
+
+    @Test fun mobileBattleModesOpenTheRightNativePageAndKeepWikiChapterLinks() {
+        val entries = mapOf(
+            "战斗模式" to (WikiRoute.GameModes to "gameModes"),
+            "战斗模式移动端" to (WikiRoute.MobileGameModes to "mobileGameModes"),
+            "战斗模式/丘丘大作战" to (WikiRoute.QiuqiuBattle to "qiuqiuBattle"),
+            "战斗模式/个人乱斗" to (WikiRoute.SoloBattle to "soloBattle")
+        )
+        entries.forEach { (title, saved) ->
+            val (route, key) = saved
+            assertEquals(route, nativeWikiRoute("/klbq/$title"))
+            assertEquals(key, route.encode())
+            assertEquals(route, decodeRoute(key))
+        }
+        val detailRoutes = mapOf(MobileGameModes.SOLO to WikiRoute.SoloBattle, MobileGameModes.QIUQIU to WikiRoute.QiuqiuBattle)
+        detailRoutes.forEach { (mode, route) ->
+            assertSame(mode, mobileBattleMode(route))
+            val directoryMode = GameModeApi.MODES.single { it == mode }
+            val directoryLink = GameModeParsers.parseModeWikitext(directoryMode, "模式说明", emptyList()).wikiUrl
+            assertEquals(route, mobileBattleRoute(directoryLink))
+            assertEquals(route, mobileBattleRoute(mode.articleUrl))
+        }
+        assertEquals(WikiRoute.MobileGameModes, mobileBattleRoute(MobileGameModes.overviewUrl))
+        assertNull(mobileBattleRoute("/klbq/战斗模式/超弦推进"))
+        listOf(
+            "/klbq/战斗模式移动端#赛季奖励_2", "/klbq/战斗模式/丘丘大作战#催化能力",
+            "/klbq/index.php?title=战斗模式/个人乱斗&oldid=121612", "https://example.com/klbq/战斗模式/个人乱斗"
+        ).forEach { link ->
+            assertNull(nativeWikiRoute(link), link)
+            assertNull(mobileBattleRoute(link), link)
+        }
+        assertEquals(WikiRoute.QiuqiuBattle, matchingHubEntries("丘丘大作战").first().targetRoute)
+        assertEquals(WikiRoute.MobileGameModes, matchingHubEntries("战斗模式移动端").first().targetRoute)
+    }
+
+    @Test fun nativeTrendSearchAndWikiAppIndexHaveSeparateDestinations() {
+        val trend = WikiRoute.BalanceTrend()
+        assertEquals(trend, matchingHubEntries("平衡数据趋势").first().targetRoute)
+        assertEquals(trend, decodeRoute(trend.encode()))
+        assertEquals(WikiRoute.BalanceData, decodeRoute("balanceData"))
+        // The full Wiki trend and app index retain their web content.
+        assertNull(nativeWikiRoute("/klbq/角色平衡数据变化趋势"))
+        val wikiAppUrl = "https://wiki.biligame.com/klbq/WIKI%20APP"
+        assertNull(nativeWikiRoute(wikiAppUrl))
+        assertTrue(WikiNavigationPolicy.mayLoadDocument(wikiAppUrl))
     }
 }

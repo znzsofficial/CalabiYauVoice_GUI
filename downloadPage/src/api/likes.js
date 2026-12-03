@@ -1,37 +1,41 @@
-import { json, text, readJson } from "./http.js";
+import { HttpError, json, text, readJson } from "./http.js";
 import { wikiUser } from "./auth.js";
-import { targetExists } from "./comments.js";
 import { storedProfileBid } from "./identity.js";
 
+const TARGET_EXISTS = "(?1='__public__' OR EXISTS(SELECT 1 FROM user_profiles WHERE bid=?1))";
+const LIKE_OWNER = `(author_wiki_user_id=?2 OR (author_wiki_user_id IS NULL AND author_bid IN (
+  SELECT bid FROM wiki_user_aliases WHERE wiki_user_id=?2)))`;
+
 export async function likes(request, env, url) {
+  const db = env.DB;
   const read = request.method === "GET";
-  const user = await wikiUser(request, !read, env.DB);
+  const user = await wikiUser(request, !read, db);
   const body = read ? null : await readJson(request);
   const requestedBid = text(read ? url.searchParams.get("bid") : body.targetBid, "bid", 128, true);
-  const bid = read ? (await storedProfileBid(env.DB, requestedBid) ?? requestedBid) : await targetExists(env.DB, requestedBid);
-  const owner = "(author_wiki_user_id=? OR (author_wiki_user_id IS NULL AND author_bid IN (SELECT bid FROM wiki_user_aliases WHERE wiki_user_id=?)))";
-  const ownerBindings = [user?.wikiUserId ?? -1, user?.wikiUserId ?? -1];
+  const bid = !read && requestedBid === "__public__"
+    ? requestedBid : (await storedProfileBid(db, requestedBid) ?? requestedBid);
+  const wikiUserId = user?.wikiUserId ?? null;
+  const toggle = request.method === "POST";
   const statements = [];
-  if (!read) {
-    if (request.method === "POST") {
-      // Compatibility for 2.1.10: toggle atomically. Only delete if INSERT
-      // found an existing like; an inserted row must survive this batch.
-      statements.push(env.DB.prepare(`INSERT INTO profile_likes(target_bid,author_bid,author_wiki_user_id,created_at)
-        SELECT ?,?,?,unixepoch() WHERE NOT EXISTS(SELECT 1 FROM profile_likes WHERE target_bid=? AND ${owner})`)
-        .bind(bid, user.bid, user.wikiUserId, bid, ...ownerBindings));
-      statements.push(env.DB.prepare(`DELETE FROM profile_likes WHERE target_bid=? AND ${owner} AND changes()=0`).bind(bid, ...ownerBindings));
-    } else if (request.method === "PUT") {
-      statements.push(env.DB.prepare(`INSERT INTO profile_likes(target_bid,author_bid,author_wiki_user_id,created_at)
-        SELECT ?,?,?,unixepoch() WHERE NOT EXISTS(SELECT 1 FROM profile_likes WHERE target_bid=? AND ${owner})`)
-        .bind(bid, user.bid, user.wikiUserId, bid, ...ownerBindings));
-    } else {
-      statements.push(env.DB.prepare(`DELETE FROM profile_likes WHERE target_bid=? AND ${owner}`).bind(bid, ...ownerBindings));
-    }
+
+  if (toggle || request.method === "PUT") {
+    statements.push(db.prepare(`INSERT INTO profile_likes(target_bid,author_bid,author_wiki_user_id,created_at)
+      SELECT ?1,?3,?2,unixepoch() WHERE ${TARGET_EXISTS}
+      AND NOT EXISTS(SELECT 1 FROM profile_likes WHERE target_bid=?1 AND ${LIKE_OWNER})`)
+      .bind(bid, wikiUserId, user.bid));
   }
-  statements.push(env.DB.prepare(`SELECT COUNT(DISTINCT COALESCE(CAST(author_wiki_user_id AS TEXT),
-    'bid:' || author_bid)) AS count, EXISTS(SELECT 1 FROM profile_likes WHERE target_bid=? AND ${owner}) AS liked
-    FROM profile_likes WHERE target_bid=?`).bind(bid, ...ownerBindings, bid));
-  const results = await env.DB.batch(statements);
+  if (toggle || request.method === "DELETE") {
+    // With the legacy toggle, delete only when the INSERT found a like on an existing board.
+    const toggleCheck = toggle ? "AND changes()=0" : "";
+    statements.push(db.prepare(`DELETE FROM profile_likes
+      WHERE target_bid=?1 AND ${LIKE_OWNER} AND ${TARGET_EXISTS} ${toggleCheck}`).bind(bid, wikiUserId));
+  }
+  statements.push(db.prepare(`SELECT COUNT(DISTINCT COALESCE(CAST(author_wiki_user_id AS TEXT),
+    'bid:' || author_bid)) AS count,
+    EXISTS(SELECT 1 FROM profile_likes WHERE target_bid=?1 AND ${LIKE_OWNER}) AS liked,
+    ${TARGET_EXISTS} AS targetExists FROM profile_likes WHERE target_bid=?1`).bind(bid, wikiUserId));
+  const results = await db.batch(statements);
   const row = results.at(-1).results[0];
+  if (!read && !row.targetExists) throw new HttpError(404, "目标用户不存在");
   return json(read ? { count: row.count, likedByMe: !!row.liked } : { success: true, count: row.count, liked: !!row.liked });
 }

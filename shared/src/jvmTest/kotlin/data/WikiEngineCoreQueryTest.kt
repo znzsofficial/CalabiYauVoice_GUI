@@ -3,11 +3,18 @@ package data
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.OkHttpClient
+import util.HttpStatusFailure
+import util.awaitSuccessfulGetString
+import util.withSafeReadRetries
 
 class WikiEngineCoreQueryTest {
     @Test
@@ -27,13 +34,15 @@ class WikiEngineCoreQueryTest {
     }
 
     @Test
-    fun apiErrorJsonIsNotAnEmptyCategoryAndDoesNotPoisonNameCache() = runBlocking {
+    fun categoryErrorsAreDistinctFromALegitimateEmptyResponse() = runBlocking {
         for (body in listOf("""{"error":{"code":"maxlag","info":"busy"}}""", "{}", "not json")) {
             assertFailsWith<WikiQueryFailure> {
                 WikiEngineCore.fetchFilesInCategory("Category:test", false, { body }, SharedJson)
             }
         }
         assertEquals(emptyList(), WikiEngineCore.fetchFilesInCategory("Category:empty", false,
+            { """{"batchcomplete":""}""" }, SharedJson))
+        assertEquals(listOf("Category:empty"), WikiEngineCore.scanCategoryTree("Category:empty",
             { """{"batchcomplete":""}""" }, SharedJson))
     }
 
@@ -78,19 +87,74 @@ class WikiEngineCoreQueryTest {
 
 
     @Test
-    fun searchAndGroupCharactersThrowsAfterRepeatedFailures() {
+    fun searchAndGroupCharactersDoesNotRetryAFailedFetch() {
+        var requests = 0
         val error = assertFailsWith<WikiQueryFailure> {
             runBlocking {
                 WikiEngineCore.searchAndGroupCharacters(
                     keyword = "角色",
                     voiceOnly = true,
-                    fetchStringFn = { null },
+                    fetchStringFn = { requests++; null },
                     jsonParser = SharedJson,
                     nameCache = WikiEngineCore.CharacterNameCache()
                 )
             }
         }
         assertTrue(error.message.orEmpty().contains("搜索"))
+        assertEquals(1, requests)
+    }
+
+    @Test
+    fun nestedImageInfoFailureKeepsItsHttpStatus() = runBlocking {
+        val failure = assertFailsWith<HttpStatusFailure> {
+            WikiEngineCore.searchFiles("voice", false, { url ->
+                when {
+                    "list=allimages" in url -> """{"query":{"allimages":[]}}"""
+                    "list=search" in url -> """{"query":{"search":[{"title":"File:voice.wav"}]}}"""
+                    else -> throw HttpStatusFailure(404)
+                }
+            }, SharedJson)
+        }
+        assertEquals(404, failure.status)
+    }
+
+    @Test
+    fun retryAfterZeroDoesNotMultiplyTheRetryBudgetForCharacterSearch() = runBlocking {
+        val requests = AtomicInteger()
+        var retryAfter: String? = null
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            requests.incrementAndGet()
+            exchange.responseHeaders.set("Retry-After", "0")
+            exchange.sendResponseHeaders(503, -1)
+            exchange.close()
+        }
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+            .addInterceptor { chain ->
+                chain.proceed(chain.request()).also { retryAfter = it.header("Retry-After") }
+            }
+            .withSafeReadRetries(pause = {}, jitter = { 0 })
+            .build()
+        server.start()
+        try {
+            val origin = "http://127.0.0.1:${server.address.port}"
+            val failure = assertFailsWith<HttpStatusFailure> {
+                WikiEngineCore.searchAndGroupCharacters(
+                    keyword = "星绘",
+                    fetchStringFn = { url -> client.awaitSuccessfulGetString(origin + "/?" + url.substringAfter('?')) },
+                    jsonParser = SharedJson,
+                    nameCache = WikiEngineCore.CharacterNameCache()
+                )
+            }
+            assertEquals(503, failure.status)
+            assertTrue(failure.message.orEmpty().contains("HTTP 503"))
+            assertEquals("0", retryAfter)
+            assertEquals(4, requests.get())
+        } finally {
+            client.dispatcher.executorService.shutdownNow()
+            client.connectionPool.evictAll()
+            server.stop(0)
+        }
     }
 
     @Test
@@ -98,7 +162,10 @@ class WikiEngineCoreQueryTest {
         val result = WikiEngineCore.searchAndGroupCharacters(
             keyword = "角色",
             voiceOnly = true,
-            fetchStringFn = { """{"query":{"search":[]}}""" },
+            fetchStringFn = { url ->
+                assertTrue("list=search" in url, "no official-name lookup is needed for an empty search")
+                """{"query":{"search":[]}}"""
+            },
             jsonParser = SharedJson,
             nameCache = WikiEngineCore.CharacterNameCache()
         )
@@ -107,16 +174,17 @@ class WikiEngineCoreQueryTest {
 
     @Test
     fun searchFilesThrowsWhenPrefixSearchIsHtml() {
-        assertFailsWith<WikiQueryFailure> {
+        val failure = assertFailsWith<WikiQueryFailure> {
             runBlocking {
                 WikiEngineCore.searchFiles(
                     keyword = "voice",
                     audioOnly = false,
-                    fetchStringFn = { "<html>blocked</html>" },
+                    fetchStringFn = { "\uFEFF  <html>blocked</html>" },
                     jsonParser = SharedJson
                 )
             }
         }
+        assertTrue(failure.message.orEmpty().contains("HTML"))
     }
 
     @Test

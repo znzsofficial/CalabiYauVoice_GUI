@@ -23,12 +23,26 @@ internal sealed interface FileDialogContent {
 
 internal data class FileDialogState(val requestId: Long, val category: String, val content: FileDialogContent)
 
-class MainViewModel(
+class MainViewModel internal constructor(
     private val scope: CoroutineScope,
-    private val loadCategoryFiles: suspend (String, Boolean) -> List<Pair<String, String>> = { cat, audioOnly ->
-        WikiEngine.fetchFilesInCategory(cat, audioOnly)
-    }
+    private val loadCategoryFiles: suspend (String, Boolean) -> List<Pair<String, String>>,
+    private val downloadBatch: suspend (
+        files: List<Pair<String, String>>,
+        saveDir: File,
+        maxConcurrency: Int,
+        onLog: (String) -> Unit,
+        onProgress: (Int, Int, String) -> Unit
+    ) -> List<File>
 ) {
+    constructor(
+        scope: CoroutineScope,
+        loadCategoryFiles: suspend (String, Boolean) -> List<Pair<String, String>> = { cat, audioOnly ->
+            WikiEngine.fetchFilesInCategory(cat, audioOnly)
+        }
+    ) : this(scope, loadCategoryFiles, { files, saveDir, concurrency, onLog, onProgress ->
+        WikiEngine.downloadSpecificFiles(files, saveDir, concurrency, onLog, onProgress)
+    })
+
     // =========================================================
     // 搜索状态
     // =========================================================
@@ -163,6 +177,7 @@ class MainViewModel(
     private var scanJob: Job? = null
     private var portraitJob: Job? = null
     private var fileDialogJob: Job? = null
+    private val downloadLock = Any()
     private var downloadJob: Job? = null
     private var savePathPersistJob: Job? = null
     private var searchRequestId = 0L
@@ -596,20 +611,94 @@ class MainViewModel(
     // 下载
     // =========================================================
     fun cancelDownload() {
-        if (!_isDownloading.value && downloadJob == null) return
-        downloadJob?.cancel()
-        downloadJob = null
-        _isDownloading.value = false
-        _progress.value = 0f
-        _progressText.value = ""
-        addLog("已取消下载。")
+        val job = synchronized(downloadLock) { downloadJob }
+        job?.cancel()
     }
 
     fun startDownload() {
-        if (_isDownloading.value) return
-        val mode = _searchMode.value
-        val saveRoot = _savePath.value
-        val concurrency = (_maxConcurrencyStr.value.toIntOrNull() ?: 16).coerceIn(1, 32)
+        val job = synchronized(downloadLock) {
+            if (downloadJob != null) return
+            val mode = _searchMode.value
+            val saveRoot = _savePath.value
+            val concurrency = (_maxConcurrencyStr.value.toIntOrNull() ?: 16).coerceIn(1, 32)
+            val download = if (mode == SearchMode.PORTRAIT) {
+                preparePortraitDownload(saveRoot, concurrency)
+            } else {
+                prepareRegularDownload(mode, saveRoot, concurrency)
+            } ?: return
+            val failurePrefix = if (mode == SearchMode.PORTRAIT) "下载失败" else "中断"
+
+            val task = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    download()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    ensureActive()
+                    addLog("$failurePrefix: ${e.message}")
+                }
+            }
+            downloadJob = task
+            _isDownloading.value = true
+            task
+        }
+
+        // Release only after the batch and its cleanup finish, even if cancellation skips the body.
+        job.invokeOnCompletion { cause ->
+            synchronized(downloadLock) {
+                if (downloadJob === job) {
+                    if (cause is CancellationException) addLog("下载已取消。")
+                    _progress.value = 0f
+                    _progressText.value = ""
+                    downloadJob = null
+                    _isDownloading.value = false
+                }
+            }
+        }
+        job.start()
+    }
+
+    private fun preparePortraitDownload(saveRoot: String, concurrency: Int): (suspend () -> Unit)? {
+        val charName = _selectedPortraitCharacter.value
+        val costumeKey = _selectedPortraitCostumeKey.value
+        val costume = _portraitCostumes.value.find { it.key == costumeKey }
+        if (charName == null || costume == null) {
+            addLog("尚未选择可下载的时装")
+            return null
+        }
+
+        val assets = listOfNotNull(costume.illustration, costume.frontPreview, costume.backPreview) + costume.extraAssets
+        if (assets.isEmpty()) {
+            addLog("该时装没有可下载的资源")
+            return null
+        }
+
+        val targetDir = File(File(saveRoot, "立绘"), sanitizeFileName(charName))
+        val saveDir = File(targetDir, sanitizeFileName(costume.name))
+        val files = assets.map { it.title to it.url }
+        return {
+            addLog("开始下载 [${charName}/${costume.name}] 的 ${files.size} 个资产...")
+            downloadFiles(files, saveDir, concurrency)
+            addLog("下载完成！保存至: ${saveDir.absolutePath}")
+        }
+    }
+
+    private fun prepareRegularDownload(mode: SearchMode, saveRoot: String, concurrency: Int): (suspend () -> Unit)? {
+        val isFileSearch = mode == SearchMode.FILE_SEARCH
+        val selectedUrls = _fileSearchSelectedUrls.value
+        val checkedCategories = _checkedCategories.value
+        if (isFileSearch) {
+            if (selectedUrls.isEmpty()) return null
+        } else {
+            if (checkedCategories.isEmpty()) return null
+        }
+
+        val folderName = if (isFileSearch) _searchKeyword.value
+            else sanitizeFileName(_selectedGroup.value?.characterName ?: "Unknown")
+        val targetDir = File(saveRoot, sanitizeFileName(folderName))
+        val searchResults = _fileSearchResults.value
+        val manualSelections = manualSelectionsByMode[mode]?.toMap().orEmpty()
+        val audioOnly = mode == SearchMode.VOICE_ONLY
         val convertAfterDownload = _convertAfterDownload.value
         val deleteOriginal = _deleteOriginalMp3.value
         val targetSampleRate = util.SAMPLE_RATE_OPTIONS.getOrNull(_targetSampleRateIndex.value)
@@ -618,169 +707,76 @@ class MainViewModel(
         val mergeWav = _mergeWav.value
         val mergeWavMaxCount = _mergeWavMaxCountStr.value.toIntOrNull() ?: 0
 
-        // Handle Portrait Download
-        if (mode == SearchMode.PORTRAIT) {
-            val charName = _selectedPortraitCharacter.value
-            val costumeKey = _selectedPortraitCostumeKey.value
-            val costume = _portraitCostumes.value.find { it.key == costumeKey }
-
-            if (charName == null || costume == null) {
-                addLog("请先选择一个角色并展开一套时装")
-                return
-            }
-
-            _isDownloading.value = true
-            // Build asset list
-            val assets = buildList {
-                add(costume.illustration)
-                add(costume.frontPreview)
-                add(costume.backPreview)
-                addAll(costume.extraAssets)
-            }.filterNotNull()
-
-            if (assets.isEmpty()) {
-                addLog("该时装没有可下载的资源")
-                _isDownloading.value = false
-                return
-            }
-
-            val targetDir = File(File(saveRoot, "立绘"), sanitizeFileName(charName))
-            val saveDir = File(targetDir, sanitizeFileName(costume.name))
-            val files = assets.map { it.title to it.url }
-
-            downloadJob = scope.launch {
-                try {
-                    addLog("开始下载 [${charName}/${costume.name}] 的 ${files.size} 个资产...")
-                    WikiEngine.downloadSpecificFiles(
-                        files = files,
-                        saveDir = saveDir,
-                        maxConcurrency = concurrency,
-                        onLog = { addLog(it) },
-                        onProgress = { current, total, name ->
-                            _progress.value = current.toFloat() / total
-                            _progressText.value = "$current / $total : $name"
-                        }
-                    )
-                    addLog("下载完成！保存至: ${saveDir.absolutePath}")
-                } catch (e: CancellationException) {
-                    addLog("下载已取消。")
-                } catch (e: Exception) {
-                    addLog("下载失败: ${e.message}")
-                } finally {
-                    _isDownloading.value = false
-                    _progress.value = 0f
-                    _progressText.value = ""
-                    downloadJob = null
-                }
-            }
-            return
-        }
-
-        val isFileSearch = mode == SearchMode.FILE_SEARCH
-
-        if (isFileSearch) {
-            if (_fileSearchSelectedUrls.value.isEmpty()) return
-        } else {
-            if (_checkedCategories.value.isEmpty()) return
-        }
-
-        _isDownloading.value = true
-        val folderName = if (isFileSearch) _searchKeyword.value
-            else sanitizeFileName(_selectedGroup.value?.characterName ?: "Unknown")
-        val targetDir = File(saveRoot, sanitizeFileName(folderName))
-        val selectedUrls = _fileSearchSelectedUrls.value
-        val searchResults = _fileSearchResults.value
-        val checkedCategories = _checkedCategories.value
-        val manualSelections = manualSelectionsByMode[mode]?.toMap().orEmpty()
-        val audioOnly = mode == SearchMode.VOICE_ONLY
-
-        downloadJob = scope.launch {
-            try {
-                addLog("开始处理下载任务...")
-                val finalDownloadList: List<Pair<String, String>>
-
-                if (isFileSearch) {
-                    finalDownloadList = searchResults.filter { it.second in selectedUrls }
-                    addLog("文件搜索模式：共 ${finalDownloadList.size} 个文件")
-                } else {
-                    val list = mutableListOf<Pair<String, String>>()
-                    for (cat in checkedCategories) {
-                        val manual = manualSelections[cat]
-                        if (manual != null) {
-                            list.addAll(manual)
-                            addLog("[${cat.replace("Category:", "")}] 使用手动选择 (${manual.size}项)")
-                        } else {
-                            addLog("正在扫描 [${cat.replace("Category:", "")}] ...")
-                            val files = WikiEngine.fetchFilesInCategory(cat, audioOnly = audioOnly)
-                            list.addAll(files)
-                        }
-                    }
-                    finalDownloadList = list.distinctBy { it.second }
-                }
-
-                if (finalDownloadList.isEmpty()) {
-                    addLog("没有文件需要下载。")
-                } else {
-                    addLog("共 ${finalDownloadList.size} 个文件，开始下载...")
-                    val downloadedFiles = WikiEngine.downloadSpecificFiles(
-                        files = finalDownloadList,
-                        saveDir = targetDir,
-                        maxConcurrency = concurrency,
-                        onLog = { addLog(it) },
-                        onProgress = { current, total, name ->
-                            _progress.value = current.toFloat() / total
-                            _progressText.value = "$current / $total : $name"
-                        }
-                    )
-                    addLog("全部下载完成！")
-
-                    // 批量 MP3/FLAC → WAV 转换（可选）
-                    if (convertAfterDownload) {
-                        addLog("开始批量转换 MP3/FLAC → WAV…")
-                        _progressText.value = "正在转换…"
-                        val convertedWavFiles = batchConvertAudioToWav(
-                            dir = targetDir,
-                            sourceFiles = downloadedFiles,
-                            deleteOriginal = deleteOriginal,
-                            targetSampleRate = targetSampleRate,
-                            targetBitDepth = targetBitDepth,
-                            enableDitherOnDownsample = enableDither,
-                            onLog = { addLog(it) },
-                            onProgress = { current, total, name ->
-                                _progress.value = if (total > 0) current.toFloat() / total else 0f
-                                _progressText.value = if (name.isNotEmpty()) "$current / $total : $name" else ""
-                            }
-                        )
-
-                        // 合并 WAV（可选）
-                        if (mergeWav) {
-                            addLog("开始合并 WAV 文件…")
-                            _progressText.value = "正在合并…"
-                            mergeWavFiles(
-                                dir = targetDir,
-                                sourceFiles = downloadedFiles.filter { it.extension.equals("wav", ignoreCase = true) } + convertedWavFiles,
-                                maxPerFile = mergeWavMaxCount,
-                                deleteOriginal = true,
-                                onLog = { addLog(it) },
-                                onProgress = { current, total, name ->
-                                    _progress.value = if (total > 0) current.toFloat() / total else 0f
-                                    _progressText.value = if (name.isNotEmpty()) "$current / $total : $name" else ""
-                                }
-                            )
-                        }
+        return download@{
+            addLog("开始处理下载任务...")
+            val finalDownloadList = if (isFileSearch) {
+                val files = searchResults.filter { it.second in selectedUrls }
+                addLog("文件搜索模式：共 ${files.size} 个文件")
+                files
+            } else {
+                val list = mutableListOf<Pair<String, String>>()
+                for (cat in checkedCategories) {
+                    currentCoroutineContext().ensureActive()
+                    val manual = manualSelections[cat]
+                    if (manual != null) {
+                        list.addAll(manual)
+                        addLog("[${cat.replace("Category:", "")}] 使用手动选择 (${manual.size}项)")
+                    } else {
+                        addLog("正在扫描 [${cat.replace("Category:", "")}] ...")
+                        list.addAll(loadCategoryFiles(cat, audioOnly))
                     }
                 }
-            } catch (e: CancellationException) {
-                addLog("下载已取消。")
-            } catch (e: Exception) {
-                addLog("中断: ${e.message}")
-            } finally {
-                _isDownloading.value = false
-                _progress.value = 0f
-                _progressText.value = ""
-                downloadJob = null
+                list.distinctBy { it.second }
+            }
+
+            currentCoroutineContext().ensureActive()
+            if (finalDownloadList.isEmpty()) {
+                addLog("没有文件需要下载。")
+                return@download
+            }
+            addLog("共 ${finalDownloadList.size} 个文件，开始下载...")
+            val downloadedFiles = downloadFiles(finalDownloadList, targetDir, concurrency)
+            addLog("全部下载完成！")
+
+            if (!convertAfterDownload) return@download
+            addLog("开始批量转换 MP3/FLAC → WAV…")
+            _progressText.value = "正在转换…"
+            val convertedWavFiles = batchConvertAudioToWav(
+                dir = targetDir,
+                sourceFiles = downloadedFiles,
+                deleteOriginal = deleteOriginal,
+                targetSampleRate = targetSampleRate,
+                targetBitDepth = targetBitDepth,
+                enableDitherOnDownsample = enableDither,
+                onLog = ::addLog,
+                onProgress = ::updateDownloadProgress
+            )
+
+            if (mergeWav) {
+                currentCoroutineContext().ensureActive()
+                addLog("开始合并 WAV 文件…")
+                _progressText.value = "正在合并…"
+                mergeWavFiles(
+                    dir = targetDir,
+                    sourceFiles = downloadedFiles.filter { it.extension.equals("wav", ignoreCase = true) } + convertedWavFiles,
+                    maxPerFile = mergeWavMaxCount,
+                    deleteOriginal = true,
+                    onLog = ::addLog,
+                    onProgress = ::updateDownloadProgress
+                )
             }
         }
+    }
+
+    private suspend fun downloadFiles(files: List<Pair<String, String>>, saveDir: File, concurrency: Int): List<File> {
+        val downloaded = downloadBatch(files, saveDir, concurrency, ::addLog, ::updateDownloadProgress)
+        currentCoroutineContext().ensureActive()
+        return downloaded
+    }
+
+    private fun updateDownloadProgress(current: Int, total: Int, name: String) {
+        _progress.value = if (total > 0) current.toFloat() / total else 0f
+        _progressText.value = if (name.isNotEmpty()) "$current / $total : $name" else ""
     }
 
     // =========================================================

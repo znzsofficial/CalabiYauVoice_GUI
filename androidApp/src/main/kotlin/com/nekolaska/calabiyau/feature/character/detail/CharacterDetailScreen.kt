@@ -88,7 +88,8 @@ fun CharacterDetailScreen(
     onOpenWeaponSkins: ((String) -> Unit)? = null,
     onOpenWeaponDetail: ((String) -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    onOpenBalanceTrend: ((String) -> Unit)? = null
 ) {
     // 根据来源选择 sharedElement key
     val sharedElementKey = remember(source, characterName) {
@@ -159,7 +160,8 @@ fun CharacterDetailScreen(
                     onOpenWeaponSkins = onOpenWeaponSkins,
                     onOpenWeaponDetail = onOpenWeaponDetail,
                     sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    onOpenBalanceTrend = onOpenBalanceTrend
                 )
             }
         }
@@ -180,7 +182,8 @@ private fun CharacterDetailContent(
     onOpenWeaponSkins: ((String) -> Unit)? = null,
     onOpenWeaponDetail: ((String) -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    onOpenBalanceTrend: ((String) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     var expandedSkill by rememberSaveable(detail.name) { mutableStateOf<String?>(null) }
@@ -378,6 +381,12 @@ private fun CharacterDetailContent(
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     AugmentationNetworkCard(modes = detail.augmentationModes)
                 }
+            }
+        }
+
+        if (detail.isSuperstring && onOpenBalanceTrend != null) {
+            item(key = "balance_trend") {
+                BalanceTrendEntry(onClick = { onOpenBalanceTrend(detail.name) })
             }
         }
 
@@ -1265,7 +1274,6 @@ private fun SubPagesCard(
 //  角色技能卡片
 // ────────────────────────────────────────────
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SkillItem(
     skill: CharacterDetailApi.SkillInfo,
@@ -1697,6 +1705,38 @@ private fun StoryCard(
 }
 
 
+
+@Composable
+internal fun BalanceTrendEntry(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = characterCardShape(),
+        colors = characterCardColors()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(36.dp).clip(smoothCornerShape(12.dp)).background(colors.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.Timeline, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = colors.onPrimaryContainer
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("平衡数据趋势", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("查看最近六季表现", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.onSurfaceVariant)
+        }
+    }
+}
 
 // ────────────────────────────────────────────
 //  更新改动历史

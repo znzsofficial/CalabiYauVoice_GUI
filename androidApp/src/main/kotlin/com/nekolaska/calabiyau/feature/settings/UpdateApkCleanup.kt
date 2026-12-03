@@ -58,34 +58,24 @@ internal object UpdateApkCleanup {
     ): Boolean = !activeDownload && updaterFileName.matches(fileName) && archive?.packageName == expectedPackageName &&
         archive.versionCode in 1..installedVersionCode
 
-    fun canSweepLegacyApks(downloadQuerySucceeded: Boolean, hasActiveDownloadWithoutFilePath: Boolean): Boolean =
-        downloadQuerySucceeded && !hasActiveDownloadWithoutFilePath
-
-    fun canDeletePendingApk(
-        downloadQuerySucceeded: Boolean,
-        targetPath: String?,
-        activePaths: Set<String>,
-        hasUnknownActivePath: Boolean
-    ): Boolean = downloadQuerySucceeded && targetPath != null && !hasUnknownActivePath && targetPath !in activePaths
-
     /** Returns true when the installed version makes the marker consumable (deleted, already absent or invalid path). */
     internal fun cleanupInstalledPendingApk(
         pending: PendingAppUpdateInstall,
         installedVersionCode: Long,
         installedVersionName: String,
         roots: List<File>,
+        activePaths: Set<String>?,
         onOwnedPathRemoved: (String) -> Unit = {},
         delete: (File) -> Boolean = { it.delete() }
     ): Boolean {
         if (!targetVersionInstalled(pending, installedVersionCode, installedVersionName)) return false
         val target = safeUpdaterFile(pending.apkPath, roots) ?: return true
-        val path = runCatching { target.canonicalPath }.getOrNull() ?: return false
-        if (!target.exists()) {
-            onOwnedPathRemoved(path)
-            return true
+        if (activePaths == null || target.path in activePaths) return false
+        if (target.exists()) {
+            if (!target.isFile) return true
+            if (!delete(target)) return false
         }
-        if (!delete(target)) return false
-        onOwnedPathRemoved(path)
+        onOwnedPathRemoved(target.path)
         return true
     }
 
@@ -105,43 +95,39 @@ internal object UpdateApkCleanup {
 
         val downloadManager = context.getSystemService(DownloadManager::class.java)
         val downloads = downloadManager?.let(::readOwnedDownloads)
-        val activeDownloads = downloads.orEmpty().filter { it.status in ACTIVE_DOWNLOAD_STATUSES }
-        val activePaths = activeDownloads.mapNotNull { it.path }.toSet()
+        val activePaths = downloads?.let(::activeDownloadPaths)
         var deleted = 0
 
-        val pending = PendingAppUpdateInstall.decode(AppPrefs.pendingAppUpdateInstallJson)
-        if (pending != null && targetVersionInstalled(pending, installedCode, installedName)) {
-            val target = safeUpdaterFile(pending.apkPath, roots)
-            val targetPath = target?.let { runCatching { it.canonicalPath }.getOrNull() }
-            val hasUnknownActivePath = activeDownloads.any { it.path == null }
-            val activeNames = activePaths.mapNotNull { runCatching { File(it).canonicalPath }.getOrNull() }.toSet()
-            if (canDeletePendingApk(downloads != null, targetPath, activeNames, hasUnknownActivePath) &&
-                cleanupInstalledPendingApk(pending, installedCode, installedName, roots, onOwnedPathRemoved = { path ->
-                    removeDownloadRecords(downloadManager, downloads, path)
-                })) {
-                if (target?.exists() == false) {
-                    deleted++
-                }
-                AppPrefs.persistPendingAppUpdateInstall(null)
+        val marker = AppPrefs.pendingAppUpdateInstallJson
+        val pending = PendingAppUpdateInstall.decode(marker)
+        if (marker != null && pending != null) {
+            val consumed = cleanupInstalledPendingApk(
+                pending,
+                installedCode,
+                installedName,
+                roots,
+                activePaths,
+                onOwnedPathRemoved = { path -> removeDownloadRecords(downloadManager, downloads, path) },
+                delete = { apk -> apk.delete().also { if (it) deleted++ } }
+            )
+            if (consumed) {
+                AppPrefs.clearPendingAppUpdateInstall(marker)
             }
         }
 
         // Migration cleanup for packages downloaded by older app versions before the install marker existed.
         // On a DownloadManager query failure, skip this broad cleanup rather than risk an active destination.
-        val hasUnknownActivePath = activeDownloads.any { it.path == null }
-        if (!canSweepLegacyApks(downloads != null, hasUnknownActivePath)) return deleted
-        val knownDownloads = checkNotNull(downloads)
-        val activeNames = activePaths.mapNotNull { runCatching { File(it).canonicalPath }.getOrNull() }.toSet()
+        if (activePaths == null) return deleted
         roots.forEach { root ->
-            root.listFiles()?.forEach { file ->
-                if (!file.isFile || !updaterFileName.matches(file.name)) return@forEach
-                val canonical = runCatching { file.canonicalFile }.getOrNull() ?: return@forEach
-                if (canonical.parentFile != root || canonical.path in activeNames) return@forEach
+            root.listFiles()?.forEach files@{ file ->
+                if (!file.isFile || !updaterFileName.matches(file.name)) return@files
+                val canonical = runCatching { file.canonicalFile }.getOrNull() ?: return@files
+                if (canonical.parentFile != root || canonical.path in activePaths) return@files
                 val archive = readArchiveInfo(context, file)
-                if (isObsoleteUpdaterApk(file.name, archive, context.packageName, installedCode, canonical.path in activeNames)) {
+                if (isObsoleteUpdaterApk(file.name, archive, context.packageName, installedCode, activeDownload = false)) {
                     if (file.delete()) {
                         deleted++
-                        removeDownloadRecords(downloadManager, knownDownloads, canonical.path)
+                        removeDownloadRecords(downloadManager, downloads, canonical.path)
                     }
                 }
             }
@@ -149,11 +135,20 @@ internal object UpdateApkCleanup {
         return deleted
     }
 
-    private data class OwnedDownload(val id: Long, val status: Int, val path: String?)
+    private data class OwnedDownload(val id: Long, val status: Int, val canonicalPath: String?)
+
+    /** Null means at least one active download could have an unrecognized destination. */
+    private fun activeDownloadPaths(downloads: List<OwnedDownload>): Set<String>? {
+        val paths = mutableSetOf<String>()
+        for ((_, status, canonicalPath) in downloads) {
+            if (status in ACTIVE_DOWNLOAD_STATUSES) paths.add(canonicalPath ?: return null)
+        }
+        return paths
+    }
 
     private fun removeDownloadRecords(manager: DownloadManager?, downloads: List<OwnedDownload>?, path: String) {
         if (manager == null || downloads == null) return
-        downloads.filter { row -> row.path?.let { runCatching { File(it).canonicalPath }.getOrNull() } == path }
+        downloads.filter { it.canonicalPath == path }
             .forEach { row -> runCatching { manager.remove(row.id) } }
     }
 
@@ -165,9 +160,8 @@ internal object UpdateApkCleanup {
                 val uriColumn = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
                 while (cursor.moveToNext()) {
                     val rawUri: String? = if (uriColumn >= 0) cursor.getString(uriColumn) else null
-                    val path: String? = rawUri?.toUri()?.let { uri ->
-                        if (uri.scheme.equals("file", true)) uri.path else null
-                    }
+                    val path = rawUri?.toUri()?.takeIf { it.scheme.equals("file", true) }?.path
+                        ?.let { runCatching { File(it).canonicalPath }.getOrNull() }
                     add(OwnedDownload(cursor.getLong(idColumn), cursor.getInt(statusColumn), path))
                 }
             }
@@ -175,14 +169,14 @@ internal object UpdateApkCleanup {
     }.getOrNull()
 
     private fun safeUpdaterFile(path: String, roots: List<File>): File? {
-        if (!isOwnedUpdaterPath(path, roots)) return null
-        return runCatching { File(path).canonicalFile }.getOrNull()
+        val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+        return file.takeIf {
+            updaterFileName.matches(file.name) &&
+                roots.any { root -> file.parentFile == runCatching { root.canonicalFile }.getOrNull() }
+        }
     }
 
-    internal fun isOwnedUpdaterPath(path: String, roots: List<File>): Boolean {
-        val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
-        return updaterFileName.matches(file.name) && roots.any { file.parentFile == it.canonicalFile }
-    }
+    internal fun isOwnedUpdaterPath(path: String, roots: List<File>): Boolean = safeUpdaterFile(path, roots) != null
 
     private fun readArchiveInfo(context: Context, file: File): UpdateArchiveInfo? = runCatching {
         @Suppress("DEPRECATION")

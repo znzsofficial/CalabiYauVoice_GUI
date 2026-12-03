@@ -284,15 +284,15 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         var totalDownloaded = 0
         var downloadError: Exception? = null
         try {
-            for (batch in resolved.batches) {
-                val catName = sanitizeFileName(categoryDisplayName(batch.category))
+            for ((category, files) in resolved.batches) {
+                val catName = sanitizeFileName(categoryDisplayName(category))
                 val saveDir = File(charDir, catName)
-                if (batch.category in task.manualSelectionMap) {
-                    addLog("[$catName] 使用手动选择 (${batch.files.size}项)")
+                if (category in task.manualSelectionMap) {
+                    addLog("[$catName] 使用手动选择 (${files.size}项)")
                 }
-                addLog("下载分类 [$catName]: ${batch.files.size} 个文件")
+                addLog("下载分类 [$catName]: ${files.size} 个文件")
                 val downloadedFiles = WikiEngine.downloadSpecificFiles(
-                    files = batch.files,
+                    files = files,
                     saveDir = saveDir,
                     maxConcurrency = activeConcurrency,
                     onLog = { addLog(it) },
@@ -302,7 +302,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                         _downloadStatusText.value = "[$catName] $overallCurrent/$totalFiles: $name"
                     }
                 )
-                progressOffset += batch.files.size
+                progressOffset += files.size
                 totalDownloaded += downloadedFiles.size
                 scanMediaFiles(downloadedFiles)
             }

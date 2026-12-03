@@ -2,7 +2,7 @@
   import './balance-dialog.css';
   import BalanceAvatar from './BalanceAvatar.svelte';
   import { supportsBalanceScore } from './balanceSeasons';
-  import { balanceMetrics, formatBalanceMetric, balanceDelta, filterBalanceHeroes } from './balanceView';
+  import { balanceMetrics, formatBalanceMetric, balanceDelta, filterBalanceHeroes, hasBalanceStats } from './balanceView';
   import type { BalanceOption, BalanceHero, BalanceStatus, SortField, BalanceSettings, BalanceResult, CompareData } from './balanceView';
 
   let {
@@ -37,10 +37,11 @@
   const selectedMap = $derived(settings?.maps.find(item => item.code === selectedMapCode));
   const hasCompare = $derived(!!selectedSeason2Code);
   const scoreAvailable = $derived(supportsBalanceScore(selectedSeasonCode));
+  const compareScoreAvailable = $derived(supportsBalanceScore(selectedSeason2Code));
   const effectiveSort = $derived(sortField === 'score' && !scoreAvailable ? 'winRate' : sortField);
   const side = $derived(showAttackers ? 'attackers' : 'defenders');
   const sideList = $derived(balanceResult?.[side] || []);
-  const validCount = $derived(sideList.filter(hero => hero.winRate > 0).length);
+  const validCount = $derived(sideList.filter(hasBalanceStats).length);
   const activeList = $derived(filterBalanceHeroes(sideList, characterMap, query, position, effectiveSort, sortDesc));
   const filterCount = $derived((selectedMapCode ? 1 : 0) + selectedRankCodes.length);
   const rankSummary = $derived(selectedRankCodes.length ? `已选 ${selectedRankCodes.length} 个段位` : '全部段位');
@@ -62,9 +63,8 @@
   }
 
   function previousValue(hero: BalanceHero, field: SortField): number | undefined {
-    const previous = compareData?.[side]?.[String(hero.id)];
-    if (!previous || !previous.winRate || (field === 'score' && !supportsBalanceScore(selectedSeason2Code))) return undefined;
-    return previous[field];
+    if (field === 'score' && !compareScoreAvailable) return undefined;
+    return compareData?.[side]?.[String(hero.id)]?.[field];
   }
 </script>
 
@@ -197,6 +197,6 @@
       </div>
     </section>
 
-    <footer class="bd-footer"><span><iconify-icon icon="lucide:info"></iconify-icon>{!scoreAvailable || (hasCompare && !supportsBalanceScore(selectedSeason2Code)) ? 'S8 以前无表现分，以 — 标示。' : hasCompare ? 'pp = 百分点；数值变化不代表角色强弱。' : '仅展示官网有有效统计的超弦体。'}</span><button class="bd-text-button" disabled={balanceStatus === 'loading' || balanceStatus === 'idle'} onclick={onRetry} aria-label="刷新平衡数据"><iconify-icon icon="lucide:rotate-cw"></iconify-icon>刷新</button></footer>
+    <footer class="bd-footer"><span><iconify-icon icon="lucide:info"></iconify-icon>{!scoreAvailable || (hasCompare && !compareScoreAvailable) ? 'S8 以前无表现分，以 — 标示。' : hasCompare ? 'pp = 百分点；数值变化不代表角色强弱。' : '仅展示官网有有效统计的超弦体。'}</span><button class="bd-text-button" disabled={balanceStatus === 'loading' || balanceStatus === 'idle'} onclick={onRetry} aria-label="刷新平衡数据"><iconify-icon icon="lucide:rotate-cw"></iconify-icon>刷新</button></footer>
   </div>
 </dialog>

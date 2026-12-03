@@ -1944,6 +1944,21 @@ mark.nav-hit {
     line-height: 1.5;
 }
 
+.nav-refresh-error {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 0 16px;
+    max-width: none;
+    padding: 12px 16px;
+    text-align: left;
+}
+
+.nav-refresh-error p {
+    margin: 0;
+}
+
 .empty-state-actions {
     display: flex;
     align-items: center;

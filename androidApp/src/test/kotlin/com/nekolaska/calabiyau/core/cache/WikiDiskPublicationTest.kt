@@ -1,30 +1,28 @@
 package com.nekolaska.calabiyau.core.cache
 
-import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi
-import com.nekolaska.calabiyau.feature.weapon.detail.WeaponDetailApi
 import com.nekolaska.calabiyau.feature.wiki.announcement.source.AnnouncementRemoteSource
 import kotlinx.coroutines.*
 import kotlin.test.*
 
 class WikiDiskPublicationTest {
-    @Test fun bad200CannotReplaceTheLastReadableDetailOrAnnouncement() = runBlocking {
-        fun doc(wiki: String) = """{"parse":{"wikitext":{"*":"$wiki"},"text":{"*":""}}}"""
-        val validators = listOf<Pair<String, (String) -> Boolean>>(
-            doc("{{武器|类型=主武器}}") to { WeaponDetailApi.validDetailPayload("静风", it) },
-            doc("{{超弦体|定位=支援}}") to { CharacterDetailApi.validDetailPayload("角色", it) },
-            """{"query":{"results":{"公告":{"printouts":{}}}}}""" to AnnouncementRemoteSource::validPayload)
-        for ((good, validator) in validators) {
-            assertTrue(validator(good))
-            var disk = good
-            for (online in listOf(true, false)) {
-                val result = fetchValidatedCachePayload(online, { doc("建设中") },
-                    { OfflineCache.CacheResult(disk, true, 42) }, { disk = it }, validator)
-                assertEquals(OfflineCache.CacheResult(good, true, 42), result)
-                assertEquals(good, disk)
-            }
-            assertFalse(validator("{}"))
+    @Test fun bad200CannotReplaceTheLastReadableAnnouncement() = runBlocking {
+        val good = """{"query":{"results":{"公告":{"printouts":{}}}}}"""
+        val validator = AnnouncementRemoteSource::validPayload
+        assertTrue(validator(good))
+        var disk = good
+        for (online in listOf(true, false)) {
+            val result = fetchValidatedCachePayload(
+                online,
+                network = { "{}" },
+                read = { OfflineCache.CacheResult(disk, true, 42) },
+                publish = { disk = it },
+                validate = validator
+            )
+            assertEquals(OfflineCache.CacheResult(good, true, 42), result)
+            assertEquals(good, disk)
         }
-        assertTrue(AnnouncementRemoteSource.validPayload("""{"query":{"results":[]}}"""))
+        assertFalse(validator("{}"))
+        assertTrue(validator("""{"query":{"results":[]}}"""))
     }
 
     @Test fun pendingReadAndQueuedForceCannotPublishAfterClear() = runBlocking {

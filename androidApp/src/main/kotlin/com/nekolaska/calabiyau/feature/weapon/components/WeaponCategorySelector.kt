@@ -72,7 +72,6 @@ private val weaponCategoryOrder = listOf(
     WeaponListApi.WeaponCategory.TACTICAL.displayName
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeaponCategorySelector(
     options: List<WeaponCategorySelectorOption>,
@@ -352,7 +351,6 @@ fun buildWeaponCategorySelectorOptions(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeaponSelector(
     weapons: List<WeaponSelectorOption>,

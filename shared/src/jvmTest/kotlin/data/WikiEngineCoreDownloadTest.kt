@@ -12,6 +12,42 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class WikiEngineCoreDownloadTest {
+    @Test
+    fun manifestPublicationPreservesAnExistingFileAtTheOldTempName() = runBlocking {
+        val dir = Files.createTempDirectory("wiki-manifest-owned-temp").toFile()
+        try {
+            val oldTemp = File(dir, ".calabiyau-downloads.tsv.tmp").apply { writeText("user data") }
+            val downloaded = WikiEngineCore.downloadSpecificFiles(
+                listOf("voice.wav" to "https://example.test/voice.wav"), dir, 1, {}, { _, _, _ -> },
+                { _, target -> target.writeText("complete") }
+            ).single()
+
+            assertEquals("user data", oldTemp.readText())
+            assertEquals("complete", downloaded.readText())
+            assertEquals(setOf(oldTemp.name, downloaded.name, ".calabiyau-downloads.tsv"), dir.list()!!.toSet())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun failedManifestPublicationCleansUpOnlyItsOwnTempFile() = runBlocking {
+        val dir = Files.createTempDirectory("wiki-manifest-cleanup").toFile()
+        try {
+            val manifest = File(dir, ".calabiyau-downloads.tsv").apply { mkdir() }
+            val keep = File(manifest, "keep").apply { writeText("existing directory") }
+            val oldTemp = File(dir, "${manifest.name}.tmp").apply { writeText("user data") }
+            assertFailsWith<java.io.IOException> {
+                WikiEngineCore.downloadSpecificFiles(
+                    listOf("voice.wav" to "https://example.test/voice.wav"), dir, 1, {}, { _, _, _ -> },
+                    { _, _ -> error("manifest must be published before download starts") }
+                )
+            }
+
+            assertEquals("user data", oldTemp.readText())
+            assertEquals("existing directory", keep.readText())
+            assertEquals(setOf(oldTemp.name, manifest.name), dir.list()!!.toSet())
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun absentReservedNameAndOldConflictingRecordsKeepVerifiedOwner() = runBlocking {
         val root = Files.createTempDirectory("download-owners").toFile()
         try {

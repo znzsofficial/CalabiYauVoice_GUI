@@ -1,14 +1,14 @@
 package com.nekolaska.calabiyau.feature.wiki.balance.parser
 
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceResult
-import com.nekolaska.calabiyau.feature.wiki.balance.model.CompareSideData
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceSettings
 import com.nekolaska.calabiyau.feature.wiki.balance.model.CharacterMeta
+import com.nekolaska.calabiyau.feature.wiki.balance.model.CompareSideData
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
 import com.nekolaska.calabiyau.feature.wiki.balance.model.HeroBalanceData
 import com.nekolaska.calabiyau.feature.wiki.balance.model.PositionMeta
-import data.SharedJson
 import data.BalanceSeasons
+import data.SharedJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -116,14 +116,17 @@ object BalanceDataParsers {
         val data1 = jData["data1"]!!.jsonObject
 
         fun parseHero(obj: JsonObject): HeroBalanceData {
+            fun metric(key: String): Double? =
+                (obj[key] as? JsonPrimitive)?.doubleOrNull?.takeIf(Double::isFinite)
+
             return HeroBalanceData(
                 id = obj["id"]!!.jsonPrimitive.int,
                 heroName = obj["heroName"]!!.jsonPrimitive.content,
-                winRate = obj["winRate"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                selectRate = obj["selectRate"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                kd = obj["kd"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                damageAve = obj["damageAve"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                score = obj["score"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                winRate = metric("winRate"),
+                selectRate = metric("selectRate"),
+                kd = metric("kd"),
+                damageAve = metric("damageAve"),
+                score = metric("score")
             )
         }
 

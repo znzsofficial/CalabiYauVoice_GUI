@@ -22,6 +22,7 @@ import com.nekolaska.calabiyau.feature.wiki.game.model.GameModeDetail
 import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
@@ -40,7 +41,9 @@ fun GameModeScreen(
     onOpenWikiUrl: (String) -> Unit,
     onOpenMapDetail: ((name: String, imageUrl: String?) -> Unit)? = null,
     focusedMode: ModeEntry? = null,
-    onOpenExtractionMode: (() -> Unit)? = null
+    onOpenExtractionMode: (() -> Unit)? = null,
+    onOpenMobileModes: (() -> Unit)? = null,
+    onOpenModeArticle: (String) -> Unit = onOpenWikiUrl
 ) {
     val state = rememberLoadState(
         initial = emptyList<GameModeDetail>(),
@@ -61,7 +64,7 @@ fun GameModeScreen(
                 actions = {
                     if (focusedMode != null) RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
                     OpenWikiActionButton(
-                        wikiUrl = extractionArticleUrl(focusedMode?.pageName ?: "战斗模式"),
+                        wikiUrl = focusedMode?.articleUrl ?: extractionArticleUrl("战斗模式"),
                         onOpenWikiUrl = onOpenWikiUrl,
                         contentDescription = "查看 Wiki 原文"
                     )
@@ -69,42 +72,67 @@ fun GameModeScreen(
             )
         }
     ) { innerPadding ->
-        ApiResourceContent(
-            state = state,
-            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
-            loading = { mod -> if (focusedMode != null) ModeReaderSkeleton(mod) else GameModeSkeleton(mod) }
-        ) { modes ->
-            if (focusedMode != null) {
-                modes.firstOrNull { it.name == focusedMode.displayName }?.let { mode ->
-                    ModeReader(mode, onMap = { name ->
-                        if (onOpenMapDetail != null) onOpenMapDetail(name, null)
-                        else onOpenWikiUrl("https://wiki.biligame.com/klbq/${name.wikiPathEncode()}")
-                    }, onOpenLink = { url ->
-                        val map = mode.maps.firstOrNull { extractionArticleUrl(it) == url }
-                        if (map != null && onOpenMapDetail != null) onOpenMapDetail(map, null) else onOpenWikiUrl(url)
-                    })
-                }
-                return@ApiResourceContent
+        Column(Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)) {
+            if (focusedMode == null && onOpenMobileModes != null) {
+                MobileModesDirectoryEntry(onOpenMobileModes)
             }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(modes, key = { it.name }) { mode ->
-                    GameModeCard(
-                        mode = mode,
-                        isExpanded = expandedMode == mode.name,
-                        onToggle = {
-                            expandedMode = if (expandedMode == mode.name) null else mode.name
-                        },
-                        onOpenWikiUrl = onOpenWikiUrl,
-                        onOpenMapDetail = onOpenMapDetail,
-                        onReadMode = onOpenExtractionMode.takeIf { mode.name == GameModeApi.EXTRACTION_MODE.displayName }
-                    )
+            ApiResourceContent(
+                state = state,
+                modifier = Modifier.weight(1f),
+                loading = { mod -> if (focusedMode != null) ModeReaderSkeleton(mod) else GameModeSkeleton(mod) }
+            ) { modes ->
+                if (focusedMode != null) {
+                    modes.firstOrNull { it.name == focusedMode.displayName }?.let { mode ->
+                        ModeReader(mode, onMap = { name ->
+                            if (onOpenMapDetail != null) onOpenMapDetail(name, null)
+                            else onOpenWikiUrl("https://wiki.biligame.com/klbq/${name.wikiPathEncode()}")
+                        }, onOpenLink = { url ->
+                            val map = mode.maps.firstOrNull { extractionArticleUrl(it) == url }
+                            if (map != null && onOpenMapDetail != null) onOpenMapDetail(map, null) else onOpenWikiUrl(url)
+                        })
+                    }
+                    return@ApiResourceContent
                 }
-                item { Spacer(Modifier.height(16.dp)) }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(modes, key = { it.name }) { mode ->
+                        val openDetail = if (mode.name == GameModeApi.EXTRACTION_MODE.displayName) onOpenExtractionMode else null
+                        GameModeCard(
+                            mode = mode,
+                            isExpanded = expandedMode == mode.name,
+                            onToggle = { expandedMode = if (expandedMode == mode.name) null else mode.name },
+                            onOpenWikiUrl = onOpenWikiUrl,
+                            onOpenMapDetail = onOpenMapDetail,
+                            onReadMode = openDetail ?: { onOpenModeArticle(mode.wikiUrl) }
+                        )
+                    }
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun MobileModesDirectoryEntry(onOpen: () -> Unit) {
+    Surface(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = AppShapes.card,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.PhoneAndroid, contentDescription = null)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("移动端战斗模式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("赛季时间、段位奖励与专属玩法", style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }
@@ -116,7 +144,7 @@ private fun GameModeCard(
     onToggle: () -> Unit,
     onOpenWikiUrl: (String) -> Unit,
     onOpenMapDetail: ((name: String, imageUrl: String?) -> Unit)?,
-    onReadMode: (() -> Unit)?
+    onReadMode: () -> Unit
 ) {
     Card(
         shape = smoothCornerShape(28.dp),
@@ -154,6 +182,7 @@ private fun GameModeCard(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                        if (mode.mobileOnly) MobileOnlyBadge()
                         if (mode.summary.isNotBlank()) {
                             Text(
                                 mode.summary,
@@ -219,7 +248,7 @@ private fun GameModeCard(
 
                 // 查看完整页面
                 Surface(
-                    onClick = onReadMode ?: { onOpenWikiUrl(mode.wikiUrl) },
+                    onClick = onReadMode,
                     shape = smoothCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                 ) {

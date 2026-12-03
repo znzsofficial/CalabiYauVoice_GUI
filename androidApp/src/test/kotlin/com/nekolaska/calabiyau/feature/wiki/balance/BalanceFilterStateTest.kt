@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.balance
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceSettings
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
+import com.nekolaska.calabiyau.feature.wiki.balance.model.HeroBalanceData
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,8 +41,8 @@ class BalanceFilterStateTest {
     @Test
     fun savedStateRoundTripsAppliedDraftSideAndSortBeforeSettingsAreLoaded() {
         val state = BalanceFilterState(
-            applied = chosen,
-            draft = chosen.copy(map = "map-a", ranks = listOf("gold", "diamond")),
+            applied = chosen.copy(trendSeasonRange = 1..12),
+            draft = chosen.copy(map = "map-a", ranks = listOf("gold", "diamond"), trendSeasonRange = 7..18),
             showAttackers = true,
             sortField = BalanceMetric.DAMAGE,
             sortOrder = BalanceSortOrder.ASC
@@ -51,6 +52,44 @@ class BalanceFilterStateTest {
         assertEquals(state, restored.reconcile(settings))
         assertEquals(state.copy(draft = null), restored.cancelDraft())
         assertEquals(BalanceFilterState(), BalanceFilterState.restore(BalanceFilterState().savedValues()))
+    }
+
+    @Test
+    fun restoresThePreviousFormatWithRankingSelectionsAndTheDefaultTrendRange() {
+        val previous = listOf(
+            "1", "true", "KD", "ASC", "true",
+            "casual", "map-b", "17", "18", "1", "diamond",
+            "ranked", "map-a", "7", "", "1", "gold"
+        )
+        assertEquals(
+            BalanceFilterState(
+                applied = chosen,
+                draft = BalanceFilterCodes("ranked", "map-a", "7", null, listOf("gold")),
+                showAttackers = true,
+                sortField = BalanceMetric.KD,
+                sortOrder = BalanceSortOrder.ASC
+            ),
+            BalanceFilterState.restore(previous)
+        )
+    }
+
+    @Test
+    fun applyingOrResettingATrendRangeKeepsTheRankingSeasons() {
+        val original = BalanceFilterState(chosen)
+        val edited = original.beginEditing(settings).changeDraft(chosen.copy(trendSeasonRange = 7..12), settings)
+        assertNull(edited.applied.trendSeasonRange)
+        assertEquals(original, edited.cancelDraft())
+
+        val applied = edited.applyDraft(settings)
+        assertEquals(7..12, applied.applied.trendSeasonRange)
+        assertEquals(chosen.queryOrNull(), applied.applied.queryOrNull())
+
+        val rankingReset = applied.beginEditing(settings).resetDraft(settings).applyDraft(settings)
+        assertEquals(7..12, rankingReset.applied.trendSeasonRange)
+        val trendReset = applied.beginEditing(settings).resetDraft(settings, forTrend = true).applyDraft(settings)
+        assertNull(trendReset.applied.trendSeasonRange)
+        assertEquals(chosen.season, trendReset.applied.season)
+        assertEquals(chosen.compareSeason, trendReset.applied.compareSeason)
     }
 
     @Test
@@ -101,6 +140,21 @@ class BalanceFilterStateTest {
         assertNull(applied.draft)
         assertEquals(BalanceMetric.WIN_RATE, original.copy(applied = chosen.copy(season = "7")).reconcile(settings).sortField)
         assertEquals(original, original.reconcile(settings))
+    }
+
+    @Test
+    fun rankingKeepsMeasuredZeroAndSortsUnavailableValuesLastInBothDirections() {
+        val missing = HeroBalanceData(1, "缺胜率", null, 10.0, 1.0, 200.0, 120.0)
+        val zero = missing.copy(id = 2, heroName = "零胜率", winRate = 0.0, kd = Double.NaN)
+        val measured = missing.copy(id = 3, heroName = "有胜率", winRate = 50.0, kd = 0.8)
+        val nonFinite = missing.copy(id = 4, heroName = "异常胜率", winRate = Double.POSITIVE_INFINITY, kd = 1.2)
+        val placeholder = HeroBalanceData(5, "无比赛", 0.0, 0.0, 0.0, 0.0, 0.0)
+        val heroes = listOf(nonFinite, placeholder, zero, missing, measured)
+        val state = BalanceFilterState(applied = chosen)
+
+        assertEquals(listOf(3, 2, 4, 1), state.rankHeroes(heroes).map { it.id })
+        assertEquals(listOf(2, 3, 4, 1), state.copy(sortOrder = BalanceSortOrder.ASC).rankHeroes(heroes).map { it.id })
+        assertEquals(listOf(4, 1, 3, 2), state.copy(sortField = BalanceMetric.KD).rankHeroes(heroes).map { it.id })
     }
 
     @Test

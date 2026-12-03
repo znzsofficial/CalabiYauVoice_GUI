@@ -1,11 +1,12 @@
 package com.nekolaska.calabiyau.feature.wiki.game.parser
 
 import com.nekolaska.calabiyau.feature.wiki.game.model.GameModeDetail
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
 import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.EXTRACTION_MODE_PAGE
-import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.core.wiki.HtmlText
 import com.nekolaska.calabiyau.core.wiki.replaceWikiTemplates
+import com.nekolaska.calabiyau.core.wiki.wikiTemplates
 import com.nekolaska.calabiyau.core.wiki.withoutWikiComments
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -23,6 +24,7 @@ object GameModeParsers {
     private val mapLink = Regex("""\[\[([^\]|]+)(?:\|[^\]]+)?\]\]""")
     private val winHeading = Regex("""(?m)^==\s*获胜条件\s*==\s*$""")
     private val settingsHeading = Regex("""(?m)^==\s*模式设定\s*==\s*$""")
+    private val tutorialHeading = Regex("""(?m)^==\s*玩法教学\s*==\s*$""")
     private val nextHeading = Regex("""(?m)^==[^=]""")
     private val STRIKE_REGEX = Regex("""<s>[\s\S]*?</s>""")
     private val BR_REGEX = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
@@ -35,6 +37,7 @@ object GameModeParsers {
 
     // The overview already renders settings, win conditions and the tutorial. Music stays on the Wiki.
     private val overviewSections = setOf("模式介绍", "模式设定", "获胜条件", "玩法教学", "模式音乐")
+    private const val CATALYSTS = "催化能力"
     private fun isExtractionChapter(title: String) = title.isNotBlank() && title !in overviewSections
 
     fun parseModeWikitext(mode: ModeEntry, wikitext: String, maps: List<String>, html: String? = null): GameModeDetail =
@@ -58,6 +61,61 @@ object GameModeParsers {
         return detail.takeIf { it.summary.isNotBlank() || it.settings.isNotBlank() || it.winCondition.isNotBlank() || it.chapters.isNotEmpty() }
     }
 
+    internal fun validatedQiuqiuMode(mode: ModeEntry, wikitext: String, html: String): GameModeDetail? {
+        val source = ModeWikitext(wikitext)
+        val document = Jsoup.parse(html)
+        val chapters = parseFieldGuide(document, String::isNotBlank, mode.articleUrl, requireFilledCells = true)
+        if (chapters.distinctBy { it.title }.size != chapters.size ||
+            !completeFieldGuide(source.markup, document, String::isNotBlank, chapters)) return null
+
+        val tutorial = chapters.singleOrNull { it.title == "玩法教学" }
+            ?.blocks?.joinToString("\n") { it.content.text } ?: return null
+        if (!completeCatalystTable(source.markup, document)) return null
+
+        // The article names 晶源演算域 in prose; it does not link to a map article.
+        val overview = readMode(mode, source, emptyList(), document = null)
+        if (overview.winCondition.isBlank() || overview.settings.isBlank()) return null
+        return overview.copy(tutorial = tutorial, chapters = chapters.filter { it.title !in overviewSections })
+    }
+
+    private fun completeCatalystTable(source: String, document: Document): Boolean {
+        val article = document.selectFirst(".mw-parser-output") ?: return false
+        val heading = article.children().singleOrNull {
+            it.tagName() == "h2" && it.selectFirst(".mw-headline")?.text() == CATALYSTS
+        } ?: return false
+        val table = heading.fieldGuideChapterNodes().singleOrNull { it.isFieldGuideTable() } ?: return false
+
+        val section = fieldGuideSourceSections(source, level = 2)
+            .singleOrNull { it.first == CATALYSTS }?.second ?: return false
+        val lines = section.lineSequence().map { it.trimStart() }
+            .dropWhile { !it.startsWith("{|") }.drop(1).takeWhile { !it.startsWith("|}") }
+
+        // Keep numeric annotations paired with the row that declares them.
+        val declaredRows = buildList<List<String>> {
+            val row = StringBuilder()
+            var hasData = false
+            fun finishRow() {
+                if (hasData) add(row.toString().wikiTemplates("标注数值").map { it.arguments.firstOrNull().orEmpty() })
+                row.clear()
+                hasData = false
+            }
+            for (line in lines) {
+                if (line.startsWith("|-")) finishRow()
+                else {
+                    if (line.startsWith('|') && !line.startsWith("|+")) hasData = true
+                    row.appendLine(line)
+                }
+            }
+            finishRow()
+        }
+        if (declaredRows.isEmpty() || declaredRows.any { it.isEmpty() || it.any(String::isBlank) }) return false
+
+        val renderedRows = table.fieldGuideTableRows().drop(1).map { row ->
+            row.select(".klbq-num").filter { it.closest("table") === table }.map { it.text() }
+        }
+        return declaredRows == renderedRows
+    }
+
     private fun readMode(mode: ModeEntry, source: ModeWikitext, maps: List<String>, document: Document?): GameModeDetail {
         val visible = source.markup
         val body = GALLERY_REGEX.replace(visible, "").replaceWikiTemplates { template ->
@@ -66,11 +124,7 @@ object GameModeParsers {
         val enc = mode.pageName.wikiPathEncode()
         val extraction = mode.pageName == EXTRACTION_MODE_PAGE
         val summary = firstProseLine(body.substringBefore("\n=="), source).ifBlank {
-            if (extraction) GALLERY_REGEX.find(visible)?.value.orEmpty().lineSequence()
-                .filter { it.trim().startsWith("文件:") || it.trim().startsWith("File:") }
-                .filter { '|' in it }.map { HtmlText.clean(it.substringAfter('|').replace("'''", "")) }
-                .map(source::restoreProse)
-                .filter { it.isNotBlank() }.joinToString("\n") else ""
+            if (extraction) galleryTutorial(visible, source) else ""
         }
         val modeMaps = if (extraction && maps.isEmpty()) {
             mapDeclaration.find(visible)?.groupValues?.get(1)
@@ -86,10 +140,23 @@ object GameModeParsers {
             maps = modeMaps,
             wikiUrl = "$WIKI_BASE$enc",
             chapters = if (extraction && document != null) {
-                parseFieldGuide(document, ::isExtractionChapter, extractionArticleUrl(mode.pageName))
-            } else emptyList()
+                parseFieldGuide(document, ::isExtractionChapter, mode.articleUrl)
+            } else emptyList(),
+            tutorial = if (mode.pageName == MobileGameModes.SOLO.pageName) {
+                galleryTutorial(extractSection(visible, tutorialHeading), source).ifBlank {
+                    source.restoreProse(cleanSection(extractSection(body, tutorialHeading)))
+                }
+            } else "",
+            mobileOnly = mode.mobileOnly
         )
     }
+
+    private fun galleryTutorial(text: String, source: ModeWikitext): String =
+        GALLERY_REGEX.find(text)?.value.orEmpty().lineSequence()
+            .filter { it.trim().startsWith("文件:") || it.trim().startsWith("File:") }
+            .filter { '|' in it }.map { HtmlText.clean(it.substringAfter('|').replace("'''", "")) }
+            .map(source::restoreProse)
+            .filter { it.isNotBlank() }.joinToString("\n")
 
     private fun firstProseLine(text: String, source: ModeWikitext): String =
         text.lineSequence()

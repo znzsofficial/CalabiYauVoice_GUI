@@ -19,6 +19,7 @@
   let target = $state<HTMLElement | null>(null);
   let actionTarget = $state<HTMLButtonElement | null>(null);
   let loadingTarget = $state(false);
+  let targetLoadError = $state('');
   let lineSelected = $state(false);
   let openingCharacter = $state(false);
   let openFailed = $state(false);
@@ -26,6 +27,7 @@
   let targetStatus = $derived.by(() => {
     if (openFailed) return '未能打开角色详情。';
     if (target) return '';
+    if (targetLoadError) return targetLoadError;
     if (step.inCharacter) return loadingTarget ? '正在加载语音台词…' : '暂无可选台词。';
     if (step.action === 'open-character') return loadingTarget ? '正在加载角色列表…' : '当前没有可打开的角色。';
     return '';
@@ -49,8 +51,11 @@
     actionTarget = target instanceof HTMLButtonElement && !target.disabled ? target : null;
     const fallback = step.fallback ? stepScope?.querySelector<HTMLElement>(step.fallback) : null;
     const nextAnchor = target ?? fallback ?? scope.querySelector<HTMLElement>('[data-search-tour="query"]');
-    const loadingRegion = step.inCharacter ? stepScope : fallback?.closest('[aria-busy]');
-    loadingTarget = !target && loadingRegion?.getAttribute('aria-busy') === 'true';
+    const statusRegion = step.inCharacter ? stepScope : step.action === 'open-character'
+      ? scope.querySelector('[data-search-tour="character-list-region"]')
+      : null;
+    loadingTarget = !target && statusRegion?.getAttribute('aria-busy') === 'true';
+    targetLoadError = statusRegion?.getAttribute('data-search-tour-error') ?? '';
     lineSelected = step.action === 'select-line' && target?.getAttribute('aria-pressed') === 'true';
 
     let rect = nextAnchor?.getBoundingClientRect();
@@ -103,7 +108,10 @@
     resize.observe(content);
     resize.observe(scope);
     const changes = new MutationObserver(schedulePosition);
-    changes.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy', 'aria-pressed', 'data-search-tour', 'disabled'] });
+    changes.observe(scope, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ['aria-busy', 'aria-pressed', 'data-search-tour', 'data-search-tour-error', 'disabled']
+    });
     window.addEventListener('scroll', schedulePosition, { capture: true, passive: true });
     const viewport = window.visualViewport;
     viewport?.addEventListener('resize', schedulePosition);

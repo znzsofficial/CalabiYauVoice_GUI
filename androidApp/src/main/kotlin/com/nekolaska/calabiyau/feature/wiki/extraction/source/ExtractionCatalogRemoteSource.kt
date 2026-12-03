@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.os.SystemClock
+import kotlin.time.Duration.Companion.milliseconds
 
 object ExtractionCatalogRemoteSource {
     const val CONTAINERS_PAGE = "$EXTRACTION_MODE_PAGE/掉落表格"
@@ -25,7 +26,7 @@ object ExtractionCatalogRemoteSource {
 
     // Serialize this feature's secondary requests and respect EdgeOne's cooling interval on failures too.
     internal suspend fun get(url: String): String? = requestMutex.withLock {
-        delay((nextRequestAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        delay((nextRequestAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L).milliseconds)
         try { WikiEngine.safeGet(url) }
         finally { nextRequestAt = SystemClock.elapsedRealtime() + 6_500L }
     }

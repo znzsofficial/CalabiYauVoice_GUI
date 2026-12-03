@@ -69,8 +69,8 @@ class WikiGoldenFixtureTest {
         val items = ActivityParsers.parseActivities(html)
         assertTrue(items.size >= 3, "activity fixture rows=${items.size} — card structure drifted")
         items.forEach {
-            assertTrue(it.entry.title.isNotBlank())
-            assertTrue(it.entry.wikiUrl.startsWith("https://wiki.biligame.com"))
+            assertTrue(it.title.isNotBlank())
+            assertTrue(it.wikiUrl.startsWith("https://wiki.biligame.com"))
         }
     }
 

@@ -28,6 +28,8 @@
 | `EXTRACTION_RATES_NOV24_DIR` | 弦溯单件抽中率 | 名称索引、全部八个分片及容器表快照，供 `ExtractionDropRatesNovember24Test` 对照全部名称／品质、百分数与阶段标签。 |
 | `WIKI_MAP_MODE_AUDIT_DIR` | 维里昂地图和模式阅读 | `ExtractionFieldGuideTest` 对照修订 120739／120758／120781／120798 的点位、测试页、原文与渲染表格。 |
 | `WIKI_MODE_NOV27_AUDIT_FILE` | 弦溯模式拆章后的完整响应 | 修订 121029 的 `action=parse&prop=wikitext\|text` JSON。`ExtractionModePublicationTest` 离线验证五章、表格记录、缓存重读与缺行回退。 |
+| `WIKI_DEC02_AUDIT_DIR` | 移动端战斗模式、角色趋势、S4 段位勋章 | `mobile-modes.json`、`qiuqiu-battle.json`、`hero-trend-article.json` 为双视图 parse 响应；`revision-texts.json` 是按修订号索引的 wikitext，`balance-settings.json` 是官网元数据，`contrib.json` 是贡献列表；`mobile-badges.html`、`pc-badges.html` 为勋章正文。 |
+| `WIKI_CHAOYIN_AUDIT_DIR` | 潮音移动端散射控制 | `chaoyin-121619.json` 为新修订的双视图 parse 响应，`revision-texts.json` 含父修订 `117804` 的 wikitext；[武器专题](weapon-parsing-audit.md#2026-12-03移动端散射控制)。 |
 | `WIKI_TALENT_NOV28_AUDIT_FILE` | 超弦体天赋新版卡片 | 修订 121200 的 `parse.text.*` HTML。`StringerParsersTest` 核对四组共 24 张卡、逐级数值顺序以及缺卡或缺数值时拒收。 |
 | `WIKI_PUSH_CARD_AUDIT_DIR` | 超弦推进图库与渲染用数据 | `push.html`（渲染正文）和 `data-current.lua`（数据模块修订 98002）。`StringerParsersTest` 对照快照中 127 张卡的名称、分类和品质；生产读取不固定卡数。 |
 | `WEAPON_AUDIT_DIR` / `MAP_BIO_AUDIT_DIR` | 武器、地图、生化 | [武器](weapon-parsing-audit.md)、[地图与卡池](rift-bio-pool-followup.md) |
@@ -44,6 +46,8 @@
 [`Wiki live smoke`](../.github/workflows/wiki-live-smoke.yml) 的计划时间是北京时间 **05:30**（UTC 21:30），实际启动可能延后。先看该次运行的提交，再看 `Wiki 实时检查` 摘要中的联网用例数、活动详情和防具页名及字节数。`LIVE_WIKI_TEST=1` 只是开关：在[11 月 24 日修复前的定时运行](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/45333014925)中，测试任务显示 `FROM-CACHE`，不能用那次绿灯证明当天的上游兼容性。
 
 `e194a3e` 改为仅对测试任务使用 `--rerun`。同一提交的[修复后手动运行](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/45395494362)实际执行了该任务，9 项联网用例通过；摘要记录活动详情 105,990 字节、防具图鉴 94,932 字节。字节数用于辨认当次响应，不是后续断言的固定大小。
+
+汇总按名称校验全部九项；缺项、同名重复或跳过都不能将运行标为通过。活动详情和防具的样本还要包含页名与探针要求的正文视图。
 
 - **失败且仅出现 HTTP 403／429／567**：停止继续请求，记作上游限制访问，不自动开解析问题。没有实抓结论，不反复重试。
 - **用例断言失败**：从 Actions 的测试报告定位页名和字段；如有本次保存的原始响应，先回放再改解析器。已有同类开放 issue 时不重复建单。

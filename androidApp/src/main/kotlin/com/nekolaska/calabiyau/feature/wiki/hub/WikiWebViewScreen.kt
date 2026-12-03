@@ -9,10 +9,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Message
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.util.Base64
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -51,7 +52,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -69,7 +72,6 @@ import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -96,8 +98,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -120,16 +122,18 @@ import com.nekolaska.calabiyau.feature.tools.openFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /** Wiki 主页地址 */
 const val WIKI_HOME_URL = "https://wiki.biligame.com/klbq/%E9%A6%96%E9%A1%B5"
 
 private val WIKI_BOTTOM_TOOLBAR_SNACKBAR_OFFSET = 88.dp
 private const val MAX_IN_MEMORY_DOWNLOAD_BYTES = 64L * 1024 * 1024
+private const val WIKI_EMPTY_DOCUMENT = "about:blank"
 
 private data class PendingApkDownload(
     val file: File,
@@ -204,16 +208,259 @@ private fun wikiRequestHeaders(referer: String? = null): Map<String, String> {
     }
 }
 
-private fun WebView.loadWikiUrl(url: String, referer: String? = this.url) {
-    WikiNavigationPolicy.documentUrl(url)?.let { loadUrl(it, wikiRequestHeaders(referer)) }
-}
-
 private fun isAllowedWebViewUrl(url: String): Boolean {
     return WikiNavigationPolicy.mayLoadDocument(url)
 }
 
 private fun blockedWikiResponse() = WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(),
     ByteArrayInputStream("Navigation blocked".toByteArray()))
+
+private open class WikiWebPageView(context: Context) : WebView(context) {
+    private data class InterceptedBlock(val url: String, val version: Long)
+    private data class NonGetRequest(val url: String, val method: String, val version: Long)
+
+    var pageLoad by mutableStateOf(WikiWebLoadState())
+        private set
+    var historyControls by mutableStateOf(false to false)
+        private set
+
+    // The request interceptor posts to the UI thread; do not apply its notification to a newer load.
+    @Volatile var navigationVersion = 0L
+        private set
+    @Volatile private var interceptedBlock: InterceptedBlock? = null
+    private val interceptedNonGet = AtomicReference<NonGetRequest?>()
+
+    private val wikiHistory = WikiWebHistory()
+    private var blankPending = false
+
+    private fun historySnapshot(): WikiWebHistorySnapshot {
+        val history = copyBackForwardList()
+        return WikiWebHistorySnapshot(history.currentIndex, List(history.size) { history.getItemAtIndex(it)?.url })
+    }
+
+    private fun returnAfterBlank(snapshot: WikiWebHistorySnapshot): Boolean =
+        pageLoad.problem != null && wikiHistory.isStillOnVisibleEntry(snapshot)
+
+    private fun updateHistory(snapshot: WikiWebHistorySnapshot = historySnapshot()) {
+        historyControls = (returnAfterBlank(snapshot) || wikiHistory.step(snapshot, forward = false) != null) to
+            (wikiHistory.step(snapshot, forward = true) != null)
+    }
+
+    private fun begin(url: String, historyIndex: Int? = null) {
+        navigationVersion++
+        blankPending = false
+        pageLoad = pageLoad.begin(url, historyIndex)
+    }
+
+    fun loadWikiUrl(url: String, referer: String? = this.url) {
+        val destination = WikiNavigationPolicy.documentUrl(url) ?: return
+        // Fragment navigation within a visible document does not have onPageStarted.
+        if (!pageLoad.isFragmentJump(this.url, destination)) begin(destination)
+        loadUrl(destination, wikiRequestHeaders(referer))
+    }
+
+    fun performPageAction(action: WikiWebPageAction, fallbackUrl: String) {
+        val snapshot = historySnapshot()
+        updateHistory(snapshot)
+        // A late click must not turn a displayed Back or Stop action into Home or Refresh.
+        if (pageLoad.action(historyControls.first) != action) return
+        when (action) {
+            WikiWebPageAction.STOP -> {
+                val waitingForBlank = pageLoad.waitingForBlank
+                cancelPageLoad()
+                if (!waitingForBlank) stopLoading()
+            }
+            WikiWebPageAction.REFRESH -> {
+                val current = url?.takeIf(::isAllowedWebViewUrl)
+                if (current == null) {
+                    loadWikiUrl(fallbackUrl, null)
+                } else {
+                    begin(current, snapshot.currentIndex.takeIf { it >= 0 })
+                    reload()
+                }
+            }
+            WikiWebPageAction.RETRY -> {
+                val error = (pageLoad.problem as WikiWebProblem.Network).error
+                loadWikiUrl(error.url, error.url)
+            }
+            WikiWebPageAction.BACK -> navigateHistory(forward = false)
+            WikiWebPageAction.HOME -> loadWikiUrl(WIKI_HOME_URL, null)
+        }
+    }
+
+    fun navigateHistory(forward: Boolean) {
+        val snapshot = historySnapshot()
+        if (!forward && returnAfterBlank(snapshot)) {
+            // The form is still current (or a canceled recovery already moved to it). Step 0 could reload it.
+            cancelPageLoad()
+            pageLoad = pageLoad.copy(waitingForBlank = true)
+            if (!blankPending) clearHiddenDocument()
+            return
+        }
+        val step = wikiHistory.step(snapshot, forward) ?: return
+        val index = snapshot.currentIndex + step
+        val destination = snapshot.urls[index] ?: return
+        begin(destination, index)
+        goBackOrForward(step)
+    }
+
+    fun cancelPageLoad() {
+        navigationVersion++
+        pageLoad = pageLoad.stopped()
+    }
+
+    fun allowPageNavigation(url: String, hasGesture: Boolean) {
+        val next = pageLoad.allowPageNavigation(url, hasGesture)
+        if (next === pageLoad) return
+        navigationVersion++
+        pageLoad = next
+    }
+
+    fun redirectPage(url: String) {
+        pageLoad = pageLoad.redirected(url)
+    }
+
+    fun pageStarted(url: String): Boolean {
+        val next = pageLoad.started(url, hasNewSubmission = interceptedSubmission(url) != null)
+        if (next === pageLoad) return false
+        if (pageLoad.attempt?.started != false) navigationVersion++
+        pageLoad = next
+        updateHistory()
+        return true
+    }
+
+    fun pageCommitted(url: String): Boolean {
+        if (handleEmptyDocument(url) || !sameWikiWebDocument(this.url, url)) return false
+        val next = pageLoad.committed(url)
+        if (next === pageLoad) return false
+        interceptedSubmission(url)?.let { interceptedNonGet.compareAndSet(it, null) }
+        val snapshot = historySnapshot()
+        if (sameWikiWebDocument(snapshot.urls.getOrNull(snapshot.currentIndex), url)) {
+            wikiHistory.recordVisible(snapshot)
+        }
+        pageLoad = next
+        visibility = View.VISIBLE
+        updateHistory(snapshot)
+        return true
+    }
+
+    fun pageFinished(url: String): Boolean {
+        if (handleEmptyDocument(url) || (pageLoad.problem != null && !sameWikiWebDocument(this.url, url))) return false
+        val next = pageLoad.finished(url)
+        if (next === pageLoad) return false
+        pageLoad = next
+        updateHistory()
+        return true
+    }
+
+    fun visitedHistory(url: String, isReload: Boolean): String? {
+        if (handleEmptyDocument(url) || !sameWikiWebDocument(this.url, url)) return null
+        val snapshot = historySnapshot()
+        val load = pageLoad
+        // A POST can change the history URL before onPageStarted, even after removing a fragment.
+        val hasPendingSubmission = interceptedSubmission(url) != null
+        val next = wikiHistory.visitSameDocument(snapshot, url, isReload, load, hasPendingSubmission)
+        if (next != null) {
+            if (next != load) navigationVersion++
+            pageLoad = next
+        }
+        updateHistory(snapshot)
+        return next?.visibleUrl
+    }
+
+    fun pageProgress(progress: Int) {
+        if (url != WIKI_EMPTY_DOCUMENT) pageLoad = pageLoad.withProgress(progress)
+    }
+
+    fun noteInterceptedBlock(url: String): Long =
+        InterceptedBlock(url, navigationVersion).also { interceptedBlock = it }.version
+
+    fun noteNonGetRequest(url: String, method: String) {
+        interceptedNonGet.set(NonGetRequest(url, method, navigationVersion))
+    }
+
+    private fun interceptedSubmission(url: String): NonGetRequest? = interceptedNonGet.get()?.takeIf {
+        it.version == navigationVersion && sameWikiWebDocument(it.url, url)
+    }
+
+    fun showNetworkFailure(error: WikiWebLoadError, onDocumentInvalidated: (WebView) -> Unit) {
+        // A form request can already fail while the previous document is still current.
+        val showingPreviousDocument = pageLoad.displaysDocument(pageLoad.visibleUrl)
+        val newerRequest = showingPreviousDocument && interceptedSubmission(error.url)?.method == error.method
+        if (newerRequest) begin(error.url)
+        else if (!pageLoad.acceptsError(error.url)) return
+        hideFailedPage(WikiWebProblem.Network(error), onDocumentInvalidated)
+    }
+
+    fun showBlockedPage(url: String, fromPageStart: Boolean, onDocumentInvalidated: (WebView) -> Unit) {
+        val attempt = pageLoad.attempt
+        val currentDocument = sameWikiWebDocument(this.url, url)
+        if (pageLoad.problem != null && attempt == null) {
+            if (fromPageStart && currentDocument && !blankPending) clearHiddenDocument()
+            return
+        }
+        val appliesToCurrentLoad = if (fromPageStart) {
+            val block = interceptedBlock
+            block == null || block.url != url || block.version == navigationVersion
+        } else {
+            attempt == null || attempt.committed || attempt.finished || sameWikiWebDocument(attempt.url, url)
+        }
+        if (currentDocument || appliesToCurrentLoad) {
+            hideFailedPage(WikiWebProblem.Blocked(url), onDocumentInvalidated)
+        }
+    }
+
+    private fun hideFailedPage(problem: WikiWebProblem, onDocumentInvalidated: (WebView) -> Unit) {
+        val snapshot = historySnapshot()
+        val attempt = pageLoad.attempt
+        val pendingIndex = attempt?.takeUnless { it.finished || it.committed }?.historyIndex
+        val failedIndex = pendingIndex ?: snapshot.currentIndex.takeIf {
+            problem is WikiWebProblem.Network && attempt?.committed == true
+        }
+        wikiHistory.discardFailed(snapshot, failedIndex)
+        // Hide the native error document before Compose draws its overlay.
+        restoreProblem(problem)
+        onDocumentInvalidated(this)
+        clearHiddenDocument()
+        updateHistory()
+    }
+
+    fun restoreProblem(problem: WikiWebProblem) {
+        navigationVersion++
+        visibility = View.INVISIBLE
+        pageLoad = WikiWebLoadState(problem = problem)
+    }
+
+    private fun clearHiddenDocument() {
+        blankPending = true
+        stopLoading()
+        loadUrl(WIKI_EMPTY_DOCUMENT)
+    }
+
+    private fun handleEmptyDocument(callbackUrl: String): Boolean {
+        if (callbackUrl != WIKI_EMPTY_DOCUMENT) return false
+        if (blankPending && url == WIKI_EMPTY_DOCUMENT) {
+            val snapshot = historySnapshot()
+            if (snapshot.urls.getOrNull(snapshot.currentIndex) == WIKI_EMPTY_DOCUMENT) {
+                blankPending = false
+                if (pageLoad.waitingForBlank) {
+                    cancelPageLoad()
+                    navigateHistory(forward = false)
+                }
+                updateHistory()
+            }
+        }
+        return true
+    }
+}
+
+private val WikiWebPageAction.icon
+    get() = when (this) {
+        WikiWebPageAction.STOP -> Icons.Default.Close
+        WikiWebPageAction.BACK -> Icons.AutoMirrored.Filled.ArrowBack
+        WikiWebPageAction.HOME -> Icons.Default.Home
+        WikiWebPageAction.REFRESH, WikiWebPageAction.RETRY -> Icons.Default.Refresh
+    }
 
 private fun ensureWikiSaveDirectory(): File {
     return File(AppPrefs.savePath).apply { mkdirs() }
@@ -457,9 +704,10 @@ fun WikiWebViewScreen(
     val webViewBackgroundColor = MaterialTheme.colorScheme.background.toArgb()
 
     // 状态
-    var webView by remember { mutableStateOf<WebView?>(null) }
+    var webView by remember { mutableStateOf<WikiWebPageView?>(null) }
     var webViewGeneration by remember(initialUrl) { mutableIntStateOf(0) }
     var recoveryUrl by remember(initialUrl) { mutableStateOf<String?>(null) }
+    var recoveryProblem by remember(initialUrl) { mutableStateOf<WikiWebProblem?>(null) }
     val viewLifetime = remember { WikiWebViewLifetime<WebView>(destroy = ::destroyWikiWebView, setResumed = { view, resumed ->
         if (resumed) view.onResume() else view.onPause()
     }) }
@@ -473,21 +721,34 @@ fun WikiWebViewScreen(
         onDispose { hostLifecycle.removeObserver(observer) }
     }
 
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf(initialUrl) }
-    val latestCurrentUrl = rememberUpdatedState(currentUrl)
     var pageTitle by remember { mutableStateOf("Wiki") }
-    var loadingProgress by remember { mutableIntStateOf(0) }
-    var isLoading by remember { mutableStateOf(true) }
     var showMenu by remember { mutableStateOf(false) }
     var textZoomLevel by remember { mutableIntStateOf(100) }
     var isToolbarVisible by remember { mutableStateOf(true) }
 
-    // 网络错误状态
-    var hasNetworkError by remember { mutableStateOf(false) }
-    var networkErrorUrl by remember { mutableStateOf<String?>(null) }
-    var blockedNavigationUrl by remember { mutableStateOf<String?>(null) }
+    val actionOwner = webView
+    val pageLoad = actionOwner?.pageLoad ?: WikiWebLoadState(problem = recoveryProblem)
+    val (canGoBack, canGoForward) = actionOwner?.historyControls ?: (false to false)
+    val isLoading = pageLoad.isLoading || (actionOwner == null && recoveryProblem == null)
+    val pageAction = if (isLoading) WikiWebPageAction.STOP else pageLoad.action(canGoBack)
+    val networkError = (pageLoad.problem as? WikiWebProblem.Network)?.error
+    val blockedNavigationUrl = (pageLoad.problem as? WikiWebProblem.Blocked)?.url
+    val pageAddress = pageLoad.visibleUrl.takeIf { pageLoad.problem == null && pageLoad.attempt == null } ?: currentUrl
+    val latestCurrentUrl = rememberUpdatedState(pageAddress)
+    val displayUrl = networkError?.url ?: pageAddress
+    val performPageAction: () -> Unit = perform@{
+        val owner = actionOwner?.takeIf(viewLifetime::isMain) ?: return@perform
+        val activeLoad = owner.pageLoad
+        if (activeLoad.problem != pageLoad.problem || activeLoad.attempt?.url != pageLoad.attempt?.url) return@perform
+        owner.performPageAction(pageAction, pageAddress)
+    }
+    val goBack: () -> Unit = { webView?.takeIf(viewLifetime::isMain)?.navigateHistory(forward = false) }
+    val goForward: () -> Unit = { webView?.takeIf(viewLifetime::isMain)?.navigateHistory(forward = true) }
+    val goHome: () -> Unit = { webView?.takeIf(viewLifetime::isMain)?.loadWikiUrl(WIKI_HOME_URL, pageAddress) }
+    val openInBrowser: (() -> Unit)? = if (networkError?.canRetry == false) null else {
+        { context.startActivity(Intent(Intent.ACTION_VIEW, displayUrl.toUri())) }
+    }
 
     // Snackbar
     val snackbarHostState = remember { SnackbarHostState() }
@@ -496,6 +757,7 @@ fun WikiWebViewScreen(
         { msg -> snackbarScope.launch { snackbarHostState.showSnackbar(msg) }; }
     }
     val copyText = rememberPlainTextClipboardCopier { showSnack("链接已复制") }
+    val copyError = rememberPlainTextClipboardCopier { showSnack("错误信息已复制") }
     val showInstallPrompt: (PendingApkDownload) -> Unit = remember(context, snackbarScope, snackbarHostState) {
         { pending ->
             snackbarScope.launch {
@@ -562,7 +824,7 @@ fun WikiWebViewScreen(
                     duration = SnackbarDuration.Indefinite
                 )
                 if (result == SnackbarResult.ActionPerformed) {
-                    webView?.loadWikiUrl(WIKI_HOME_URL, currentUrl)
+                    webView?.takeIf(viewLifetime::isMain)?.loadWikiUrl(WIKI_HOME_URL, latestCurrentUrl.value)
                 }
             }
         }
@@ -596,9 +858,7 @@ fun WikiWebViewScreen(
     }
 
     // 返回键拦截 —— 在 WebView 中可后退时拦截返回键
-    BackHandler(enabled = canGoBack) {
-        webView?.goBack()
-    }
+    BackHandler(enabled = canGoBack, onBack = goBack)
     // 顶栏模式：无法后退时按返回键退出 WebView
     BackHandler(enabled = useTopBarMode && !canGoBack && onExitWiki != null) {
         onExitWiki?.invoke()
@@ -607,6 +867,37 @@ fun WikiWebViewScreen(
     // 侧栏模式 = 有退出回调且非顶栏模式（底部工具栏）
     // 顶栏模式 = useTopBarMode（仅顶栏，无底部工具栏）
     val isSidebarMode = onExitWiki != null && !useTopBarMode
+    val overflowMenu: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { showMenu = true }, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = "更多",
+                    modifier = Modifier.size(if (isSidebarMode) 22.dp else 20.dp)
+                )
+            }
+            WikiOverflowMenu(
+                showMenu = showMenu,
+                onDismiss = { showMenu = false },
+                textZoomLevel = textZoomLevel,
+                onZoomIn = { textZoomLevel = (textZoomLevel + 15).coerceAtMost(200) },
+                onZoomOut = { textZoomLevel = (textZoomLevel - 15).coerceAtLeast(50) },
+                onResetZoom = { textZoomLevel = 100 },
+                onOpenInBrowser = openInBrowser,
+                onShare = {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, displayUrl)
+                        putExtra(Intent.EXTRA_TITLE, pageTitle)
+                    }
+                    context.startActivity(Intent.createChooser(intent, null))
+                },
+                onGoBack = goBack.takeIf { useTopBarMode && canGoBack },
+                onGoHome = goHome.takeIf { !isSidebarMode && !useTopBarMode },
+                onGoForward = goForward.takeIf { !isSidebarMode && canGoForward }
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -646,7 +937,7 @@ fun WikiWebViewScreen(
                         } else {
                             // 无退出回调：后退按钮
                             IconButton(
-                                onClick = { if (canGoBack) webView?.goBack() },
+                                onClick = goBack,
                                 enabled = canGoBack,
                                 modifier = Modifier.size(40.dp)
                             ) {
@@ -669,7 +960,7 @@ fun WikiWebViewScreen(
                                     )
                                 )
                                 .clickable {
-                                    copyText("URL", currentUrl)
+                                    copyText("URL", displayUrl)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -682,7 +973,7 @@ fun WikiWebViewScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = currentUrl.removePrefix("https://").removePrefix("http://"),
+                                 text = displayUrl.removePrefix("https://").removePrefix("http://"),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -693,85 +984,26 @@ fun WikiWebViewScreen(
                         if (!isSidebarMode) {
                             // 主页模式：刷新/停止 + 溢出菜单
                             IconButton(
-                                onClick = { if (isLoading) webView?.stopLoading() else webView?.reload() },
+                                onClick = performPageAction,
                                 modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
-                                    if (isLoading) Icons.Default.Close else Icons.Default.Refresh,
-                                    if (isLoading) "停止" else "刷新",
+                                    pageAction.icon,
+                                    pageAction.label,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            Box {
-                                IconButton(
-                                    onClick = { showMenu = true },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.MoreVert,
-                                        "更多",
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                WikiOverflowMenu(
-                                    showMenu = showMenu,
-                                    onDismiss = { showMenu = false },
-                                    textZoomLevel = textZoomLevel,
-                                    onZoomIn = {
-                                        textZoomLevel = (textZoomLevel + 15).coerceAtMost(200)
-                                        webView?.settings?.textZoom = textZoomLevel
-                                    },
-                                    onZoomOut = {
-                                        textZoomLevel = (textZoomLevel - 15).coerceAtLeast(50)
-                                        webView?.settings?.textZoom = textZoomLevel
-                                    },
-                                    onResetZoom = {
-                                        textZoomLevel = 100
-                                        webView?.settings?.textZoom = 100
-                                    },
-                                    onOpenInBrowser = {
-                                        context.startActivity(
-                                            Intent(
-                                                Intent.ACTION_VIEW,
-                                                currentUrl.toUri()
-                                            )
-                                        )
-                                    },
-                                    onShare = {
-                                        val shareIntent = Intent.createChooser(
-                                            Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, currentUrl)
-                                                putExtra(Intent.EXTRA_TITLE, pageTitle)
-                                            },
-                                            null
-                                        )
-                                        context.startActivity(shareIntent)
-                                    },
-                                    // 顶栏模式：前进后退放溢出菜单，不放 Wiki 首页
-                                    onGoBack = if (useTopBarMode && canGoBack) {
-                                        { webView?.goBack() }
-                                    } else null,
-                                    onGoHome = if (!useTopBarMode) {
-                                        {
-                                            webView?.loadWikiUrl(WIKI_HOME_URL, currentUrl)
-                                        }
-                                    } else null,
-                                    onGoForward = if (canGoForward) {
-                                        { webView?.goForward() }
-                                    } else null
-                                )
-                            }
+                            overflowMenu()
                         } else {
-                            // 侧栏模式：仅显示停止按钮
-                            if (isLoading) {
+                            // 侧栏模式：加载和错误时，也能从顶栏操作。
+                            if (isLoading || pageLoad.problem != null) {
                                 IconButton(
-                                    onClick = { webView?.stopLoading() },
+                                    onClick = performPageAction,
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
-                                        Icons.Default.Close,
-                                        "停止",
+                                        pageAction.icon,
+                                        pageAction.label,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -786,7 +1018,7 @@ fun WikiWebViewScreen(
                         exit = fadeOut() + shrinkVertically()
                     ) {
                         LinearProgressIndicator(
-                            progress = { loadingProgress / 100f },
+                            progress = { pageLoad.progress / 100f },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(2.dp),
@@ -836,95 +1068,65 @@ fun WikiWebViewScreen(
                             .background(MaterialTheme.colorScheme.background),
                         factory = { ctx ->
                             createWikiWebView(
-                                 context = ctx,
-                                 lifetime = viewLifetime,
-                                 initialTextZoom = textZoomLevel,
+                                context = ctx,
+                                lifetime = viewLifetime,
+                                initialTextZoom = textZoomLevel,
                                 backgroundColor = webViewBackgroundColor,
-                                 onPageStarted = { url ->
-                                     webView?.let { fileChooser.invalidate(it) }
-                                     currentUrl = url
-                                     isLoading = true
-                                     isToolbarVisible = true
-                                     blockedNavigationUrl = null
-                                    // about:blank 是网络错误时主动加载的空白页，不应重置错误状态
-                                    if (url != "about:blank") {
-                                        hasNetworkError = false
-                                    }
+                                onPageUrlChanged = { url -> currentUrl = url },
+                                onDocumentInvalidated = { owner ->
+                                    fileChooser.invalidate(owner)
+                                    isToolbarVisible = true
                                 },
-                                onPageFinished = { url ->
-                                    currentUrl = url
-                                    isLoading = false
-                                },
-                                 onNetworkError = { url ->
-                                     webView?.let { fileChooser.invalidate(it) }
-                                    hasNetworkError = true
-                                    networkErrorUrl = url
-                                    isLoading = false
-                                 },
-                                 onNavigationBlocked = { url ->
-                                     webView?.let { fileChooser.invalidate(it) }
-                                     blockedNavigationUrl = url
-                                     hasNetworkError = false
-                                     isLoading = false
-                                 },
-                                 onRendererProcessGone = { crashedWebView, detail ->
-                                     if (webView !== crashedWebView) return@createWikiWebView
-                                    val failedUrl = latestCurrentUrl.value.takeIf { it.isHttpOrHttpsUrl() }
-                                        ?: allowedInitialUrl
-                                     fileChooser.invalidate(crashedWebView)
-                                     viewLifetime.release(crashedWebView, rendererGone = true)
-                                     webView = null
+                                onRendererProcessGone = { crashedWebView, detail ->
+                                    if (webView !== crashedWebView) return@createWikiWebView
+                                    val problem = crashedWebView.pageLoad.problem
+                                    val failedUrl = (crashedWebView.pageLoad.attempt?.url
+                                        ?: crashedWebView.pageLoad.visibleUrl ?: latestCurrentUrl.value)
+                                        .takeIf(::isAllowedWebViewUrl) ?: allowedInitialUrl
+                                    fileChooser.invalidate(crashedWebView)
+                                    viewLifetime.release(crashedWebView, rendererGone = true)
+                                    webView = null
+                                    recoveryProblem = problem
                                     recoveryUrl = failedUrl
                                     webViewGeneration++
-                                    hasNetworkError = false
-                                    isLoading = true
-                                    loadingProgress = 0
-                                    canGoBack = false
-                                    canGoForward = false
-                                    showSnack(
-                                        // This callback is API 26+, but Lint cannot carry that contract through the lambda.
-                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && detail.didCrash()) {
-                                            "网页渲染进程已崩溃，正在重新加载。前进后退记录会丢失"
-                                        } else {
-                                            "网页渲染进程已退出，正在重新加载。前进后退记录会丢失"
-                                        }
-                                    )
+                                    isToolbarVisible = true
+                                    // This callback is API 26+, but Lint cannot carry that contract through the lambda.
+                                    val reason = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && detail.didCrash()) {
+                                        "网页渲染进程已崩溃"
+                                    } else {
+                                        "网页渲染进程已退出"
+                                    }
+                                    if (problem == null) showSnack("$reason，正在重新加载。前进后退记录会丢失")
+                                    else showSnack("$reason，前进后退记录已丢失")
                                 },
                                 onTitleChanged = { title ->
                                     if (title.isNotBlank() && !title.startsWith("http")) {
                                         pageTitle = title
                                     }
                                 },
-                                onProgressChanged = { progress ->
-                                    loadingProgress = progress
-                                },
-                                onNavigationChanged = { back, forward ->
-                                    canGoBack = back
-                                    canGoForward = forward
-                                },
                                 onScrollDirectionChanged = { isUp ->
                                     if (isToolbarVisible != isUp) {
                                         isToolbarVisible = isUp
                                     }
                                 },
-                                 onFileChooser = { owner, callback, params ->
-                                     val multiple = params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
-                                     val ticket = fileChooser.begin(owner) { values ->
-                                         callback.onReceiveValue(if (multiple) values else values?.take(1)?.toTypedArray())
-                                     }
-                                     if (ticket != null) {
-                                         try { fileChooserLauncher.launch(buildWikiFileChooserIntent(params)) }
-                                         catch (_: Exception) { fileChooser.launchFailed(ticket) }
-                                     }
+                                onFileChooser = { owner, callback, params ->
+                                    val multiple = params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+                                    val ticket = fileChooser.begin(owner) { values ->
+                                        callback.onReceiveValue(if (multiple) values else values?.take(1)?.toTypedArray())
+                                    }
+                                    if (ticket != null) {
+                                        try { fileChooserLauncher.launch(buildWikiFileChooserIntent(params)) }
+                                        catch (_: Exception) { fileChooser.launchFailed(ticket) }
+                                    }
                                     true
                                 },
                                 onPassportDetected = showLoginReturnSnack,
                                 pendingApkDownloads = pendingApkDownloads,
                                 downloadScope = com.nekolaska.calabiyau.core.AppScopes.io,
                                 showSnack = showSnack
-                             ).also { wv ->
-                                 viewLifetime.attach(wv)
-                                 webView = wv
+                            ).also { wv ->
+                                viewLifetime.attach(wv)
+                                webView = wv
                                 // 长按图片检测
                                 wv.setOnLongClickListener {
                                     val result = wv.hitTestResult
@@ -940,7 +1142,9 @@ fun WikiWebViewScreen(
                                         else -> false
                                     }
                                 }
-                                wv.loadWikiUrl(recoveryUrl ?: allowedInitialUrl, null)
+                                val problem = recoveryProblem
+                                if (problem == null) wv.loadWikiUrl(recoveryUrl ?: allowedInitialUrl, null)
+                                else wv.restoreProblem(problem)
                                 if (webViewGeneration == 0) {
                                     onInitialUrlConsumed?.invoke()
                                 }
@@ -958,7 +1162,7 @@ fun WikiWebViewScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = isLoading && loadingProgress < 20,
+                    visible = isLoading && pageLoad.attempt?.committed != true && pageLoad.progress < 20,
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
@@ -970,11 +1174,9 @@ fun WikiWebViewScreen(
                 }
 
                 // 网络错误覆盖层
-                AnimatedVisibility(
-                    visible = hasNetworkError || blockedNavigationUrl != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
+                if (pageLoad.problem != null) {
+                    val error = networkError
+                    var showErrorDetails by remember(pageLoad.problem) { mutableStateOf(false) }
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
@@ -982,7 +1184,9 @@ fun WikiWebViewScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(32.dp),
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 32.dp)
+                                .padding(top = 32.dp, bottom = if (isSidebarMode) 80.dp else 32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -1002,34 +1206,49 @@ fun WikiWebViewScreen(
                             }
                             Spacer(Modifier.height(24.dp))
                             Text(
-                                if (blockedNavigationUrl != null) "已阻止外部页面" else "网络连接失败",
+                                if (blockedNavigationUrl != null) "已阻止外部页面"
+                                else error?.failure?.title ?: WikiWebLoadFailure.OTHER.title,
                                 style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                if (blockedNavigationUrl != null) "此外站页面需在系统浏览器中打开"
-                                else "网页加载失败",
+                                when {
+                                    blockedNavigationUrl != null -> "此外站页面需在系统浏览器中打开"
+                                    error?.canRetry == false -> "这次请求无法在此重新提交。"
+                                    else -> error?.failure?.hint ?: WikiWebLoadFailure.OTHER.hint
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(24.dp))
-                            FilledTonalButton(
-                                onClick = {
-                                     hasNetworkError = false
-                                     val urlToLoad = if (blockedNavigationUrl != null) WIKI_HOME_URL else networkErrorUrl ?: WIKI_HOME_URL
-                                     blockedNavigationUrl = null
-                                    webView?.loadWikiUrl(urlToLoad, currentUrl)
-                                }
-                            ) {
+                            FilledTonalButton(onClick = performPageAction) {
                                 Icon(
-                                    Icons.Default.Refresh,
+                                    pageAction.icon,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (blockedNavigationUrl != null) "返回 Wiki 首页" else "重新加载")
+                                Text(pageAction.label)
+                            }
+                            if (error != null) {
+                                TextButton(onClick = { showErrorDetails = !showErrorDetails }) {
+                                    Text(if (showErrorDetails) "收起错误详情" else "查看错误详情")
+                                }
+                                if (showErrorDetails) {
+                                    val diagnostics = error.diagnostics
+                                    Text(
+                                        diagnostics,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    TextButton(onClick = { copyError("网页加载错误", diagnostics) }) {
+                                        Text("复制错误信息")
+                                    }
+                                }
                             }
                             blockedNavigationUrl?.takeIf { WikiNavigationPolicy.classify(it) is WikiNavigation.External }?.let { url ->
                                 TextButton(onClick = { handleWikiNavigation(context, url) {} }) { Text("在系统浏览器中打开") }
@@ -1050,44 +1269,12 @@ fun WikiWebViewScreen(
                     WikiBottomToolbar(
                         canGoBack = canGoBack,
                         canGoForward = canGoForward,
-                        isLoading = isLoading,
-                        textZoomLevel = textZoomLevel,
-                        showMenu = showMenu,
-                        onShowMenuChange = { showMenu = it },
-                        onGoBack = { webView?.goBack() },
-                        onGoForward = { webView?.goForward() },
-                        onRefresh = {
-                            if (isLoading) webView?.stopLoading() else webView?.loadWikiUrl(currentUrl, currentUrl)
-                        },
-                        onGoHome = {
-                            webView?.loadWikiUrl(WIKI_HOME_URL, currentUrl)
-                        },
-                        onZoomIn = {
-                            textZoomLevel = (textZoomLevel + 15).coerceAtMost(200)
-                            webView?.settings?.textZoom = textZoomLevel
-                        },
-                        onZoomOut = {
-                            textZoomLevel = (textZoomLevel - 15).coerceAtLeast(50)
-                            webView?.settings?.textZoom = textZoomLevel
-                        },
-                        onResetZoom = {
-                            textZoomLevel = 100
-                            webView?.settings?.textZoom = 100
-                        },
-                        onOpenInBrowser = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, currentUrl.toUri()))
-                        },
-                        onShare = {
-                            val shareIntent = Intent.createChooser(
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, currentUrl)
-                                    putExtra(Intent.EXTRA_TITLE, pageTitle)
-                                },
-                                null
-                            )
-                            context.startActivity(shareIntent)
-                        }
+                        pageAction = pageAction,
+                        onGoBack = goBack,
+                        onGoForward = goForward,
+                        onPageAction = performPageAction,
+                        onGoHome = goHome,
+                        overflowMenu = overflowMenu
                     )
                 }
             }
@@ -1149,19 +1336,12 @@ fun WikiWebViewScreen(
 private fun WikiBottomToolbar(
     canGoBack: Boolean,
     canGoForward: Boolean,
-    isLoading: Boolean,
-    textZoomLevel: Int,
-    showMenu: Boolean,
-    onShowMenuChange: (Boolean) -> Unit,
+    pageAction: WikiWebPageAction,
     onGoBack: () -> Unit,
     onGoForward: () -> Unit,
-    onRefresh: () -> Unit,
+    onPageAction: () -> Unit,
     onGoHome: () -> Unit,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
-    onResetZoom: () -> Unit,
-    onOpenInBrowser: () -> Unit,
-    onShare: () -> Unit
+    overflowMenu: @Composable () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -1225,106 +1405,16 @@ private fun WikiBottomToolbar(
                     }
                 }
 
-                // 🔄 刷新 / ✕ 停止
-                IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp)) {
+                // 刷新、停止或错误恢复
+                IconButton(onClick = onPageAction, modifier = Modifier.size(40.dp)) {
                     Icon(
-                        if (isLoading) Icons.Default.Close else Icons.Default.Refresh,
-                        contentDescription = if (isLoading) "停止" else "刷新",
+                        pageAction.icon,
+                        contentDescription = pageAction.label,
                         modifier = Modifier.size(22.dp)
                     )
                 }
 
-                // ⋮ 更多菜单
-                Box {
-                    IconButton(
-                        onClick = { onShowMenuChange(true) },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "更多",
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { onShowMenuChange(false) },
-                        shape = smoothCornerShape(16.dp)
-                    ) {
-                        // ── 页面操作 ──
-                        DropdownMenuItem(
-                            text = { Text("在浏览器中打开") },
-                            onClick = {
-                                onOpenInBrowser()
-                                onShowMenuChange(false)
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.OpenInBrowser,
-                                    null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("分享") },
-                            onClick = {
-                                onShare()
-                                onShowMenuChange(false)
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Share, null, modifier = Modifier.size(20.dp))
-                            }
-                        )
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                        // ── 文本缩放 ──
-                        DropdownMenuItem(
-                            text = { Text("放大文字") },
-                            onClick = {
-                                onZoomIn()
-                                onShowMenuChange(false)
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.ZoomIn, null, modifier = Modifier.size(20.dp))
-                            },
-                            trailingIcon = {
-                                Text(
-                                    "${textZoomLevel}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("缩小文字") },
-                            onClick = {
-                                onZoomOut()
-                                onShowMenuChange(false)
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.ZoomOut, null, modifier = Modifier.size(20.dp))
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("重置缩放") },
-                            onClick = {
-                                onResetZoom()
-                                onShowMenuChange(false)
-                            },
-                            enabled = textZoomLevel != 100,
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.RestartAlt,
-                                    null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        )
-
-                    }
-                }
+                overflowMenu()
             }
         }
     }
@@ -1340,7 +1430,7 @@ private fun WikiOverflowMenu(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onResetZoom: () -> Unit,
-    onOpenInBrowser: () -> Unit,
+    onOpenInBrowser: (() -> Unit)?,
     onShare: () -> Unit,
     onGoBack: (() -> Unit)? = null,
     onGoHome: (() -> Unit)? = null,
@@ -1389,17 +1479,13 @@ private fun WikiOverflowMenu(
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         }
 
-        DropdownMenuItem(
-            text = { Text("在浏览器中打开") },
-            onClick = { onOpenInBrowser(); onDismiss() },
-            leadingIcon = {
-                Icon(
-                    Icons.Outlined.OpenInBrowser,
-                    null,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        )
+        if (onOpenInBrowser != null) {
+            DropdownMenuItem(
+                text = { Text("在浏览器中打开") },
+                onClick = { onOpenInBrowser(); onDismiss() },
+                leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null, modifier = Modifier.size(20.dp)) }
+            )
+        }
         DropdownMenuItem(
             text = { Text("分享") },
             onClick = { onShare(); onDismiss() },
@@ -1439,31 +1525,27 @@ private fun createWikiWebView(
     lifetime: WikiWebViewLifetime<WebView>,
     initialTextZoom: Int,
     backgroundColor: Int,
-    onPageStarted: (String) -> Unit,
-    onPageFinished: (String) -> Unit,
+    onPageUrlChanged: (String) -> Unit,
+    onDocumentInvalidated: (WebView) -> Unit,
     onTitleChanged: (String) -> Unit,
-    onProgressChanged: (Int) -> Unit,
-    onNavigationChanged: (canGoBack: Boolean, canGoForward: Boolean) -> Unit,
     onScrollDirectionChanged: (isUp: Boolean) -> Unit,
-    onNetworkError: (String) -> Unit = {},
-    onNavigationBlocked: (String) -> Unit = {},
-    onRendererProcessGone: (WebView, RenderProcessGoneDetail) -> Unit = { _, _ -> },
+    onRendererProcessGone: (WikiWebPageView, RenderProcessGoneDetail) -> Unit,
     onPassportDetected: () -> Unit = {},
     onFileChooser: (WebView, ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams?) -> Boolean,
     pendingApkDownloads: MutableMap<Long, PendingApkDownload>,
     downloadScope: CoroutineScope,
     showSnack: (String) -> Unit
-): WebView {
+): WikiWebPageView {
     // 确保 Cookie 持久化
     val cookieManager = CookieManager.getInstance()
     cookieManager.setAcceptCookie(true)
     val blobDownloadToken = UUID.randomUUID().toString()
     val mainHandler = Handler(Looper.getMainLooper())
 
-    return object : WebView(context) {
+    return object : WikiWebPageView(context) {
         override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
             super.onScrollChanged(l, t, oldl, oldt)
-            if (!lifetime.isMain(this)) return
+            if (!lifetime.isMain(this) || visibility != View.VISIBLE) return
             val dy = t - oldt
             if (dy > 10 && t > 0) {
                 onScrollDirectionChanged(false) // 向下滚动，隐藏
@@ -1670,6 +1752,7 @@ private fun createWikiWebView(
         }
 
         // ── WebViewClient ──
+        val pageView = this
         webViewClient = object : WebViewClient() {
             private var passportHintShown = false
 
@@ -1678,40 +1761,40 @@ private fun createWikiWebView(
                 detail: RenderProcessGoneDetail?
             ): Boolean {
                 if (!lifetime.isMain(view)) return true
-                view?.let { onRendererProcessGone(it, detail ?: return true) }
+                onRendererProcessGone(pageView, detail ?: return true)
                 return true
             }
 
-            private fun maybeRedirectLoginCompletion(view: WebView?, url: String?): Boolean {
-                val host = url?.toUri()?.host ?: return false
+            private fun maybeRedirectLoginCompletion(url: String): Boolean {
+                val host = url.toUri().host ?: return false
                 if (!passportHintShown || !isWikiLoginCompletionHost(host)) {
                     return false
                 }
 
                 passportHintShown = false
+                val version = pageView.navigationVersion
                 mainHandler.post {
-                    if (lifetime.isMain(view)) view?.loadWikiUrl(WIKI_HOME_URL, url)
+                    if (lifetime.isMain(pageView) && version == pageView.navigationVersion) {
+                        pageView.loadWikiUrl(WIKI_HOME_URL, url)
+                    }
                 }
                 return true
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (!lifetime.isMain(view) || url == null || url == "about:blank") return
+                if (!lifetime.isMain(view) || url == null || url == WIKI_EMPTY_DOCUMENT) return
                 // A final-origin check also covers redirects, which request interception alone cannot cover.
                 if (!isAllowedWebViewUrl(url)) {
-                    view?.stopLoading()
-                    view?.loadUrl("about:blank")
-                    onNavigationBlocked(url)
+                    pageView.showBlockedPage(url, fromPageStart = true, onDocumentInvalidated = onDocumentInvalidated)
                     return
                 }
 
-                if (maybeRedirectLoginCompletion(view, url)) {
-                    return
-                }
+                if (!pageView.pageStarted(url)) return
+                onDocumentInvalidated(pageView)
+                if (maybeRedirectLoginCompletion(url)) return
+                onPageUrlChanged(url)
 
-                onPageStarted(url)
-                view?.let { v -> onNavigationChanged(v.canGoBack(), v.canGoForward()) }
                 // 检测进入登录页，弹出提示
                 if (url.toUri().host.equals(
                         "passport.bilibili.com",
@@ -1724,16 +1807,28 @@ private fun createWikiWebView(
                 }
             }
 
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                if (!lifetime.isMain(view) || url == null) return
+                if ((url == WIKI_EMPTY_DOCUMENT || isAllowedWebViewUrl(url)) && pageView.pageCommitted(url)) {
+                    onPageUrlChanged(url)
+                    pageView.title?.let(onTitleChanged)
+                }
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                if (!lifetime.isMain(view) || url == null) return
+                if (url == WIKI_EMPTY_DOCUMENT || isAllowedWebViewUrl(url)) {
+                    pageView.visitedHistory(url, isReload)?.let(onPageUrlChanged)
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (!lifetime.isMain(view) || url == null || !isAllowedWebViewUrl(url)) return
+                if (!lifetime.isMain(view) || url == null || (url != WIKI_EMPTY_DOCUMENT && !isAllowedWebViewUrl(url))) return
+                if (!pageView.pageFinished(url) || maybeRedirectLoginCompletion(url)) return
 
-                if (maybeRedirectLoginCompletion(view, url)) {
-                    return
-                }
-
-                onPageFinished(url)
-                view?.let { v -> onNavigationChanged(v.canGoBack(), v.canGoForward()) }
+                val load = pageView.pageLoad
+                onPageUrlChanged(load.visibleUrl.takeIf { load.attempt?.committed == true } ?: url)
                 // 刷新 Cookie
                 CookieManager.getInstance().flush()
 
@@ -1780,33 +1875,47 @@ private fun createWikiWebView(
                 val url = request?.url?.toString() ?: return false
                 if (!lifetime.isMain(view)) return true
                 if (!request.isForMainFrame) return WikiNavigationPolicy.classify(url) is WikiNavigation.Blocked
+                if (pageView.pageLoad.problem != null && pageView.pageLoad.attempt == null) return true
                 val host = url.toUri().host ?: ""
 
                 if (passportHintShown && isWikiLoginCompletionHost(host)) {
-                    view?.loadWikiUrl(WIKI_HOME_URL, url)
                     passportHintShown = false
+                    pageView.loadWikiUrl(WIKI_HOME_URL, url)
                     return true
                 }
 
                 // 主流程中的网页链接优先留在 WebView，避免登录完成后被外部浏览器接管
                 if (isAllowedWebViewUrl(url)) {
+                    if (request.isRedirect) pageView.redirectPage(url)
+                    else pageView.allowPageNavigation(url, request.hasGesture())
                     return false
                 }
 
+                if (request.isRedirect && WikiNavigationPolicy.classify(url) !is WikiNavigation.Internal) {
+                    pageView.cancelPageLoad()
+                }
                 return handleWikiNavigation(context, url) { navigatedUrl ->
-                    if (lifetime.isMain(view)) view?.loadWikiUrl(navigatedUrl)
+                    if (lifetime.isMain(view)) pageView.loadWikiUrl(navigatedUrl)
                 }
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 if (!lifetime.isMain(view)) return blockedWikiResponse()
-                if (request?.url?.toString() == "about:blank") return null // Internal error/recovery document, no network request.
-                if (request?.isForMainFrame == true && !isAllowedWebViewUrl(request.url.toString())) {
-                    // shouldOverrideUrlLoading never sees form POSTs. Do not send their bodies to an external origin.
-                    mainHandler.post {
-                        if (lifetime.isMain(view)) onNavigationBlocked(request.url.toString())
+                val url = request?.url?.toString()
+                if (url == WIKI_EMPTY_DOCUMENT) return null // Internal error/recovery document, no network request.
+                if (request?.isForMainFrame == true && url != null) {
+                    if (!isAllowedWebViewUrl(url)) {
+                        // shouldOverrideUrlLoading never sees form POSTs. Do not send their bodies to an external origin.
+                        val version = pageView.noteInterceptedBlock(url)
+                        mainHandler.post {
+                            if (lifetime.isMain(view) && version == pageView.navigationVersion) {
+                                pageView.showBlockedPage(url, fromPageStart = false, onDocumentInvalidated = onDocumentInvalidated)
+                            }
+                        }
+                        return blockedWikiResponse()
                     }
-                    return blockedWikiResponse()
+                    val method = request.method.orEmpty()
+                    if (method != "GET") pageView.noteNonGetRequest(url, method)
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -1816,42 +1925,27 @@ private fun createWikiWebView(
                 request: WebResourceRequest?,
                 error: WebResourceError?
             ) {
-                super.onReceivedError(view, request, error)
-                if (!lifetime.isMain(view)) return
-                // 仅处理主框架的错误（非子资源）
-                if (request?.isForMainFrame == true) {
-                    val errorCode = error?.errorCode ?: ERROR_UNKNOWN
-                    if (errorCode == ERROR_UNKNOWN) {
-                        // ERROR_UNKNOWN 是兜底码：导航被新跳转打断、JS 拦截等非网络故障都报它。
-                        // 只有描述带网络语义（net::ERR_*）时才判网络错误，其余忽略
-                        val desc = error?.description?.toString().orEmpty()
-                        if (!desc.contains("net::")) return
-                    }
-                    // 网络相关错误码
-                    if (errorCode == ERROR_HOST_LOOKUP ||
-                        errorCode == ERROR_CONNECT ||
-                        errorCode == ERROR_TIMEOUT ||
-                        errorCode == ERROR_IO ||
-                        errorCode == ERROR_UNKNOWN
-                    ) {
-                        val failedUrl = request.url?.toString() ?: WIKI_HOME_URL
-                        onNetworkError(failedUrl)
-                        // 阻止 WebView 显示默认错误页
-                        view?.stopLoading()
-                        view?.loadUrl("about:blank")
-                    }
-                }
+                if (!lifetime.isMain(view) || request?.isForMainFrame != true || error == null) return
+                val failedUrl = request.url.toString()
+                if (!isAllowedWebViewUrl(failedUrl)) return
+                val loadError = WikiWebLoadError.fromWebView(
+                    failedUrl, request.method.orEmpty(), error.errorCode, error.description.toString()
+                ) ?: return
+
+                pageView.showNetworkFailure(loadError, onDocumentInvalidated)
             }
         }
 
         // ── WebChromeClient ──
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (lifetime.isMain(view)) onProgressChanged(newProgress)
+                if (lifetime.isMain(view)) pageView.pageProgress(newProgress)
             }
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
-                if (lifetime.isMain(view) && isAllowedWebViewUrl(view?.url.orEmpty())) title?.let { onTitleChanged(it) }
+                if (!lifetime.isMain(view) || pageView.visibility != View.VISIBLE) return
+                val url = pageView.url?.takeIf(::isAllowedWebViewUrl) ?: return
+                if (pageView.pageLoad.displaysDocument(url)) title?.let(onTitleChanged)
             }
 
             // 文件上传支持
@@ -1906,7 +2000,7 @@ private fun createWikiWebView(
                         if (!request.isForMainFrame) return WikiNavigationPolicy.classify(url) is WikiNavigation.Blocked
                         return try {
                             handleWikiNavigation(parentWebView.context, url) { navigatedUrl ->
-                                if (lifetime.isMain(parentWebView)) parentWebView.loadWikiUrl(navigatedUrl)
+                                    if (lifetime.isMain(parentWebView)) pageView.loadWikiUrl(navigatedUrl)
                             }
                         } finally { lifetime.closePopup(tempWebView) }
                     }

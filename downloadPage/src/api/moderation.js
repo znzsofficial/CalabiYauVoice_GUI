@@ -14,7 +14,7 @@ export async function moderate(request, env) {
   const reason = text(body.reason, "reason", 200) || "";
   const updates = {
     hide: "hidden_at=unixepoch(),pinned_at=NULL",
-    restore: "hidden_at=NULL",
+    restore: "hidden_at=NULL,pinned_at=NULL",
     pin: "pinned_at=unixepoch()",
     unpin: "pinned_at=NULL",
   };
@@ -24,7 +24,7 @@ export async function moderate(request, env) {
     restore: "hidden_at IS NOT NULL",
     pin: `root_id IS NULL AND hidden_at IS NULL AND pinned_at IS NULL
       AND (SELECT COUNT(*) FROM profile_comments p WHERE p.target_bid=profile_comments.target_bid
-        AND p.pinned_at IS NOT NULL AND p.hidden_at IS NULL AND p.deleted_at IS NULL)<3`,
+        AND p.root_id IS NULL AND p.pinned_at IS NOT NULL AND p.hidden_at IS NULL AND p.deleted_at IS NULL)<3`,
     unpin: "root_id IS NULL AND pinned_at IS NOT NULL",
   };
   // Visibility of a deleted root still controls its surviving discussion.
@@ -39,8 +39,11 @@ export async function moderate(request, env) {
   const row = results[2].results[0];
   if (!row) throw new HttpError(404, "留言不存在");
   if (row.deleted_at != null && !(visibilityAction && row.root_id == null)) throw new HttpError(409, "已删除内容不能恢复或置顶");
-  if (["pin", "unpin"].includes(action) && row.root_id != null) throw new HttpError(400, "只能置顶主留言");
-  if (action === "pin" && row.pinned_at == null) throw new HttpError(409, "请先恢复留言，且每个留言板最多置顶 3 条");
+  if (["pin", "unpin"].includes(action) && row.root_id != null) throw new HttpError(400, "回复没有置顶状态");
+  if (action === "pin" && row.pinned_at == null) {
+    const message = row.hidden_at != null ? "隐藏的留言无法置顶" : "该留言板已有 3 条置顶";
+    throw new HttpError(409, message);
+  }
   return json({ success: true, changed: results[0].meta.changes > 0 });
 }
 

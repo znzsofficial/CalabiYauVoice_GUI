@@ -2,6 +2,10 @@ package com.nekolaska.calabiyau.feature.weapon.detail
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.cache.KeyedCachedWikiApi
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
+import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
+import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
+import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiTemplate
@@ -44,10 +48,6 @@ object WeaponDetailApi {
     private const val API = "https://wiki.biligame.com/klbq/api.php"
     private val reader = WeaponDetailReader(::load)
 
-    internal fun validDetailPayload(name: String, payload: String) = WikiParseSource.validDetail(payload) { text, html ->
-        parseWeaponWikitext(name, text, renderedHtml = html) != null
-    }
-
     /** 武器详情 */
     data class WeaponDetail(
         val name: String,
@@ -62,7 +62,7 @@ object WeaponDetailApi {
         val recoilControl: String,  // 后坐力控制
         val reloadSpeed: String,    // 装填速度
         val moveSpeedChange: String,// 移速变化
-        val stringDamage: String,   // 弦化伤害
+        val stringDamage: String,   // PC 弦化伤害；移动端数据保留在 extraStats
         val maxAmmo: String,        // 最大备弹数
         val magCapacity: String,    // 弹匣容量
         val mobileMagCapacity: String, // 移动端弹匣容量
@@ -84,7 +84,8 @@ object WeaponDetailApi {
         val damageDescription: String = "",
         val mobileDamageCoefficients: WeaponDamageCoefficients? = null,
         val diagrams: List<WeaponDiagram> = emptyList(),
-        val augmentations: List<WeaponAugmentMode> = emptyList()
+        val augmentations: List<WeaponAugmentMode> = emptyList(),
+        val mobileSpreadControl: String = ""
     ) {
         // The main template uses an enumeration comma; a middle dot belongs to the character's full name.
         val users = user.split('、').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -116,46 +117,50 @@ object WeaponDetailApi {
     private suspend fun load(weaponName: String, forceRefresh: Boolean): ApiResult<WeaponDetail> =
         withContext(Dispatchers.IO) {
             try {
-                val url = buildParseUrl(API, weaponName, "wikitext|text")
-                fun decode(payload: String) = WikiParseSource.decodeDetail(payload) { wikitext, html ->
-                    parseVisibleWeaponWikitext(weaponName, wikitext.withoutWikiComments(), false, html)
-                }
-                var validated: Pair<String, ParsedWeaponDetail>? = null
-
-                val result = OfflineCache.fetchWithCache(
-                    type = OfflineCache.Type.WEAPON_DETAIL,
-                    key = weaponName,
-                    forceRefresh = forceRefresh,
-                    validatePayload = { payload -> decode(payload)?.also { validated = payload to it } != null }
-                ) { WikiEngine.safeGet(url) }
+                val article = readDetailArticle(weaponName, forceRefresh)
                     ?: return@withContext ApiResult.Error(
                         "请求失败，且无离线缓存",
                         kind = ErrorKind.NETWORK
                     )
-                // A coalesced request may return a payload this caller did not validate.
-                val parsed = validated?.takeIf { it.first == result.payload }?.second ?: decode(result.payload)
-                    ?: return@withContext ApiResult.Error(
-                        "未找到武器信息模板",
-                        kind = ErrorKind.NOT_FOUND
-                    )
+                val parsed = article.value
 
                 // Current tactical pages embed the cooldown table. Only older payloads need
                 // the secondary request; pure parsing itself must never fetch the network.
                 val image = resolveWeaponImageUrl(parsed.imageFiles, forceRefresh)
                 val cooldown = if (parsed.needsCooldown) fetchCooldowns(weaponName, forceRefresh) else null
-                val detail = parsed.detail.copy(imageUrl = image?.payload, cooldowns = cooldown?.value ?: parsed.detail.cooldowns)
+                val detail = parsed.detail.copy(
+                    imageUrl = image?.payload,
+                    cooldowns = cooldown?.value ?: parsed.detail.cooldowns
+                )
 
                 ApiResult.Success(
                     detail,
-                    isOffline = result.isFromCache || image?.isFromCache == true || cooldown?.isOffline == true,
-                    cacheAgeMs = maxOf(result.ageMs, image?.ageMs ?: 0L, cooldown?.cacheAgeMs ?: 0L)
+                    isOffline = article.isFromCache || image?.isFromCache == true || cooldown?.isOffline == true,
+                    cacheAgeMs = maxOf(article.ageMs, image?.ageMs ?: 0L, cooldown?.cacheAgeMs ?: 0L)
                 )
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: UnusableWikiHtml) {
+                ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
             } catch (e: Exception) {
                 ApiResult.Error("获取武器详情失败: ${e.message}", kind = e.toErrorKind())
             }
         }
+
+    internal suspend fun readDetailArticle(
+        name: String,
+        forceRefresh: Boolean,
+        load: WikiArticleLoader = WikiParseSource::loadArticle
+    ): WikiArticleSnapshot<ParsedWeaponDetail>? {
+        val request = WikiArticleRequest(
+            page = name, type = OfflineCache.Type.WEAPON_DETAIL, key = name,
+            force = forceRefresh, cacheOnly = false
+        )
+        return WikiParseSource.readArticle(request, load) { wikitext, html ->
+            val visible = wikitext?.withoutWikiComments() ?: return@readArticle null
+            parseVisibleWeaponWikitext(name, visible, isTactical = false, renderedHtml = html.orEmpty())
+        }
+    }
 
     internal fun parseWeaponWikitext(
         name: String,
@@ -166,7 +171,11 @@ object WeaponDetailApi {
     ): WeaponDetail? = parseVisibleWeaponWikitext(name, wikitext.withoutWikiComments(), isTactical, renderedHtml)
         ?.detail?.copy(imageUrl = resolvedImageUrl)
 
-    private data class ParsedWeaponDetail(val detail: WeaponDetail, val imageFiles: List<String>, val needsCooldown: Boolean)
+    internal data class ParsedWeaponDetail(
+        val detail: WeaponDetail,
+        val imageFiles: List<String>,
+        val needsCooldown: Boolean
+    )
 
     private fun parseVisibleWeaponWikitext(
         name: String,
@@ -357,20 +366,21 @@ object WeaponDetailApi {
             type = weaponParams["类型"] ?: weaponParams["武器种类"] ?: "",
             obtainMethod = weaponParams["获得方式"] ?: weaponParams["获取方式"] ?: "",
             description = cleanDesc,
-            fireRate = weaponParams["射速"] ?: "",
-            mobileFireRate = weaponParams["移动端射速"] ?: weaponParams["射速移动端"] ?: "",
-            aimSpeed = weaponParams["瞄准速度"] ?: "",
-            spreadControl = weaponParams["散射控制"] ?: "",
-            recoilControl = weaponParams["后坐力控制"] ?: "",
-            reloadSpeed = weaponParams["装填速度"] ?: "",
-            moveSpeedChange = weaponParams["移速变化"] ?: "",
-            stringDamage = weaponParams["弦化伤害"] ?: weaponParams["弦化伤害移动端"] ?: "",
-            maxAmmo = weaponParams["最大备弹数"] ?: "",
-            magCapacity = weaponParams["弹匣容量"] ?: "",
-            mobileMagCapacity = weaponParams["移动端弹匣容量"] ?: weaponParams["弹匣容量移动端"] ?: "",
-            secondaryAttack = weaponParams["辅助攻击"] ?: "",
+            fireRate = WeaponStat.FIRE_RATE.read(weaponParams),
+            mobileFireRate = WeaponStat.MOBILE_FIRE_RATE.read(weaponParams),
+            aimSpeed = WeaponStat.AIM_SPEED.read(weaponParams),
+            spreadControl = WeaponStat.SPREAD_CONTROL.read(weaponParams),
+            mobileSpreadControl = WeaponStat.MOBILE_SPREAD_CONTROL.read(weaponParams),
+            recoilControl = WeaponStat.RECOIL_CONTROL.read(weaponParams),
+            reloadSpeed = WeaponStat.RELOAD_SPEED.read(weaponParams),
+            moveSpeedChange = WeaponStat.MOVE_SPEED_CHANGE.read(weaponParams),
+            stringDamage = WeaponStat.STRING_DAMAGE.read(weaponParams),
+            maxAmmo = WeaponStat.MAX_AMMO.read(weaponParams),
+            magCapacity = WeaponStat.MAG_CAPACITY.read(weaponParams),
+            mobileMagCapacity = WeaponStat.MOBILE_MAG_CAPACITY.read(weaponParams),
+            secondaryAttack = WeaponStat.SECONDARY_ATTACK.read(weaponParams),
             fireMode = weaponParams["开火模式"] ?: "",
-            magnification = weaponParams["放大倍率"] ?: "",
+            magnification = WeaponStat.MAGNIFICATION.read(weaponParams),
             damageTable = damageTable,
             baseDamage = allDamageParams("基础伤害") ?: coefficients?.baseDamage ?: "",
             headMultiplier = allDamageParams("头部倍率") ?: coefficients?.head ?: "",
@@ -385,8 +395,10 @@ object WeaponDetailApi {
             diagrams = published.diagrams(),
             augmentations = published.augmentations(upgrades),
             extraStats = buildMap {
-                listOf("蓄力速度", "蓄力速度移动端", "瞄准速度移动端", "弦化伤害移动端").forEach { key ->
-                    weaponParams[key]?.takeIf { it.isNotBlank() }?.let { put(key, it) }
+                for (stat in WeaponStat.entries) {
+                    if (stat.detailValue != null) continue
+                    val value = stat.read(weaponParams)
+                    if (value.isNotBlank()) put(stat.label, value)
                 }
             },
             damageDescription = TacticalItemEffectParser.parse("", weaponParams["伤害说明"].orEmpty()),

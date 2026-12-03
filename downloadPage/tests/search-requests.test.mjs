@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 // In-memory bundles resolve the application's extensionless TS imports without
 // writing shared build output. Every test gets fresh module-level caches/queue.
-const bundles = await Promise.all(['searchApi.ts', 'voice/voiceIndexBuilder.ts'].map(async entry => {
+const bundles = await Promise.all(['searchApi.ts', 'voice/voiceIndexBuilder.ts', 'download/index.ts'].map(async entry => {
   const result = await build({ entryPoints: [fileURLToPath(new URL(`../src/search/${entry}`, import.meta.url))], bundle: true, write: false, format: 'esm', platform: 'browser' });
   return result.outputFiles[0].text;
 }));
@@ -252,6 +252,24 @@ test('character catalog and suggestions accept lifecycle cancellation while queu
   await clock.advance(20_000);
   assert.equal(clock.calls.length, 1);
   assert.equal(clock.timers.size, 0);
+});
+
+test('ZIP export skips compression for a cancelled job and never saves if cancelled during compression', async t => {
+  const { saveZip } = await load(2);
+  const blobUrl = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
+  const controller = new AbortController();
+  const compression = deferred();
+  const zip = { generateAsync: t.mock.fn(() => compression.promise) };
+
+  await assert.rejects(saveZip(zip, 'test.zip', AbortSignal.abort()), { message: '已取消下载' });
+  assert.equal(zip.generateAsync.mock.callCount(), 0);
+
+  const result = saveZip(zip, 'test.zip', controller.signal);
+  assert.equal(zip.generateAsync.mock.callCount(), 1);
+  controller.abort();
+  compression.resolve(new Blob());
+  await assert.rejects(result, { message: '已取消下载' });
+  assert.equal(blobUrl.mock.callCount(), 0);
 });
 
 test('voice index stops on WAF, preserves last good data, and leaves later titles pending', async t => {

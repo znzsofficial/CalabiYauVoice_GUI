@@ -43,7 +43,6 @@ import kotlinx.coroutines.launch
 private val DownloadToolbarHeight = 64.dp
 private val DownloadToolbarBottomGap = AppSpacing.screen
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DownloaderScreen(
     searchVM: SearchViewModel,

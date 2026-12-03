@@ -51,7 +51,7 @@ object BioDeckShareParsers {
         require(faction in BioDeckShareCodecs.factions) { "无效阵营" }
         validateCardOptions(cards)
         if (cards.any { it.index == -1 }) {
-            require(allowMissingShareCode) { "所选卡牌尚无 Wiki 分享码索引，请选择仅发布卡牌列表或等待卡表更新" }
+            require(allowMissingShareCode) { "部分卡牌暂无 Wiki 分享码索引，可以仅发布卡牌列表。" }
             return ""
         }
         return BioDeckShareCodecs.encodeShareCode(cards.map { it.index }, faction)
@@ -60,10 +60,10 @@ object BioDeckShareParsers {
     internal fun validateCardOptions(cards: List<DeckCardOption>) {
         val ids = mutableSetOf<String>()
         val indexes = mutableSetOf<Int>()
-        for (card in cards) {
-            require(card.cardId.isNotBlank() && ids.add(card.cardId)) { "卡牌 ID 无效或冲突，请刷新卡牌数据" }
-            require(card.index in -1 until BioDeckShareCodecs.MAX_CARD_BITS) { "卡牌索引无效，请刷新卡牌数据" }
-            require(card.index < 0 || indexes.add(card.index)) { "卡牌索引冲突，请刷新卡牌数据" }
+        for ((_, cardId, _, _, index) in cards) {
+            require(cardId.isNotBlank() && ids.add(cardId)) { "卡牌 ID 无效或冲突，请刷新卡牌数据" }
+            require(index in -1 until BioDeckShareCodecs.MAX_CARD_BITS) { "卡牌索引无效，请刷新卡牌数据" }
+            require(index < 0 || indexes.add(index)) { "卡牌索引冲突，请刷新卡牌数据" }
         }
     }
 

@@ -1,10 +1,16 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
+import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
+
+internal fun FilterOption.trendSeasonLabel(): String = "S$code · $name"
+
 /** 平衡数据页顶部显示当前查询摘要，段位明细留在筛选弹层。 */
 internal data class BalanceFilterSummary(
-    val headline: String,
+    val scopeLabels: List<String>,
     val compareLabel: String?
-)
+) {
+    val headline: String get() = scopeLabels.joinToString(" · ")
+}
 
 internal fun balanceFilterSummary(
     mode: String?,
@@ -19,14 +25,14 @@ internal fun balanceFilterSummary(
         1 -> namedRanks.single()
         else -> "${namedRanks.size} 个段位"
     }
-    val headline = listOfNotNull(
+    val scopeLabels = listOfNotNull(
         season?.trim()?.takeIf { it.isNotEmpty() },
         mode?.trim()?.takeIf { it.isNotEmpty() },
         map?.trim()?.takeIf { it.isNotEmpty() } ?: "全地图",
         rankLabel
-    ).joinToString(" · ")
+    )
     return BalanceFilterSummary(
-        headline = headline,
+        scopeLabels = scopeLabels,
         compareLabel = compareSeason?.trim()?.takeIf { it.isNotEmpty() }?.let { "对比 $it" }
     )
 }

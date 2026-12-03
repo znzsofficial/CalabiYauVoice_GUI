@@ -30,9 +30,12 @@ internal object ExtractionItemParser {
                         gridSize.matches(text) -> "占格"
                         else -> "属性"
                     }
-                    val value = if (label in setOf("重量", "售价")) text.removePrefix(label).trim()
-                        else if (label == "搜刮耗时") text.removePrefix("搜刮").trim()
-                        else if (label == "叠加上限") text.removePrefix("可叠").trim() else text
+                    val value = when (label) {
+                        in setOf("重量", "售价") -> text.removePrefix(label).trim()
+                        "搜刮耗时" -> text.removePrefix("搜刮").trim()
+                        "叠加上限" -> text.removePrefix("可叠").trim()
+                        else -> text
+                    }
                     add(ExtractionField(label, value))
                 }
             }

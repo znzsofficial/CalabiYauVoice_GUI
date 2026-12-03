@@ -171,7 +171,6 @@ fun CharacterSelector(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CharacterSelectorSheet(
     options: List<CharacterSelectorOption>,

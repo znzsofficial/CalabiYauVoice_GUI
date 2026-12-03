@@ -9,16 +9,16 @@
 - 离线回退结果照常返回，但不进入永久内存缓存。网络恢复后普通读取必须有机会重新联网。
 - Hub跨页面快照也只保留完整在线列表，绑定清理代数及同类请求序号；搜索没有独立永久列表缓存。离线/不完整内容可显示，但不能阻止重入验证。
 - `OfflineCache` 强刷更新写入代数、使用独立 inflight，但**不先删除旧磁盘副本**。
-  网络错误或有效载荷校验失败时，仍可回退旧的有效副本；显式 invalidate/clear 才删除文件。
+  网络错误或有效载荷校验失败时，仍可回退旧的有效副本。显式 `invalidate`／`clear` 可主动删除文件。
+  启动时清理过期文件，检查当前文件时间与删除操作共用缓存发布的锁，避免误删刚替换的新副本。
 - 排队的强刷不跨清理代数接管。对立绘、留言首屏这类派生结果，在读取依赖之前 `captureWrite(type, key)`，完成后 `put(ticket, payload)`；取票与写入之间发生清理、失效或同键新预约时，旧写入被丢弃。
 - `ReadSingleFlight`负责读请求去重：owner取消时，仍active的follower最多接管一次；当前读者取消直接退出，连续接管失败给出可重试错误。`LoadState`按请求版本执行finally，旧请求不能关掉新请求的加载状态。
 - `WikiParseSource` 在发布缓存前验证 `parse`、所需 text/wikitext 字符串字段和 MediaWiki `error`。
   联网与离线读取共用校验规则；无效 JSON/错误 JSON/缺字段响应不得覆盖已有可用缓存。
   `WikiEngine.safeGet` 也拒绝无效 JSON 和 MediaWiki error，不只是检查首字符。
-- `safeGet`为suspend，使用shared `awaitGetString`，取消一直绑定到body读取和Response关闭。仅切换到IO不代表阻塞网络已可取消。纯Parser不能发请求，补图由API/Source承担。
-- `SafeReadRetryInterceptor` 只自动重试 GET/HEAD；POST/PUT/DELETE 等写请求不自动重放。
-  共用客户端关闭透明连接重试，写入 body 标记 one-shot，防止 OkHttp 自身的 503 Retry-After: 0 等 follow-up 再发请求。
-  退避每 100ms 检查 Call 的取消状态。业务写入若要重试，必须由业务端保证幂等性。
+- `safeGet` 使用共享的可取消正文读取，区分最终 HTTP、HTML 拦截和 MediaWiki 错误，读取失败仍能回退缓存。纯 Parser 不发请求，补图由 API／Source 承担。
+- Android 和桌面共用 `shared` 的 GET／HEAD 状态重试：`403`、`429`、`503` 最多尝试 4 次，搜索与分类不另包一层重试。退避每 100ms 检查取消，`503 Retry-After: 0` 也使用同一个重试额度。
+  POST／PUT／DELETE 关闭连接重放、状态重放与自动重定向；业务写入若要重试，由业务端保证幂等性。
 - `NetworkMonitor` 监听默认网络；只有其能力确认 INTERNET + VALIDATED 后才报告在线。
   已被替换的网络发出的迟到能力/断开回调不能影响新默认网络的状态。
   对 Wiki 缓存读取，区分无路由与已有默认网络但尚未通过验证：后者优先用有效磁盘副本，没有副本时直接尝试读取；前者仍只读磁盘。公开 Wiki JSON GET 可恢复失效连接，写入不共用这一传输策略。
@@ -54,6 +54,7 @@
 - 两个图片画廊入口共用 `managedGalleryFiles`，既检查图片扩展名也排除目录。
 - 资源下载页不再提供运行日志按钮/弹窗；底层仍保留最多 1000 条诊断消息，进度、失败重试与下载历史不受影响。
 - 更新 APK 保存在应用私有外部目录。安装前将目标 versionCode、版本名和 APK 路径同步写入 SharedPreferences；下次启动由 PackageManager 确认已安装版本达到目标，且 DownloadManager 能排除该路径仍在下载时，才清理记录中的 APK 并移除对应任务记录。
+  已达到安装版本时，无效或不归应用拥有的路径只丢弃安装记录；清理只消费自己读取的记录，不能抹掉并发登记的新安装任务。
   启动时还迁移清理旧版本遗留的 app-owned updater APK：必须满足文件名、APK 包名和 archive versionCode 均匹配；活跃下载、未来版本、外部/嵌套路径、非 updater 文件、其他包 APK，以及 DownloadManager 状态未知时保留。
   未安装（包括取消或安装失败）时保留 APK 以便重试。外部私有目录不可用时不再把内部 `filesDir` 错传给 DownloadManager。
 

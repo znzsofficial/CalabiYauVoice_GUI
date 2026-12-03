@@ -24,7 +24,7 @@ object ItemCatalogApi {
 
 internal class PlatformCatalogApi(
     private val platform: ItemCatalogPlatform,
-    private val load: WikiArticleLoader = WikiParseSource.articleLoader
+    private val load: WikiArticleLoader = WikiParseSource::loadArticle
 ) :
     CachedWikiApi<List<ItemInfo>>("ItemCatalogApi.${platform.name}") {
 

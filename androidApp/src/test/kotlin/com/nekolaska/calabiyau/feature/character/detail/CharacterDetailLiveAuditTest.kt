@@ -2,8 +2,12 @@ package com.nekolaska.calabiyau.feature.character.detail
 
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
 import data.SharedJson
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Paths
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -11,27 +15,21 @@ import kotlin.test.assertTrue
 
 /**
  * Live-audit: runs the full character parser against real action=parse
- * captures (wikitext + rendered HTML). Files live under build/char-audit/
- * (local-only, like the real-page golden fixtures) — the whole test skips
- * when they are absent (fresh clone / CI).
+ * captures (wikitext + rendered HTML). The September captures live under build/char-audit/;
+ * the December regression uses WIKI_DEC02_AUDIT_DIR.
  *
  * Capture: api.php?action=parse&page=<名>&prop=wikitext|text (2026-09-23).
  */
 class CharacterDetailLiveAuditTest {
 
-    private fun captureOrNull(name: String): Pair<String, String>? {
-        val path = java.nio.file.Paths.get("build/char-audit", "$name.json")
-        if (!java.nio.file.Files.exists(path)) return null
-        val json = SharedJson.parseToJsonElement(
-            java.nio.file.Files.readString(path).removePrefix("\uFEFF")
-        ).jsonObject["parse"]!!.jsonObject
-        val wikitext = json["wikitext"]!!.jsonPrimitive.content
-        val html = json["text"]!!.jsonPrimitive.content
-        return wikitext to html
-    }
-
     private fun audit(name: String, block: (CharacterDetail) -> Unit) {
-        val (wikitext, html) = captureOrNull(name) ?: return
+        val path = Paths.get("build/char-audit", "$name.json")
+        assumeTrue("Missing local character capture for $name", Files.isRegularFile(path))
+        val article = SharedJson.parseToJsonElement(
+            Files.readString(path, Charsets.UTF_8).removePrefix("\uFEFF")
+        ).jsonObject["parse"]!!.jsonObject
+        val wikitext = article.getValue("wikitext").jsonPrimitive.content
+        val html = article.getValue("text").jsonPrimitive.content
         val detail = CharacterDetailApi.parseCharacterWikitext(name, wikitext, html)
         assertNotNull(detail, "$name: parseCharacterWikitext returned null")
         block(detail)
@@ -103,5 +101,34 @@ class CharacterDetailLiveAuditTest {
         // 晶源体声优：中文/日文拆分
         assertTrue(d.cnVoiceActor.isNotBlank() || d.jpVoiceActor.isNotBlank(),
             "voice actors blank: cn='${d.cnVoiceActor}' jp='${d.jpVoiceActor}'")
+    }
+
+    @Test
+    fun decemberTrendWidgetLeavesTheDetailAndHistoryIntact() {
+        val path = System.getenv("WIKI_DEC02_AUDIT_DIR")
+        assumeTrue("Set WIKI_DEC02_AUDIT_DIR to the December 2 captures", !path.isNullOrBlank())
+        val directory = File(checkNotNull(path))
+        val article = SharedJson.parseToJsonElement(directory.resolve("hero-trend-article.json").readText()).jsonObject
+            .getValue("parse").jsonObject
+        val revisions = SharedJson.parseToJsonElement(directory.resolve("revision-texts.json").readText()).jsonObject
+        val name = article.getValue("title").jsonPrimitive.content
+        val html = article.getValue("text").jsonPrimitive.content
+        val before = revisions.getValue("117785").jsonPrimitive.content
+        val after = article.getValue("wikitext").jsonPrimitive.content
+        val trendStart = html.lastIndexOf("<h2>", html.indexOf("id=\"角色平衡数据变化趋势\""))
+        val historyStart = html.lastIndexOf("<h2>", html.indexOf("id=\"更新改动历史\""))
+        assertTrue(trendStart in 0 until historyStart)
+        assertTrue("{{#widget:HeroBalanceTrend|hero={{PAGENAME}}}}" in after)
+        val htmlWithoutWidget = html.removeRange(trendStart, historyStart)
+
+        val detail = assertNotNull(CharacterDetailApi.parseCharacterWikitext(name, after, html))
+        assertTrue(detail.isSuperstring)
+        assertEquals(4, detail.skills.size)
+        assertTrue(detail.stories.isNotEmpty())
+        assertEquals(CharacterDetailApi.parseCharacterWikitext(name, before, htmlWithoutWidget), detail)
+
+        val history = detail.updateHistory
+        assertEquals("2026年9月15日赛季更新", history.first().date)
+        assertTrue("主动技能冷却时间由45秒调整为30秒。" in history.first().changes)
     }
 }

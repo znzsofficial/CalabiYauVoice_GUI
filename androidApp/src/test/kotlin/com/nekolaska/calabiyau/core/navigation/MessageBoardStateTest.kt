@@ -85,7 +85,7 @@ class MessageBoardStateTest {
             state.send(); withTimeout(5000.milliseconds) { first.await() }; yield()
             state.togglePostingAsGuest()
             assertTrue(state.postingAsGuest)
-            assertTrue(state.error!!.contains("尚未确认"))
+            assertEquals("上次发送结果待确认，重试仍使用原身份。", state.error)
             state.send(); withTimeout(5000.milliseconds) { second.await() }; yield()
             assertEquals(sent[0].first.requestId, sent[1].first.requestId)
             assertEquals(listOf<String?>(null, null), sent.map { it.second })

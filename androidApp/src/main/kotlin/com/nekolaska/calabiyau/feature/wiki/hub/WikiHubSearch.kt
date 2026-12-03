@@ -82,10 +82,12 @@ import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi
+import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi.WeaponCategory
 import com.nekolaska.calabiyau.feature.wiki.map.api.MapListApi
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_MAP
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
 import data.ApiResult
 import kotlinx.coroutines.sync.Mutex
@@ -100,9 +102,10 @@ internal data class HubSearchEntry(
     val targetRoute: WikiRoute,
     val kind: SearchEntryKind = SearchEntryKind.Static,
     val aliases: List<String> = emptyList(),
+    val weaponCategory: WeaponCategory? = null,
 )
 
-private data class GroupedSearchResults(
+internal data class GroupedSearchResults(
     val characters: List<HubSearchEntry> = emptyList(),
     val relatedWeapons: List<HubSearchEntry> = emptyList(),
     val maps: List<HubSearchEntry> = emptyList(),
@@ -268,6 +271,14 @@ private val hubSearchEntries = listOf(
         WikiRoute.BalanceData
     ),
     searchEntry(
+        "balance_trend",
+        "平衡数据趋势",
+        "对比角色跨赛季的胜率、选取率与 K/D",
+        listOf("趋势", "折线图", "赛季趋势", "角色平衡数据变化趋势"),
+        Icons.Outlined.BarChart,
+        WikiRoute.BalanceTrend()
+    ),
+    searchEntry(
         "gameplay_hub",
         "玩法与养成",
         "角色培养、玩法系统与移动端内容",
@@ -282,6 +293,30 @@ private val hubSearchEntries = listOf(
         listOf("战斗模式", "模式", "玩法", "爆破", "推车", "团队", "娱乐模式", "超弦推进模式"),
         Icons.Outlined.SportsEsports,
         WikiRoute.GameModes
+    ),
+    searchEntry(
+        "mobile_game_modes",
+        "移动端战斗模式",
+        "弦能排位、晶源排位、赛季时间和段位奖励",
+        listOf(MobileGameModes.PAGE_NAME, "手游战斗模式", "弦能匹配", "弦能排位", "晶源排位", "历史赛季时间", "段位奖励"),
+        Icons.Outlined.PhoneAndroid,
+        WikiRoute.MobileGameModes
+    ),
+    searchEntry(
+        "qiuqiu_battle",
+        MobileGameModes.QIUQIU.displayName,
+        "移动端独有模式 · 玩法与催化能力",
+        listOf("丘丘大作战", "晶源演算域", "催化能力"),
+        Icons.Outlined.SportsEsports,
+        WikiRoute.QiuqiuBattle
+    ),
+    searchEntry(
+        "solo_battle",
+        MobileGameModes.SOLO.displayName,
+        "移动端独有模式 · 玩法与地图",
+        listOf("个人乱斗模式", "个人乱斗玩法"),
+        Icons.Outlined.SportsEsports,
+        WikiRoute.SoloBattle
     ),
     searchEntry(
         "extraction_hub", "弦溯战线", "物资装备、掉落查询与阵列芯元",
@@ -910,6 +945,7 @@ internal fun buildDynamicSearchEntries(
                 targetRoute = WikiRoute.WeaponDetail(weapon.name),
                 kind = SearchEntryKind.Weapon,
                 aliases = (weapon.users + weapon.type + category.category.displayName).filter { it.isNotBlank() },
+                weaponCategory = category.category,
             )
         }
     }
@@ -983,7 +1019,7 @@ private fun existingRouteImageUrl(entry: HubSearchEntry?): String? {
     return (entry?.targetRoute as? WikiRoute.MapDetail)?.imageUrl
 }
 
-private fun buildGroupedSearchResults(
+internal fun buildGroupedSearchResults(
     query: String,
     dynamicEntries: List<HubSearchEntry>,
 ): GroupedSearchResults {
@@ -1044,13 +1080,12 @@ private fun aliasMatchesQuery(alias: String, query: String): Boolean {
 }
 
 private fun HubSearchEntry.weaponRelationScore(query: String): Int {
-    val category = aliases.getOrNull(2).orEmpty()
-    val categoryScore = when (category) {
-        "主武器" -> 0
-        "副武器" -> 10
-        "近战武器" -> 20
-        "战术道具" -> 30
-        else -> 40
+    val categoryScore = when (weaponCategory) {
+        WeaponCategory.PRIMARY -> 0
+        WeaponCategory.SECONDARY -> 10
+        WeaponCategory.MELEE -> 20
+        WeaponCategory.TACTICAL -> 30
+        null -> 40
     }
     return categoryScore + (matchScore(query) ?: 25)
 }

@@ -1,25 +1,38 @@
 import type { VoiceLine } from '../searchApi';
-import type { generateZip } from '../download';
+import { uniqueFileName } from '../download';
+import type { VoiceSectionGroup } from './voiceParser';
+import type { VoiceSectionSelections } from './voiceSelection';
 
-type LangKey = 'cn' | 'jp' | 'en';
-type SubtitleMode = 'merged' | 'perLine' | 'none';
-type SubtitleFormat = 'full' | 'plain';
-type FolderMode = 'none' | 'lang' | 'category' | 'chapter' | 'both';
+export const voiceLanguages = ['cn', 'jp', 'en'] as const;
+export type LangKey = (typeof voiceLanguages)[number];
+export type SubtitleMode = 'merged' | 'perLine' | 'none';
+export type SubtitleFormat = 'full' | 'plain';
+export type FolderMode = 'none' | 'lang' | 'category' | 'chapter' | 'both';
+export type MergeMode = 'none' | 'byLang' | 'all';
+export type NamingMode = 'both' | 'category' | 'subtitle' | 'original' | 'template';
 export type AudioExportFormat = 'mp3' | 'wav';
 export type WavBitDepth = 16 | 24;
 
-const langLabels: Record<LangKey, string> = { cn: '中文', jp: '日文', en: '英文' };
+export const langLabels: Record<LangKey, string> = { cn: '中文', jp: '日文', en: '英文' };
 
-function safeCategory(text: string): string {
-  if (!text) return 'other';
-  return text.replace(/[<>:"/\\|?*]/g, '').replace(/\s+/g, '_').slice(0, 80) || 'other';
+export function getAudio(line: VoiceLine, lang: LangKey): string {
+  return line[`${lang}Audio`] || '';
 }
 
-export function buildFolderPath(folderMode: FolderMode, langKey: LangKey, category: string, filename: string, chapter?: string): string {
+export function getText(line: VoiceLine, lang: LangKey): string {
+  return line[`${lang}Text`] || '';
+}
+
+function safeFileName(text: string, fallback: string): string {
+  if (!text) return fallback;
+  return text.replace(/[<>:"/\\|?*]/g, '').replace(/\s+/g, '_').slice(0, 80) || fallback;
+}
+
+function buildFolderPath(folderMode: FolderMode, langKey: LangKey, category: string, filename: string, chapter?: string): string {
   const parts: string[] = [];
   if (folderMode === 'lang' || folderMode === 'both') parts.push(langLabels[langKey]);
-  if (folderMode === 'category' || folderMode === 'both') parts.push(safeCategory(category));
-  if (folderMode === 'chapter' && chapter) parts.push(safeCategory(chapter));
+  if (folderMode === 'category' || folderMode === 'both') parts.push(safeFileName(category, 'other'));
+  if (folderMode === 'chapter' && chapter) parts.push(safeFileName(chapter, 'other'));
   parts.push(filename);
   return parts.join('/');
 }
@@ -189,51 +202,151 @@ export function mergeMp3Buffers(buffers: ArrayBuffer[]): Uint8Array {
   return out;
 }
 
-export function addSubtitlesToZip(
-  zip: Awaited<ReturnType<typeof generateZip>>,
-  lines: VoiceLine[],
-  downloadLangs: Set<LangKey>,
-  getText: (line: VoiceLine, lang: LangKey) => string,
-  opts: { subtitleMode: SubtitleMode; subtitleFormat: SubtitleFormat; folderMode: FolderMode },
-  uniqueFileName: (name: string, usedNames: Set<string>) => string,
-): void {
-  if (opts.subtitleMode === 'none') return;
+type VoiceZipOptions = {
+  characterTitle: string;
+  mergeMode: MergeMode;
+  exportFormat: AudioExportFormat;
+  folderMode: FolderMode;
+  namingMode: NamingMode;
+  namingTemplate: string;
+  subtitleMode: SubtitleMode;
+  subtitleFormat: SubtitleFormat;
+  exportDetailFiles: boolean;
+};
+
+type VoiceClip = { line: VoiceLine; lang: LangKey; audioName: string; chapter: string };
+type VoiceAudioFile = { path: string; clips: VoiceClip[]; lang?: LangKey };
+type VoiceTextFile = { path: string; text: string };
+
+function languageFilePath(folderMode: FolderMode, lang: LangKey, category: string, name: string): string {
+  return folderMode === 'lang' || folderMode === 'both' ? buildFolderPath(folderMode, lang, category, name) : name;
+}
+
+function clipFileName(clip: VoiceClip, index: number, opts: VoiceZipOptions, categoryCounts: Map<string, number>): string {
+  const { line, lang, audioName } = clip;
+  const audioExt = /\.(mp3|wav|ogg|flac)$/i;
+  let name = audioName;
+  if (opts.namingMode === 'both') {
+    name = `${safeFileName(line.category, '')}_${safeFileName(getText(line, lang), audioName)}`;
+  } else if (opts.namingMode === 'category') {
+    const category = line.category || 'voice';
+    const number = (categoryCounts.get(category) ?? 0) + 1;
+    categoryCounts.set(category, number);
+    name = `${safeFileName(category, '')}_${String(number).padStart(3, '0')}`;
+  } else if (opts.namingMode === 'subtitle') {
+    name = safeFileName(getText(line, lang), audioName);
+  } else if (opts.namingMode === 'template') {
+    const replacements: Record<string, string> = {
+      category: safeFileName(line.category, 'voice'),
+      text: safeFileName(getText(line, lang), String(index)),
+      lang,
+      index: String(index + 1),
+      original: audioName.replace(audioExt, ''),
+    };
+    name = opts.namingTemplate.replace(/\{(\w+)\}/g, (match, key: string) => replacements[key] ?? match);
+  }
+  return `${name.replace(audioExt, '')}.${opts.exportFormat}`;
+}
+
+function buildAudioFiles(clips: VoiceClip[], opts: VoiceZipOptions): VoiceAudioFile[] {
+  if (opts.mergeMode === 'all') {
+    return [{ path: `${opts.characterTitle}-合并.${opts.exportFormat}`, clips }];
+  }
+  if (opts.mergeMode === 'byLang') {
+    const files: VoiceAudioFile[] = [];
+    for (const lang of voiceLanguages) {
+      const languageClips = clips.filter(clip => clip.lang === lang);
+      if (languageClips.length === 0) continue;
+      const name = `${opts.characterTitle}-${langLabels[lang]}-合并.${opts.exportFormat}`;
+      files.push({ path: languageFilePath(opts.folderMode, lang, 'merged', name), clips: languageClips, lang });
+    }
+    return files;
+  }
+
+  const usedNames = new Set<string>();
+  const categoryCounts = new Map<string, number>();
+  return clips.map((clip, index) => {
+    const name = uniqueFileName(clipFileName(clip, index, opts, categoryCounts), usedNames);
+    const path = buildFolderPath(opts.folderMode, clip.lang, clip.line.category, name, clip.chapter);
+    return { path, clips: [clip] };
+  });
+}
+
+function buildTextFiles(lines: VoiceLine[], languages: ReadonlySet<LangKey>, opts: VoiceZipOptions): VoiceTextFile[] {
+  const files: VoiceTextFile[] = [];
   const plain = opts.subtitleFormat === 'plain';
 
   if (opts.subtitleMode === 'merged') {
-    // One subtitle file per language (cn/jp/en), not a mixed multilingual file.
-    for (const lang of downloadLangs) {
-      let txt = '';
+    for (const lang of languages) {
+      const entries: string[] = [];
       for (const line of lines) {
         const text = getText(line, lang);
         if (!text) continue;
-        if (!plain) txt += `[${line.category}]\n`;
-        txt += plain ? `${text}\n` : `${text}\n\n`;
+        entries.push(plain ? text : `[${line.category}]\n${text}`);
       }
-      if (!txt.trim()) continue;
-      const filename = `subtitles_${langLabels[lang]}.txt`;
-      if (opts.folderMode === 'lang' || opts.folderMode === 'both') {
-        zip.file(buildFolderPath(opts.folderMode, lang, 'subtitles', filename), txt.trim() + '\n');
-      } else {
-        zip.file(filename, txt.trim() + '\n');
-      }
+      const text = entries.join(plain ? '\n' : '\n\n').trim();
+      if (!text) continue;
+      const name = `subtitles_${langLabels[lang]}.txt`;
+      files.push({ path: languageFilePath(opts.folderMode, lang, 'subtitles', name), text: `${text}\n` });
     }
-  } else {
-    const usedTxtNames = new Set<string>();
-    const langCounters: Record<string, number> = {};
+  } else if (opts.subtitleMode === 'perLine') {
+    const usedNames = new Set<string>();
+    const langCounters: Record<LangKey, number> = { cn: 0, jp: 0, en: 0 };
     for (const line of lines) {
-      for (const lang of downloadLangs) {
+      for (const lang of languages) {
         const text = getText(line, lang);
-        if (text) {
-          langCounters[lang] = (langCounters[lang] || 0) + 1;
-          const idx = langCounters[lang];
-          const name = uniqueFileName(
-            `${String(idx).padStart(3, '0')}${plain ? '' : `_${safeCategory(line.category)}`}_${lang}.txt`,
-            usedTxtNames,
-          );
-          zip.file(buildFolderPath(opts.folderMode, lang, line.category, name), text);
-        }
+        if (!text) continue;
+        const number = String(++langCounters[lang]).padStart(3, '0');
+        const category = plain ? '' : `_${safeFileName(line.category, 'other')}`;
+        const name = uniqueFileName(`${number}${category}_${lang}.txt`, usedNames);
+        files.push({ path: buildFolderPath(opts.folderMode, lang, line.category, name), text });
       }
     }
   }
+
+  if (opts.exportDetailFiles) {
+    const usedNames = new Set<string>();
+    for (const [index, line] of lines.entries()) {
+      const entries: string[] = [];
+      for (const lang of languages) {
+        const text = getText(line, lang);
+        if (text) entries.push(`[${langLabels[lang]}] ${text}`);
+      }
+      if (entries.length === 0) continue;
+      const category = line.category || 'other';
+      const prefix = safeFileName(category, String(index + 1));
+      const number = String(index + 1).padStart(3, '0');
+      const name = uniqueFileName(`${prefix}_${number}.txt`, usedNames);
+      files.push({ path: buildFolderPath(opts.folderMode, 'cn', category, name), text: entries.join('\n').trim() });
+    }
+  }
+
+  return files;
+}
+
+/** Plan actual ZIP paths before downloads so the preview and writer use the same entries. */
+export function buildVoiceZipEntries(
+  sections: readonly VoiceSectionGroup[],
+  selections: VoiceSectionSelections,
+  languages: ReadonlySet<LangKey>,
+  opts: VoiceZipOptions,
+): { audioFiles: VoiceAudioFile[]; textFiles: VoiceTextFile[]; clipCount: number } {
+  const clips: VoiceClip[] = [];
+  const lines: VoiceLine[] = [];
+  for (const [sectionIndex, section] of sections.entries()) {
+    const selected = selections[sectionIndex];
+    if (!selected) continue;
+    for (const index of selected) {
+      const line = section.lines[index];
+      if (!line) continue;
+      const before = clips.length;
+      for (const lang of languages) {
+        const audioName = getAudio(line, lang);
+        if (audioName) clips.push({ line, lang, audioName, chapter: section.title });
+      }
+      if (clips.length > before) lines.push(line);
+    }
+  }
+  if (clips.length === 0) return { audioFiles: [], textFiles: [], clipCount: 0 };
+  return { audioFiles: buildAudioFiles(clips, opts), textFiles: buildTextFiles(lines, languages, opts), clipCount: clips.length };
 }

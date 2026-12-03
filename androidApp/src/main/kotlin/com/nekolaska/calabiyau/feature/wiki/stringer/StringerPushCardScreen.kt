@@ -90,7 +90,6 @@ private enum class PushCardSortOption(val label: String) {
 
 private val zhNameCollator: Collator = Collator.getInstance(Locale.CHINA)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StringerPushCardScreen(
     onBack: () -> Unit,

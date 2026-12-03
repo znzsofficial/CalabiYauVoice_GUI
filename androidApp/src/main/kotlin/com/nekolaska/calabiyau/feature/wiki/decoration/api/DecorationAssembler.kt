@@ -10,6 +10,7 @@ import com.nekolaska.calabiyau.feature.wiki.decoration.model.RawDecorationSectio
 /** Both complete Lua directories and HTML directories have already established their own identities/text. */
 internal object DecorationAssembler {
     fun unresolvedImageFiles(sections: List<RawDecorationSection>): Set<String> = sections
+        .asSequence()
         .flatMap { it.items }.flatMap { it.imageFiles }
         .filter { it.originalUrl.isBlank() && it.fileName.isNotBlank() }.map { it.fileName }.toSet()
 

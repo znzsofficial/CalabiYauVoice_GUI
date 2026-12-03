@@ -1,29 +1,48 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
+import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
 import java.net.URI
 import java.net.URLDecoder
 
-/** Only navigation-directory links use this resolver. Explicit "Wiki original" actions stay web. */
+/** Full navigation can route known articles and loaded entities. Explicit Wiki originals stay web. */
 internal fun nativeWikiRoute(url: String, characters: Set<String> = emptySet(), maps: Set<String> = emptySet(), weapons: Set<String> = emptySet()): WikiRoute? {
+    val title = nativeArticleTitle(url) ?: return null
+    mobileBattleRoutes[title]?.let { return it }
+    nativePages[title]?.let { return it }
+    if (title in characters) return WikiRoute.CharDetail(title, null)
+    if (title in maps) return WikiRoute.MapDetail(title, null)
+    if (title in weapons) return WikiRoute.WeaponDetail(title)
+    return null
+}
+
+private val mobileBattleDetails: Map<WikiRoute, ModeEntry> = mapOf(
+    WikiRoute.SoloBattle to MobileGameModes.SOLO,
+    WikiRoute.QiuqiuBattle to MobileGameModes.QIUQIU,
+)
+private val mobileBattleRoutes = mobileBattleDetails.entries.associate { (route, mode) -> mode.pageName to route } +
+    (MobileGameModes.PAGE_NAME to WikiRoute.MobileGameModes)
+
+internal fun mobileBattleMode(route: WikiRoute): ModeEntry? = mobileBattleDetails[route]
+
+/** The mode readers route only their mobile pages; regular mode articles and section links stay web. */
+internal fun mobileBattleRoute(url: String): WikiRoute? = nativeArticleTitle(url)?.let(mobileBattleRoutes::get)
+
+private fun nativeArticleTitle(url: String): String? {
     val uri = runCatching { URI("https://wiki.biligame.com/klbq/").resolve(url) }.getOrNull() ?: return null
     if (uri.scheme !in setOf("http", "https") || uri.host != "wiki.biligame.com" || uri.userInfo != null ||
         uri.port !in setOf(-1, 80, 443) || !uri.rawFragment.isNullOrEmpty()) return null
     // Do not turn edit/history/old revisions, anchor destinations or arbitrary query actions into a different page.
-    val title = if (uri.path == "/klbq/index.php") {
+    return (if (uri.path == "/klbq/index.php") {
         val parts = uri.rawQuery.orEmpty().split('&')
         if (parts.size != 1 || !parts.single().startsWith("title=")) return null
         runCatching { URLDecoder.decode(parts.single().substringAfter('='), "UTF-8") }.getOrNull() ?: return null
     } else {
         if (uri.rawQuery != null || !uri.path.startsWith("/klbq/")) return null
         uri.path.removePrefix("/klbq/")
-    }.replace('_', ' ')
-    nativePages[title]?.let { return it }
-    if (title in characters) return WikiRoute.CharDetail(title, null)
-    if (title in maps) return WikiRoute.MapDetail(title, null)
-    if (title in weapons) return WikiRoute.WeaponDetail(title)
-    return null
+    }).replace('_', ' ')
 }
 
 private val nativePages: Map<String, WikiRoute> = mapOf(

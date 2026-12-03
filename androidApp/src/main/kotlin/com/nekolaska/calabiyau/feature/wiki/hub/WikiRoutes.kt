@@ -22,6 +22,9 @@ sealed interface WikiRoute {
     data object Activities : WikiRoute
     data object Announcements : WikiRoute
     data object GameModes : WikiRoute
+    data object MobileGameModes : WikiRoute
+    data object QiuqiuBattle : WikiRoute
+    data object SoloBattle : WikiRoute
     data object ExtractionHub : WikiRoute
     data object ExtractionMode : WikiRoute
     data object ExtractionSources : WikiRoute
@@ -30,6 +33,7 @@ sealed interface WikiRoute {
     data object ExtractionWorkshop : WikiRoute
     data class ExtractionCatalog(val kind: ExtractionCatalogKind) : WikiRoute
     data object BalanceData : WikiRoute
+    data class BalanceTrend(val character: String? = null) : WikiRoute
     data object Voting : WikiRoute
     data object BioCards : WikiRoute
     data object BioMobileCards : WikiRoute

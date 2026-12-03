@@ -53,7 +53,7 @@ object OfflineCache {
         COSTUMES("costumes", 3 * DAY),
         WEAPON_SKINS("weapon_skins", 3 * DAY),
         BIO_CARDS("bio_cards", 3 * DAY),
-    MESSAGE_BOARD("message_board", 6 * HOUR),
+        MESSAGE_BOARD("message_board", 6 * HOUR),
         GALLERY("gallery", 3 * DAY),
         GAME_HISTORY("game_history", 3 * DAY),
         DECORATIONS("decorations", 3 * DAY),
@@ -231,8 +231,11 @@ object OfflineCache {
         cacheDir.walkTopDown().filter { it.isFile }.forEach { file ->
             val dirName = file.parentFile?.name ?: return@forEach
             val type = typeByDir[dirName] ?: return@forEach
-            if (now - file.lastModified() > type.maxAgeMs) {
-                file.delete()
+            // The same path may have been replaced by a completed refresh since the directory was listed.
+            cacheMutationLock.withLock {
+                if (file.isFile && now - file.lastModified() > type.maxAgeMs) {
+                    file.delete()
+                }
             }
         }
     }
@@ -272,47 +275,51 @@ object OfflineCache {
         // It must never adopt a clear/invalidate or a newer explicitly reserved derived writer.
         val flightGeneration = if (forceRefresh) requestedGeneration.copy(refresh = 0) else requestedGeneration
         return inflight.run("$dedupKey:$flightGeneration") {
-        val lockKey = "${type.dir}:$key"
-        val cacheLock = cacheLocks.computeIfAbsent(lockKey) { Mutex() }
-        try {
-            cacheLock.withLock {
-                val cacheGeneration = cacheMutationLock.withLock {
-                    val now = generation(type, key)
-                    if (now.typeVersion != requestedGeneration.typeVersion || now.keyVersion != requestedGeneration.keyVersion ||
-                        (!forceRefresh && now.refresh != requestedGeneration.refresh)) null
-                    else if (forceRefresh) {
-                        refreshVersions.computeIfAbsent(lockKey) { AtomicLong() }.incrementAndGet()
-                        generation(type, key)
-                    } else requestedGeneration
-                } ?: return@withLock getEntry(type, key)?.takeIf { validatePayload(it.content) }?.toCacheResult()
-                val result = fetch(cacheGeneration)
-                if (result == null && ::appContext.isInitialized) {
+            val lockKey = "${type.dir}:$key"
+            val cacheLock = cacheLocks.computeIfAbsent(lockKey) { Mutex() }
+            try {
+                cacheLock.withLock fetchForKey@{
+                    val ticket = cacheMutationLock.withLock {
+                        val now = generation(type, key)
+                        val invalidated = now.typeVersion != requestedGeneration.typeVersion ||
+                            now.keyVersion != requestedGeneration.keyVersion
+                        when {
+                            invalidated -> null
+                            forceRefresh -> {
+                                refreshVersions.computeIfAbsent(lockKey) { AtomicLong() }.incrementAndGet()
+                                generation(type, key)
+                            }
+                            now.refresh != requestedGeneration.refresh -> null
+                            else -> requestedGeneration
+                        }
+                    } ?: return@fetchForKey getEntry(type, key)
+                        ?.takeIf { validatePayload(it.content) }
+                        ?.toCacheResult()
+
+                    val result = fetch(ticket)
+                    if (::appContext.isInitialized) {
+                        val detail = when {
+                            result == null -> "null result | type=${type.dir} | key=$key | forceRefresh=$forceRefresh"
+                            result.isFromCache -> "cache fallback | type=${type.dir} | key=$key | ageMs=${result.ageMs}"
+                            else -> null
+                        }
+                        if (detail != null) CrashContextStore.record(appContext, "OfflineCache.fetchWithCache", detail)
+                    }
+                    result
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (::appContext.isInitialized) {
+                    val description = "${e::class.java.simpleName}: ${e.message.orEmpty().take(120)}"
                     CrashContextStore.record(
                         appContext,
                         "OfflineCache.fetchWithCache",
-                        "null result | type=${type.dir} | key=$key | forceRefresh=$forceRefresh"
-                    )
-                } else if (result?.isFromCache == true && ::appContext.isInitialized) {
-                    CrashContextStore.record(
-                        appContext,
-                        "OfflineCache.fetchWithCache",
-                        "cache fallback | type=${type.dir} | key=$key | ageMs=${result.ageMs}"
+                        "exception | type=${type.dir} | key=$key | $description"
                     )
                 }
-                result
+                throw e
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (::appContext.isInitialized) {
-                CrashContextStore.record(
-                    appContext,
-                    "OfflineCache.fetchWithCache",
-                    "exception | type=${type.dir} | key=$key | ${e::class.java.simpleName}: ${e.message.orEmpty().take(120)}"
-                )
-            }
-            throw e
-        }
         }
     }
 

@@ -17,6 +17,7 @@ import coil3.SingletonImageLoader
 import com.nekolaska.calabiyau.core.wiki.prefetchWikiPortraits
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Only speculative portrait work is suspended; visible images remain mounted for shared transitions. */
 @Composable
@@ -42,7 +43,7 @@ internal fun HubPortraitPrefetch(
                 if (settled) currentWindow() else emptyList()
             }.collectLatest { urls ->
                 if (urls.isNotEmpty()) {
-                    delay(160)
+                    delay(160.milliseconds)
                     SingletonImageLoader.get(context).prefetchWikiPortraits(context, urls)
                 }
             }

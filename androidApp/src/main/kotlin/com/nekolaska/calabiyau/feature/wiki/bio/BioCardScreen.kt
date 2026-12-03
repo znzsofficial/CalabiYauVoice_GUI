@@ -1,7 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
-import com.nekolaska.calabiyau.core.usage.CardVisit
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -109,17 +106,17 @@ import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.SimpleDropdownSelector
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
-import com.nekolaska.calabiyau.core.ui.TacticalCard
-import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
-import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.usage.CardVisit
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioCardApi
 import com.nekolaska.calabiyau.feature.wiki.bio.model.CardPageData
 import com.nekolaska.calabiyau.feature.wiki.bio.model.CardRefreshProbability
@@ -133,7 +130,6 @@ import data.ApiResult
 import kotlinx.coroutines.launch
 import com.nekolaska.calabiyau.feature.wiki.bio.model.BioCatalogTab as BioCardTab
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BioCardScreen(
     onBack: () -> Unit,
@@ -994,7 +990,6 @@ private fun BioDeckItem(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DeckShareComposerCard(
     editor: BioDeckEditorState,
@@ -1692,7 +1687,6 @@ private fun DetailLine(label: String, value: String) {
     DetailField(label = label, value = value)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChipSection(title: String, items: List<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {

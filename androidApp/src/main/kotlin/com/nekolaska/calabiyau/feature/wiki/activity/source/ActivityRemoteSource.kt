@@ -1,24 +1,18 @@
 package com.nekolaska.calabiyau.feature.wiki.activity.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiEngine
-import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
 import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.core.wiki.WikiEngine
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.feature.wiki.activity.parser.ActivityDetailParser
+import com.nekolaska.calabiyau.feature.wiki.activity.parser.ActivityParsers
 import data.SharedJson
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import util.buildParseUrl
 import util.buildWikiUrl
-
-data class ActivityPageSourceResult(
-    val html: String,
-    val isFromCache: Boolean,
-    val ageMs: Long
-)
 
 object ActivityRemoteSource {
 
@@ -33,33 +27,15 @@ object ActivityRemoteSource {
             if (html == null) null else ActivityDetailParser.parse(html, title, wikitext).ifEmpty { null }
         }
 
-    suspend fun fetchActivitiesPage(forceRefresh: Boolean): ActivityPageSourceResult? {
-        val result = WikiParseSource.fetchHtml(
-            pageName = PAGE_NAME,
-            cacheType = OfflineCache.Type.ACTIVITIES,
-            cacheKey = "activities",
-            forceRefresh = forceRefresh
-        ) ?: return null
-        val html = result.html ?: return null
-
-        return ActivityPageSourceResult(
-            html = html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
-    }
-
-    suspend fun loadCachedActivitiesPage(): ActivityPageSourceResult? {
-        val result = loadCachedWikiHtmlPage(
-            cacheType = OfflineCache.Type.ACTIVITIES,
-            cacheKey = "activities"
-        ) ?: return null
-
-        return ActivityPageSourceResult(
-            html = result.html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
+    internal suspend fun readActivities(
+        forceRefresh: Boolean,
+        cacheOnly: Boolean,
+        load: WikiArticleLoader = WikiParseSource::loadArticle
+    ) = WikiParseSource.readArticle(
+        WikiArticleRequest(PAGE_NAME, OfflineCache.Type.ACTIVITIES, "activities", forceRefresh, cacheOnly, prop = "text"),
+        load
+    ) { _, html ->
+        html?.let(ActivityParsers::parseActivities)?.ifEmpty { null }
     }
 
     suspend fun resolveHighResImageUrl(detailPageTitle: String, forceRefresh: Boolean): String? {
@@ -84,8 +60,16 @@ object ActivityRemoteSource {
             ?.jsonObject?.get("*")?.jsonPrimitive?.content
             ?: return null
 
-        val fileTitle = com.nekolaska.calabiyau.feature.wiki.activity.parser.ActivityParsers.extractFirstFileTitle(detailHtml) ?: return null
-        val infoUrl = buildWikiUrl(API, "action" to "query", "titles" to fileTitle, "prop" to "imageinfo", "iiprop" to "url", "redirects" to "1", "format" to "json")
+        val fileTitle = ActivityParsers.extractFirstFileTitle(detailHtml) ?: return null
+        val infoUrl = buildWikiUrl(
+            API,
+            "action" to "query",
+            "titles" to fileTitle,
+            "prop" to "imageinfo",
+            "iiprop" to "url",
+            "redirects" to "1",
+            "format" to "json"
+        )
         val infoJson = WikiEngine.safeGet(infoUrl) ?: return null
         val pages = SharedJson.parseToJsonElement(infoJson).jsonObject["query"]
             ?.jsonObject?.get("pages")?.jsonObject

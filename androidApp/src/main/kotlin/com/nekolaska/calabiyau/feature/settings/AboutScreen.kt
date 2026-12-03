@@ -98,7 +98,6 @@ internal fun rememberAppVersion(): AboutVersionInfo {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current

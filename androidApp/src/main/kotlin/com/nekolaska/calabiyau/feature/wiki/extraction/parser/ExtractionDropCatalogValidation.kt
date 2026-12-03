@@ -56,15 +56,15 @@ internal fun validateDropCatalog(root: Element, headings: Map<Int, String>, intr
                 issues += "drop-section $heading: tier note disagrees with item list size"
             }
         }
-        for (source in sources) {
-            val actual = source.sharedPoolId?.let(sizes::get)
-            if (requireLists && actual == null) issues += "drop-section $heading: missing declared list for ${source.name}"
+        for ((_, name, _, _, _, _, _, fields, _, _, _, _, _, _, _, _, sharedPoolId) in sources) {
+            val actual = sharedPoolId?.let(sizes::get)
+            if (requireLists && actual == null) issues += "drop-section $heading: missing declared list for $name"
             // 119982's ammo card counts 25 source entries while its valid legacy pool lists 5 ammo kinds.
             // Compare like with like only under the item-list/distribution contract of the revised page.
-            if (actual != null && (source.sharedPoolId in itemLists || mapItemLists || bothLists || scope in distributionStages)) {
-                source.fields.filter { it.label == "掉落池规模" }.forEach { field ->
+            if (actual != null && (sharedPoolId in itemLists || mapItemLists || bothLists || scope in distributionStages)) {
+                fields.filter { it.label == "掉落池规模" }.forEach { field ->
                     val declared = declaredPoolItemCount(field.value)
-                    if (declared != actual) issues += "drop-source ${source.name}: declares ${field.value}, list has $actual items"
+                    if (declared != actual) issues += "drop-source $name: declares ${field.value}, list has $actual items"
                 }
             }
         }

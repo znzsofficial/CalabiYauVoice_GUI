@@ -82,7 +82,7 @@ class WikiRealPageGoldenTest {
     fun activityCards() {
         val parsed = ActivityParsers.parseActivities(page("activity.html"))
         assertTrue(parsed.isNotEmpty(), "activity cards empty")
-        assertTrue(parsed.all { it.entry.title.isNotBlank() })
+        assertTrue(parsed.all { it.title.isNotBlank() })
     }
 
     @Test

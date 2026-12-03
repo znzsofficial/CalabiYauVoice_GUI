@@ -283,9 +283,8 @@
       <textarea id="editBio" maxlength="200"></textarea>
       <div class="current-avatar" id="avatarRow">
         <img id="editAvatar" alt="头像" />
-        <span class="hint">勾选保存将删除该头像文件</span>
         <label style="display:flex;align-items:center;gap:4px;margin:0;color:var(--text)">
-          <input type="checkbox" id="clearAvatar" style="width:auto" /> 删除头像
+          <input type="checkbox" id="clearAvatar" style="width:auto" /> 保存时移除头像
         </label>
       </div>
       <div class="error" id="editError"></div>
@@ -358,8 +357,9 @@
 
       // ── 列表 ──
       async function loadList() {
+        const tableBody = $("tableBody");
         showError($("listError"), "");
-        $("tableBody").innerHTML = '<tr><td colspan="8" class="empty">加载中…</td></tr>';
+        tableBody.innerHTML = '<tr><td colspan="8" class="empty">加载中…</td></tr>';
         try {
           const params = new URLSearchParams({ page: String(currentPage), size: "20" });
           if (currentQuery) params.set("q", currentQuery);
@@ -377,16 +377,11 @@
           $("nextBtn").disabled = data.page >= totalPages;
 
           if (!data.profiles.length) {
-            $("tableBody").innerHTML = '<tr><td colspan="8" class="empty">暂无档案</td></tr>';
+            tableBody.innerHTML = '<tr><td colspan="8" class="empty">暂无档案</td></tr>';
             return;
           }
-          $("tableBody").innerHTML = data.profiles.map((p) => {
-            const initial = (p.customName || p.bid || "?").charAt(0).toUpperCase();
-            const avatarCell = p.avatarUrl
-              ? `<img class="avatar" src="${p.avatarUrl}" loading="lazy" onerror="this.outerHTML='<div class=&quot;avatar-placeholder&quot;>${initial}</div>'" />`
-              : `<div class="avatar-placeholder">${initial}</div>`;
-            return `<tr>
-              <td>${avatarCell}</td>
+          tableBody.innerHTML = data.profiles.map(p => `<tr>
+              <td></td>
               <td>${escapeHtml(p.bid)}</td>
               <td>${p.wikiUserId ?? "-"}</td>
               <td>${escapeHtml(p.customName || "-")}</td>
@@ -397,12 +392,33 @@
                 <button data-edit="${escapeHtml(p.bid)}">编辑</button>
                 <button class="danger" data-delete="${escapeHtml(p.bid)}">删除</button>
               </div></td>
-            </tr>`;
-          }).join("");
+            </tr>`).join("");
+          data.profiles.forEach((profile, index) => renderProfileAvatar(tableBody.rows[index].cells[0], profile));
         } catch (err) {
-          $("tableBody").innerHTML = '<tr><td colspan="8" class="empty">加载失败</td></tr>';
+          tableBody.innerHTML = '<tr><td colspan="8" class="empty">加载失败</td></tr>';
           showError($("listError"), err.message || "加载失败");
         }
+      }
+
+      function renderProfileAvatar(cell, profile) {
+        const showPlaceholder = () => {
+          const placeholder = document.createElement("div");
+          const [initial] = profile.customName || profile.bid || "?";
+          placeholder.className = "avatar-placeholder";
+          placeholder.textContent = initial.toUpperCase();
+          cell.replaceChildren(placeholder);
+        };
+        if (!profile.avatarUrl) {
+          showPlaceholder();
+          return;
+        }
+        const image = document.createElement("img");
+        image.className = "avatar";
+        image.alt = "";
+        image.loading = "lazy";
+        image.addEventListener("error", showPlaceholder, { once: true });
+        image.src = profile.avatarUrl;
+        cell.append(image);
       }
 
       function escapeHtml(text) {
@@ -461,17 +477,21 @@
 
       $("editCancel").addEventListener("click", () => dialog.close());
       $("editSave").addEventListener("click", async () => {
-        if (!editingBid) return;
+        if (!editingBid || !editRow) return;
+        // Only submit changes made in this dialog. Other fields may have changed since it opened.
+        const payload = { bid: editingBid };
+        for (const [field, input] of [["customName", "editName"], ["badge", "editBadge"], ["bio", "editBio"]]) {
+          const value = $(input).value.trim() || null;
+          if (value !== (editRow[field]?.trim() || null)) payload[field] = value;
+        }
+        if ($("clearAvatar").checked) payload.avatarUrl = null;
+        if (Object.keys(payload).length === 1) {
+          dialog.close();
+          return;
+        }
         $("editSave").disabled = true;
         showError($("editError"), "");
         try {
-          const payload = {
-            bid: editingBid,
-            customName: $("editName").value.trim() || null,
-            badge: $("editBadge").value.trim() || null,
-            bio: $("editBio").value.trim() || null,
-            avatarUrl: $("clearAvatar").checked ? null : editRow.avatarUrl,
-          };
           const resp = await fetch("/api/admin/profile", {
             method: "PUT",
             headers: headers(),
@@ -490,7 +510,7 @@
 
       // ── 删除 ──
       async function removeProfile(bid) {
-        if (!confirm(`确定删除 ${bid} 的档案？\n其头像文件也会一并删除。`)) return;
+        if (!confirm(`删除 ${bid} 的档案？档案下的留言和点赞也会删除，无法恢复。`)) return;
         try {
           const resp = await fetch(`/api/admin/profile?bid=${encodeURIComponent(bid)}`, { method: "DELETE", headers: headers() });
           if (resp.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }

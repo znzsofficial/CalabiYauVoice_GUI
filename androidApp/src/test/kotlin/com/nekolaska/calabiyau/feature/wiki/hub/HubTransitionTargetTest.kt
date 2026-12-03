@@ -3,6 +3,16 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 import kotlin.test.*
 
 class HubTransitionTargetTest {
+    @Test fun wikiOriginalRequiresAnUncoveredStackTopAtTheSameDepth() {
+        val weapon = WikiRoute.WeaponDetail("测试")
+        val page = HubTransitionTarget(weapon, 1)
+        val stack = listOf(WikiRoute.Home, weapon)
+        assertTrue(page.isInteractive(stack, overlaid = false))
+        assertFalse(page.isInteractive(stack, overlaid = true))
+        assertFalse(page.isInteractive(listOf(WikiRoute.Home, WikiRoute.WeaponDetail("替代")), overlaid = false))
+        assertFalse(page.isInteractive(listOf(WikiRoute.Home, WikiRoute.Weapons, weapon), overlaid = false))
+    }
+
     @Test fun outgoingWeaponUserActionCannotTruncateAReplacementPage() {
         val character = WikiRoute.CharDetail("甲", null); val weapon = WikiRoute.WeaponDetail("测试")
         val stack = listOf(WikiRoute.Home, character, weapon)

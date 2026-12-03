@@ -8,7 +8,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /** Read-only coalescing. A departing owner cannot cancel a still-active follower. */
-internal class ReadSingleFlight<K, V> {
+internal class ReadSingleFlight<K : Any, V> {
     private val active = ConcurrentHashMap<K, CompletableDeferred<V>>()
 
     suspend fun run(key: K, read: suspend () -> V): V {

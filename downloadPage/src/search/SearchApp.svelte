@@ -2,9 +2,21 @@
   import { onMount } from 'svelte';
   import CategoryFileDialog from './CategoryFileDialog.svelte';
   import Lightbox from './Lightbox.svelte';
-  import { downloadBlob, downloadFailuresText, downloadFilesInParallel, fileNameFromTitle, generateZip, uniqueFileName } from './download';
-  import { apiErrorMessage, ensureProxyDownloadUrl, fetchCategoryFiles, fetchCategoryMembers, fetchFileAssets, fetchPageExtra, fetchPrefixSuggestions, formatFileSize, httpErrorMessage, mediaFileNameFromUrl, searchWiki, WIKI_BASE, type CategoryFile, type FileAsset, type ResultImage, type Suggestion, type WikiSearchItem } from './searchApi';
-  import type { NamespaceOption, ProfileValue, SearchResult, SortValue, Status } from './searchTypes';
+  import Pagination from './Pagination.svelte';
+  import SearchResults from './SearchResults.svelte';
+  import {
+    downloadBlob, downloadFailuresText, downloadFilesInParallel, fileNameFromTitle, generateZip,
+    saveZip, uniqueFileName,
+  } from './download';
+  import {
+    apiErrorMessage, ensureProxyDownloadUrl, fetchCategoryFiles, fetchCategoryMembers, fetchFileAssets,
+    fetchPageExtra, fetchPrefixSuggestions, formatFileSize, httpErrorMessage, mediaFileNameFromUrl,
+    searchWiki, WIKI_BASE,
+  } from './searchApi';
+  import type { CategoryFile, FileAsset, ResultImage, Suggestion, WikiSearchItem } from './searchApi';
+  import type {
+    CategoryTree, NamespaceOption, ProfileValue, ResultSelection, SearchResult, SortValue, Status,
+  } from './searchTypes';
   import { toError, categoryDisplayName } from './utils';
   import { isAliasSearchEnabled, resolveSearchAlias, setAliasSearchEnabled, type SearchAliasResolution } from '../nav/searchAliases';
   import SearchFilters from './SearchFilters.svelte';
@@ -35,8 +47,11 @@
   const PROFILE_NS_MAP: Record<'default' | 'images' | 'all', number[]> = { default: [0], images: [6], all: NS_EXTENDED.map(ns => ns.id) };
 
   const nsNameMap: Record<number, string> = Object.fromEntries(NS_EXTENDED.map(ns => [ns.id, ns.name]));
-  let query = $state('');
+  type SubmittedSearch = { query: string; requestQuery: string };
+
   let inputValue = $state('');
+  let submittedSearch = $state<SubmittedSearch | null>(null);
+  let query = $derived(submittedSearch?.query ?? '');
   let activeProfile = $state('voiceSubtitle' as ProfileValue);
   let guide = $derived(searchGuide(activeProfile));
   let searchMain: HTMLElement | undefined = $state();
@@ -47,8 +62,7 @@
   let currentPage = $state(1);
   let totalHits = $state(0);
   let searchModePrefix = $state('');
-  let searchModeLabel = $state('内容');
-  let searchRequestId = $state(0);
+  let searchRequestId = 0;
   let aliasNotice = $state(null) as SearchAliasResolution | null;
   let aliasSearchEnabled = $state(true);
   let searchAbortController = $state(null) as AbortController | null;
@@ -98,30 +112,44 @@
   let totalPages = $derived(Math.ceil(totalHits / PAGE_SIZE));
   let pages = $derived(paginationPages(currentPage, totalPages));
   let fileResults = $derived(results.filter(result => result.ns === 6 && result.file));
-  let selectedFileResults = $derived(fileResults.filter(result => selectedFiles.has(result.title)));
+  let selectedFilesOnPage = $derived(fileResults.filter(result => selectedFiles.has(result.title)).length);
   let selectedFilesTotal = $derived(selectedFiles.size);
   let fileSelectionEnabled = $derived(activeProfile === 'images' && (fileResults.length > 0 || selectedFilesTotal > 0));
-  let categorySearchActive = $derived(activeProfile === 'voiceCategory' || activeProfile === 'categoryDownload');
+  let categorySearchActive = $derived(isCategorySearchProfile(activeProfile));
   let categoryResults = $derived(results.filter(result => result.ns === 14));
-  let selectedCategoryResultItems = $derived(categoryResults.filter(result => selectedCategoryResults.has(result.title)));
+  let selectedCategoriesOnPage = $derived(categoryResults.filter(result => selectedCategoryResults.has(result.title)).length);
   let selectedCategoriesTotal = $derived(selectedCategoryResults.size);
   let categorySelectionEnabled = $derived(categorySearchActive && (categoryResults.length > 0 || selectedCategoriesTotal > 0));
   let voiceSubtitleActive = $derived(activeProfile === 'voiceSubtitle');
   let downloadBusy = $derived(zipDownloading || categoryDownloading);
-  let totalHitsStr = $derived(totalHits.toLocaleString());
-  let categoryResultsCountStr = $derived(categoryResults.length.toLocaleString());
-  let categoryAllResultsCountStr = $derived((categoryAllResults.length || categoryResults.length).toLocaleString());
+  let fileSelection: ResultSelection | undefined = $derived(fileSelectionEnabled ? {
+    selected: selectedFiles,
+    disabled: downloadBusy,
+    onToggle: toggleFileSelection,
+  } : undefined);
+  let categoryTree: CategoryTree = $derived({
+    selection: {
+      selected: selectedCategoryResults,
+      disabled: downloadBusy,
+      onToggle: toggleCategoryResultSelection,
+    },
+    expanded: expandedCategories,
+    collapsedRoots: collapsedRootCategories,
+    subcategories: categorySubcats,
+    loading: categorySubcatLoading,
+    errors: categorySubcatErrors,
+    onToggleExpanded: toggleCategoryExpanded,
+    onToggleRootCollapsed: toggleRootCategoryCollapsed,
+    onOpenFiles: openCategoryFileDialog,
+    onRetrySubcats: ensureCategorySubcats,
+  });
 
   onMount(() => {
     aliasSearchEnabled = isAliasSearchEnabled();
     const params = new URLSearchParams(location.search);
     const urlQ = params.get('q');
+    inputValue = urlQ ?? '';
     setProfile(initialSearchProfile(params));
-    if (urlQ) {
-      inputValue = urlQ;
-      query = urlQ;
-      if (activeProfile !== 'voiceSubtitle') doSearch(urlQ);
-    }
     if (!urlQ?.trim() && !params.has('mode')) {
       try { tourOpen = localStorage.getItem(TOUR_SEEN_KEY) !== '1'; } catch { /* Help remains available manually. */ }
     }
@@ -159,43 +187,18 @@
 
   function setProfile(value: ProfileValue): void {
     if (downloadBusy) return;
-    if (activeProfile !== value) abortActiveSearch();
     activeProfile = value;
-    query = inputValue.trim();
     searchModePrefix = '';
-    searchModeLabel = '全文';
-    aliasNotice = null;
+    closeCategoryFileDialog();
     if (value === 'voiceSubtitle') {
       selectedNS = [0];
       nsExpanded = false;
-      clearSelections();
-      categoryAllResults = [];
-      expandedCategories = new Set();
-      collapsedRootCategories = new Set();
-      categorySubcatErrors = {};
-      currentPage = 1;
-      totalHits = 0;
-      resultSuggestion = '';
-      errorMessage = '';
-      categoryStatusText = '';
-      results = [];
-      status = 'idle';
-      return;
-    }
-    if (value !== 'advanced') {
+    } else if (value !== 'advanced') {
       selectedNS = isCategorySearchProfile(value) ? [14] : [...PROFILE_NS_MAP[value]];
       nsExpanded = false;
     }
-    clearSelections();
-    categoryAllResults = [];
-    expandedCategories = new Set();
-    collapsedRootCategories = new Set();
-    categorySubcatErrors = {};
-    aliasNotice = null as SearchAliasResolution | null;
-    currentPage = 1;
-    categoryStatusText = '';
-    if (query.trim()) doSearch();
-    else { status = 'idle'; results = []; totalHits = 0; errorMessage = ''; }
+    if (value === 'voiceSubtitle' || !inputValue.trim()) resetSearch();
+    else submitSearch(inputValue);
   }
 
   function isCategorySearchProfile(value: ProfileValue): value is 'voiceCategory' | 'categoryDownload' {
@@ -211,7 +214,7 @@
     activeSort = value;
     currentPage = 1;
     clearSelections();
-    if (query.trim()) doSearch();
+    void doSearch();
   }
 
   function normalizeDownloadConcurrency(): void {
@@ -232,7 +235,7 @@
     selectedNS = selectedNS.includes(id) ? selectedNS.filter(item => item !== id) : [...selectedNS, id];
     currentPage = 1;
     clearSelections();
-    if (query.trim()) doSearch();
+    void doSearch();
   }
 
   function toggleAllNamespaces(): void {
@@ -243,11 +246,7 @@
       : Array.from(new Set([...selectedNS, ...nsList.map(ns => ns.id)]));
     currentPage = 1;
     clearSelections();
-    if (query.trim()) doSearch();
-  }
-
-  function getSearchQuery(value = query): string {
-    return buildSearchQuery(value, searchModePrefix);
+    void doSearch();
   }
 
   function buildSearchQuery(value: string, prefix: string): string {
@@ -266,95 +265,72 @@
     return isBuiltinSearchProfile(activeProfile) ? PROFILE_NS_MAP[activeProfile].join('|') : '0';
   }
 
-  function handleSearchInputChange(value: string): void {
-    if (voiceSubtitleActive) return;
-    query = value;
-    // Typing a new query clears cross-page selections for the active mode.
-    if (categorySearchActive) {
-      selectedCategoryResults = new Set();
-      categoryAllResults = [];
-      expandedCategories = new Set();
-      collapsedRootCategories = new Set();
-      categorySubcatErrors = {};
-    } else if (activeProfile === 'images') {
-      selectedFiles = new Set();
-      selectedFileAssets = {};
-    }
-    categoryStatusText = '';
-  }
-
   function clearSearch(): void {
     if (downloadBusy) return;
-    abortActiveSearch();
     inputValue = '';
-    query = '';
+    resetSearch();
+    closeCategoryFileDialog();
+  }
+
+  function resetSearch(): void {
+    abortActiveSearch();
+    submittedSearch = null;
     status = 'idle';
+    currentPage = 1;
     totalHits = 0;
     results = [];
     resultSuggestion = '';
-    aliasNotice = null as SearchAliasResolution | null;
+    errorMessage = '';
+    aliasNotice = null;
+    resetSearchSelection();
+  }
+
+  function fetchSearchSuggestions(value: string, modePrefix: string, signal?: AbortSignal): Promise<Suggestion[]> {
+    return fetchPrefixSuggestions({
+      search: buildSearchQuery(value, modePrefix),
+      limit: SUGGEST_LIMIT,
+      namespace: getActiveNSParam(),
+      nsNameMap,
+      signal,
+    });
+  }
+
+  function resetSearchSelection(): void {
     clearSelections();
     categoryAllResults = [];
-    expandedCategories = new Set();
-    collapsedRootCategories = new Set();
-    categorySubcatErrors = {};
-    categoryFileDialogOpen = false;
     categoryStatusText = '';
-  }
-
-  async function fetchSearchSuggestions(value: string, modePrefix: string, signal?: AbortSignal): Promise<Suggestion[]> {
-    return await fetchPrefixSuggestions({ search: buildSearchQuery(value, modePrefix), limit: SUGGEST_LIMIT, namespace: getActiveNSParam() || '0', nsNameMap, signal });
-  }
-
-  function resetCategoryTreeUi(): void {
     expandedCategories = new Set();
     collapsedRootCategories = new Set();
     categorySubcatErrors = {};
   }
 
-  function submitSearch(value: string): void {
-    if (voiceSubtitleActive || downloadBusy) return;
+  function submitSearch(value: string, skipAlias = false): void {
+    const term = value.trim();
+    if (voiceSubtitleActive || downloadBusy || !term) return;
+    // 别名联想开启且整词命中时，以主词条搜索，其余展开项做相关推荐。
+    const alias = aliasSearchEnabled && !skipAlias ? resolveSearchAlias(term) : null;
     inputValue = value;
-    query = value;
+    // Paging and retries reuse these parameters while the input is being edited.
+    submittedSearch = { query: term, requestQuery: buildSearchQuery(alias?.primary ?? term, searchModePrefix) };
+    aliasNotice = alias;
     currentPage = 1;
-    clearSelections();
-    if (categorySearchActive) resetCategoryTreeUi();
-    doSearch(value);
-  }
-
-  function searchSuggestion(value: string): void {
-    if (downloadBusy) return;
-    inputValue = value;
-    query = value;
-    currentPage = 1;
-    clearSelections();
-    if (categorySearchActive) resetCategoryTreeUi();
-    doSearch(value);
+    resetSearchSelection();
+    void doSearch();
   }
 
   /** 别名提示条中的词条已是正式名称，直接搜索，不再做二次别名解析 */
   function searchCanonical(term: string): void {
-    if (downloadBusy) return;
-    inputValue = term;
-    query = term;
-    currentPage = 1;
-    clearSelections();
-    if (categorySearchActive) resetCategoryTreeUi();
-    doSearch(term, true);
+    submitSearch(term, true);
   }
 
-  async function doSearch(searchValue = query, skipAlias = false): Promise<void> {
-    if (!searchValue.trim()) return;
-    query = searchValue;
+  async function doSearch(): Promise<void> {
+    const submitted = submittedSearch;
+    if (!submitted) return;
     const requestProfile = activeProfile;
-    const requestCategorySearchActive = requestProfile === 'voiceCategory' || requestProfile === 'categoryDownload';
+    const requestCategorySearchActive = isCategorySearchProfile(requestProfile);
     const requestNamespace = getActiveNSParam();
     const requestSort = activeSort;
     const requestPage = currentPage;
-    // 别名联想开启且整词命中时（如 小绘/糖猫/生化），解释为主词条再搜索，其余展开项做相关推荐
-    const alias = aliasSearchEnabled && !skipAlias ? resolveSearchAlias(searchValue) : null;
-    const requestSearch = getSearchQuery(alias ? alias.primary : searchValue);
-    aliasNotice = alias;
     searchAbortController?.abort();
     const controller = new AbortController();
     searchAbortController = controller;
@@ -366,7 +342,7 @@
 
     try {
       const data = await searchWiki({
-        search: requestSearch,
+        search: submitted.requestQuery,
         limit: PAGE_SIZE,
         offset: (requestPage - 1) * PAGE_SIZE,
         namespace: requestNamespace,
@@ -382,7 +358,6 @@
       totalHits = info.totalhits || 0;
       resultSuggestion = info.suggestion || '';
       if (search.length === 0) {
-        if (requestId !== searchRequestId || activeProfile !== requestProfile || signal.aborted) return;
         results = [];
         categoryAllResults = [];
         status = 'empty';
@@ -403,12 +378,6 @@
         nextResults = search.map((item, index) => normalizeResult(item, fileAssets.images[item.title], fileAssets.files[item.title], extra[item.title], index));
       }
       if (requestId !== searchRequestId || activeProfile !== requestProfile || signal.aborted) return;
-      if (nextResults.length === 0) {
-        results = [];
-        categoryAllResults = [];
-        status = 'empty';
-        return;
-      }
       categoryAllResults = requestCategorySearchActive ? nextResults : [];
       results = requestCategorySearchActive ? displayCategoryResults(nextResults) : nextResults;
       // Refresh cached file assets for any already-selected titles that appear on this page.
@@ -422,20 +391,24 @@
       // Nested expands are independent of the result page; root cards default open.
       status = 'ready';
     } catch (err) {
-      if (requestId !== searchRequestId || activeProfile !== requestProfile) return;
+      if (requestId !== searchRequestId || activeProfile !== requestProfile || signal.aborted) return;
       const error = toError(err);
-      if (error.name === 'AbortError' || signal.aborted) {
-        // Superseded by a newer search/profile switch — keep loading/ready of the latest request.
-        return;
-      }
       status = 'error';
-      errorMessage = error.message || '搜索出错，请稍后重试';
+      errorMessage = error.name === 'AbortError'
+        ? '搜索请求超时，请稍后重试'
+        : error.message || '搜索出错，请稍后重试';
     } finally {
       if (searchAbortController === controller) searchAbortController = null;
     }
   }
 
-  async function hydrateCategoryHierarchy(items: SearchResult[], signal?: AbortSignal): Promise<void> {
+  function subcategoryErrorMessage(error: unknown): string {
+    const failure = toError(error);
+    if (failure.name === 'AbortError') return '加载子分类超时，请稍后重试';
+    return failure.message || '加载子分类失败';
+  }
+
+  async function hydrateCategoryHierarchy(items: SearchResult[], signal: AbortSignal): Promise<void> {
     const categories = items.filter(item => item.ns === 14).map(item => item.title);
     if (categories.length === 0) return;
     const loadedSubcats: Record<string, string[]> = {};
@@ -445,11 +418,11 @@
       try {
         loadedSubcats[category] = await fetchCategoryMembers(category, 14, 'subcat', signal);
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        failed[category] = toError(err).message || '加载子分类失败';
+        if (signal.aborted) throw err;
+        failed[category] = subcategoryErrorMessage(err);
       }
     }));
-    if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
+    if (signal.aborted) return;
     if (Object.keys(loadedSubcats).length > 0) {
       categorySubcats = { ...categorySubcats, ...loadedSubcats };
     }
@@ -571,7 +544,9 @@
       delete nextErrors[category];
       categorySubcatErrors = nextErrors;
     } catch (error) {
-      categorySubcatErrors = { ...categorySubcatErrors, [category]: toError(error).message || '加载子分类失败' };
+      if (!metadataLifetime.signal.aborted) {
+        categorySubcatErrors = { ...categorySubcatErrors, [category]: subcategoryErrorMessage(error) };
+      }
     } finally {
       const done = new Set(categorySubcatLoading);
       done.delete(category);
@@ -581,21 +556,14 @@
 
   async function toggleCategoryExpanded(category: string): Promise<void> {
     // Nested nodes: opt-in expand. Root cards use collapsedRootCategories instead.
-    const isExpanded = expandedCategories.has(category);
-    const hasError = Boolean(categorySubcatErrors[category]);
-    const hasData = categorySubcats[category] !== undefined;
-
-    if (isExpanded && !hasError) {
-      const next = new Set(expandedCategories);
-      next.delete(category);
+    const next = new Set(expandedCategories);
+    if (next.delete(category)) {
       expandedCategories = next;
       return;
     }
 
-    if (!isExpanded) {
-      expandedCategories = new Set([...expandedCategories, category]);
-    }
-    if (hasData && !hasError) return;
+    next.add(category);
+    expandedCategories = next;
     await ensureCategorySubcats(category);
   }
 
@@ -605,10 +573,11 @@
     const audioOnly = activeProfile === 'voiceCategory';
     const normalized = normalizeCategoryTitle(category);
     const cacheKey = categoryFilesCacheKey(normalized, audioOnly);
-    categoryFileDialogFiles = categoryFilesCache[cacheKey] || [];
+    const cached = categoryFilesCache[cacheKey];
+    categoryFileDialogFiles = cached ?? [];
     categoryFileDialogError = '';
-    if (categoryFilesCache[cacheKey]) return;
-    categoryFileDialogLoading = true;
+    categoryFileDialogLoading = cached === undefined;
+    if (cached) return;
     try {
       const files = await getCategoryFilesCached(normalized, audioOnly);
       if (!categoryFileDialogOpen || categoryFileDialogTitle !== category || (activeProfile === 'voiceCategory') !== audioOnly) return;
@@ -708,8 +677,7 @@
       if (failures.length > 0) zip.file('_download_failed.txt', downloadFailuresText(failures));
 
       zipProgress = '正在生成 ZIP';
-      const content = await zip.generateAsync({ type: 'blob' });
-      downloadBlob(content, `klbq-files-${new Date().toISOString().slice(0, 10)}.zip`);
+      await saveZip(zip, `klbq-files-${new Date().toISOString().slice(0, 10)}.zip`, controller.signal);
       zipProgress = failures.length > 0 ? `已打包 ${successCount} 个文件，${failures.length} 个失败` : '';
     } catch (error) {
       zipProgress = toError(error).message || '打包失败';
@@ -834,8 +802,8 @@
       }
       if (allFailures.length > 0) zip.file('_download_failed.txt', downloadFailuresText(allFailures));
       categoryStatusText = '正在生成 ZIP';
-      const content = await zip.generateAsync({ type: 'blob' });
-      downloadBlob(content, `${activeProfile === 'voiceCategory' ? 'klbq-voice-categories' : 'klbq-categories'}-${new Date().toISOString().slice(0, 10)}.zip`);
+      const archivePrefix = audioOnly ? 'klbq-voice-categories' : 'klbq-categories';
+      await saveZip(zip, `${archivePrefix}-${new Date().toISOString().slice(0, 10)}.zip`, controller.signal);
       categoryStatusText = allFailures.length > 0 ? `已打包 ${totalFiles} 个文件，${allFailures.length} 个失败` : `已打包 ${totalFiles} 个文件`;
     } catch (error) {
       categoryStatusText = toError(error).message || '分类打包失败';
@@ -873,7 +841,7 @@
     if (nextPage === currentPage) return;
     currentPage = nextPage;
     // Keep cross-page selections; only the visible page changes.
-    doSearch();
+    void doSearch();
     document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' });
   }
 
@@ -937,6 +905,12 @@
 
 </script>
 
+{#snippet resultPagination()}
+  {#if pages.length > 0 && status === 'ready'}
+    <Pagination {pages} {currentPage} {totalPages} onGoPage={goPage} />
+  {/if}
+{/snippet}
+
 <header class="header">
   <div class="header-content">
     <a href="/" class="header-back" aria-label="返回下载页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></a>
@@ -985,8 +959,33 @@
       </div>
       <p>{guide.description}</p>
     </div>
-    <SearchFilters {activeProfile} {activeSort} {selectedNS} {nsList} {nsExpanded} disabled={downloadBusy} {voiceSubtitleActive} onSetProfile={setProfile} onSetSort={setSort} onToggleNS={toggleNamespace} onToggleAllNS={toggleAllNamespaces} onToggleNSExpanded={() => { if (!downloadBusy) nsExpanded = !nsExpanded; }} />
-    <SearchBox bind:value={inputValue} bind:modePrefix={searchModePrefix} bind:modeLabel={searchModeLabel} {voiceSubtitleActive} suggestionScope={activeProfile + ':' + getActiveNSParam()} placeholder={guide.placeholder} showSearchMode={activeProfile === 'advanced'} disabled={downloadBusy} {status} fetchSuggestions={fetchSearchSuggestions} onInputChange={handleSearchInputChange} onSubmit={submitSearch} onClear={clearSearch} />
+    <SearchFilters
+      {activeProfile}
+      {activeSort}
+      {selectedNS}
+      {nsList}
+      {nsExpanded}
+      disabled={downloadBusy}
+      {voiceSubtitleActive}
+      onSetProfile={setProfile}
+      onSetSort={setSort}
+      onToggleNS={toggleNamespace}
+      onToggleAllNS={toggleAllNamespaces}
+      onToggleNSExpanded={() => { if (!downloadBusy) nsExpanded = !nsExpanded; }}
+    />
+    <SearchBox
+      bind:value={inputValue}
+      bind:modePrefix={searchModePrefix}
+      {voiceSubtitleActive}
+      suggestionScope={`${activeProfile}:${getActiveNSParam()}`}
+      placeholder={guide.placeholder}
+      showSearchMode={activeProfile === 'advanced'}
+      disabled={downloadBusy}
+      {status}
+      fetchSuggestions={fetchSearchSuggestions}
+      onSubmit={submitSearch}
+      onClear={clearSearch}
+    />
     {#if !inputValue.trim()}
       <div class="search-task-examples"><span>快捷检索：</span>{#each guide.examples as example (example)}<button type="button" disabled={downloadBusy} onclick={() => { if (voiceSubtitleActive) inputValue = example; else submitSearch(example); }}>{example}<iconify-icon icon="lucide:arrow-up-left"></iconify-icon></button>{/each}</div>
     {/if}
@@ -994,12 +993,70 @@
 
   {#if voiceSubtitleActive}
     <VoiceSubtitlePanel query={inputValue} />
-  {/if}
-
-  {#if !voiceSubtitleActive && categorySearchActive}
-    <CategoryDownloadPanel activeProfile={activeProfile === 'voiceCategory' ? 'voiceCategory' : 'categoryDownload'} {status} {query} {errorMessage} {results} {categoryResults} {categoryResultsCountStr} {categoryAllResultsCountStr} categoryShowAllResults={categoryShowAllResults} categoryIncludeSubcats={categoryIncludeSubcats} {categorySelectionEnabled} {selectedCategoryResults} {selectedCategoryResultItems} selectedCategoriesTotal={selectedCategoriesTotal} {categoryStatusText} {categoryDownloading} selectionDisabled={downloadBusy} {downloadConcurrency} {expandedCategories} {collapsedRootCategories} {categorySubcats} {categorySubcatLoading} {categorySubcatErrors} {pages} {currentPage} {totalPages} onRetry={() => doSearch()} onToggleCategory={toggleCategoryResultSelection} onToggleCategoryExpanded={toggleCategoryExpanded} onToggleRootCollapsed={toggleRootCategoryCollapsed} onOpenCategoryFiles={openCategoryFileDialog} onRetryCategorySubcats={ensureCategorySubcats} onToggleAllCategories={() => setAllCategoryResultSelection(selectedCategoryResultItems.length !== categoryResults.length)} onClearAllSelections={clearAllSelections} onDownloadCategories={downloadSelectedCategoriesZip} onCancelCategories={cancelSelectedCategoriesZip} onConcurrencyChange={setDownloadConcurrency} onSetCategoryShowAllResults={setCategoryShowAllResults} onSetCategoryIncludeSubcats={(value) => { if (!downloadBusy) categoryIncludeSubcats = value; }} onGoPage={goPage} onQuickSearch={submitSearch} aliasNotice={aliasNotice} onSearchTerm={searchCanonical} />
-  {:else if !voiceSubtitleActive}
-    <WikiSearchPanel assetsMode={activeProfile === 'images'} {status} {query} {resultSuggestion} {errorMessage} {results} {totalHitsStr} {fileSelectionEnabled} {fileResults} {selectedFileResults} selectedFilesTotal={selectedFilesTotal} {selectedFiles} {zipProgress} {zipDownloading} selectionDisabled={downloadBusy} {downloadConcurrency} {pages} {currentPage} {totalPages} onRetry={() => doSearch()} onSuggestion={searchSuggestion} aliasNotice={aliasNotice} onSearchTerm={searchCanonical} onToggleFile={toggleFileSelection} onOpenLightbox={openLightbox} onToggleAllFiles={() => setAllFileSelection(selectedFileResults.length !== fileResults.length)} onClearAllSelections={clearAllSelections} onDownloadFiles={downloadSelectedFilesZip} onCancelFiles={cancelSelectedFilesZip} onConcurrencyChange={setDownloadConcurrency} onGoPage={goPage} />
+  {:else if categorySearchActive}
+    <CategoryDownloadPanel
+      audioOnly={activeProfile === 'voiceCategory'}
+      {status}
+      categoryCount={categoryResults.length}
+      allCategoryCount={categoryAllResults.length || categoryResults.length}
+      {categoryShowAllResults}
+      {categoryIncludeSubcats}
+      {categorySelectionEnabled}
+      {selectedCategoriesOnPage}
+      {selectedCategoriesTotal}
+      {categoryStatusText}
+      {categoryDownloading}
+      {downloadConcurrency}
+      {aliasNotice}
+      onQuickSearch={submitSearch}
+      onSearchTerm={searchCanonical}
+      onSelectPage={setAllCategoryResultSelection}
+      onClearAllSelections={clearAllSelections}
+      onDownloadCategories={downloadSelectedCategoriesZip}
+      onCancelCategories={cancelSelectedCategoriesZip}
+      onConcurrencyChange={setDownloadConcurrency}
+      onSetCategoryShowAllResults={setCategoryShowAllResults}
+      onToggleIncludeSubcats={() => {
+        if (!downloadBusy) categoryIncludeSubcats = !categoryIncludeSubcats;
+      }}
+    >
+      <SearchResults {status} {query} {errorMessage} {results} {categoryTree} onRetry={doSearch} />
+      {@render resultPagination()}
+    </CategoryDownloadPanel>
+  {:else}
+    <WikiSearchPanel
+      assetsMode={activeProfile === 'images'}
+      {status}
+      {resultSuggestion}
+      {totalHits}
+      {fileSelectionEnabled}
+      fileCount={fileResults.length}
+      {selectedFilesOnPage}
+      {selectedFilesTotal}
+      {zipProgress}
+      {zipDownloading}
+      {downloadConcurrency}
+      {aliasNotice}
+      onSuggestion={submitSearch}
+      onSearchTerm={searchCanonical}
+      onSelectPage={setAllFileSelection}
+      onClearAllSelections={clearAllSelections}
+      onDownloadFiles={downloadSelectedFilesZip}
+      onCancelFiles={cancelSelectedFilesZip}
+      onConcurrencyChange={setDownloadConcurrency}
+    >
+      <SearchResults
+        {status}
+        {query}
+        {errorMessage}
+        {results}
+        {fileSelection}
+        onRetry={doSearch}
+        onOpenLightbox={openLightbox}
+        suggestion={resultSuggestion ? { text: resultSuggestion, select: submitSearch } : undefined}
+      />
+      {@render resultPagination()}
+    </WikiSearchPanel>
   {/if}
 </main>
 

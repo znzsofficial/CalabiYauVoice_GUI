@@ -32,6 +32,15 @@ suspend fun OkHttpClient.awaitGet(url: String): Response = suspendCancellableCor
 suspend fun OkHttpClient.awaitGetString(url: String): String? =
     newCall(Request.Builder().url(url).build()).consumeResponse { if (it.isSuccessful) it.body.string() else null }
 
+class HttpStatusFailure(val status: Int) : IOException("HTTP $status")
+
+/** Unlike [awaitGetString], throws [HttpStatusFailure] for a non-2xx response. */
+suspend fun OkHttpClient.awaitSuccessfulGetString(url: String): String =
+    newCall(Request.Builder().url(url).build()).consumeResponse { response ->
+        if (!response.isSuccessful) throw HttpStatusFailure(response.code)
+        response.body.string()
+    }
+
 data class HttpTextResponse(val code: Int, val body: String, val headers: okhttp3.Headers) {
     val isSuccessful: Boolean get() = code in 200..299
 }

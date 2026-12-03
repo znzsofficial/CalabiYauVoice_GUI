@@ -103,12 +103,12 @@ fun buildSpectrogramPixels(wav: PcmWavData, config: SpectrogramConfig = Spectrog
 
 fun normalizeSpectrogramWindowSize(windowSize: Int): Int {
     val clamped = windowSize.coerceIn(256, 8192)
-    val lowerPower = highestOneBit(clamped)
-    return if (lowerPower == clamped) {
-        clamped
+    val lowerPower = clamped.takeHighestOneBit()
+    val upperPower = lowerPower shl 1
+    return if (upperPower <= 8192 && upperPower - clamped < clamped - lowerPower) {
+        upperPower
     } else {
-        val upperPower = lowerPower shl 1
-        if (upperPower <= 8192 && upperPower - clamped < clamped - lowerPower) upperPower else lowerPower
+        lowerPower
     }
 }
 
@@ -186,10 +186,4 @@ private fun fft(real: DoubleArray, imag: DoubleArray) {
         }
         length = length shl 1
     }
-}
-
-private fun highestOneBit(value: Int): Int {
-    var result = 1
-    while (result <= value / 2) result = result shl 1
-    return result
 }

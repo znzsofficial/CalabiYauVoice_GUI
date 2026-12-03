@@ -1,73 +1,55 @@
 <script lang="ts">
   import { categoryDisplayName } from './utils';
   import CategoryTreeNode from './CategoryTreeNode.svelte';
+  import type { CategoryTree } from './searchTypes';
 
-  let {
-    title = '',
-    depth = 0,
-    selectionDisabled = false,
-    selectedCategoryResults = new Set<string>(),
-    expandedCategories = new Set<string>(),
-    categorySubcats = {} as Record<string, string[]>,
-    categorySubcatLoading = new Set<string>(),
-    categorySubcatErrors = {} as Record<string, string>,
-    onToggleCategory = (_title: string) => {},
-    onToggleCategoryExpanded = (_title: string) => {},
-    onOpenCategoryFiles = (_title: string) => {},
-  }: {
-    title?: string;
-    depth?: number;
-    selectionDisabled?: boolean;
-    selectedCategoryResults?: Set<string>;
-    expandedCategories?: Set<string>;
-    categorySubcats?: Record<string, string[]>;
-    categorySubcatLoading?: Set<string>;
-    categorySubcatErrors?: Record<string, string>;
-    onToggleCategory?: (title: string) => void;
-    onToggleCategoryExpanded?: (title: string) => void;
-    onOpenCategoryFiles?: (title: string) => void;
-  } = $props();
+  let { title, depth, tree }: { title: string; depth: number; tree: CategoryTree } = $props();
 
   let displayName = $derived(categoryDisplayName(title));
-  let selected = $derived(selectedCategoryResults.has(title));
-  let expanded = $derived(expandedCategories.has(title));
-  let loading = $derived(categorySubcatLoading.has(title));
-  let error = $derived(categorySubcatErrors[title] || '');
-  let children = $derived(categorySubcats[title]);
-  let knownEmpty = $derived(Array.isArray(children) && children.length === 0);
-  let canExpand = $derived(!knownEmpty);
-  let childCount = $derived(Array.isArray(children) ? children.length : null);
+  let selected = $derived(tree.selection.selected.has(title));
+  let expanded = $derived(tree.expanded.has(title));
+  let loading = $derived(tree.loading.has(title));
+  let error = $derived(tree.errors[title]);
+  let children = $derived(tree.subcategories[title]);
+  let childCount = $derived(children?.length);
+  let canExpand = $derived(childCount !== 0);
 
   function handleExpand(e: MouseEvent): void {
     e.preventDefault();
     e.stopPropagation();
-    onToggleCategoryExpanded(title);
+    tree.onToggleExpanded(title);
   }
 
   function handleSelect(e: MouseEvent): void {
     e.preventDefault();
     e.stopPropagation();
-    if (selectionDisabled) return;
-    onToggleCategory(title);
+    if (tree.selection.disabled) return;
+    tree.selection.onToggle(title);
   }
 
   function handleOpenFiles(e: MouseEvent): void {
     e.preventDefault();
     e.stopPropagation();
-    onOpenCategoryFiles(title);
+    tree.onOpenFiles(title);
+  }
+
+  function handleRetry(e: MouseEvent): void {
+    e.preventDefault();
+    e.stopPropagation();
+    tree.onRetrySubcats(title);
   }
 
   function handleRowKeydown(e: KeyboardEvent): void {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       e.stopPropagation();
-      if (!selectionDisabled) onToggleCategory(title);
+      if (!tree.selection.disabled) tree.selection.onToggle(title);
     } else if (e.key === 'ArrowRight' && canExpand && !expanded) {
       e.preventDefault();
-      onToggleCategoryExpanded(title);
+      tree.onToggleExpanded(title);
     } else if (e.key === 'ArrowLeft' && expanded) {
       e.preventDefault();
-      onToggleCategoryExpanded(title);
+      tree.onToggleExpanded(title);
     }
   }
 </script>
@@ -103,7 +85,13 @@
       <span class="tree-spacer" aria-hidden="true"></span>
     {/if}
 
-    <button class="tree-select" type="button" disabled={selectionDisabled} onclick={handleSelect} onkeydown={handleRowKeydown}>
+    <button
+      class="tree-select"
+      type="button"
+      disabled={tree.selection.disabled}
+      onclick={handleSelect}
+      onkeydown={handleRowKeydown}
+    >
       <iconify-icon class="tree-check" icon={selected ? 'lucide:check-square' : 'lucide:square'} aria-hidden="true"></iconify-icon>
       <iconify-icon class="tree-folder" icon={expanded ? 'lucide:folder-open' : 'lucide:folder'} aria-hidden="true"></iconify-icon>
       <span class="tree-name">{displayName}</span>
@@ -125,23 +113,11 @@
       {:else if error}
         <div class="tree-note error">
           <span>{error}</span>
-          <button class="tree-retry" type="button" onclick={handleExpand}>重试</button>
+          <button class="tree-retry" type="button" onclick={handleRetry}>重试</button>
         </div>
       {:else if children && children.length > 0}
         {#each children as child (child)}
-          <CategoryTreeNode
-            title={child}
-            depth={depth + 1}
-            {selectionDisabled}
-            {selectedCategoryResults}
-            {expandedCategories}
-            {categorySubcats}
-            {categorySubcatLoading}
-            {categorySubcatErrors}
-            {onToggleCategory}
-            {onToggleCategoryExpanded}
-            {onOpenCategoryFiles}
-          />
+          <CategoryTreeNode title={child} depth={depth + 1} {tree} />
         {/each}
       {:else}
         <div class="tree-note">没有子分类</div>

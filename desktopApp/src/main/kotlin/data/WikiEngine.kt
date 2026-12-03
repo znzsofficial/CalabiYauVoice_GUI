@@ -1,26 +1,20 @@
 package data
 
 import androidx.compose.ui.graphics.ImageBitmap
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
-import util.awaitGet
 import util.awaitGetToFile
+import util.awaitSuccessfulGetString
 import util.downloadResourceAtomically
-import util.executeGet
+import util.withSafeReadRetries
 
 object WikiEngine {
 
@@ -126,6 +120,7 @@ object WikiEngine {
     // 暴露给外部的 Client
     val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
+        .retryOnConnectionFailure(false)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
@@ -153,30 +148,7 @@ object WikiEngine {
                 .build()
             chain.proceed(req)
         }
-        // 重试拦截器：遇到风控时指数退避重试
-        .addInterceptor { chain ->
-            var response = chain.proceed(chain.request())
-            var tryCount = 0
-            val maxRetries = 3
-            while (!response.isSuccessful
-                && tryCount < maxRetries
-                && response.code in setOf(429, 403, 503)
-            ) {
-                tryCount++
-                response.close()
-                // 指数退避 + 随机抖动，避免多线程同时重试
-                val backoff = (1000L shl tryCount) + Random.nextLong(0, 500)
-                var remaining = backoff
-                while (remaining > 0) {
-                    if (chain.call().isCanceled()) throw IOException("HTTP request cancelled")
-                    val pause = minOf(remaining, 100L)
-                    Thread.sleep(pause)
-                    remaining -= pause
-                }
-                response = chain.proceed(chain.request())
-            }
-            response
-        }
+        .withSafeReadRetries(recoverReadConnections = true)
         .build()
 
     private val jsonParser = SharedJson
@@ -240,20 +212,5 @@ object WikiEngine {
     suspend fun loadRawBytes(url: String): ByteArray? =
         ImageLoader.loadRawBytes(client, url)
 
-    // === 平台特定的网络方法 ===
-
-    private suspend fun fetchString(url: String): String? = withContext(Dispatchers.IO) {
-        repeat(2) { attempt ->
-            try {
-                val result = client.awaitGet(url).use { if (it.isSuccessful) it.body.string() else null }
-                currentCoroutineContext().ensureActive()
-                if (result != null) return@withContext result
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) { }
-            if (attempt == 0) delay(500)
-        }
-        null
-    }
-
+    private suspend fun fetchString(url: String): String = client.awaitSuccessfulGetString(url)
 }

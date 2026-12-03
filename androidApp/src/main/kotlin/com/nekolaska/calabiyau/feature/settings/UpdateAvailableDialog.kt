@@ -97,11 +97,11 @@ internal fun UpdateAvailableDialog(
         val file = apkFilePath?.let(::File) ?: return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             install.launch open@{
+                val marker = PendingAppUpdateInstall(info.versionCode, info.versionName, file.absolutePath).encode()
                 val failure = withContext(Dispatchers.IO) {
                     when {
                         !file.isFile -> "安装包未找到"
-                        !AppPrefs.persistPendingAppUpdateInstall(PendingAppUpdateInstall(
-                            info.versionCode, info.versionName, file.absolutePath).encode()) -> "无法保存安装状态，请重试"
+                        !AppPrefs.persistPendingAppUpdateInstall(marker) -> "无法保存安装状态，请重试"
                         else -> null
                     }
                 }
@@ -119,7 +119,7 @@ internal fun UpdateAvailableDialog(
                     true
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
-                    withContext(Dispatchers.IO) { AppPrefs.persistPendingAppUpdateInstall(null) }
+                    withContext(Dispatchers.IO) { AppPrefs.clearPendingAppUpdateInstall(marker) }
                     errorText = "无法打开该文件"
                     ui = ApkDownloadUi.Failed
                     false

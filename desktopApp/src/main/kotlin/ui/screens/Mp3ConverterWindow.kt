@@ -569,7 +569,7 @@ fun Mp3ConverterWindow(
                 FlyoutContainer(
                     flyout = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(max = 240.dp).padding(10.dp)) {
-                            Text("合并 WAV 前请先选择固定位深。", style = FluentTheme.typography.bodyStrong)
+                            Text("合并 WAV 需要统一位深。", style = FluentTheme.typography.bodyStrong)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Button(onClick = { isFlyoutVisible = false }) { Text("知道了") }
                             }

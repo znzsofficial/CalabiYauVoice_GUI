@@ -28,7 +28,7 @@ internal fun linkDropSharedPools(records: List<DropParsedRecord>, headings: Map<
     // the ordinary tier's *item membership*. Equal sizes/nearby headings alone never link.
     val elite = headings.filterValues { it == "晶源体 · 精英档" }.keys.singleOrNull()
     val ordinary = headings.filterValues { it == "晶源体 · 普通档" }.keys.singleOrNull()
-    val ordinaryPool = byScope[ordinary].orEmpty().filter { it.entry.isDropPool }.singleOrNull()?.takeIf {
+    val ordinaryPool = byScope[ordinary].orEmpty().singleOrNull { it.entry.isDropPool }?.takeIf {
         titles[it.element] == "本档共用掉落池" && poolIdCounts[it.entry.id] == 1
     }?.entry
     val membership = ordinaryPool?.takeIf { target ->

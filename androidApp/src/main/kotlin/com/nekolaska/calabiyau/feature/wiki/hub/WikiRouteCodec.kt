@@ -41,6 +41,9 @@ internal fun WikiRoute.encode(): String = when (this) {
     WikiRoute.Activities -> "activities"
     WikiRoute.Announcements -> "announcements"
     WikiRoute.GameModes -> "gameModes"
+    WikiRoute.MobileGameModes -> "mobileGameModes"
+    WikiRoute.QiuqiuBattle -> "qiuqiuBattle"
+    WikiRoute.SoloBattle -> "soloBattle"
     WikiRoute.ExtractionHub -> "extractionHub"
     WikiRoute.ExtractionMode -> "extractionMode"
     WikiRoute.ExtractionSources -> "extractionSources"
@@ -49,6 +52,7 @@ internal fun WikiRoute.encode(): String = when (this) {
     WikiRoute.ExtractionWorkshop -> "extractionWorkshop"
     is WikiRoute.ExtractionCatalog -> "extractionCatalog|${kind.name}"
     WikiRoute.BalanceData -> "balanceData"
+    is WikiRoute.BalanceTrend -> character?.let { "balanceTrend$ROUTE_SEPARATOR${encodeRoutePart(it)}" } ?: "balanceTrend"
     WikiRoute.Voting -> "voting"
     WikiRoute.BioCards -> "bioCards"
     WikiRoute.BioMobileCards -> "bioMobileCards"
@@ -127,6 +131,9 @@ internal fun decodeRoute(encoded: String): WikiRoute? {
         "activities" -> WikiRoute.Activities
         "announcements" -> WikiRoute.Announcements
         "gameModes" -> WikiRoute.GameModes
+        "mobileGameModes" -> WikiRoute.MobileGameModes
+        "qiuqiuBattle" -> WikiRoute.QiuqiuBattle
+        "soloBattle" -> WikiRoute.SoloBattle
         "extractionHub" -> WikiRoute.ExtractionHub
         "extractionMode" -> WikiRoute.ExtractionMode
         "extractionSources" -> WikiRoute.ExtractionSources
@@ -135,6 +142,7 @@ internal fun decodeRoute(encoded: String): WikiRoute? {
         "extractionWorkshop" -> WikiRoute.ExtractionWorkshop
         "extractionCatalog" -> ExtractionCatalogKind.entries.find { it.name == parts.getOrNull(1) }?.let { WikiRoute.ExtractionCatalog(it) }
         "balanceData" -> WikiRoute.BalanceData
+        "balanceTrend" -> WikiRoute.BalanceTrend(decodeRoutePart(parts.getOrNull(1)))
         "voting" -> WikiRoute.Voting
         "bioCards" -> WikiRoute.BioCards
         "bioMobileCards" -> WikiRoute.BioMobileCards

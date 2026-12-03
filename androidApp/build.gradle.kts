@@ -1,4 +1,7 @@
 import buildlogic.TimestampedApkCopyTask
+import buildlogic.WebDistTask
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.VariantOutputConfiguration.OutputType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
@@ -61,8 +64,8 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 70
-        versionName = "2.3.3"
+        versionCode = 71
+        versionName = "2.3.4"
     }
 
     val localProps = Properties()
@@ -113,6 +116,49 @@ android {
 
     lint {
         checkReleaseBuilds = false
+    }
+}
+
+val publishWebRelease = tasks.register<WebDistTask>("publishWebRelease") {
+    repositoryDirectory.set(layout.settingsDirectory)
+    r2Bucket.set("calabiyau-releases")
+}
+
+androidComponents {
+    onVariants(selector().withName("release")) { variant ->
+        val output = variant.outputs.singleOrNull()
+        val signing = android.buildTypes.getByName("release").signingConfig
+        val keystore = signing?.storeFile
+        val keyAlias = signing?.keyAlias
+        val configurationError = when {
+            signing == null || keystore?.isFile != true || signing.storePassword == null ||
+                keyAlias.isNullOrBlank() || signing.keyPassword == null ->
+                "webDist requires a release keystore, alias and passwords configured in local.properties"
+            output?.outputType != OutputType.SINGLE -> "webDist requires one unfiltered release APK"
+            else -> null
+        }
+        if (configurationError != null) {
+            // Omit the APK dependency so this fails before running the release build.
+            publishWebRelease.configure { releaseConfigurationError.set(configurationError) }
+            return@onVariants
+        }
+
+        val releaseOutput = checkNotNull(output)
+        val apkDirectory = variant.artifacts.get(SingleArtifact.APK)
+        val buildToolsVersion = android.buildToolsVersion
+        val buildTools = sdkComponents.sdkDirectory.map { it.dir("build-tools/$buildToolsVersion") }
+        val variantName = variant.name
+        val applicationId = variant.applicationId
+        publishWebRelease.configure {
+            apkOutputDirectory.set(apkDirectory)
+            releaseVariantName.set(variantName)
+            releaseApplicationId.set(applicationId)
+            releaseVersionName.set(releaseOutput.versionName)
+            releaseVersionCode.set(releaseOutput.versionCode)
+            buildToolsDirectory.set(buildTools)
+            releaseKeystoreFile.fileValue(keystore)
+            releaseKeyAlias.set(keyAlias)
+        }
     }
 }
 

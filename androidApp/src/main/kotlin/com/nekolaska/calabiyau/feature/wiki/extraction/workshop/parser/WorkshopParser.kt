@@ -41,9 +41,9 @@ internal object WorkshopParser {
             verifyWorkshop(rows.map { levelNumber(it.level) } == (1..rows.size).toList(), "${ladder.title} 升级等级不连续")
             ladder.title to rows
         }
-        for (recipe in recipes) {
-            val levels = upgrades.getValue(recipe.room).map { levelNumber(it.level) }
-            verifyWorkshop(recipe.tiers.all { levelNumber(it.roomLevel) in levels }, "${recipe.name} 的所需等级不在舱室升级表")
+        for ((room, _, name, _, _, tiers) in recipes) {
+            val levels = upgrades.getValue(room).map { levelNumber(it.level) }
+            verifyWorkshop(tiers.all { levelNumber(it.roomLevel) in levels }, "$name 的所需等级不在舱室升级表")
         }
 
         val (roster, bonusSections) = byTitle.getValue("派驻角色").split("h3")
@@ -84,11 +84,20 @@ internal object WorkshopParser {
         val rows = table.select("tr")
         val header = rows.firstOrNull()?.children() ?: broken("空增益表")
         val labels = header.map { it.text() }
-        verifyWorkshop(labels.size == 3 && labels.toSet() == setOf("增益", "效果", "适用舱室") && header.all { it.normalName() == "th" }, "增益表表头不符")
+        val expectedLabels = setOf("增益", "效果", "适用舱室")
+        val hasExpectedLabels = labels.size == expectedLabels.size && labels.toSet() == expectedLabels
+        verifyWorkshop(hasExpectedLabels && header.all { it.normalName() == "th" }, "增益表表头不符")
+        val singleCellSpans = setOf("", "1")
         return rows.drop(1).map { row ->
             val cells = row.children()
-            verifyWorkshop(cells.size == labels.size && cells.all { it.normalName() == "td" && it.text().isNotBlank() && it.attr("rowspan") in setOf("", "1") && it.attr("colspan") in setOf("", "1") }, "增益表内容不完整")
-            fun value(label: String) = HtmlText.detail(cells[labels.indexOf(label)])
+            verifyWorkshop(cells.size == labels.size, "增益表内容不完整")
+            val cellsHaveText = cells.all { it.normalName() == "td" && it.text().isNotBlank() }
+            val cellsAreUnmerged = cells.all { cell ->
+                cell.attr("rowspan") in singleCellSpans && cell.attr("colspan") in singleCellSpans
+            }
+            verifyWorkshop(cellsHaveText && cellsAreUnmerged, "增益表内容不完整")
+            val cellsByLabel = labels.zip(cells).toMap()
+            fun value(label: String) = HtmlText.detail(cellsByLabel.getValue(label))
             WorkshopBuff(value("增益"), value("效果"), value("适用舱室"))
         }.ifEmpty { broken("增益表无内容") }
     }

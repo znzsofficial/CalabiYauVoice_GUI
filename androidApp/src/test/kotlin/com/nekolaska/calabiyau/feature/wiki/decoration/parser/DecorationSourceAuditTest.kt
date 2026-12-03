@@ -105,6 +105,30 @@ class DecorationSourceAuditTest {
         }
     }
 
+    @Test fun december2SeasonMedalsLoadThroughTheExistingMobileCatalogOnly() {
+        val path = System.getenv("WIKI_DEC02_AUDIT_DIR")
+        assumeTrue("Set WIKI_DEC02_AUDIT_DIR to the December 2 captures", !path.isNullOrBlank())
+        val dir = File(requireNotNull(path))
+        fun items(file: String, page: String) = File(dir, file).readText(Charsets.UTF_8).let { html ->
+            val parsed = DecorationHtmlParser.parseResult(html)
+            assertTrue(parsed.isComplete, "$page: ${parsed.issues}")
+            DecorationAssembler.assemble(parsed.sections, DecorationCatalogs.forPage(page)).flatMap { it.items }
+        }
+
+        val ids = 33004045..33004053
+        val mobile = items("mobile-badges.html", "勋章移动端").filter { it.id in ids }.sortedBy { it.id }
+        assertEquals(ids.toList(), mobile.map { it.id })
+        assertEquals("至纯物质-S4", mobile.first().name)
+        assertEquals("奇点-S4", mobile.last().name)
+        mobile.forEach { medal ->
+            assertEquals("移动端", medal.platform)
+            assertEquals("${medal.name.removeSuffix("-S4")}段位奖励", medal.source)
+            assertTrue(medal.name.endsWith("-S4") && medal.description.isNotBlank())
+            assertTrue(medal.imageUrl.startsWith("https://patchwiki.biligame.com/"), medal.name)
+        }
+        assertTrue(items("pc-badges.html", "勋章").none { it.id in ids })
+    }
+
     @Test fun complexDirectoriesKeepAllSourceCardsWithoutEnumeratingUnmatchedLuaRows() {
         val dir = directory()
         for (page in listOf("基板","喷漆","勋章")) {

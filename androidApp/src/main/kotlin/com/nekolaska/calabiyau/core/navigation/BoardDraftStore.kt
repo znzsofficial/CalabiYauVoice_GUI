@@ -25,7 +25,14 @@ internal data class BoardDraft(
     val replyToName: String? = null,
     val pending: PendingBoardPost? = null,
     val targetUnavailable: Boolean = false
-)
+) {
+    val replyTargetIssue: String?
+        get() = when {
+            !targetUnavailable -> null
+            pending != null -> "回复对象已不可用，上次发送结果待确认。"
+            else -> "回复对象已不可用。"
+        }
+}
 
 /** Persist the payload and its key together, before starting network I/O. Never persist cookies. */
 internal class BoardDraftStore(
@@ -40,7 +47,7 @@ internal class BoardDraftStore(
     private var owner: String? = null
     val currentOwner: String? get() = owner
     fun useIdentity(identity: String?) { owner = identity }
-    private fun key(threadId: Long?) = "${checkNotNull(owner) { "请先确认发言身份" }}:${threadId ?: 0L}"
+    private fun key(threadId: Long?) = "${checkNotNull(owner) { "发言身份未确认" }}:${threadId ?: 0L}"
     fun get(threadId: Long?) = owner?.let { drafts[key(threadId)] } ?: BoardDraft()
 
     fun edit(threadId: Long?, content: String, replyToId: Long?, replyToName: String?) {
@@ -63,9 +70,9 @@ internal class BoardDraftStore(
 
     fun prepare(threadId: Long?, authorName: String?, actor: String, submissionActor: String = actor,
                 targetBid: String = "__public__"): PendingBoardPost {
-        check(owner == actor) { "发言身份已变化，请先确认当前账号" }
+        check(owner == actor) { "发言身份已切换" }
         val draft = get(threadId)
-        check(!draft.targetUnavailable) { "原回复目标已不可用。请先核对上次是否发送成功，再明确选择新的回复目标。" }
+        draft.replyTargetIssue?.let { throw IllegalStateException(it) }
         val content = draft.content.trim()
         val replyTo = if (threadId == null) null else draft.replyToId ?: threadId
         val previous = draft.pending
@@ -73,7 +80,7 @@ internal class BoardDraftStore(
             val previousSubmission = previous.submissionActor
                 ?: previous.actor.takeIf { it.startsWith("guest:") }
             check(previousSubmission != null && previousSubmission == submissionActor) {
-                "上次发送结果尚未确认，不能更换发言身份重试。请先核对是否已发送成功。"
+                "上次发送结果待确认，重试仍使用原发言身份。"
             }
         }
         if (previous != null && previous.content == content && previous.authorName == authorName &&
@@ -81,7 +88,7 @@ internal class BoardDraftStore(
             // Server retains deduplication records for seven days. Do not silently
             // resend an uncertain request after that guarantee expires.
             check(now() - previous.createdAt < 7L * 24 * 60 * 60 * 1000) {
-                "这条待确认留言已超过 7 天，请先核对是否发送成功；修改内容后可作为新留言发送。"
+                "这条留言的发送结果已超过 7 天未确认。修改内容后会作为新留言发送。"
             }
             return previous
         }

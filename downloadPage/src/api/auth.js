@@ -11,7 +11,7 @@ export async function wikiUser(request, required = false, db = null) {
   // Do not forward ambient site cookies to a third party.
   const cookie = request.headers.get("X-Wiki-Cookie");
   if (!cookie?.trim()) {
-    if (required) throw new HttpError(401, "请先登录 Wiki");
+    if (required) throw new HttpError(401, "尚未登录 Wiki");
     return null;
   }
   if (cookie.length > 8192) throw new HttpError(400, "登录凭据过长");
@@ -24,7 +24,7 @@ export async function wikiUser(request, required = false, db = null) {
     user = JSON.parse(new TextDecoder().decode(await readLimited(response, 64 * 1024)))?.query?.userinfo;
     if (!user || !Number.isSafeInteger(user.id)) throw new Error("invalid userinfo");
   } catch { throw new HttpError(503, "Wiki 身份验证暂不可用，请稍后重试"); }
-  if (user.id === 0 || user.anon !== undefined) throw new HttpError(401, "Wiki 登录已失效，请重新登录");
+  if (user.id === 0 || user.anon !== undefined) throw new HttpError(401, "Wiki 登录已失效");
   if (user.id < 1 || typeof user.name !== "string" || !user.name.trim()) throw new HttpError(503, "Wiki 身份数据无效");
   const identity = { bid: user.name.trim(), wikiUserId: user.id };
   if (db) await recordWikiIdentity(db, identity);

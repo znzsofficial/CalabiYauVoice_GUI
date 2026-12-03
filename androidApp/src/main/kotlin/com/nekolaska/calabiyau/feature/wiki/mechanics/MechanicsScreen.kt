@@ -29,7 +29,6 @@ fun MechanicsScreen(kind: MechanicsKind, onBack: () -> Unit, onOpenWikiUrl: (Str
     key(kind) { MechanicsContent(kind, onBack, onOpenWikiUrl, onOpenCharacter) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MechanicsContent(kind: MechanicsKind, onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit,
                              onOpenCharacter: (String, String?) -> Unit) {

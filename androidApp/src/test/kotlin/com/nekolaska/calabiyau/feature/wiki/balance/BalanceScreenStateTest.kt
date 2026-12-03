@@ -23,16 +23,25 @@ class BalanceScreenStateTest {
     @Test fun aFailedReadDoesNotDestroyGoodSettingsOrRequestDataAutomatically() = runBlocking {
         var calls = 0
         var fail = false
-        val state = BalanceScreenState(fetchSettings = { if (fail) ApiResult.Error("offline") else ApiResult.Success(settings("ok")) },
-            fetchData = { calls++; ApiResult.Success(BalanceResult(emptyList(), emptyList())) })
+        val settingsFailure = ApiResult.Error("offline")
+        val ranking = BalanceResult(emptyList(), emptyList())
+        val state = BalanceScreenState(
+            fetchSettings = { if (fail) settingsFailure else ApiResult.Success(settings("ok")) },
+            fetchData = {
+                calls++
+                ApiResult.Success(ranking)
+            }
+        )
         state.loadSettings(false)
         fail = true
         state.loadSettings(true)
         assertEquals("ok", state.settings?.modes?.single()?.code)
-        assertNotNull(state.settingsError)
+        assertSame(settingsFailure, state.settingsError)
         assertEquals(0, calls)
         state.loadData(query("applied"))
         assertEquals(1, calls)
+        assertSame(ranking, state.result)
+        assertSame(settingsFailure, state.settingsError)
     }
 
     @Test fun clearingQueryInvalidatesAnOlderInFlightResult() = runBlocking {

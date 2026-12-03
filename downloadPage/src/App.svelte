@@ -3,25 +3,27 @@
   import { toError, formatFileSize as _formatFileSize } from './search/utils';
   import BalanceDialog from './BalanceDialog.svelte';
   import { mergeBalanceSeasons, supportsBalanceScore } from './balanceSeasons';
+  import { parseBalanceHero, parseCompareSide } from './balanceView';
+  import type {
+    BalanceOption, BalanceStatus, SortField, BalanceSettings, BalanceResult, CompareData, RawBalanceHero, RawCompareSide
+  } from './balanceView';
 
   const formatFileSize = (bytes: number) => _formatFileSize(bytes, '未知');
 
   type RawContentItem = { content: string };
-  type BalanceOption = { code: string; name: string; character_code?: string; character_image?: string; imageUrl?: string; position_code?: string; positionCode?: string; position_name?: string };
-  type BalanceHero = { id: number; heroName: string; winRate: number; selectRate: number; kd: number; damageAve: number; score: number };
-  type BalanceSide = 'attackers' | 'defenders';
-  type BalanceStatus = 'idle' | 'loading' | 'ready' | 'error';
-  type SortField = keyof Omit<BalanceHero, 'id' | 'heroName'>;
-  type BalanceSettings = { modes: BalanceOption[]; maps: BalanceOption[]; ranks: BalanceOption[]; seasons: BalanceOption[]; positions: BalanceOption[]; characters: BalanceOption[] };
-  type BalanceResult = Record<BalanceSide, BalanceHero[]>;
-  type CompareData = Record<BalanceSide, Record<string, Partial<Record<SortField, number>>>>;
   type ReleaseInfo = { versionName?: string; version?: string; versionCode?: number; apkUrl?: string; apkSize?: number | string; publishedAt?: string; changelog?: string[] };
   type LatestInfo = ReleaseInfo & { changelog?: string[]; body?: string; releases?: ReleaseInfo[] };
   type HistoryRelease = { versionName: string; apkUrl: string; apkSize: string; publishedAt: string };
   type BalanceSettingsPayload = { setting: Record<'mode' | 'map' | 'rank' | 'season', RawContentItem[]>; role_list: { position: RawContentItem[]; role_list: RawContentItem[] } };
   type BalanceSettingsResponse = { code: number; msg?: string; data: { value: BalanceSettingsPayload } };
-  type RawHero = Partial<Record<SortField, number>> & { id?: number | string; heroName?: string };
-  type BalanceDataResponse = { jData?: { iRet?: number | string; sMsg?: string; data1?: { side1?: RawHero[]; side2?: RawHero[] }; data2?: { side1?: CompareData['attackers']; side2?: CompareData['defenders'] } } };
+  type BalanceDataResponse = {
+    jData?: {
+      iRet?: number | string;
+      sMsg?: string;
+      data1?: { side1?: RawBalanceHero[]; side2?: RawBalanceHero[] };
+      data2?: { side1?: RawCompareSide | null; side2?: RawCompareSide | null };
+    };
+  };
   const fallbackApk = '/downloads/CalabiYauVoice-2.1.6.apk';
   const chartId = '338985';
   const ideToken = 'b7FM3m';
@@ -125,7 +127,7 @@
       apkUrl = nextApkUrl;
       versionName = nextVersion;
       publishedAt = info.publishedAt || '未标注';
-      statusText = '版本信息已更新，点击按钮下载最新 APK。';
+      statusText = '已获取最新版本信息。';
       changelog = Array.isArray(info.changelog) ? info.changelog : String(info.body || '暂无更新日志').split('\n');
       historyReleases = parseHistoryReleases(info, nextVersion);
       await measureApkSize(nextApkUrl, Number(info.apkSize));
@@ -165,10 +167,6 @@
       modes: parseOptions(setting.mode), maps: parseOptions(setting.map), ranks: parseOptions(setting.rank),
       seasons: mergeBalanceSeasons(parseOptions(setting.season)), positions: roleList.position.map(parseBalanceOption), characters: roleList.role_list.map(parseBalanceOption)
     };
-  }
-
-  function parseHero(obj: RawHero): BalanceHero {
-    return { id: Number(obj.id ?? 0), heroName: obj.heroName || '', winRate: obj.winRate ?? 0, selectRate: obj.selectRate ?? 0, kd: obj.kd ?? 0, damageAve: obj.damageAve ?? 0, score: obj.score ?? 0 };
   }
 
   function applyBalanceDefaults(nextSettings: BalanceSettings): void {
@@ -228,8 +226,10 @@
       if (generation !== balanceQueryGeneration) return;
       const jData = json.jData;
       if (!jData || String(jData.iRet) !== '0') throw new Error(jData?.sMsg || '查询失败');
-      balanceResult = { attackers: (jData.data1?.side1 || []).map(parseHero), defenders: (jData.data1?.side2 || []).map(parseHero) };
-      compareData = jData.data2 && selectedSeason2Code ? { attackers: jData.data2.side1 || {}, defenders: jData.data2.side2 || {} } : null;
+      balanceResult = { attackers: (jData.data1?.side1 || []).map(parseBalanceHero), defenders: (jData.data1?.side2 || []).map(parseBalanceHero) };
+      compareData = jData.data2 && selectedSeason2Code
+        ? { attackers: parseCompareSide(jData.data2.side1), defenders: parseCompareSide(jData.data2.side2) }
+        : null;
       balanceStatus = 'ready';
     } catch (err) {
       if (generation !== balanceQueryGeneration) return;
@@ -475,8 +475,8 @@
           <div class="card-body">
             {#if activeNoticeTab === 'notice'}
               <div class="notice-content text-muted animate-in">
-                <p>Android 可能会提示"未知来源应用"。如果你信任此应用，请在系统提示中允许本次安装。</p>
-                <p>下载文件由本站 Cloudflare Pages 托管。若下载没有开始，请长按下载按钮或复制链接到浏览器打开。</p>
+                <p>从浏览器安装 APK 时，Android 可能显示「安装未知应用」的权限提示。</p>
+                <p>如果下载未开始，也可在系统浏览器打开 APK 下载链接。</p>
               </div>
             {:else}
               <div class="notice-content text-muted animate-in">

@@ -75,6 +75,7 @@ import com.nekolaska.calabiyau.feature.wiki.decoration.PlayerDecorationScreen
 import com.nekolaska.calabiyau.feature.wiki.gallery.GalleryScreen
 import com.nekolaska.calabiyau.feature.wiki.gallery.WallpaperApi
 import com.nekolaska.calabiyau.feature.wiki.game.GameModeScreen
+import com.nekolaska.calabiyau.feature.wiki.game.MobileGameModesScreen
 import com.nekolaska.calabiyau.feature.wiki.game.api.GameModeApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionCatalogScreen
 import com.nekolaska.calabiyau.feature.settings.QuickEntryEditorScreen
@@ -425,13 +426,16 @@ fun WikiHubScreen(
                 }
             }
             // AnimatedContent retains outgoing pages. Their callbacks must not mutate the new stack.
-            fun isCurrentPage() = backStack.lastIndex == page.depth && backStack.lastOrNull() == route
-            fun isPageInteractive() = isCurrentPage() && !overlayVisible
+            fun isPageInteractive() = page.isInteractive(backStack, overlayVisible)
             fun openCurrentWiki(url: String) { if (isPageInteractive()) onOpenWikiUrl(url) }
             fun popBackStack() { if (isPageInteractive()) popRoute() }
             fun navigateTo(next: WikiRoute) { if (isPageInteractive()) pushRoute(next) }
             fun navigateToMapDetail(name: String, imageUrl: String?, source: String = "list") {
                 if (isPageInteractive()) openMapDetail(name, imageUrl, source)
+            }
+            fun openMobileBattleArticle(url: String) {
+                val target = mobileBattleRoute(url)
+                if (target == null) openCurrentWiki(url) else navigateTo(target)
             }
             val routeKey = route.encode()
             routeStates.SaveableStateProvider(routeKey) {
@@ -505,6 +509,7 @@ fun WikiHubScreen(
                     onOpenWeaponDetail = { weaponName ->
                         navigateTo(WikiRoute.WeaponDetail(weaponName))
                     },
+                    onOpenBalanceTrend = { name -> navigateTo(WikiRoute.BalanceTrend(name)) },
                     sharedTransitionScope = this@SharedTransitionLayout,
                     animatedVisibilityScope = this@AnimatedContent
                 )
@@ -535,7 +540,7 @@ fun WikiHubScreen(
                     weaponName = route.name,
                     imageUrl = route.imageUrl,
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl,
+                    onOpenWikiUrl = ::openCurrentWiki,
                     onOpenWeaponSkins = { weaponName ->
                         navigateTo(WikiRoute.WeaponSkins(weaponName))
                     },
@@ -628,19 +633,28 @@ fun WikiHubScreen(
             is WikiRoute.Announcements -> {
                 AnnouncementScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
-            WikiRoute.GameModes, WikiRoute.ExtractionMode -> {
+            WikiRoute.GameModes, WikiRoute.ExtractionMode, WikiRoute.QiuqiuBattle, WikiRoute.SoloBattle -> {
+                val focusedMode = if (route == WikiRoute.ExtractionMode) GameModeApi.EXTRACTION_MODE else mobileBattleMode(route)
                 GameModeScreen(
-                    focusedMode = if (route == WikiRoute.ExtractionMode) GameModeApi.EXTRACTION_MODE else null,
+                    focusedMode = focusedMode,
                     onBack = { popBackStack() },
                     onOpenWikiUrl = ::openCurrentWiki,
                     onOpenMapDetail = { name, imageUrl -> navigateToMapDetail(name, imageUrl) },
-                    onOpenExtractionMode = { if (isPageInteractive()) navigateTo(WikiRoute.ExtractionMode) }
+                    onOpenExtractionMode = { navigateTo(WikiRoute.ExtractionMode) },
+                    onOpenMobileModes = { navigateTo(WikiRoute.MobileGameModes) },
+                    onOpenModeArticle = ::openMobileBattleArticle
                 )
             }
+
+            WikiRoute.MobileGameModes -> MobileGameModesScreen(
+                onBack = ::popBackStack,
+                onOpenWikiUrl = ::openCurrentWiki,
+                onOpenLink = ::openMobileBattleArticle
+            )
 
             WikiRoute.ExtractionHub -> ExtractionHubScreen(
                 onBack = { popBackStack() },
@@ -678,7 +692,7 @@ fun WikiHubScreen(
             is WikiRoute.BioCards -> {
                 BioCardScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl,
+                    onOpenWikiUrl = ::openCurrentWiki,
                     initialTab = 0
                 )
             }
@@ -687,7 +701,7 @@ fun WikiHubScreen(
                 // 首页搜索与玩法聚合页的移动端入口，直接打开对应平台标签。
                 BioCardScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl,
+                    onOpenWikiUrl = ::openCurrentWiki,
                     initialTab = 1
                 )
             }
@@ -695,42 +709,42 @@ fun WikiHubScreen(
             is WikiRoute.Story -> {
                 StoryScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.GameHistory -> {
                 GameHistoryScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.Submissions -> {
                 SubmissionScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.Memes -> {
                 MemeScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.Collaborations -> {
                 CollaborationScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.Bgm -> {
                 BgmScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
@@ -738,13 +752,13 @@ fun WikiHubScreen(
                 NavigationMenuScreen(
                     onBack = { popBackStack() },
                     onOpenWikiUrl = { url ->
-                        if (isCurrentPage() && !isOverlaid) {
+                        if (isPageInteractive()) {
                             val target = nativeWikiRoute(url,
                                 characters = factions.flatMap { it.characters }.map { it.name }.toSet(),
                                 maps = gameModes.flatMap { it.maps }.map { it.name }.toSet(),
                                 weapons = HubListDataSnapshot.weaponCategories.orEmpty().flatMap { it.weapons }.map { it.name }.toSet())
                             when (target) {
-                                null -> onOpenWikiUrl(url)
+                                null -> openCurrentWiki(url)
                                 is WikiRoute.MapDetail -> navigateToMapDetail(target.name, target.imageUrl)
                                 else -> navigateTo(target)
                             }
@@ -780,43 +794,45 @@ fun WikiHubScreen(
             is WikiRoute.MeowLanguage -> {
                 MeowLanguageScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.GameTips -> {
                 GameTipsScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.PcGameSettings -> {
                 PcGameSettingsScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.BeginnerGuide -> {
-                BeginnerGuideScreen(onBack = { popBackStack() }, onOpenWikiUrl = onOpenWikiUrl)
+                BeginnerGuideScreen(onBack = { popBackStack() }, onOpenWikiUrl = ::openCurrentWiki)
             }
 
             is WikiRoute.Mechanics -> {
-                MechanicsScreen(kind = route.kind, onBack = { popBackStack() }, onOpenWikiUrl = onOpenWikiUrl,
+                MechanicsScreen(kind = route.kind, onBack = { popBackStack() }, onOpenWikiUrl = ::openCurrentWiki,
                     onOpenCharacter = { name, portrait -> navigateTo(WikiRoute.CharDetail(name, portrait)) })
             }
 
-            is WikiRoute.BalanceData -> {
+            WikiRoute.BalanceData, is WikiRoute.BalanceTrend -> {
                 BalanceDataScreen(
-                    onBack = { popBackStack() }
+                    onBack = ::popBackStack,
+                    initialTrendCharacter = (route as? WikiRoute.BalanceTrend)?.character,
+                    initialTrend = route is WikiRoute.BalanceTrend
                 )
             }
 
             is WikiRoute.Baseplates -> {
                 PlayerDecorationScreen(
                     title = "基板",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -824,7 +840,7 @@ fun WikiHubScreen(
             is WikiRoute.PersonalCards -> {
                 PlayerDecorationScreen(
                     title = "个性名片",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -832,7 +848,7 @@ fun WikiHubScreen(
             is WikiRoute.Encasings -> {
                 PlayerDecorationScreen(
                     title = "封装",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -841,7 +857,7 @@ fun WikiHubScreen(
                 PlayerDecorationScreen(
                     title = "聊天气泡（PC端）",
                     pageName = "聊天气泡",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -850,7 +866,7 @@ fun WikiHubScreen(
                 PlayerDecorationScreen(
                     title = "聊天气泡（移动端）",
                     pageName = "聊天气泡移动端",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -858,7 +874,7 @@ fun WikiHubScreen(
             is WikiRoute.Headgear -> {
                 PlayerDecorationScreen(
                     title = "头套",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -866,7 +882,7 @@ fun WikiHubScreen(
             is WikiRoute.StringerActions -> {
                 PlayerDecorationScreen(
                     title = "超弦体动作",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -874,14 +890,14 @@ fun WikiHubScreen(
             is WikiRoute.StringerTalents -> {
                 StringerTalentScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.StringerPushCards -> {
                 StringerPushCardScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
@@ -889,7 +905,7 @@ fun WikiHubScreen(
                 PlayerDecorationScreen(
                     title = "勋章（PC端）",
                     pageName = "勋章",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -898,7 +914,7 @@ fun WikiHubScreen(
                 PlayerDecorationScreen(
                     title = "勋章（移动端）",
                     pageName = "勋章移动端",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -906,7 +922,7 @@ fun WikiHubScreen(
             is WikiRoute.Sprays -> {
                 PlayerDecorationScreen(
                     title = "喷漆",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -914,7 +930,7 @@ fun WikiHubScreen(
             is WikiRoute.AvatarFrames -> {
                 PlayerDecorationScreen(
                     title = "头像框",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -922,7 +938,7 @@ fun WikiHubScreen(
             is WikiRoute.RoomAppearances -> {
                 PlayerDecorationScreen(
                     title = "房间外观",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -930,7 +946,7 @@ fun WikiHubScreen(
             is WikiRoute.LoungeFigures -> {
                 PlayerDecorationScreen(
                     title = "休息室手办",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -938,7 +954,7 @@ fun WikiHubScreen(
             is WikiRoute.VehicleSkins -> {
                 PlayerDecorationScreen(
                     title = "极限推进模式载具外观",
-                    isActive = { isCurrentPage() && !isOverlaid },
+                    isActive = ::isPageInteractive,
                     onBack = { popBackStack() }
                 )
             }
@@ -946,35 +962,35 @@ fun WikiHubScreen(
             is WikiRoute.Oath -> {
                 OathScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.Imprints -> {
                 ImprintScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.Achievements -> {
                 AchievementScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.PlayerLevels -> {
                 PlayerLevelScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
             is WikiRoute.InteractionItems -> {
                 InteractionItemScreen(
                     onBack = { popBackStack() },
-                    onOpenWikiUrl = onOpenWikiUrl
+                    onOpenWikiUrl = ::openCurrentWiki
                 )
             }
 
@@ -982,7 +998,7 @@ fun WikiHubScreen(
                 WikiGameplayHubScreen(
                     onBack = { popBackStack() },
                     onNavigateTo = { navigateTo(it) },
-                    onOpenWikiUrl = onOpenWikiUrl,
+                    onOpenWikiUrl = ::openCurrentWiki,
                     backdrop = hubBackdrop
                 )
             }
@@ -991,7 +1007,7 @@ fun WikiHubScreen(
                 WikiDecorationHubScreen(
                     onBack = { popBackStack() },
                     onNavigateTo = { navigateTo(it) },
-                    onOpenWikiUrl = onOpenWikiUrl,
+                    onOpenWikiUrl = ::openCurrentWiki,
                     backdrop = hubBackdrop
                 )
             }
@@ -1008,7 +1024,7 @@ fun WikiHubScreen(
                 WikiExtensionHubScreen(
                     onBack = { popBackStack() },
                     onNavigateTo = { navigateTo(it) },
-                    onOpenWikiUrl = onOpenWikiUrl,
+                    onOpenWikiUrl = ::openCurrentWiki,
                     backdrop = hubBackdrop
                 )
             }

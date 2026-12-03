@@ -92,7 +92,6 @@ fun ItemCatalogScreen(platform: ItemCatalogPlatform, onBack: () -> Unit) {
     key(platform.name) { ItemCatalogContent(platform, onBack) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit) {
     val state = rememberLoadState(

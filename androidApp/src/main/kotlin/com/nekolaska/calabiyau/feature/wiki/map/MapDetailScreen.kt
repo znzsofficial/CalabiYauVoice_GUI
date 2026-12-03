@@ -78,7 +78,6 @@ private fun mapCardColors() = CardDefaults.cardColors(
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapDetailScreen(
     mapName: String,

@@ -14,7 +14,7 @@ object GalleryRemoteSource {
         pageName: String,
         forceRefresh: Boolean,
         cacheOnly: Boolean,
-        load: WikiArticleLoader = WikiParseSource.articleLoader
+        load: WikiArticleLoader = WikiParseSource::loadArticle
     ) = WikiParseSource.readArticle(
         WikiArticleRequest(pageName, OfflineCache.Type.GALLERY, "gallery_$pageName", forceRefresh, cacheOnly, prop = "text"),
         load

@@ -38,7 +38,6 @@ internal fun ExtractionEquipmentScreen(
     key(kind) { EquipmentBrowser(kind, onBack, onOpenWikiUrl, isActive) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit, isActive: () -> Boolean) {
     val state = rememberLoadState(

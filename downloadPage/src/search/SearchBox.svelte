@@ -1,113 +1,88 @@
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import { highlightMatch } from './utils';
   import type { Suggestion } from './searchApi';
   import type { Status } from './searchTypes';
 
   let {
-    value = $bindable(''),
-    modePrefix = $bindable(''),
-    modeLabel = $bindable('内容'),
-    voiceSubtitleActive = false,
-    suggestionScope = '',
-    placeholder = '搜索角色、武器、地图、技能…',
-    showSearchMode = false,
-    disabled = false,
-    status = 'idle' as Status,
-    onSubmit = (value: string) => {},
-    onClear = () => {},
-    onInputChange = (value: string) => {},
-    fetchSuggestions = async (_value: string, _modePrefix: string, _signal?: AbortSignal) => [] as Suggestion[],
+    value = $bindable(),
+    modePrefix = $bindable(),
+    voiceSubtitleActive,
+    suggestionScope,
+    placeholder,
+    showSearchMode,
+    disabled,
+    status,
+    onSubmit,
+    onClear,
+    fetchSuggestions,
   }: {
-    value?: string;
-    modePrefix?: string;
-    modeLabel?: string;
-    voiceSubtitleActive?: boolean;
-    suggestionScope?: string;
-    placeholder?: string;
-    showSearchMode?: boolean;
-    disabled?: boolean;
-    status?: Status;
-    onSubmit?: (value: string) => void;
-    onClear?: () => void;
-    onInputChange?: (value: string) => void;
-    fetchSuggestions?: (value: string, modePrefix: string, signal?: AbortSignal) => Promise<Suggestion[]>;
+    value: string;
+    modePrefix: string;
+    voiceSubtitleActive: boolean;
+    suggestionScope: string;
+    placeholder: string;
+    showSearchMode: boolean;
+    disabled: boolean;
+    status: Status;
+    onSubmit: (value: string) => void;
+    onClear: () => void;
+    fetchSuggestions: (value: string, modePrefix: string, signal: AbortSignal) => Promise<Suggestion[]>;
   } = $props();
 
   const DEBOUNCE_MS = 300;
-  const modes: Array<[string, string]> = [['', '全文'], ['intitle:', '标题'], ['insource:', '源码']];
+  const modes = [['', '全文'], ['intitle:', '标题'], ['insource:', '源码']] as const;
 
   let modeOpen = $state(false);
+  let modeLabel = $derived(modes.find(([prefix]) => prefix === modePrefix)?.[1] ?? '全文');
   let suggestions: Suggestion[] = $state([]);
-  let suggestionsLoading = $state(false);
-  let suggestionsReady = $state(false);
-  let suggestionsOpen = $state(false);
+  let suggestionStatus = $state<'closed' | 'waiting' | 'loading' | 'ready'>('closed');
   let suggestIdx = $state(-1);
-  let savedValue = $state('');
+  let savedValue: string | undefined;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
-  let requestId = $state(0);
   let suggestionController: AbortController | null = null;
 
-  let showSuggestDropdown = $derived(!voiceSubtitleActive && suggestionsOpen && !!value.trim() && (suggestionsLoading || suggestionsReady || suggestions.length > 0));
+  let showSuggestDropdown = $derived(
+    !voiceSubtitleActive && value.trim() !== '' && (suggestionStatus === 'loading' || suggestionStatus === 'ready')
+  );
 
   onMount(() => {
     document.addEventListener('click', handleDocumentClick);
-    return () => document.removeEventListener('click', handleDocumentClick);
-  });
-  onDestroy(() => { clearTimeout(searchTimer); requestId++; suggestionController?.abort(); });
-  $effect(() => {
-    void voiceSubtitleActive; void showSearchMode; void disabled; void suggestionScope;
-    untrack(() => {
-      requestId++;
-      clearTimeout(searchTimer);
-      modeOpen = false;
+    return () => {
+      document.removeEventListener('click', handleDocumentClick);
       closeSuggestions();
-      suggestionsLoading = false;
-      suggestionsReady = false;
-    });
+    };
   });
 
-  function setMode(prefix: string, label: string): void {
+  $effect(() => {
+    void suggestionScope;
+    void disabled;
+    modeOpen = false;
+    closeSuggestions();
+  });
+
+  function setMode(prefix: string): void {
     if (disabled) return;
     modePrefix = prefix;
-    modeLabel = label;
     modeOpen = false;
-    requestId++;
-    clearTimeout(searchTimer);
     closeSuggestions();
-    suggestionsReady = false;
-    suggestionsLoading = false;
   }
 
-  function handleInput(): void {
+  function handleInput(draft: string): void {
     if (disabled) return;
-    requestId++;
-    suggestionController?.abort();
-    onInputChange(value);
-    clearTimeout(searchTimer);
-    if (voiceSubtitleActive) {
-      closeSuggestions();
-      suggestionsLoading = false;
-      suggestionsReady = false;
-      return;
-    }
-    savedValue = value;
-    suggestionsReady = false;
-    suggestionsOpen = true;
-    if (!value.trim()) {
-      suggestions = [];
-      suggestIdx = -1;
-      suggestionsLoading = false;
-      return;
-    }
+    value = draft;
+    closeSuggestions();
+    if (voiceSubtitleActive || !draft.trim()) return;
+    savedValue = draft;
+    suggestionStatus = 'waiting';
     searchTimer = setTimeout(loadSuggestions, DEBOUNCE_MS);
   }
 
   function handleInputFocus(): void {
-    if (disabled) return;
-    if (voiceSubtitleActive) return;
-    if (suggestions.length > 0 || suggestionsLoading) suggestionsOpen = true;
-    else if (value.trim() && status === 'idle') loadSuggestions();
+    if (disabled || voiceSubtitleActive || suggestionStatus !== 'closed' || status !== 'idle') return;
+    if (!value.trim()) return;
+    savedValue = value;
+    void loadSuggestions();
   }
 
   function handleKeydown(event: KeyboardEvent): void {
@@ -117,9 +92,8 @@
       if (event.key === 'Enter') {
         event.preventDefault();
         closeSuggestions();
-      } else if (event.key === 'Escape') {
-        if (value) value = '';
-        closeSuggestions();
+      } else if (event.key === 'Escape' && value) {
+        clear();
       }
       return;
     }
@@ -135,7 +109,7 @@
       event.preventDefault();
       if (suggestIdx <= 0) {
         suggestIdx = -1;
-        value = savedValue;
+        value = savedValue ?? value;
       } else {
         suggestIdx -= 1;
         value = suggestions[suggestIdx].title;
@@ -148,15 +122,14 @@
         selectSuggestion(suggestions[suggestIdx]);
         return;
       }
-      closeSuggestions();
-      onSubmit(value);
+      submit();
     }
     if (event.key === 'Escape') {
-      if (suggestionsOpen) {
+      if (suggestionStatus !== 'closed') {
+        value = savedValue ?? value;
         closeSuggestions();
-        value = savedValue || value;
-      } else if (value) {
-        onClear();
+      } else if (value || status !== 'idle') {
+        clear();
       }
     }
     if (event.key === 'Tab') closeSuggestions();
@@ -164,10 +137,7 @@
 
   function clear(): void {
     if (disabled) return;
-    value = '';
     closeSuggestions();
-    suggestionsReady = false;
-    suggestionsLoading = false;
     onClear();
   }
 
@@ -175,18 +145,15 @@
     clearTimeout(searchTimer);
     suggestionController?.abort();
     suggestionController = null;
-    requestId++;
-    suggestionsLoading = false;
+    suggestionStatus = 'closed';
     suggestions = [];
-    suggestionsOpen = false;
     suggestIdx = -1;
-    savedValue = '';
+    savedValue = undefined;
   }
 
   function handleDocumentClick(event: MouseEvent): void {
-    if (!suggestionsOpen) return;
-    const target = event.target as HTMLElement;
-    if (target.closest('.search-box')) return;
+    if (suggestionStatus === 'closed') return;
+    if (event.target instanceof Element && event.target.closest('.search-box')) return;
     closeSuggestions();
   }
 
@@ -195,32 +162,34 @@
   }
 
   async function loadSuggestions(): Promise<void> {
-    suggestionController?.abort();
     const controller = new AbortController();
     suggestionController = controller;
-    const id = ++requestId;
     const requestValue = value;
     const requestModePrefix = modePrefix;
-    suggestionsLoading = true;
+    suggestionStatus = 'loading';
+    let nextSuggestions: Suggestion[] = [];
     try {
-      const nextSuggestions = await fetchSuggestions(requestValue, requestModePrefix, controller.signal);
-      if (id !== requestId || requestValue !== value || requestModePrefix !== modePrefix) return;
-      suggestions = nextSuggestions;
-      suggestIdx = -1;
+      nextSuggestions = await fetchSuggestions(requestValue, requestModePrefix, controller.signal);
     } catch {
-      if (id !== requestId || requestValue !== value || requestModePrefix !== modePrefix) return;
-      suggestions = [];
-    } finally {
-      if (suggestionController === controller) suggestionController = null;
-      if (id === requestId) {
-        suggestionsLoading = false;
-        suggestionsReady = true;
-      }
+      // Search can still be submitted when suggestions are unavailable.
     }
+    if (suggestionController !== controller) return;
+    if (requestValue !== value || requestModePrefix !== modePrefix) {
+      closeSuggestions();
+      return;
+    }
+    suggestionController = null;
+    suggestions = nextSuggestions;
+    suggestionStatus = 'ready';
+  }
+
+  function submit(): void {
+    if (disabled || !value.trim()) return;
+    closeSuggestions();
+    onSubmit(value);
   }
 
   function selectSuggestion(suggestion: Suggestion): void {
-    value = suggestion.title;
     closeSuggestions();
     onSubmit(suggestion.title);
   }
@@ -234,10 +203,30 @@
   <div class="search-input-wrap" data-search-tour="query">
     {#if !voiceSubtitleActive && showSearchMode}
       <div class:open={modeOpen} class="mode-select">
-        <button class="mode-trigger" type="button" aria-expanded={modeOpen} aria-haspopup="listbox" disabled={disabled} onclick={() => modeOpen = !modeOpen}><span class="mode-value">{modeLabel}</span><svg class="mode-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+        <button
+          class="mode-trigger"
+          type="button"
+          aria-expanded={modeOpen}
+          aria-haspopup="listbox"
+          disabled={disabled}
+          onclick={() => modeOpen = !modeOpen}
+        >
+          <span class="mode-value">{modeLabel}</span>
+          <svg class="mode-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+        </button>
         <div class="mode-menu" role="listbox">
-          {#each modes as [prefix, label]}
-            <button class:selected={modePrefix === prefix} class="mode-option" type="button" role="option" aria-selected={modePrefix === prefix} disabled={disabled} onclick={() => setMode(prefix, label)}>{label}</button>
+          {#each modes as [prefix, label] (prefix)}
+            <button
+              class:selected={modePrefix === prefix}
+              class="mode-option"
+              type="button"
+              role="option"
+              aria-selected={modePrefix === prefix}
+              disabled={disabled}
+              onclick={() => setMode(prefix)}
+            >{label}</button>
           {/each}
         </div>
       </div>
@@ -246,13 +235,33 @@
         <iconify-icon icon={voiceSubtitleActive ? 'lucide:audio-lines' : 'lucide:search'} style="font-size:0.85rem;"></iconify-icon>
       </span>
     {/if}
-    <input bind:value oninput={handleInput} onfocus={handleInputFocus} onkeydown={handleKeydown} type="text" class="search-input" aria-label={voiceSubtitleActive ? '筛选角色或台词' : '搜索关键词'} {placeholder} autocomplete="off" disabled={disabled}>
-    {#if value}<button class="search-clear" aria-label="清空搜索" disabled={disabled} onclick={clear}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>{/if}
+    <input
+      bind:value={() => value, handleInput}
+      onfocus={handleInputFocus}
+      onkeydown={handleKeydown}
+      type="text"
+      class="search-input"
+      aria-label={voiceSubtitleActive ? '筛选角色或台词' : '搜索关键词'}
+      {placeholder}
+      autocomplete="off"
+      {disabled}
+    >
+    {#if value || status !== 'idle'}
+      <button class="search-clear" type="button" aria-label="清空搜索" {disabled} onclick={clear}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+        </svg>
+      </button>
+    {/if}
   </div>
-  {#if !voiceSubtitleActive}<button class="task-search-submit" type="button" disabled={disabled || !value.trim()} onclick={() => { closeSuggestions(); onSubmit(value); }}><iconify-icon icon="lucide:search"></iconify-icon><span>搜索</span></button>{/if}
+  {#if !voiceSubtitleActive}
+    <button class="task-search-submit" type="button" disabled={disabled || !value.trim()} onclick={submit}>
+      <iconify-icon icon="lucide:search"></iconify-icon><span>搜索</span>
+    </button>
+  {/if}
   {#if showSuggestDropdown}
     <div class="suggest-dropdown" role="listbox" tabindex="-1" onmousedown={handleSuggestMousedown}>
-      {#if suggestionsLoading}
+      {#if suggestionStatus === 'loading'}
         <div class="suggest-state"><span class="suggest-spinner"></span><span>正在查找建议…</span></div>
       {:else if suggestions.length > 0}
         {#each suggestions as suggestion, index (suggestion.title)}

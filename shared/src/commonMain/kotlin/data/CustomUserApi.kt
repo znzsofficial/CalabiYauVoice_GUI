@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import util.wikiPathEncode
 import util.awaitResponseText
+import util.withSafeReadRetries
 import java.util.concurrent.TimeUnit
 
 /**
@@ -30,6 +31,8 @@ object CustomUserApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        // Profile and discussion writes share this transport; GET retains the existing recovery configuration.
+        .withSafeReadRetries(retryReadStatuses = false)
         .build()
 
     private val json = SharedJson
@@ -293,9 +296,13 @@ object CustomUserApi {
                     return@withContext ApiResult.Error(message, kind = ErrorKind.NETWORK)
                 }
                 if (!resp.isSuccessful) {
-                    val errMsg = runCatching { json.decodeFromString<ProfileCommentsResponse>(body).error }.getOrNull()
                     val parsed = runCatching { json.decodeFromString<ProfileCommentsResponse>(body) }.getOrNull()
-                    return@withContext ApiResult.Error(parsed?.error ?: errMsg ?: "获取留言失败 (${resp.code})", kind = ErrorKind.NETWORK, httpStatus = resp.code, apiCode = parsed?.errorCode)
+                    return@withContext ApiResult.Error(
+                        message = parsed?.error ?: "获取留言失败 (${resp.code})",
+                        kind = ErrorKind.NETWORK,
+                        httpStatus = resp.code,
+                        apiCode = parsed?.errorCode
+                    )
                 }
                 val parsed = json.decodeFromString<ProfileCommentsResponse>(body)
                 if (parsed.error != null) {
@@ -347,9 +354,13 @@ object CustomUserApi {
                     return@withContext ApiResult.Error(message, kind = ErrorKind.NETWORK)
                 }
                 if (!resp.isSuccessful) {
-                    val errMsg = runCatching { json.decodeFromString<ProfileCommentPostResponse>(body).error }.getOrNull()
                     val parsed = runCatching { json.decodeFromString<ProfileCommentPostResponse>(body) }.getOrNull()
-                    return@withContext ApiResult.Error(parsed?.error ?: errMsg ?: "发表留言失败 (${resp.code})", kind = ErrorKind.NETWORK, httpStatus = resp.code, apiCode = parsed?.errorCode)
+                    return@withContext ApiResult.Error(
+                        message = parsed?.error ?: "发表留言失败 (${resp.code})",
+                        kind = ErrorKind.NETWORK,
+                        httpStatus = resp.code,
+                        apiCode = parsed?.errorCode
+                    )
                 }
                 val parsed = json.decodeFromString<ProfileCommentPostResponse>(body)
                 if (parsed.success && parsed.comment != null) {

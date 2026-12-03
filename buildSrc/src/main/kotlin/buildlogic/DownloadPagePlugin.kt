@@ -9,21 +9,15 @@ import org.gradle.kotlin.dsl.register
 class DownloadPagePlugin : Plugin<Project> {
     override fun apply(project: Project) {
         with(project) {
-            tasks.register<WebDistTask>("webDist") {
+            val webDistTask = tasks.register("webDist") {
                 group = "distribution"
                 description =
                     "Assembles Android release APK, uploads it to R2, and updates latest.json."
 
-                dependsOn(":androidApp:assembleRelease")
-                androidBuildFile.set(layout.projectDirectory.file("androidApp/build.gradle.kts"))
-                latestJsonFile.set(layout.projectDirectory.file("downloadPage/downloads/latest.json"))
-                apkOutputDirectory.set(layout.projectDirectory.dir("androidApp/build/outputs/apk/release"))
-                downloadsDirectory.set(layout.projectDirectory.dir("downloadPage/downloads"))
-                stagedApkFile.set(layout.projectDirectory.file("downloadPage/downloads/CalabiYauVoice-latest.apk"))
-                r2Bucket.set("calabiyau-releases")
+                dependsOn(":androidApp:publishWebRelease")
             }
 
-            tasks.register<Exec>("webPush") {
+            val webPushTask = tasks.register<Exec>("webPush") {
                 group = "distribution"
                 description = "Builds and deploys the download page to Cloudflare Pages."
 
@@ -45,9 +39,11 @@ class DownloadPagePlugin : Plugin<Project> {
                 )
             }
 
-            tasks.register<Exec>("webBuild") {
+            val webBuildTask = tasks.register<Exec>("webBuild") {
                 group = "distribution"
                 description = "Builds the Svelte download page."
+
+                mustRunAfter(webDistTask)
 
                 val pnpmCommand = if (System.getProperty("os.name").lowercase()
                         .contains("windows")
@@ -57,12 +53,12 @@ class DownloadPagePlugin : Plugin<Project> {
                 commandLine(pnpmCommand, "run", "build")
             }
 
-            tasks.register<Copy>("webStatic") {
+            val webStaticTask = tasks.register<Copy>("webStatic") {
                 group = "distribution"
                 description =
                     "Copies static Cloudflare and download assets into the web build output."
 
-                dependsOn("webBuild")
+                dependsOn(webBuildTask)
                 from(layout.projectDirectory.dir("downloadPage")) {
                     include("_headers")
                     include("_redirects")
@@ -77,7 +73,7 @@ class DownloadPagePlugin : Plugin<Project> {
                 group = "distribution"
                 description = "Builds and serves the Svelte download page locally."
 
-                dependsOn("webStatic")
+                dependsOn(webStaticTask)
 
                 val pnpmCommand = if (System.getProperty("os.name").lowercase()
                         .contains("windows")
@@ -96,27 +92,8 @@ class DownloadPagePlugin : Plugin<Project> {
                 )
             }
 
-            val webDistTask = tasks.named("webDist")
-            val webBuildTask = tasks.named("webBuild")
-            val webStaticTask = tasks.named("webStatic")
-            val webRunTask = tasks.named("webRun")
-            val webPushTask = tasks.named("webPush")
-
-            webBuildTask.configure {
-                mustRunAfter(webDistTask)
-            }
-
-            webStaticTask.configure {
-                mustRunAfter(webDistTask)
-            }
-
-            webRunTask.configure {
-                mustRunAfter(webStaticTask)
-            }
-
             webPushTask.configure {
                 dependsOn(webStaticTask)
-                mustRunAfter(webStaticTask)
             }
 
             tasks.register("webDeploy") {

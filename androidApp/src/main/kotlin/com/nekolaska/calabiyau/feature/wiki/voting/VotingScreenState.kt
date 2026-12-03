@@ -93,11 +93,11 @@ internal class VotingScreenState(
             val refreshed = fetchVotes(before.config)
             currentCoroutineContext().ensureActive()
             if (refreshed is ApiResult.Success) accept(refreshed.value)
-            return when {
-                result is ApiResult.Success && refreshed is ApiResult.Success -> "投票提交成功！"
-                result is ApiResult.Success && refreshed is ApiResult.Error -> "投票已提交，但状态刷新失败：${refreshed.message}"
-                result is ApiResult.Error && refreshed is ApiResult.Success -> "提交未完全成功，已同步服务器状态：${result.message}"
-                result is ApiResult.Error && refreshed is ApiResult.Error -> "提交失败且状态刷新失败：${result.message}；${refreshed.message}"
+            return when (result) {
+                is ApiResult.Success if refreshed is ApiResult.Success -> "投票提交成功！"
+                is ApiResult.Success if refreshed is ApiResult.Error -> "投票已提交，但状态刷新失败：${refreshed.message}"
+                is ApiResult.Error if refreshed is ApiResult.Success -> "提交未完全成功，已同步服务器状态：${result.message}"
+                is ApiResult.Error if refreshed is ApiResult.Error -> "提交失败且状态刷新失败：${result.message}；${refreshed.message}"
                 else -> null
             }
         } finally {

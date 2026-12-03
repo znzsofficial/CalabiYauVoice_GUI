@@ -79,7 +79,7 @@ internal class BioDeckEditorState {
             "稀有度条件不满足，无法发布"
         }
         require(allowMissingShareCode || selected.none { byId.getValue(it).index < 0 }) {
-            "请确认仅发布卡牌列表，或等待 Wiki 补充分享码索引"
+            "部分卡牌暂无 Wiki 分享码索引，可以仅发布卡牌列表。"
         }
         return SubmitDeckPayload(deckName.trim(), author.trim(), intro.trim(), selectedFaction, selected, allowMissingShareCode)
     }

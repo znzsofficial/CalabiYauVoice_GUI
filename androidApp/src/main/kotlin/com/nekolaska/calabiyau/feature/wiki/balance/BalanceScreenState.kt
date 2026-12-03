@@ -12,10 +12,14 @@ internal class BalanceScreenState(
     private val fetchSettings: suspend (Boolean) -> ApiResult<BalanceSettings> = BalanceDataApi::fetchSettings,
     private val fetchData: suspend (BalanceDataQuery) -> ApiResult<BalanceResult> = { query ->
         BalanceDataApi.fetchBalanceData(query.mode, query.map, query.ranks, query.season, query.compareSeason)
-    }
+    },
+    val trend: BalanceTrendState = BalanceTrendState()
 ) {
     var settings by mutableStateOf<BalanceSettings?>(null)
         private set
+    val trendSeasonOptions by derivedStateOf {
+        settings?.seasons.orEmpty().filter { (it.code.toIntOrNull() ?: 0) > 0 }
+    }
     var result by mutableStateOf<BalanceResult?>(null)
         private set
     var isLoadingSettings by mutableStateOf(true)
@@ -28,6 +32,9 @@ internal class BalanceScreenState(
         private set
     private var settingsVersion = 0L
     private var dataVersion = 0L
+
+    suspend fun refreshTrendSettings(): BalanceSettings? =
+        loadSettings(force = true)?.also { trend.requestRefresh() }
 
     suspend fun loadSettings(force: Boolean): BalanceSettings? {
         val ticket = ++settingsVersion
@@ -47,16 +54,23 @@ internal class BalanceScreenState(
 
     suspend fun loadData(query: BalanceDataQuery?) {
         val ticket = ++dataVersion
-        if (query == null) { result = null; dataError = null; isLoadingData = false; return }
-        isLoadingData = true
         dataError = null
+        if (query == null) {
+            result = null
+            isLoadingData = false
+            return
+        }
+        isLoadingData = true
         try {
             val response = fetchData(query)
             currentCoroutineContext().ensureActive()
             if (ticket != dataVersion) return
             when (response) {
-                is ApiResult.Success -> { result = response.value; settingsError = null }
-                is ApiResult.Error -> { result = null; dataError = response }
+                is ApiResult.Success -> result = response.value
+                is ApiResult.Error -> {
+                    result = null
+                    dataError = response
+                }
             }
         } finally {
             if (ticket == dataVersion) isLoadingData = false

@@ -53,7 +53,7 @@ class ArchivedActivityAuditTest {
         val entries = ActivityParsers.parseActivities(catalog)
         val links = Jsoup.parse(catalog, "https://wiki.biligame.com/klbq/活动").select(".klbq-event-card__title a[href]")
         assertEquals(110, links.size) // Size of this snapshot, never enforced by the production reader.
-        assertEquals(links.map { it.attr("title") to it.absUrl("href") }, entries.map { it.detailPageTitle to it.entry.wikiUrl })
+        assertEquals(links.map { it.attr("title") to it.absUrl("href") }, entries.map { it.detailPageTitle to it.wikiUrl })
         val index = entries.associateBy { it.detailPageTitle }
         val verified = mutableSetOf<String>()
         val problems = mutableListOf<String>()
@@ -61,7 +61,7 @@ class ArchivedActivityAuditTest {
             val raw = file.readText()
             val page = SharedJson.parseToJsonElement(raw).jsonObject.getValue("parse").jsonObject
             val title = page.getValue("title").jsonPrimitive.content
-            val entry = assertNotNull(index[title], title).entry
+            val entry = assertNotNull(index[title], title)
             assertTrue(WikiNavigationPolicy.mayLoadDocument(entry.wikiUrl), title)
             val store = ArticlePublicationFixture(raw)
             val online = ActivityDetailApi.fetch(title, load = store.load)

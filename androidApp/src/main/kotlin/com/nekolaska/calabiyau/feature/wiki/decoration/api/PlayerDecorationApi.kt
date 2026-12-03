@@ -42,7 +42,7 @@ internal class DecorationCatalogApi(
         }
 
     override fun shouldCache(value: LoadedDecorationPage) = value.canCache
-    override suspend fun fetchFromCache(key: String) = load(key, false, true)
+    override suspend fun fetchFromCache(key: String) = load(key, force = false, cacheOnly = true)
     override suspend fun fetchFromNetwork(key: String, forceRefresh: Boolean) = load(key, forceRefresh, false)
 
     private suspend fun load(pageName: String, force: Boolean, cacheOnly: Boolean): ApiResult<LoadedDecorationPage> =

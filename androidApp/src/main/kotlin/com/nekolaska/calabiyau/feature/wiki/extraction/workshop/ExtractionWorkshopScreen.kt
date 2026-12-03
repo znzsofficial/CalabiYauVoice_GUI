@@ -19,7 +19,6 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.*
 internal enum class WorkshopTab(val title: String) { RECIPES("配方"), ROOMS("舱室"), STAFF("派驻"), DECOR("装修与收藏") }
 private enum class WorkshopPanel { NOTES, DETAIL }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit, isActive: () -> Boolean = { true }) {
     val state = rememberLoadState(

@@ -1,10 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.activity.api
 
 import com.nekolaska.calabiyau.core.cache.CachedWikiApi
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityEntry
-import com.nekolaska.calabiyau.feature.wiki.activity.parser.ActivityParsers
-import com.nekolaska.calabiyau.feature.wiki.activity.parser.ParsedActivity
 import com.nekolaska.calabiyau.feature.wiki.activity.source.ActivityRemoteSource
 import data.ApiResult
 import data.ErrorKind
@@ -16,55 +15,42 @@ import kotlinx.coroutines.coroutineScope
 object ActivityApi : CachedWikiApi<List<ActivityEntry>>("ActivityApi") {
 
     override suspend fun fetchFromCache(): ApiResult<List<ActivityEntry>> =
-        ioApiCall("读取活动缓存失败") {
-            val result = ActivityRemoteSource.loadCachedActivitiesPage()
-                ?: return@ioApiCall ApiResult.Error("没有活动缓存", kind = ErrorKind.NETWORK)
-            val parsedActivities = ActivityParsers.parseActivities(result.html)
-            val activities = enrichActivitiesWithHighResImages(
-                parsedActivities,
-                forceRefresh = false,
-                cacheOnly = true
-            )
-            if (activities.isEmpty()) {
-                ApiResult.Error("未找到活动缓存数据", kind = ErrorKind.NOT_FOUND)
-            } else {
-                ApiResult.Success(activities, isOffline = true, cacheAgeMs = result.ageMs)
-            }
-        }
+        read(forceRefresh = false, cacheOnly = true)
 
     override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<List<ActivityEntry>> =
+        read(forceRefresh, cacheOnly = false)
+
+    private suspend fun read(forceRefresh: Boolean, cacheOnly: Boolean): ApiResult<List<ActivityEntry>> =
         ioApiCall("获取活动失败") {
-            val result = ActivityRemoteSource.fetchActivitiesPage(forceRefresh)
-                ?: return@ioApiCall ApiResult.Error("请求失败，且无离线缓存", kind = ErrorKind.NETWORK)
-            val parsedActivities = ActivityParsers.parseActivities(result.html)
-            val activities = enrichActivitiesWithHighResImages(
-                parsedActivities,
+            val result = try {
+                ActivityRemoteSource.readActivities(forceRefresh, cacheOnly)
+            } catch (e: UnusableWikiHtml) {
+                return@ioApiCall ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
+            } ?: return@ioApiCall ApiResult.Error(
+                if (cacheOnly) "没有活动缓存" else "请求失败，且无离线缓存",
+                kind = ErrorKind.NETWORK
+            )
+            val activities = withHighResImages(
+                result.value,
                 forceRefresh,
                 cacheOnly = result.isFromCache
             )
-            if (activities.isEmpty()) {
-                ApiResult.Error("未找到活动数据", kind = ErrorKind.NOT_FOUND)
-            } else {
-                ApiResult.Success(activities, isOffline = result.isFromCache, cacheAgeMs = result.ageMs)
-            }
+            ApiResult.Success(activities, isOffline = result.isFromCache, cacheAgeMs = result.ageMs)
         }
 
-    private suspend fun enrichActivitiesWithHighResImages(
-        parsed: List<ParsedActivity>,
+    private suspend fun withHighResImages(
+        entries: List<ActivityEntry>,
         forceRefresh: Boolean,
         cacheOnly: Boolean
-    ): List<ActivityEntry> {
-        if (parsed.isEmpty()) return emptyList()
-        return coroutineScope {
-            parsed.map { item ->
-                async {
-                    val directOriginal = WikiImageUrls.originalFromThumbnail(item.entry.imageUrl)
-                    val detailImage = if (!cacheOnly && directOriginal == null) {
-                        item.detailPageTitle?.let { ActivityRemoteSource.resolveHighResImageUrl(it, forceRefresh) }
-                    } else { null }
-                    item.entry.copy(imageUrl = directOriginal ?: detailImage ?: item.entry.imageUrl)
-                }
-            }.awaitAll()
-        }
+    ): List<ActivityEntry> = coroutineScope {
+        entries.map { entry ->
+            async {
+                val directOriginal = WikiImageUrls.originalFromThumbnail(entry.imageUrl)
+                val detailImage = if (!cacheOnly && directOriginal == null) {
+                    entry.detailPageTitle?.let { ActivityRemoteSource.resolveHighResImageUrl(it, forceRefresh) }
+                } else null
+                entry.copy(imageUrl = directOriginal ?: detailImage ?: entry.imageUrl)
+            }
+        }.awaitAll()
     }
 }

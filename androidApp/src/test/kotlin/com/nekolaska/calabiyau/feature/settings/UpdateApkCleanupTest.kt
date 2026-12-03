@@ -39,18 +39,24 @@ class UpdateApkCleanupTest {
             null, packageName, 51, false))
     }
 
-    @Test fun legacySweepFailsClosedIfDownloadManagerHasUnknownActiveDestinations() {
-        assertTrue(UpdateApkCleanup.canSweepLegacyApks(true, false))
-        assertFalse(UpdateApkCleanup.canSweepLegacyApks(false, false))
-        assertFalse(UpdateApkCleanup.canSweepLegacyApks(true, true))
-    }
-
     @Test fun pendingCleanupWaitsForAProvablyInactiveTarget() {
-        assertFalse(UpdateApkCleanup.canDeletePendingApk(false, "/app/update.apk", emptySet(), false))
-        assertFalse(UpdateApkCleanup.canDeletePendingApk(true, null, emptySet(), false))
-        assertFalse(UpdateApkCleanup.canDeletePendingApk(true, "/app/update.apk", setOf("/app/update.apk"), false))
-        assertFalse(UpdateApkCleanup.canDeletePendingApk(true, "/app/update.apk", emptySet(), true))
-        assertTrue(UpdateApkCleanup.canDeletePendingApk(true, "/app/update.apk", emptySet(), false))
+        val root = Files.createTempDirectory("update-active").toFile()
+        try {
+            val apk = File(root, "CalabiYauVoice-2.1.22.apk").apply { writeText("installer") }
+            val marker = PendingAppUpdateInstall(52, "2.1.22", apk.absolutePath)
+            for (activePaths in listOf(null, setOf(apk.canonicalPath))) {
+                assertFalse(UpdateApkCleanup.cleanupInstalledPendingApk(marker, 52, "2.1.22", listOf(root), activePaths))
+                assertTrue(apk.exists())
+            }
+            val unowned = File(root, "owned-by-user.apk").apply { writeText("keep") }
+            assertTrue(UpdateApkCleanup.cleanupInstalledPendingApk(
+                marker.copy(apkPath = unowned.absolutePath), 52, "2.1.22", listOf(root), activePaths = null
+            ))
+            assertEquals("keep", unowned.readText())
+            assertTrue(UpdateApkCleanup.cleanupInstalledPendingApk(
+                marker, 52, "2.1.22", listOf(root), activePaths = emptySet()
+            ))
+        } finally { root.deleteRecursively() }
     }
 
     @Test fun updaterPathGuardAcceptsOnlyDirectChildOfAppOwnedDirectories() {
@@ -80,16 +86,18 @@ class UpdateApkCleanupTest {
         try {
             val apk = File(root, "CalabiYauVoice-2.1.22.apk").apply { writeText("installer") }
             val marker = PendingAppUpdateInstall(52, "2.1.22", apk.absolutePath)
-            assertFalse(UpdateApkCleanup.cleanupInstalledPendingApk(marker, 51, "2.1.21", listOf(root)))
+            assertFalse(UpdateApkCleanup.cleanupInstalledPendingApk(marker, 51, "2.1.21", listOf(root), emptySet()))
             assertTrue(apk.exists())
 
             val removedRecords = mutableListOf<String>()
-            assertTrue(UpdateApkCleanup.cleanupInstalledPendingApk(marker, 52, "2.1.22", listOf(root), removedRecords::add))
+            assertTrue(UpdateApkCleanup.cleanupInstalledPendingApk(
+                marker, 52, "2.1.22", listOf(root), emptySet(), removedRecords::add
+            ))
             assertFalse(apk.exists()); assertEquals(listOf(apk.canonicalPath), removedRecords)
 
             val outside = File(root.parentFile, "${root.name}-other/CalabiYauVoice-2.1.22.apk")
             assertTrue(UpdateApkCleanup.cleanupInstalledPendingApk(
-                marker.copy(apkPath = outside.absolutePath), 52, "2.1.22", listOf(root)))
+                marker.copy(apkPath = outside.absolutePath), 52, "2.1.22", listOf(root), emptySet()))
             assertFalse(outside.exists())
         } finally { root.deleteRecursively() }
     }
@@ -99,7 +107,9 @@ class UpdateApkCleanupTest {
         try {
             val path = File(root, "CalabiYauVoice-2.1.22.apk").apply { writeText("apk") }
             val marker = PendingAppUpdateInstall(52, "2.1.22", path.absolutePath)
-            assertFalse(UpdateApkCleanup.cleanupInstalledPendingApk(marker, 52, "2.1.22", listOf(root), delete = { false }))
+            assertFalse(UpdateApkCleanup.cleanupInstalledPendingApk(
+                marker, 52, "2.1.22", listOf(root), emptySet(), delete = { false }
+            ))
             assertTrue(path.exists())
         } finally { root.deleteRecursively() }
     }

@@ -1647,7 +1647,7 @@ private fun MapSharedArtwork(
             .aspectRatio(16f / 9f)
             .then(shared)
     ) {
-        if (!map.imageUrl.isNullOrBlank() && !failed) {
+        if (map.imageUrl.isNotBlank() && !failed) {
             AsyncImage(
                 model = map.imageUrl,
                 contentDescription = null,

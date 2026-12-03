@@ -66,7 +66,6 @@ internal fun BioFilterStatusRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BioCardFilterSheet(
     factions: List<String>,
@@ -172,7 +171,6 @@ internal fun BioCardFilterSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BioDeckFilterSheet(
     factions: List<String>,

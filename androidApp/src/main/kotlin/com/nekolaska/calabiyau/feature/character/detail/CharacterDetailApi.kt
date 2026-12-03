@@ -3,8 +3,10 @@ package com.nekolaska.calabiyau.feature.character.detail
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
 import com.nekolaska.calabiyau.core.cache.VersionedMemoryCache
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
 import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
+import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.WikiTemplate
@@ -29,8 +31,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.nekolaska.calabiyau.core.wiki.HtmlText
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.net.URLDecoder
-import util.buildParseUrl
 import util.buildWikiUrl
 import util.wikiPathEncode
 
@@ -86,14 +88,15 @@ object CharacterDetailApi {
         val skills: List<SkillInfo>,
         val augmentationModes: List<AugmentationMode>,
         val stories: List<StoryEntry>,
-        val positionName: String = "",
+        val positionName: String = role,
         val positionDuty: String = "",
         val settingSummary: String = "",
         val settingObserverQuote: String = "",
         val lifeInfo: List<InfoPair> = emptyList(),
         val relations: List<InfoPair> = emptyList(),
         val updateHistory: List<UpdateEntry> = emptyList(),
-        val settingLoadError: String? = null
+        val settingLoadError: String? = null,
+        val isSuperstring: Boolean = false
     )
 
     data class InfoPair(
@@ -165,45 +168,18 @@ object CharacterDetailApi {
                 }
                 val ticket = detailCache.begin(characterName)
 
-                val url = buildParseUrl(API, characterName, "wikitext|text")
-
-                val result = OfflineCache.fetchWithCache(
-                    type = OfflineCache.Type.CHARACTER_DETAIL,
-                    key = characterName,
-                    forceRefresh = forceRefresh, validatePayload = { validDetailPayload(characterName, it) }
-                ) { WikiEngine.safeGet(url) }
+                val article = readDetailArticle(characterName, forceRefresh)
                     ?: return@withContext ApiResult.Error(
                         "请求失败，且无离线缓存",
                         kind = ErrorKind.NETWORK
                     )
-                val body = result.payload
-
-                val json = SharedJson.parseToJsonElement(body).jsonObject
-                val parseObj = json["parse"]?.jsonObject
-                val wikitext = parseObj?.get("wikitext")
-                    ?.jsonObject?.get("*")
-                    ?.jsonPrimitive?.content
-                    ?: return@withContext ApiResult.Error(
-                        "无法获取页面内容",
-                        kind = ErrorKind.PARSE
-                    )
-
-                val html = parseObj["text"]
-                    ?.jsonObject?.get("*")
-                    ?.jsonPrimitive?.content
-
-                val baseDetail = parseCharacterWikitext(characterName, wikitext, html)
-                    ?: return@withContext ApiResult.Error(
-                        "未找到角色信息模板",
-                        kind = ErrorKind.NOT_FOUND
-                    )
+                val baseDetail = article.value
 
                 val extras = settingsApi.fetch(forceRefresh = forceRefresh)
                 val settingResult = extras as? ApiResult.Success
-                val extraInfo = settingResult?.value?.get(CharacterSettingsParser.identity(characterName)) ?: CharacterSettingInfo()
+                val extraInfo = settingResult?.value?.get(CharacterSettingsParser.identity(characterName))
+                    ?: CharacterSettingInfo()
 
-                // 从渲染 HTML 解析改动历史
-                val history = if (html != null) parseUpdateHistory(html) else emptyList()
                 val detail = baseDetail.copy(
                     avatarUrl = fetchAvatarUrl(characterName),
                     skills = run {
@@ -215,35 +191,49 @@ object CharacterDetailApi {
                     stories = run {
                         val urls = fetchImageUrls(baseDetail.stories.map { it.imageFileName })
                         baseDetail.stories.map { it.copy(imageUrl = urls[it.imageFileName]) }
-                    },
-                    portraitUrl = html?.let { parseFirstCostumePortraitUrl(characterName, it) }
+                    }
                 )
 
-                val finalDetail = mergeExtraInfo(detail, extraInfo).copy(updateHistory = history,
-                    settingLoadError = (extras as? ApiResult.Error)?.message)
-                val offline = result.isFromCache || settingResult?.isOffline == true
-                if (!offline && settingResult != null) detailCache.publish(characterName, ticket, CachedDetail(finalDetail, settingResult.value))
+                val finalDetail = mergeExtraInfo(detail, extraInfo).copy(
+                    settingLoadError = (extras as? ApiResult.Error)?.message
+                )
+                val offline = article.isFromCache || settingResult?.isOffline == true
+                if (!offline && settingResult != null) {
+                    detailCache.publish(characterName, ticket, CachedDetail(finalDetail, settingResult.value))
+                }
 
                 ApiResult.Success(
                     finalDetail,
                     isOffline = offline,
-                    cacheAgeMs = maxOf(result.ageMs, settingResult?.cacheAgeMs ?: 0L)
+                    cacheAgeMs = maxOf(article.ageMs, settingResult?.cacheAgeMs ?: 0L)
                 )
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: UnusableWikiHtml) {
+                ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
             } catch (e: Exception) {
                 ApiResult.Error("获取角色详情失败: ${e.message}", kind = e.toErrorKind())
             }
         }
 
+    internal suspend fun readDetailArticle(
+        name: String,
+        forceRefresh: Boolean,
+        load: WikiArticleLoader = WikiParseSource::loadArticle
+    ): WikiArticleSnapshot<CharacterDetail>? {
+        val request = WikiArticleRequest(
+            page = name, type = OfflineCache.Type.CHARACTER_DETAIL, key = name,
+            force = forceRefresh, cacheOnly = false
+        )
+        return WikiParseSource.readArticle(request, load) { wikitext, html ->
+            wikitext?.let { parseCharacterWikitext(name, it, html) }
+        }
+    }
+
     /**
      * 直接从各角色页面 `{{超弦体}}` / `{{晶源体}}` 表格模板中批量解析定位。
      * 不再依赖“超弦体定位”聚合页，避免聚合页结构变动导致所有角色定位串到同一类。
      */
-    internal fun validDetailPayload(name: String, payload: String) = WikiParseSource.validDetail(payload) { text, html ->
-        parseCharacterWikitext(name, text, html) != null
-    }
-
     suspend fun fetchCharacterPositions(
         characterNames: Collection<String>,
         forceRefresh: Boolean = false
@@ -278,10 +268,7 @@ object CharacterDetailApi {
         }?.value
     }
 
-    /**
-     * 从 wikitext 解析 `{{超弦体|...}}` 或 `{{晶源体|...}}` 模板参数。
-     */
-    /** internal：供离线审查测试直接解析线上抓取的 wikitext+HTML（不做网络 IO 以外的额外请求） */
+    /** 从 `{{超弦体}}` 或 `{{晶源体}}` 及同修订的渲染正文解析详情。 */
     internal fun parseCharacterWikitext(name: String, wikitext: String, html: String? = null): CharacterDetail? {
         // 先尝试超弦体模板，再尝试晶源体模板
         val templates = wikitext.wikiTemplates()
@@ -289,14 +276,15 @@ object CharacterDetailApi {
             ?: templates.firstOrNull { it.name == "晶源体" } ?: return null
         val isCrystal = template.name == "晶源体"
         val params = template.namedParameters()
+        val role = characterPosition(templates, if (isCrystal) null else params["定位"]).orEmpty()
 
         // 提取 {{页顶导航 ... }} 中的子页面
         val subPages = templates.firstOrNull { it.name == "页顶导航" }
             ?.namedParameters()?.let(::parseSubPages).orEmpty()
 
-        val avatarUrl: String? = null
-        val skills = parseSkills(name, wikitext, isCrystal, html)
-        val augmentationModes = parseAugmentationModes(wikitext, html)
+        val document = html?.takeIf(String::isNotBlank)?.let(Jsoup::parse)
+        val skills = parseSkills(name, wikitext, isCrystal, document)
+        val augmentationModes = readAugmentationModes(wikitext, document)
         val stories = parseStories(wikitext.withoutWikiComments())
 
         // 晶源体的声优字段是合并的 "声优"，需拆分中/日
@@ -319,7 +307,7 @@ object CharacterDetailApi {
             englishName = clean(params["英文名"]),
             japaneseName = clean(params["日文名"]),
             gender = clean(params["性别"]),
-            role = characterPosition(templates, if (isCrystal) null else params["定位"]).orEmpty(),
+            role = role,
             faction = if (isCrystal) "晶源体" else clean(params["阵营"]),
             summary = clean(params["角色简介"].takeUnless { it.isNullOrBlank() } ?: params["简介"]),
             identity = clean(params["身份"]),
@@ -339,12 +327,14 @@ object CharacterDetailApi {
             quote = clean(params["个性语录"]),
             description = clean(params["简介"]),
             observerQuote = clean(params["观测语录"]),
-            avatarUrl = avatarUrl,
-            portraitUrl = null,
+            avatarUrl = null,
+            portraitUrl = document?.let { parseFirstCostumePortraitUrl(name, it) },
             subPages = subPages,
             skills = skills,
             augmentationModes = augmentationModes,
-            stories = stories
+            stories = stories,
+            updateHistory = document?.let(::parseUpdateHistory).orEmpty(),
+            isSuperstring = !isCrystal && role != "晶源体"
         )
     }
 
@@ -367,10 +357,17 @@ object CharacterDetailApi {
             }
         }
 
+        val settingSummary = extraInfo.settingSummary
+        val normalizedSummary = normalizeText(settingSummary)
+        val repeatsSummary = normalizedSummary == normalizeText(detail.summary) ||
+            normalizedSummary == normalizeText(detail.description)
+        val settingQuote = extraInfo.settingObserverQuote.takeUnless {
+            normalizeText(it) == normalizeText(detail.observerQuote)
+        }.orEmpty()
+
         return detail.copy(
-            positionName = detail.role,
-            settingSummary = extraInfo.settingSummary.takeUnless { normalizeText(it) == normalizeText(detail.summary) || normalizeText(it) == normalizeText(detail.description) }.orEmpty(),
-            settingObserverQuote = extraInfo.settingObserverQuote.takeUnless { normalizeText(it) == normalizeText(detail.observerQuote) }.orEmpty(),
+            settingSummary = if (repeatsSummary) "" else settingSummary,
+            settingObserverQuote = settingQuote,
             lifeInfo = mergedLifeInfo,
             relations = extraInfo.relations
         )
@@ -437,8 +434,8 @@ object CharacterDetailApi {
     private fun parseSkills(
         characterName: String,
         wikitext: String,
-        isCrystal: Boolean = false,
-        html: String? = null
+        isCrystal: Boolean,
+        document: Document?
     ): List<SkillInfo> {
         var skills: List<SkillInfo>
         // 技能图片编号映射：超弦体 Q=1,P=2,X=3,E=4；晶源体 Q=1,X=3
@@ -459,7 +456,7 @@ object CharacterDetailApi {
             skills = result
         } else {
             val params = wikitext.wikiTemplates("角色技能").firstOrNull()?.namedParameters()
-                ?: return html?.let { parseRenderedSkillFallback(characterName, it) }.orEmpty()
+                ?: return document?.let { parseRenderedSkillFallback(characterName, it) }.orEmpty()
             skills = SKILL_SLOTS.mapNotNull { (num, slot, name) ->
                 val desc = clean(params["技能${num}解析"])
                 if (desc.isBlank()) return@mapNotNull null
@@ -471,13 +468,12 @@ object CharacterDetailApi {
                     valueGroups = parseSkillValueGroups(params["技能${num}数值"])
                 )
             }
-            if (html != null) {
-                if (skills.isEmpty()) return parseRenderedSkillFallback(characterName, html)
-                val renderedNames = parseRenderedSkillNames(characterName, html)
-                if (renderedNames.isNotEmpty()) {
+            if (document != null) {
+                if (skills.isEmpty()) return parseRenderedSkillFallback(characterName, document)
+                val blocks = parseRenderedSkillBlocks(characterName, document)
+                if (blocks.isNotEmpty()) {
                     skills = skills.map { skill ->
-                        renderedNames[skill.slot]
-                            ?.takeIf { it.isNotBlank() }
+                        blocks[skill.slot]?.first()
                             ?.let { skill.copy(name = it) }
                             ?: skill
                     }
@@ -488,10 +484,10 @@ object CharacterDetailApi {
         return skills
     }
 
-    private fun parseRenderedSkillFallback(characterName: String, html: String): List<SkillInfo> {
-        val blocks = parseRenderedSkillBlocks(characterName, html)
+    private fun parseRenderedSkillFallback(characterName: String, document: Document): List<SkillInfo> {
+        val blocks = parseRenderedSkillBlocks(characterName, document)
         return SKILL_SLOTS.mapNotNull { (_, slot, _) ->
-            val block = blocks[slot]?.takeIf { it.size >= 2 } ?: return@mapNotNull null
+            val block = blocks[slot] ?: return@mapNotNull null
             SkillInfo(
                 slot = slot,
                 name = block.first(),
@@ -501,14 +497,7 @@ object CharacterDetailApi {
         }
     }
 
-    private fun parseRenderedSkillNames(characterName: String, html: String): Map<String, String> {
-        return parseRenderedSkillBlocks(characterName, html)
-            .mapValues { (_, block) -> block.firstOrNull().orEmpty() }
-            .filterValues { it.isNotBlank() }
-    }
-
-    private fun parseRenderedSkillBlocks(characterName: String, html: String): Map<String, List<String>> {
-        val document = Jsoup.parse(html)
+    private fun parseRenderedSkillBlocks(characterName: String, document: Document): Map<String, List<String>> {
         val headline = document.getElementById("角色技能")
             ?: document.select(".mw-headline").firstOrNull { it.text().trim() == "角色技能" }
             ?: return emptyMap()
@@ -609,10 +598,13 @@ object CharacterDetailApi {
     private val equivalentModes = Regex("弦能增幅网络((?:【[^】]+】[、，]?)+)完全一致")
     private val bracketedMode = Regex("【([^】]+)】")
 
-    internal fun parseAugmentationModes(wikitext: String, html: String? = null): List<AugmentationMode> {
+    internal fun parseAugmentationModes(wikitext: String, html: String? = null): List<AugmentationMode> =
+        readAugmentationModes(wikitext, html?.takeIf(String::isNotBlank)?.let(Jsoup::parse))
+
+    private fun readAugmentationModes(wikitext: String, document: Document?): List<AugmentationMode> {
         val tabParams = wikitext.wikiTemplates("弦能增幅网络Tabs").firstOrNull()?.namedParameters() ?: return emptyList()
         val modeNames = tabParams.keys.map { clean(it) }
-        val renderedLabels = html?.let { parseRenderedAugmentationLabels(it, modeNames) }.orEmpty()
+        val renderedLabels = document?.let { parseRenderedAugmentationLabels(it, modeNames) }.orEmpty()
         val explicitModes = tabParams.mapNotNull { (modeName, modeContent) ->
             val cleanModeName = clean(modeName)
             val entries = (modeContent.wikiTemplates("弦能增幅网络3").firstOrNull()?.namedParameters() ?: return@mapNotNull null)
@@ -628,10 +620,10 @@ object CharacterDetailApi {
         return explicitModes + parseEquivalentAugmentationModes(wikitext.withoutWikiComments(), explicitModes)
     }
 
-    private fun parseRenderedAugmentationLabels(html: String, modeNames: List<String>): Map<String, String> {
+    private fun parseRenderedAugmentationLabels(document: Document, modeNames: List<String>): Map<String, String> {
         val result = mutableMapOf<String, String>()
         val sortedModeNames = modeNames.sortedByDescending { it.length }
-        Jsoup.parse(html).select(".upgrade-row[data-target]").forEach { row ->
+        document.select(".upgrade-row[data-target]").forEach { row ->
             val target = decodeHtmlTarget(row.attr("data-target"))
                 .removePrefix("#mc_collapse-")
                 .trim()
@@ -797,12 +789,12 @@ object CharacterDetailApi {
         }
     }
 
-    private fun parseFirstCostumePortraitUrl(characterName: String, html: String): String? {
+    private fun parseFirstCostumePortraitUrl(characterName: String, document: Document): String? {
         val fileNamePattern = Regex(
             """^${Regex.escape(characterName)}-[^|\]\n{}]+立绘\.(?:png|jpg|jpeg|webp)$""",
             RegexOption.IGNORE_CASE
         )
-        val image = Jsoup.parse(html).select("img[src][alt]")
+        val image = document.select("img[src][alt]")
             .firstOrNull { img -> fileNamePattern.matches(img.attr("alt").trim()) }
             ?: return null
         return WikiImageUrls.originalFromThumbnail(image.attr("src"))
@@ -816,8 +808,7 @@ object CharacterDetailApi {
      * 从渲染后的 HTML 中解析更新改动历史。
      * 结构：`<div class="alert alert-warning">日期</div>` 后跟 `<ul><li>...</li></ul>`
      */
-    private fun parseUpdateHistory(html: String): List<UpdateEntry> {
-        val document = Jsoup.parse(html)
+    private fun parseUpdateHistory(document: Document): List<UpdateEntry> {
         val headline = document.getElementById("更新改动历史") ?: return emptyList()
         val sectionStart = headline.parent()?.takeIf { it.htmlHeadingLevel() != null } ?: headline
         val sectionElements = generateSequence(sectionStart.nextElementSibling()) { it.nextElementSibling() }

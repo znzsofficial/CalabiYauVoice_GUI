@@ -54,6 +54,7 @@ import com.kyant.backdrop.Backdrop
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
 
 private val AggregateContentMaxWidth = 720.dp
@@ -157,6 +158,7 @@ internal fun WikiGameplayHubScreen(
                     title = "移动端内容",
                     icon = Icons.Outlined.PhoneAndroid,
                     items = listOf(
+                        "战斗模式" to MobileGameModes.PAGE_NAME,
                         "超弦体天赋" to "超弦体天赋",
                         "超弦推进卡牌" to "战斗模式/超弦推进",
                         "晶源感染卡牌" to "战斗模式/晶源感染/移动端卡牌筛选",
@@ -165,6 +167,7 @@ internal fun WikiGameplayHubScreen(
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
+                        "战斗模式" to { onNavigateTo(WikiRoute.MobileGameModes) },
                         "超弦体天赋" to { onNavigateTo(WikiRoute.StringerTalents) },
                         "超弦推进卡牌" to { onNavigateTo(WikiRoute.StringerPushCards) },
                         "晶源感染卡牌" to { onNavigateTo(WikiRoute.BioMobileCards) },
@@ -260,7 +263,8 @@ internal fun WikiExtensionHubScreen(
                     items = listOf(
                         "游戏设置（PC）" to "游戏设置PC端",
                         "新人入坑指南" to "新人入坑指南",
-                        "游戏Tips" to "游戏Tips"
+                        "游戏Tips" to "游戏Tips",
+                        "Wiki 客户端" to "WIKI APP"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(

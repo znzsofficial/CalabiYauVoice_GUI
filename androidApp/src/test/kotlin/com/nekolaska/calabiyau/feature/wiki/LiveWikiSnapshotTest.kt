@@ -152,7 +152,7 @@ class LiveWikiSnapshotTest {
         val dir = Files.createDirectories(Path.of("build/live-wiki"))
         Files.writeString(dir.resolve("activity.html"), html)
         val entries = ActivityParsers.parseActivities(html)
-        assertTrue(entries.any { it.entry.title.isNotBlank() && it.entry.startTime.isNotBlank() }, "live activity rows missing title/time")
+        assertTrue(entries.any { it.title.isNotBlank() && it.startTime.isNotBlank() }, "live activity rows missing title/time")
         val title = assertNotNull(entries.firstNotNullOfOrNull { it.detailPageTitle }, "活动列表没有可打开的原生详情")
         val body = fetchBody(buildParseUrl(api, title, "wikitext|text"), json = true)
         Files.writeString(dir.resolve("activity-detail.json"), body)

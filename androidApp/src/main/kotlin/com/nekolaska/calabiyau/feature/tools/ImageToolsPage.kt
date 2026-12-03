@@ -2772,66 +2772,66 @@ private fun composeGifFromImages(
     outputDir.mkdirs()
     val target = buildUniqueFile(outputDir, "gif_compose_${System.currentTimeMillis()}", "gif")
     val encoder = AnimatedGifEncoder(::checkToolCancellation)
-    return try {
+    return encoder.use { encoder ->
         var writtenFrames = 0
         var skippedFrames = 0
         val published = publishToolOutput(target) { temporary ->
-        val firstBitmap = openBitmap(context, inputs.first()) ?: throw IllegalStateException("首帧读取失败")
-        try {
-        val baseWidth = firstBitmap.width.coerceAtLeast(1)
-        val baseHeight = firstBitmap.height.coerceAtLeast(1)
-        encoder.setSize(baseWidth, baseHeight)
-        val started = encoder.start(temporary.absolutePath)
-        if (!started) throw IllegalStateException("GIF 编码器启动失败")
-        encoder.setFrameRate(fps.coerceIn(1, 60).toFloat())
-        encoder.setRepeat(loopCount.coerceAtLeast(0))
-        encoder.setQuality(quantizeSample.coerceIn(1, 30))
-
-        fun writeFrame(bitmap: Bitmap) {
-            checkToolCancellation()
-            val normalized = normalizeGifFrame(bitmap, baseWidth, baseHeight, scaleMode)
-            var prepared = normalized
+            val firstBitmap = openBitmap(context, inputs.first()) ?: throw IllegalStateException("首帧读取失败")
             try {
-            prepared = if (ditherEnabled) applyOrderedDither(normalized) else normalized
-            val framePixels = IntArray(prepared.width * prepared.height)
-            prepared.getPixels(framePixels, 0, prepared.width, 0, 0, prepared.width, prepared.height)
-            val ok = encoder.addFrame(framePixels, prepared.width, prepared.height)
-            if (!ok) throw IllegalStateException("写入帧失败")
-            writtenFrames++
+                val baseWidth = firstBitmap.width.coerceAtLeast(1)
+                val baseHeight = firstBitmap.height.coerceAtLeast(1)
+                encoder.setSize(baseWidth, baseHeight)
+                val started = encoder.start(temporary.absolutePath)
+                if (!started) throw IllegalStateException("GIF 编码器启动失败")
+                encoder.setFrameRate(fps.coerceIn(1, 60).toFloat())
+                encoder.setRepeat(loopCount.coerceAtLeast(0))
+                encoder.setQuality(quantizeSample.coerceIn(1, 30))
+
+                fun writeFrame(bitmap: Bitmap) {
+                    checkToolCancellation()
+                    val normalized = normalizeGifFrame(bitmap, baseWidth, baseHeight, scaleMode)
+                    var prepared = normalized
+                    try {
+                        prepared = if (ditherEnabled) applyOrderedDither(normalized) else normalized
+                        val framePixels = IntArray(prepared.width * prepared.height)
+                        prepared.getPixels(framePixels, 0, prepared.width, 0, 0, prepared.width, prepared.height)
+                        val ok = encoder.addFrame(framePixels, prepared.width, prepared.height)
+                        if (!ok) throw IllegalStateException("写入帧失败")
+                        writtenFrames++
+                    } finally {
+                        if (prepared !== normalized && !prepared.isRecycled) prepared.recycle()
+                        if (normalized !== bitmap && !normalized.isRecycled) normalized.recycle()
+                    }
+                }
+
+                try {
+                    writeFrame(firstBitmap)
+                } finally {
+                    if (!firstBitmap.isRecycled) firstBitmap.recycle()
+                }
+
+                inputs.drop(1).forEach { input ->
+                    val bitmap = openBitmap(context, input)
+                    if (bitmap == null) {
+                        skippedFrames++
+                        return@forEach
+                    }
+                    try {
+                        writeFrame(bitmap)
+                    } finally {
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                    }
+                }
+
+                if (writtenFrames <= 0) throw IllegalStateException("未写入任何帧")
+                if (!encoder.finish()) throw IllegalStateException("GIF 结束写入失败")
             } finally {
-                if (prepared !== normalized && !prepared.isRecycled) prepared.recycle()
-                if (normalized !== bitmap && !normalized.isRecycled) normalized.recycle()
+                if (!firstBitmap.isRecycled) firstBitmap.recycle()
+                encoder.close()
             }
-        }
-
-        try {
-            writeFrame(firstBitmap)
-        } finally {
-            if (!firstBitmap.isRecycled) firstBitmap.recycle()
-        }
-
-        inputs.drop(1).forEach { input ->
-            val bitmap = openBitmap(context, input)
-            if (bitmap == null) {
-                skippedFrames++
-                return@forEach
-            }
-            try {
-                writeFrame(bitmap)
-            } finally {
-                if (!bitmap.isRecycled) bitmap.recycle()
-            }
-        }
-
-        if (writtenFrames <= 0) throw IllegalStateException("未写入任何帧")
-        if (!encoder.finish()) throw IllegalStateException("GIF 结束写入失败")
-        } finally {
-            if (!firstBitmap.isRecycled) firstBitmap.recycle()
-            encoder.close()
-        }
         }
         GifComposeResult(published, writtenFrames, skippedFrames)
-    } finally { encoder.close() }
+    }
 }
 
 private fun inferImageExtension(context: Context, input: PickedInput, sourceName: String): String {

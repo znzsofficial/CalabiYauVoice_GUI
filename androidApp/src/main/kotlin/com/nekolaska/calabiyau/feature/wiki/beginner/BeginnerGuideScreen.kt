@@ -17,7 +17,6 @@ import com.nekolaska.calabiyau.feature.wiki.beginner.api.BeginnerGuideApi
 import com.nekolaska.calabiyau.feature.wiki.beginner.model.*
 import java.net.URI
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BeginnerGuideScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
     val state = rememberLoadState(

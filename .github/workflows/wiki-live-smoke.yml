@@ -2,17 +2,12 @@ name: Wiki live smoke
 
 # 定时联网冒烟：验证 BWiki 页面/模板/SMW 查询是否仍然兼容 App 的解析器。
 # BWiki HTML 不是稳定 API——改版时这里会先于用户反馈发现（如 2026-09 的
-# 道具/公告/活动/武器/地图多次改版）。失败时自动开 issue 通知。
+# 道具/公告/活动/武器/地图多次改版）。兼容性检查失败时自动开 issue 通知。
 
 on:
   schedule:
     - cron: '30 21 * * *' # UTC 21:30 = 北京 05:30，低峰期
   workflow_dispatch:
-    inputs:
-      verbose:
-        description: 'Print fetched page sizes'
-        required: false
-        default: 'false'
 
 permissions:
   contents: read
@@ -41,14 +36,18 @@ jobs:
         id: smoke
         env:
           LIVE_WIKI_TEST: '1'
-        run: >
-          ./gradlew :androidApp:testDebugUnitTest --rerun --fail-fast
-          --tests "com.nekolaska.calabiyau.feature.wiki.LiveWikiSnapshotTest"
-          --tests "com.nekolaska.calabiyau.feature.wiki.item.*"
+        run: |
+          # Require evidence from this invocation even if files already exist in the build directory.
+          rm -f androidApp/build/test-results/testDebugUnitTest/TEST-*.xml \
+            androidApp/build/live-wiki/activity-detail.json \
+            androidApp/build/live-wiki/extraction-armor.json
+          ./gradlew :androidApp:testDebugUnitTest --rerun --fail-fast \
+            --tests "com.nekolaska.calabiyau.feature.wiki.LiveWikiSnapshotTest" \
+            --tests "com.nekolaska.calabiyau.feature.wiki.item.*"
 
       - name: Verify live probes and summarize results
         id: report
-        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        if: ${{ !cancelled() }}
         env:
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
         run: python3 scripts/report_wiki_smoke.py
@@ -91,5 +90,6 @@ jobs:
                 '/actions/runs/' + context.runId + '\n\n' +
                 'Reproduce locally with `LIVE_WIKI_TEST=1 ' +
                 './gradlew :androidApp:testDebugUnitTest --rerun --fail-fast ' +
-                '--tests "com.nekolaska.calabiyau.feature.wiki.LiveWikiSnapshotTest"`.',
+                '--tests "com.nekolaska.calabiyau.feature.wiki.LiveWikiSnapshotTest" ' +
+                '--tests "com.nekolaska.calabiyau.feature.wiki.item.*"`.',
             });

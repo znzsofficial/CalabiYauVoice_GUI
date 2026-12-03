@@ -4,6 +4,7 @@ import { writeGate, requireClaim, releaseGate } from "./writes.js";
 
 const PREFIX = "/api/user/avatar/";
 const MAX_IMAGE = 2 * 1024 * 1024;
+const MAINTENANCE_BATCH_SIZE = 100;
 
 export function avatarPath(value, origin) {
   if (value == null || value === "") return null;
@@ -19,12 +20,28 @@ export function avatarPath(value, origin) {
 }
 
 // Legacy keys encode BID followed by EXACTLY 16 hash digits. Do not use a loose prefix check.
-function legacyOwner(key, bid) {
-  return legacyOwnerBid(key) === bid;
-}
 function legacyOwnerBid(key) {
   const match = /^avatars\/(.+)_([a-f0-9]{16})\.(png|jpg|webp)$/.exec(key);
   return match?.[1] ?? null;
+}
+
+const LEGACY_AVATAR_REFERENCES = `SELECT DISTINCT avatar_url FROM user_profiles
+  WHERE instr(avatar_url,?1)>0
+    AND (substr(avatar_url,1,length(?1))<>?1 OR instr(avatar_url,'%')>0)`;
+
+function legacyReferencedKeys(rows, origin) {
+  const keys = new Set();
+  for (const { avatar_url: reference } of rows) {
+    try {
+      const url = new URL(reference, origin);
+      if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+      const key = avatarKey(avatarPath(url.href, url.origin));
+      if (key) keys.add(key);
+    } catch {
+      // Malformed historical URLs do not resolve to an avatar.
+    }
+  }
+  return keys;
 }
 
 export async function validateAvatar(env, path, bid, wikiUserId = null) {
@@ -36,7 +53,7 @@ export async function validateAvatar(env, path, bid, wikiUserId = null) {
     const legacyBid = legacyOwnerBid(key);
     const ownsLegacy = legacyBid === bid || (wikiUserId != null && legacyBid != null && !!(await env.DB.prepare(
       "SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?").bind(legacyBid, wikiUserId).first()));
-    if (!ownsLegacy) throw new HttpError(403, "只能使用自己上传的头像");
+    if (!ownsLegacy) throw new HttpError(403, "头像与当前档案不匹配");
     if (!(await env.USER_ASSETS.head(key))) throw new HttpError(400, "头像文件不存在，请重新上传");
     await env.DB.prepare("INSERT INTO avatar_assets(object_key,owner_bid,owner_wiki_user_id,created_at) VALUES(?,?,?,unixepoch()) ON CONFLICT DO NOTHING")
       .bind(key, legacyBid, wikiUserId).run();
@@ -46,7 +63,7 @@ export async function validateAvatar(env, path, bid, wikiUserId = null) {
     ? asset.owner_wiki_user_id === wikiUserId
     : asset?.owner_bid === bid || (wikiUserId != null && !!(await env.DB.prepare(
       "SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?").bind(asset?.owner_bid ?? "", wikiUserId).first()));
-  if (!owns) throw new HttpError(403, "只能使用自己上传的头像");
+  if (!owns) throw new HttpError(403, "头像与当前档案不匹配");
   if (asset.state !== "active" || !(await env.USER_ASSETS.head(key))) throw new HttpError(409, "头像已过期，请重新上传");
   if (wikiUserId != null && asset.owner_wiki_user_id == null) {
     await env.DB.prepare("UPDATE avatar_assets SET owner_wiki_user_id=? WHERE object_key=? AND owner_wiki_user_id IS NULL")
@@ -56,60 +73,75 @@ export async function validateAvatar(env, path, bid, wikiUserId = null) {
 
 export function avatarKey(path) { return path ? decodeURIComponent(path.slice(PREFIX.length)) : null; }
 
-// Mark unreachable objects before deleting. Profile writes only accept active assets,
-// so concurrent save/cleanup cannot resurrect a reference to an object being deleted.
-export async function cleanupAvatars(env, origin, limit = 20) {
+export async function cleanupAvatars(env, origin) {
   if (!env.USER_ASSETS) throw new HttpError(503, "头像存储未配置");
-  // Discover old untracked uploads, one bounded R2 page per maintenance call.
-  const savedCursor = await env.DB.prepare("SELECT value FROM maintenance_state WHERE key='avatar_scan'").first();
-  const page = await env.USER_ASSETS.list({ prefix: "avatars/", limit: 100, ...(savedCursor?.value ? { cursor: savedCursor.value } : {}) });
+  const db = env.DB;
+  const [savedCursor, legacyReferences] = await db.batch([
+    db.prepare("SELECT value FROM maintenance_state WHERE key='avatar_scan'"),
+    db.prepare(LEGACY_AVATAR_REFERENCES).bind(PREFIX),
+  ]);
+  const cursor = savedCursor.results[0]?.value ?? null;
+  const page = await env.USER_ASSETS.list({
+    prefix: "avatars/", limit: MAINTENANCE_BATCH_SIZE, cursor: cursor ?? undefined,
+  });
+  const discovery = [];
   for (const object of page.objects) {
-    const match = /^avatars\/(.+)_([a-f0-9]{16})\.(png|jpg|webp)$/.exec(object.key);
-    if (match) await env.DB.prepare("INSERT INTO avatar_assets(object_key,owner_bid,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING")
-      .bind(object.key, match[1], Math.floor(object.uploaded.getTime() / 1000)).run();
+    const owner = legacyOwnerBid(object.key);
+    if (!owner) continue;
+    discovery.push(db.prepare(`INSERT INTO avatar_assets(object_key,owner_bid,created_at)
+      VALUES(?,?,?) ON CONFLICT DO NOTHING`).bind(object.key, owner, Math.floor(object.uploaded.getTime() / 1000)));
   }
-  await env.DB.prepare("INSERT INTO maintenance_state(key,value) VALUES('avatar_scan',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-    .bind(page.truncated ? page.cursor : null).run();
-  const { results } = await env.DB.prepare(`SELECT object_key FROM avatar_assets
-    WHERE (state='deleting' OR created_at < unixepoch()-86400)
-    AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE avatar_url='/api/user/avatar/' || object_key OR avatar_url=? || '/api/user/avatar/' || object_key)
-    ORDER BY created_at LIMIT ?`).bind(origin, limit).all();
-  for (const { object_key: key } of results) {
-    const path = PREFIX + key;
-    await env.DB.prepare(`UPDATE avatar_assets SET state='deleting' WHERE object_key=?
-      AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE avatar_url=? OR avatar_url=?)`)
-      .bind(key, path, origin + path).run();
-    const row = await env.DB.prepare("SELECT state FROM avatar_assets WHERE object_key=?").bind(key).first();
-    if (row?.state !== "deleting") continue;
-    await env.USER_ASSETS.delete(key);
-    await env.DB.prepare("DELETE FROM avatar_assets WHERE object_key=? AND state='deleting'").bind(key).run();
-  }
+  // Advance only after recording the page, and don't overwrite a newer cursor.
+  discovery.push(db.prepare(`INSERT INTO maintenance_state(key,value) VALUES('avatar_scan',?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE maintenance_state.value IS ?`)
+    .bind(page.truncated ? page.cursor : null, cursor));
+  await db.batch(discovery);
+
+  // Current writes store decoded relative paths. Check those as part of marking; older absolute
+  // or encoded links can only disappear between the query above and marking.
+  const legacyKeys = [...legacyReferencedKeys(legacyReferences.results, origin)];
+  const { results } = await db.prepare(`UPDATE avatar_assets SET state='deleting'
+    WHERE object_key IN (
+      SELECT a.object_key FROM avatar_assets a
+      WHERE (a.state='deleting' OR a.created_at < unixepoch()-86400)
+        AND a.object_key NOT IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS(SELECT 1 FROM user_profiles
+          WHERE avatar_url=? || a.object_key OR avatar_url=? || a.object_key)
+      ORDER BY a.created_at,a.object_key LIMIT ?
+    ) RETURNING object_key`).bind(JSON.stringify(legacyKeys), PREFIX, origin + PREFIX, MAINTENANCE_BATCH_SIZE).all();
+  await deleteMarkedAvatars(env, results.map(row => row.object_key));
 }
 
-export async function retireAvatar(env, path, bid, origin) {
-  if (!path || !env.USER_ASSETS) return;
+export async function retireAvatar(env, value, bid, origin) {
+  if (!value || !env.USER_ASSETS) return;
+  const path = avatarPath(value, origin);
   const key = avatarKey(path);
+  if (!key) return;
+  const { results } = await env.DB.prepare(LEGACY_AVATAR_REFERENCES).bind(PREFIX).all();
+  if (legacyReferencedKeys(results, origin).has(key)) return;
+  const legacyBid = legacyOwnerBid(key);
   const identity = await env.DB.prepare("SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?").bind(bid).first();
   // Never delete an unowned object, even if a historic profile referenced another user.
-  const legacyBid = legacyOwnerBid(key);
-  const ownsLegacy = legacyOwner(key, bid) || (identity && legacyBid != null && !!(await env.DB.prepare(
+  const ownsLegacy = legacyBid === bid || (identity && legacyBid != null && !!(await env.DB.prepare(
     "SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?").bind(legacyBid, identity.wiki_user_id).first()));
   if (ownsLegacy) {
     await env.DB.prepare("INSERT INTO avatar_assets(object_key,owner_bid,owner_wiki_user_id,created_at) VALUES(?,?,?,0) ON CONFLICT DO NOTHING")
       .bind(key, legacyBid, identity?.wiki_user_id ?? null).run();
   }
-  await env.DB.prepare(`UPDATE avatar_assets SET state='deleting' WHERE object_key=?
+  const marked = await env.DB.prepare(`UPDATE avatar_assets SET state='deleting' WHERE object_key=?
     AND (owner_wiki_user_id=? OR (owner_wiki_user_id IS NULL AND owner_bid=?))
-    AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE avatar_url=? OR avatar_url=?)`)
-    .bind(key, identity?.wiki_user_id ?? null, bid, path, origin + path).run();
-  // Deletion is retriable: retain the tombstone if R2 fails. Do not scan the bucket
-  // on every profile save; the maintenance endpoint handles aged orphans in batches.
-  const row = await env.DB.prepare(`SELECT state FROM avatar_assets WHERE object_key=?
-    AND (owner_wiki_user_id=? OR (owner_wiki_user_id IS NULL AND owner_bid=?))`).bind(key, identity?.wiki_user_id ?? null, bid).first();
-  if (row?.state === "deleting") {
-    await env.USER_ASSETS.delete(key);
-    await env.DB.prepare("DELETE FROM avatar_assets WHERE object_key=? AND state='deleting'").bind(key).run();
-  }
+    AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE avatar_url=? OR avatar_url=?)
+    RETURNING object_key`).bind(key, identity?.wiki_user_id ?? null, bid, path, origin + path).first();
+  if (marked) await deleteMarkedAvatars(env, [marked.object_key]);
+}
+
+async function deleteMarkedAvatars(env, keys) {
+  if (!keys.length) return;
+  // A failed R2 delete leaves the D1 markers available for the next sweep.
+  await env.USER_ASSETS.delete(keys);
+  const placeholders = keys.map(() => "?").join(",");
+  await env.DB.prepare(`DELETE FROM avatar_assets WHERE state='deleting' AND object_key IN (${placeholders})`)
+    .bind(...keys).run();
 }
 
 function sniff(bytes) {

@@ -54,5 +54,5 @@ internal fun linkedDropSharedPool(source: ExtractionEntry, catalog: List<Extract
 internal fun resolveDropQualityLabel(saved: String?, labels: Collection<String>): String? {
     if (saved == null || saved in labels) return saved
     val q8Labels = setOf("Q8", "Q8 装备", "Q8 特殊")
-    return if (saved in q8Labels) labels.distinct().filter { it in q8Labels }.singleOrNull() else null
+    return if (saved in q8Labels) labels.distinct().singleOrNull { it in q8Labels } else null
 }

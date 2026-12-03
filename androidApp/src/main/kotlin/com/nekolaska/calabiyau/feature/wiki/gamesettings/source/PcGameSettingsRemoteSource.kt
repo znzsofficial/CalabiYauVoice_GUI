@@ -23,6 +23,7 @@ import java.io.InterruptedIOException
 import java.net.ProtocolException
 import java.net.SocketException
 import java.net.UnknownHostException
+import kotlin.time.Duration.Companion.milliseconds
 
 internal class PcSettingsFailure(val error: ApiResult.Error, val transient: Boolean = false) : Exception(error.message)
 
@@ -65,7 +66,7 @@ object PcGameSettingsRemoteSource {
     /** One recovery budget on ordinary loads: wait for a route OR retry a transient GET on a disk miss. */
     internal suspend fun loadPayload(
         forceRefresh: Boolean, route: () -> Route, read: suspend () -> OfflineCache.CacheResult?,
-        publish: suspend (String) -> Unit, pause: suspend (Long) -> Unit = { delay(it) },
+        publish: suspend (String) -> Unit, pause: suspend (Long) -> Unit = { delay(it.milliseconds) },
         get: suspend () -> HttpTextResponse
     ): OfflineCache.CacheResult {
         val initialRoute = route()

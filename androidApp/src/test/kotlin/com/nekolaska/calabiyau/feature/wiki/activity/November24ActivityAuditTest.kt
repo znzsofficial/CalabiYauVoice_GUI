@@ -26,7 +26,7 @@ class November24ActivityAuditTest {
     }
 
     @Test fun followsIndexToTheTwoRewardCatalogs() {
-        val card = ActivityParsers.parseActivities(read("activity.html")).first().entry
+        val card = ActivityParsers.parseActivities(read("activity.html")).first()
         val homepage = assertNotNull(Jsoup.parse(read("header.html")).selectFirst(".home-page-card"))
         val link = assertNotNull(homepage.selectFirst(".home-page-card__title a"))
         val timer = assertNotNull(homepage.selectFirst(".eventTimer"))

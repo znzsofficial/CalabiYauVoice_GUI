@@ -33,7 +33,8 @@ import { onMount, tick, untrack } from 'svelte';
 
   let sections = $state<NavSection[]>([]);
   let loading = $state(true);
-  let errorMessage = $state('');
+  let loadError = $state<string | null>(null);
+  let refreshError = $state<string | null>(null);
   let filter = $state('');
   let activeTab = $state<'all' | string>('all');
   let searchInputEl = $state<HTMLInputElement | null>(null);
@@ -484,9 +485,11 @@ import { onMount, tick, untrack } from 'svelte';
     navReloading = true;
     try {
       sections = await fetchNavSections(undefined, true);
+      if (activeTab !== 'all' && !sections.some(section => section.title === activeTab)) activeTab = 'all';
+      refreshError = null;
       showWallpaperToast('导航目录已刷新');
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : String(error);
+      refreshError = error instanceof Error ? error.message : String(error);
     } finally {
       navReloading = false;
     }
@@ -524,11 +527,11 @@ import { onMount, tick, untrack } from 'svelte';
     el.style.setProperty('--my', `${((event.clientY - rect.top) / Math.max(rect.height, 1)) * 100}%`);
   }
 
-  async function loadData(): Promise<void> {
+  async function loadData(forceRefresh = false): Promise<void> {
     loading = true;
-    errorMessage = '';
+    loadError = null;
     try {
-      sections = await fetchNavSections();
+      sections = await fetchNavSections(undefined, forceRefresh);
 
       // 自动提取角色候选并预载官方头像
       const charSection = sections.find(s => s.title === '角色');
@@ -556,8 +559,7 @@ import { onMount, tick, untrack } from 'svelte';
         gameAssets = assets;
       });
     } catch (error) {
-      sections = [];
-      errorMessage = error instanceof Error ? error.message : String(error);
+      loadError = error instanceof Error ? error.message : String(error);
     } finally {
       loading = false;
     }
@@ -731,7 +733,7 @@ import { onMount, tick, untrack } from 'svelte';
               class="wp-ctrl-btn info-btn"
               type="button"
               onclick={(e) => openWallpaperModal(e.currentTarget as HTMLElement)}
-              title={`当前壁纸：${currentWallpaper.title} (点击全屏预览)`}
+              title={`全屏预览：${currentWallpaper.title}`}
               aria-label="预览当前壁纸"
             >
               <iconify-icon icon="lucide:image"></iconify-icon>
@@ -745,7 +747,7 @@ import { onMount, tick, untrack } from 'svelte';
                 <span class="wp-hover-title">{currentWallpaper.title}</span>
                 <span class="wp-hover-hint">
                   <iconify-icon icon="lucide:maximize-2"></iconify-icon>
-                  <span>点击进入全屏画廊</span>
+                  <span>全屏画廊</span>
                 </span>
               </div>
             </div>
@@ -764,11 +766,12 @@ import { onMount, tick, untrack } from 'svelte';
         </div>
       {/if}
 
-      {#if !loading && !errorMessage}
+      {#if !loading && sections.length > 0}
         <button
           class="header-link refresh-nav-btn"
           class:refreshing={navReloading}
           type="button"
+          disabled={navReloading}
           onclick={refreshNavigation}
           title="强制刷新 Wiki 侧边栏导航数据"
           aria-label="刷新 Wiki 侧边栏导航数据"
@@ -887,8 +890,18 @@ import { onMount, tick, untrack } from 'svelte';
     </section>
   {/if}
 
+  {#if refreshError !== null}
+    <div class="nav-state-card nav-refresh-error">
+      <p role="alert"><strong>刷新失败，仍显示上次的导航目录。</strong> {refreshError}</p>
+      <button class="state-action-btn" type="button" onclick={refreshNavigation} disabled={navReloading}>
+        <iconify-icon icon="lucide:refresh-cw"></iconify-icon>
+        <span>{navReloading ? '正在刷新…' : '重试刷新'}</span>
+      </button>
+    </div>
+  {/if}
+
   <!-- ── 分区切换标签栏 (Segmented Scroller) ── -->
-  {#if !loading && !errorMessage && sections.length > 0}
+  {#if !loading && sections.length > 0}
     <nav class="category-tabs-bar" aria-label="分类切换">
       <div class="category-tabs-scroller" onwheel={handleDockWheel}>
         <div class="category-tabs-track" bind:this={tabsTrackEl}>
@@ -960,14 +973,14 @@ import { onMount, tick, untrack } from 'svelte';
         </div>
       {/each}
     </div>
-  {:else if errorMessage}
+  {:else if loadError !== null}
     <div class="nav-state-card error-state">
       <div class="state-icon-wrap error-icon">
         <iconify-icon icon="lucide:alert-triangle"></iconify-icon>
       </div>
       <h2>加载导航目录失败</h2>
-      <p>{errorMessage}</p>
-      <button class="state-action-btn" type="button" onclick={loadData}>
+      {#if loadError}<p>{loadError}</p>{/if}
+      <button class="state-action-btn" type="button" onclick={() => loadData(true)}>
         <iconify-icon icon="lucide:refresh-cw"></iconify-icon>
         <span>重新加载</span>
       </button>

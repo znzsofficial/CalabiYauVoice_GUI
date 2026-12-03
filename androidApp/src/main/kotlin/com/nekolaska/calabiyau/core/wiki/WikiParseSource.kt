@@ -21,19 +21,26 @@ data class WikiParseSourceResult(
 internal class UnusableWikiHtml(page: String) : IllegalStateException("${page}页面内容不完整")
 
 internal data class WikiArticleRequest(
-    val page: String, val type: OfflineCache.Type, val key: String, val force: Boolean, val cacheOnly: Boolean,
+    val page: String,
+    val type: OfflineCache.Type,
+    val key: String,
+    val force: Boolean,
+    val cacheOnly: Boolean,
     val prop: String = "wikitext|text"
 )
 internal data class WikiArticleSnapshot<T>(val value: T, val isFromCache: Boolean, val ageMs: Long)
-internal typealias WikiArticleLoader = suspend (WikiArticleRequest, (raw: String, fromDisk: Boolean) -> Boolean) -> OfflineCache.CacheResult?
+internal typealias WikiArticleLoader = suspend (
+    WikiArticleRequest,
+    (raw: String, fromDisk: Boolean) -> Boolean
+) -> OfflineCache.CacheResult?
 
 object WikiParseSource {
     private const val API = "https://wiki.biligame.com/klbq/api.php"
-    internal val articleLoader: WikiArticleLoader = { request, valid -> loadArticle(request, valid) }
 
     /** Validate requested views of one revision before publishing. Dual-view readers may accept legacy disk formats. */
     internal suspend fun <T : Any> readArticle(
-        request: WikiArticleRequest, load: WikiArticleLoader,
+        request: WikiArticleRequest,
+        load: WikiArticleLoader = ::loadArticle,
         parse: (wikitext: String?, html: String?) -> T?
     ): WikiArticleSnapshot<T>? {
         val props = request.prop.split('|')
@@ -90,24 +97,12 @@ object WikiParseSource {
         acceptHtml: ((String) -> Boolean)? = null
     ): WikiParseSourceResult? = fetch(pageName, cacheType, cacheKey, "text", forceRefresh, acceptHtml)
 
-    suspend fun fetchWikitext(
-        pageName: String,
-        cacheType: OfflineCache.Type,
-        cacheKey: String,
-        forceRefresh: Boolean
-    ): WikiParseSourceResult? = fetch(pageName, cacheType, cacheKey, "wikitext", forceRefresh)
-
     suspend fun fetchHtmlAndWikitext(
         pageName: String,
         cacheType: OfflineCache.Type,
         cacheKey: String,
         forceRefresh: Boolean
     ): WikiParseSourceResult? = fetch(pageName, cacheType, cacheKey, "wikitext|text", forceRefresh)
-
-    suspend fun loadCachedWikitext(
-        cacheType: OfflineCache.Type,
-        cacheKey: String
-    ): WikiParseSourceResult? = loadCached(cacheType, cacheKey)?.takeIf { it.wikitext != null }
 
     suspend fun loadCachedHtml(
         cacheType: OfflineCache.Type,
@@ -155,14 +150,6 @@ object WikiParseSource {
         ("text" !in prop.split('|') || result.html != null) &&
             ("wikitext" !in prop.split('|') || result.wikitext != null)
     }.getOrDefault(false)
-
-    internal fun validDetail(payload: String, usable: (String, String) -> Boolean): Boolean =
-        decodeDetail(payload, usable) == true
-
-    internal fun <T : Any> decodeDetail(payload: String, decode: (String, String) -> T?): T? {
-        val parsed = parsePayload(payload, false, 0) ?: return null
-        return decode(parsed.wikitext ?: return null, parsed.html ?: return null)
-    }
 
     private fun parsePayload(
         payload: String,

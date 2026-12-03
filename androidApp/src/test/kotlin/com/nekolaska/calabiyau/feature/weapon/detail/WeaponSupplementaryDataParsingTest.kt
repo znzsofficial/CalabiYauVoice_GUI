@@ -168,5 +168,32 @@ class WeaponSupplementaryDataParsingTest {
         assertEquals("38", detail.extraStats["瞄准速度移动端"])
         assertEquals("60", detail.extraStats["弦化伤害移动端"])
         assertEquals("67", detail.stringDamage)
+        assertEquals(
+            listOf("弦化伤害" to "67", "弦化伤害移动端" to "60"),
+            weaponStats(detail).filter { "弦化伤害" in it.first }
+        )
+    }
+
+    @Test fun mobileOnlyStringDamageDoesNotBecomeASecondBaseRow() {
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext(
+            "谢幕曲", "{{武器|类型=狙击步枪|弦化伤害移动端=60}}"
+        ))
+        assertEquals("", detail.stringDamage)
+        assertEquals(listOf("弦化伤害移动端" to "60"), weaponStats(detail))
+    }
+
+    @Test fun mobileSpreadControlHasItsOwnDataRowOnlyWhenPublished() {
+        val variants = listOf(
+            "|散射控制移动端=6" to listOf("散射控制" to "11", "移动端散射控制" to "6"),
+            "|散射控制移动端=0" to listOf("散射控制" to "11", "移动端散射控制" to "0"),
+            "|散射控制移动端=" to listOf("散射控制" to "11"),
+            "" to listOf("散射控制" to "11")
+        )
+        variants.forEach { (mobileField, expected) ->
+            val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext(
+                "潮音", "{{武器|类型=霰弹枪|散射控制=11$mobileField}}"
+            ))
+            assertEquals(expected, weaponStats(detail), mobileField)
+        }
     }
 }

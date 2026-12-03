@@ -109,7 +109,6 @@ enum class CacheCategory(
     WEBVIEW("网页缓存", "WebView 页面与脚本缓存", Icons.Outlined.Language),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StorageSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current

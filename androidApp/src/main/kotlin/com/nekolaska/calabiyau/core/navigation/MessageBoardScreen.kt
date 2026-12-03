@@ -630,9 +630,9 @@ private fun BoardComposerPanel(
             }
 
             if (thread) {
-                if (state.replyTargetUnavailable) {
+                state.replyTargetIssue?.let { issue ->
                     Text(
-                        "回复对象已不可用，上次发送结果待确认。",
+                        issue,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -682,7 +682,7 @@ private fun BoardComposerPanel(
                 )
                 FilledIconButton(
                     onClick = state::send,
-                    enabled = !busy && !state.loading && (state.identityLoaded || state.postingAsGuest) && !state.replyTargetUnavailable && state.draft.isNotBlank() && (!thread || state.root != null),
+                    enabled = state.canSend,
                     modifier = Modifier.size(52.dp),
                     shape = CircleShape
                 ) {

@@ -17,7 +17,6 @@ import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExtractionFilterSheet(
     kind: ExtractionCatalogKind, categories: List<String>, qualities: List<Pair<Int, String>>, materialTags: List<String>, sorts: List<ExtractionSort>,

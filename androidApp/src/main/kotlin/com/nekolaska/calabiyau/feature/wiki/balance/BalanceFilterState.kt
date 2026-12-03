@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.balance
 
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceSettings
+import com.nekolaska.calabiyau.feature.wiki.balance.model.HeroBalanceData
 import data.BalanceSeasons
 
 /** Only codes belong in saved state; labels and available options come from fresh settings. */
@@ -10,7 +11,8 @@ internal data class BalanceFilterCodes(
     val map: String? = null,
     val season: String? = null,
     val compareSeason: String? = null,
-    val ranks: List<String> = emptyList()
+    val ranks: List<String> = emptyList(),
+    val trendSeasonRange: IntRange? = null
 ) {
     fun reconcile(settings: BalanceSettings): BalanceFilterCodes {
         val validSeason = season?.takeIf { code -> settings.seasons.any { it.code == code } }
@@ -67,13 +69,29 @@ internal data class BalanceFilterState(
     fun changeDraft(filters: BalanceFilterCodes, settings: BalanceSettings): BalanceFilterState =
         if (draft == null) this else copy(draft = filters.reconcile(settings))
 
-    fun resetDraft(settings: BalanceSettings): BalanceFilterState =
-        changeDraft(BalanceFilterCodes(), settings)
+    fun resetDraft(settings: BalanceSettings, forTrend: Boolean = false): BalanceFilterState {
+        val current = draft ?: return this
+        val defaults = if (forTrend) {
+            BalanceFilterCodes(season = current.season, compareSeason = current.compareSeason)
+        } else {
+            BalanceFilterCodes(trendSeasonRange = current.trendSeasonRange)
+        }
+        return changeDraft(defaults, settings)
+    }
 
     fun cancelDraft(): BalanceFilterState = copy(draft = null)
 
     fun applyDraft(settings: BalanceSettings): BalanceFilterState =
         draft?.let { copy(applied = it.reconcile(settings), draft = null).correctSort() } ?: this
+
+    fun rankHeroes(heroes: List<HeroBalanceData>): List<HeroBalanceData> {
+        val seasonCode = applied.season.orEmpty()
+        val valueOrder = if (sortOrder == BalanceSortOrder.DESC) reverseOrder<Double>() else naturalOrder<Double>()
+        val byMetric = compareBy<HeroBalanceData, Double?>(nullsLast(valueOrder)) {
+            it.valueFor(sortField, seasonCode)
+        }
+        return heroes.filterNot(HeroBalanceData::isPlaceholder).sortedWith(byMetric)
+    }
 
     private fun correctSort(): BalanceFilterState =
         if (sortField == BalanceMetric.SCORE && !BalanceSeasons.supportsScore(applied.season.orEmpty())) {
@@ -82,7 +100,7 @@ internal data class BalanceFilterState(
 
     /** Flat strings are Bundle-safe, small, and exercise the exact restoration codec in JVM tests. */
     fun savedValues(): List<String> = buildList {
-        add("1") // Format version.
+        add("2") // Format version.
         add(showAttackers.toString())
         add(sortField.name)
         add(sortOrder.name)
@@ -94,6 +112,8 @@ internal data class BalanceFilterState(
             add(filters.compareSeason.orEmpty())
             add(filters.ranks.size.toString())
             addAll(filters.ranks)
+            add(filters.trendSeasonRange?.first?.toString().orEmpty())
+            add(filters.trendSeasonRange?.last?.toString().orEmpty())
         }
         addFilters(applied)
         draft?.let(::addFilters)
@@ -101,7 +121,8 @@ internal data class BalanceFilterState(
 
     companion object {
         fun restore(values: List<String>): BalanceFilterState? = runCatching {
-            require(values.first() == "1")
+            val version = values.first()
+            require(version == "1" || version == "2")
             var index = 5
             fun readFilters(): BalanceFilterCodes {
                 fun code() = values[index++].takeIf { it.isNotEmpty() }
@@ -113,7 +134,17 @@ internal data class BalanceFilterState(
                 require(count >= 0 && count <= values.size - index)
                 val ranks = values.subList(index, index + count).toList()
                 index += count
-                return BalanceFilterCodes(mode, map, season, compareSeason, ranks)
+                val trendSeasonRange = if (version == "2") {
+                    val start = code()
+                    val end = code()
+                    if (start == null && end == null) null else {
+                        val first = requireNotNull(start).toInt()
+                        val last = requireNotNull(end).toInt()
+                        require(first > 0 && last >= first)
+                        first..last
+                    }
+                } else null
+                return BalanceFilterCodes(mode, map, season, compareSeason, ranks, trendSeasonRange)
             }
             val applied = readFilters()
             val draft = if (values[4].toBooleanStrict()) readFilters() else null

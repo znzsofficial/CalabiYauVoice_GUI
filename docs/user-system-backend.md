@@ -37,7 +37,7 @@ Worker 按职责拆分：`_worker.js` 只负责路由和统一错误处理；`ht
 `auth.js` 负责 Wiki/管理员鉴权及访客 HMAC，`identity.js` 负责已验证名字别名及旧行归属补全，`writes.js` 负责原子写入门禁，
 `profiles.js`、`avatars.js`、`comments.js`、`likes.js`、`admin.js` 处理账号及管理业务，`usage.js` 处理独立的安装日统计与归档，
 `releases.js` 负责 APK Range/HEAD/ETag，`proxy.js` 负责上游代理。
-Wiki API、平衡性上游地址或文件下载域名白名单有变时，同时更新生产代理（`downloadPage/src/api/proxy.js`、`auth.js`）和本地代理（`downloadPage/vite.config.ts`）。Vite 开发服务器不提供 R2 APK；发布时的 Worker 打包与静态文件复制见[站点构建](release-version-checklist.md#site-build)。
+Wiki API、平衡数据和文件下载在 Vite 与 Pages 中共用 `downloadPage/src/api/proxy.js` 的上游规则；Vite 只负责把本地 HTTP 请求与流转换成 Web `Request`／`Response`。Vite 不模拟用户 API、D1 或 R2 APK；发布时的 Worker 打包与静态文件复制见[站点构建](release-version-checklist.md#site-build)。
 
 ## 2. 云资源与配置
 
@@ -151,6 +151,10 @@ CREATE TABLE write_throttle (
 ### 0011–0012 — 匿名使用统计
 
 [`0011`](../downloadPage/migrations/0011_app_usage.sql) 建立安装日明细，[`0012`](../downloadPage/migrations/0012_app_usage_history.sql) 建立不含安装标识的历史日汇总。统计上报走 `POST /api/app/usage`，不经过 Wiki 账号接口。保留期限与两张表的关系见[统计专题](app-usage.md#保存什么)。
+
+### 0013 — 合并留言板后的置顶上限
+
+[`0013`](../downloadPage/migrations/0013_limit_merged_board_pins.sql) 修正旧档案合并时遗留的超额置顶：每板按置顶时间、留言 ID 倒序保留前三条仍可见的主留言，清除多余置顶标记，正文与普通排序不变。
 
 ## 4. 用户 API（/api/user/*）
 
@@ -302,14 +306,16 @@ PUT 请求体：
 |---|---|---|
 | GET | `/api/admin/profiles?q=&page=&size=` | 搜索（BID/昵称模糊、WikiID 精确），按 updated_at 倒序 |
 | GET | `/api/admin/profile?bid=` 或 `?wiki_id=` | 精确载入待编辑档案，不使用模糊搜索首项代替 |
-| PUT | `/api/admin/profile` | 编辑任意档案（`bid` 必填；头像校验与用户接口一致；清空头像删 R2 对象） |
-| DELETE | `/api/admin/profile?bid=` | 删除档案 + R2 头像 + 该用户留言板与点赞 |
+| PUT | `/api/admin/profile` | `bid` 必填；只更新请求提供的字段，已删档案返回 404；头像归属与有效性随写入核验 |
+| DELETE | `/api/admin/profile?bid=` | 删除档案、该用户的留言板与点赞；未被其他档案引用的头像进入清理 |
 | GET | `/api/admin/comments?page=&size=&q=` | 全站留言列表（跨目标，含匿名昵称；按内容/作者/目标搜索） |
 | DELETE | `/api/admin/comment?id=` | 删除任意留言 |
 | GET | `/api/admin/usage` | 近 30 天趋势、今日版本分布、功能结果及历史累计；只返回聚合数据 |
 | POST | `/api/admin/maintenance` | 分批清理孤儿头像、过期限流/幂等记录和旧已读通知，同时归档过期统计明细 |
 
 页面 `downloadPage/admin.html` 的公开入口为 `/admin`，凭据保存在当前标签页的 `sessionStorage`。顶部有「用户档案」「留言板管理」「操作记录」「应用统计」四个入口。统计面板显示的新增按安装计，不能用于查找某个 Wiki 用户。
+
+管理搜索按字面匹配，`%` 和 `_` 也按原字符查找；留言作者优先用稳定 Wiki ID 关联档案。管理页保存档案时只提交相对于打开弹窗时确实改过的字段；清空文本或勾选删除头像才提交对应的空值。同一弹窗中未改的字段可保留其他人的更新。用户档案 PUT 仍按已发布客户端的全量替换语义处理。
 
 ## 6. 鉴权与限流模型
 
@@ -360,7 +366,9 @@ PUT 请求体：
 - 测试：downloadPage 目录 `pnpm test:worker`（Miniflare/workerd + 本地 D1/R2），`pnpm check`、`pnpm build`。
 - `node -c` 只能验证语法，不能替代并发、鉴权、事务和 Range 回归测试。
 - 维护调用不会自动调度；部署后定期使用管理凭据调用 `/api/admin/maintenance`。
-  每次扫描 100 个 R2 对象、最多回收 100 个过期对象；旧对象扫描游标持久化，可重复执行。
+  每次批量扫描最多 100 个 R2 对象、回收最多 100 个失去引用的过期对象；旧对象的登记与扫描游标同批提交。对象标记为 `deleting` 后才删除 R2，失败可继续清理。
+  仍被引用的头像一律保留，包括保存在旧档案中的编码路径或不同站点域名下的完整链接。新保存的头像继续使用本站相对路径。
+  头像与数据库维护独立执行，失败时响应的 `steps` 可区分哪一部分需要重试。
   每次最多清理限流记录（24 小时）、幂等记录（7 天）、已读通知（读后 90 天）各 1,000 条，并将最多 500 条过期安装日记录汇总后删除。普通统计上报也会小批量归档；清理积压时可重复维护，不会重复增加历史总数。
 - APK 接口支持 GET/HEAD、单范围与 suffix Range、If-Range、ETag/304 和 416；HEAD 返回完整大小。
 

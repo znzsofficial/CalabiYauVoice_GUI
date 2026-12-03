@@ -1,6 +1,9 @@
 package util
 
 import kotlinx.coroutines.*
+import data.ApiResult
+import data.CustomUserApi
+import data.ErrorKind
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody.Companion.toResponseBody
 import java.net.ServerSocket
@@ -22,10 +25,27 @@ class CancelableTextReadTest {
             assertEquals("42", text.headers["X-Test-Revision"]); assertTrue("CONFLICT" in text.body)
         } finally { client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll() }
     }
-    @Test fun cancellationAfterHeadersClosesBodySocket() = verifyDisconnect { client, origin -> client.awaitGetString(origin) }
+    @Test fun cancellationAfterHeadersClosesBodySocket() = verifyDisconnect { client, origin -> client.awaitSuccessfulGetString(origin) }
 
     @Test fun leavingDiscussionCancelsTheActualRepliesBody() = verifyDisconnect { client, origin ->
-        data.CustomUserApi.fetchCommentsFrom(client, origin, "__public__", 1, 20, null, 17, null)
+        CustomUserApi.fetchCommentsFrom(client, origin, "__public__", 1, 20, null, 17, null)
+    }
+
+    @Test fun commentErrorsKeepWorkerCodeAndHttpStatus() = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(409).message("Conflict")
+                .body("""{"error":"冲突","errorCode":"CONFLICT"}""".toResponseBody()).build()
+        }.build()
+        try {
+            val result = CustomUserApi.fetchCommentsFrom(
+                client, "https://test.invalid", "__public__", 1, 20, null, 17, null
+            )
+            assertEquals(
+                ApiResult.Error(message = "冲突", kind = ErrorKind.NETWORK, httpStatus = 409, apiCode = "CONFLICT"),
+                result
+            )
+        } finally { client.dispatcher.executorService.shutdownNow(); client.connectionPool.evictAll() }
     }
 
     private fun verifyDisconnect(request: suspend (OkHttpClient, String) -> Unit) = runBlocking {

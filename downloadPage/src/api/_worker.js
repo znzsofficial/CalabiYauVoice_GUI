@@ -22,7 +22,7 @@ export default {
         switch (`${request.method} ${url.pathname}`) {
           case "GET /api/user/profile": return await getProfile(request, env, url);
           case "GET /api/user/session": return await getSession(request, env);
-          case "PUT /api/user/profile": return await saveProfile(request, env, url, false, ctx);
+          case "PUT /api/user/profile": return await saveProfile(request, env, url, ctx);
           case "POST /api/user/avatar": return await uploadAvatar(request, env);
           case "GET /api/user/comments": return await listComments(request, env, url);
           case "POST /api/user/comments": return await postComment(request, env, url);

@@ -11,13 +11,7 @@ import data.ApiResult
  */
 abstract class CachedWikiApi<T>(private val name: String) {
 
-    private val cache = VersionedMemoryCache<Unit, CachedValue<T>>()
-
-    private data class CachedValue<T>(
-        val value: T,
-        val isOffline: Boolean,
-        val cacheAgeMs: Long
-    )
+    private val cache = VersionedMemoryCache<Unit, ApiResult.Success<T>>()
 
     init {
         MemoryCacheRegistry.register(name) { cache.clear() }
@@ -26,7 +20,7 @@ abstract class CachedWikiApi<T>(private val name: String) {
     protected fun getCachedValue(): T? = cache.get(Unit)?.value
 
     protected fun updateCache(value: T?) {
-        cache.put(Unit, value?.let { CachedValue(it, isOffline = false, cacheAgeMs = 0L) })
+        cache.put(Unit, value?.let { ApiResult.Success(it) })
     }
 
     /**
@@ -42,14 +36,12 @@ abstract class CachedWikiApi<T>(private val name: String) {
         allowMemoryCache: Boolean = true
     ): ApiResult<T> {
         if (!forceRefresh && !cacheOnly && allowMemoryCache) {
-            cache.get(Unit)?.let {
-                return ApiResult.Success(it.value, isOffline = it.isOffline, cacheAgeMs = it.cacheAgeMs)
-            }
+            cache.get(Unit)?.let { return it }
         }
         val token = if (cacheOnly) null else cache.begin(Unit)
         val result = if (cacheOnly) fetchFromCache() else fetchFromNetwork(forceRefresh)
         if (token != null && result is ApiResult.Success && !result.isOffline && shouldCache(result.value)) {
-            cache.publish(Unit, token, CachedValue(result.value, false, 0L))
+            cache.publish(Unit, token, ApiResult.Success(result.value))
         }
         return result
     }
