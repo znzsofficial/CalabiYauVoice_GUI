@@ -7,12 +7,21 @@ import org.jsoup.Jsoup
 object ExtractionCatalogParsers {
     fun parse(html: String, kind: ExtractionCatalogKind): List<ExtractionEntry> = parseResult(html, kind).entries
 
-    fun parseResult(html: String, kind: ExtractionCatalogKind): ExtractionParseResult {
+    fun parseResult(
+        html: String, kind: ExtractionCatalogKind, difficulty: DropDifficulty = DropDifficulty.LEGACY
+    ): ExtractionParseResult = parseResult(html, kind, difficulty, splitArticle = false)
+
+    internal fun parseSplitArticle(html: String, difficulty: DropDifficulty): ExtractionParseResult =
+        parseResult(html, ExtractionCatalogKind.DROPS, difficulty, splitArticle = true)
+
+    private fun parseResult(
+        html: String, kind: ExtractionCatalogKind, difficulty: DropDifficulty, splitArticle: Boolean
+    ): ExtractionParseResult {
         val document = Jsoup.parse(html)
         val issues = mutableListOf<String>()
         val entries = when (kind) {
             ExtractionCatalogKind.DROPS -> {
-                ExtractionDropParser.parse(document, issues)
+                ExtractionDropParser.parse(document, difficulty, issues)
             }
             ExtractionCatalogKind.LOOT if document.selectFirst(".redirectMsg, .sec-weapon-gallery, .sec-armor-gallery") != null -> {
                 // Equipment pages reuse .sec-card, but have different fields and rarity meanings.
@@ -35,6 +44,7 @@ object ExtractionCatalogParsers {
                 }
             }
         }
+        if (splitArticle) validateSplitDropArticle(document, difficulty, entries, issues)
         // Never merge different records just because their names or pools match.
         val usedKeys = mutableMapOf<String, Int>()
         val unique = entries.map { entry ->

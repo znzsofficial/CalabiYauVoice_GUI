@@ -4,7 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { guestIdentity, hmac } from "../src/api/auth.js";
+import { guestIdentity, hmac, sha256 } from "../src/api/auth.js";
 import { cleanupAvatars, retireAvatar } from "../src/api/avatars.js";
 import { deleteComment } from "../src/api/comments.js";
 import { likes } from "../src/api/likes.js";
@@ -31,6 +31,7 @@ async function reset() {
     "admin_audit", "write_requests", "profile_comments", "profile_likes", "user_profiles", "write_throttle",
     "avatar_assets", "wiki_user_aliases", "wiki_user_names", "user_profile_archive", "reply_notifications",
     "maintenance_state", "app_usage_daily", "app_usage_history",
+    "app_crash_reports", "app_crash_receipts",
   ];
   await db.batch(tables.map(table => db.prepare(`DELETE FROM ${table}`)));
 }
@@ -108,10 +109,15 @@ before(async () => {
 });
 after(async () => { await mf?.dispose(); });
 
-test("app usage upserts daily snapshots, counts returning installs, and never exposes installation IDs", async () => {
+test("app usage upserts daily snapshots and deduplicates feature use without exposing installation IDs", async () => {
   const today = Math.floor((Date.now()+28800000)/86400000), cohort=today-8;
   const day = (date, seq, starts, counts = {}) => ({day:date,version:"2.2.4",seq,active:1,starts,counts});
-  const body = {schema:1,install:crypto.randomUUID(),cohort,days:[day(today,2,2,{vote_ok:2,cards_network:1,cards_recovered:1})]};
+  const counts = {
+    vote_ok: 2, cards_network: 1, cards_recovered: 1,
+    balance_trend_open: 2,
+  };
+  const submittedCounts = { ...counts, subtitle_ok: 4, subtitle_other: 1, future_metric_ok: 6 };
+  const body = {schema:1,install:crypto.randomUUID(),cohort,days:[day(today,2,2,submittedCounts)]};
   const post = async (payload, n) => call("/api/app/usage","POST",payload,{"CF-Connecting-IP":`192.0.2.${n}`});
   assert.equal((await post(body,1)).status,200);
   // A second installation on the same IP shares the quota. Hold the gate so this is clock-independent.
@@ -123,24 +129,44 @@ test("app usage upserts daily snapshots, counts returning installs, and never ex
   assert.equal((await post({...body,days:[day(today,1,1,{vote_ok:1})]},3)).status,200);
   const saved=await db.prepare("SELECT install_key,seq,counts FROM app_usage_daily WHERE day=?").bind(today).first();
   assert.notEqual(saved.install_key,body.install); assert.equal(saved.seq,2);
-  assert.equal(JSON.parse(saved.counts).vote_ok,2);
-  assert.equal((await post({...body,days:[day(today-7,1,0),day(today-1,1,0)]},4)).status,200);
+  assert.deepEqual(JSON.parse(saved.counts), counts);
+  const returning = {...body,days:[day(today-7,1,0,{cards_ok:2,vote_other:1,balance_trend_open:1}),day(today-1,1,0)]};
+  assert.equal((await post(returning,4)).status,200);
   // The first activation was already received 8 days ago, outside today's backfill window.
   await db.prepare("INSERT INTO app_usage_daily VALUES(?,?,?,'2.2.3',1,1,1,'{}')").bind(cohort,saved.install_key,cohort).run();
-  const newInstall={...body,install:crypto.randomUUID(),cohort:today,days:[day(today,1,1)]};
+  // The feature window includes today and the preceding 29 days.
+  const edgeRow = db.prepare("INSERT INTO app_usage_daily VALUES(?,?,?,'2.2.3',1,0,0,?)");
+  await db.batch([
+    edgeRow.bind(today-29, "at-window-start", today-31, JSON.stringify({vote_data:1,subtitle_ok:7})),
+    edgeRow.bind(today-30, "before-window-start", today-31, JSON.stringify({cards_ok:1,vote_ok:1,download_ok:1,balance_trend_open:1})),
+  ]);
+  const zeros = {cards_data:0,vote_network:0,download_ok:0,balance_trend_open:0};
+  const newInstall={...body,install:crypto.randomUUID(),cohort:today,days:[day(today,1,1,zeros)]};
   assert.equal((await post(newInstall,5)).status,200);
-  // Background-only feature use counts, without contributing an activation or retained user.
+  // Background downloads count without contributing an activation. Recoveries and trend outcomes may follow an earlier visit.
+  const backgroundCounts = {
+    cards_recovered: 1, download_network: 1,
+    balance_trend_ok: 2, balance_trend_empty: 1, balance_trend_error: 1,
+  };
   const background={...newInstall,install:crypto.randomUUID(),cohort:today-2,
-    days:[day(today-2,1,1), {...day(today-1,1,0,{download_network:1}),active:0}]};
+    days:[day(today-2,1,1), {...day(today-1,1,0,backgroundCounts),active:0}]};
   assert.equal((await post(background,7)).status,200);
-  assert.equal((await post({...newInstall,days:[{...day(today,2,1),counts:{raw_message:1}}]},6)).status,400);
+  for (const invalid of [{raw_message:"not a counter"}, {balance_trend_open:-1}, {balance_trend_ok:100001}]) {
+    assert.equal((await post({...newInstall,days:[day(today,2,1,invalid)]},6)).status,400);
+  }
   assert.equal((await call("/api/admin/usage")).status,401);
   const summary=await (await call("/api/admin/usage","GET",null,{"X-Admin-Password":"test-admin"})).json();
   assert.equal(summary.days.length,30); assert.equal(summary.days.at(-1).dau,2); assert.equal(summary.days.at(-1).starts,3);
   assert.equal(summary.days.at(-1).newInstalls,1); assert.equal(summary.days.at(-1).d1,null);
-  assert.equal(summary.days.at(-9).d1,1); assert.equal(summary.days.at(-9).d7,1); assert.equal(summary.totals.vote_ok,2);
+  assert.equal(summary.days.at(-9).d1,1); assert.equal(summary.days.at(-9).d7,1);
   assert.equal(summary.days.at(-3).d1,0); assert.equal(summary.days.at(-2).dau,1);
-  assert.equal(summary.totals.download_network,1);
+  assert.deepEqual(summary.totals, {
+    cards_ok: 2, cards_network: 1, cards_data: 0, cards_other: 0, cards_recovered: 2,
+    vote_ok: 2, vote_network: 0, vote_data: 1, vote_other: 1,
+    download_ok: 0, download_network: 1, download_data: 0, download_other: 0,
+    balance_trend_open: 3, balance_trend_ok: 2, balance_trend_empty: 1, balance_trend_error: 1,
+  });
+  assert.deepEqual(summary.featureInstalls, {cards:1,vote:2,download:1,balance_trend:1});
   assert.equal(summary.lifetime.starts,5); assert.equal(summary.lifetime.newInstalls,3);
   assert.deepEqual(summary.versions,[{version:"2.2.4",installs:2}]); assert.ok(!JSON.stringify(summary).includes(saved.install_key));
 });
@@ -150,7 +176,9 @@ test("app usage lifetime stays exact before, during and after compaction of the 
   await db.prepare("DELETE FROM app_usage_history").run();
   const auth = {"X-Admin-Password":"test-admin"};
   const summary = async () => (await call("/api/admin/usage","GET",null,auth)).json();
-  assert.deepEqual((await summary()).lifetime,{starts:0,newInstalls:0,since:null});
+  const empty = await summary();
+  assert.deepEqual(empty.lifetime,{starts:0,newInstalls:0,since:null});
+  assert.deepEqual(empty.featureInstalls,{cards:0,vote:0,download:0,balance_trend:0});
   const now = Math.floor((Date.now()+28800000)/86400000), old = now-45;
   const row = (day,key,cohort,starts) => db.prepare("INSERT INTO app_usage_daily VALUES(?,?,?,'2.2.4',1,1,?,'{}')").bind(day,key,cohort,starts);
   await db.batch(Array.from({length:20},(_,i) => row(old,`old-${i}`,old,2)));
@@ -169,6 +197,184 @@ test("app usage lifetime stays exact before, during and after compaction of the 
   }
   assert.deepEqual((await db.prepare('SELECT * FROM app_usage_history').all()).results,[{day:old,starts:40,new_installs:20}]);
   assert.equal((await db.prepare('SELECT MIN(day) AS day FROM app_usage_daily').first()).day,now-44);
+});
+
+const crashFrame = { className: "a.b", methodName: "run", line: 42 };
+const crashReport = {
+  schema: 1, versionName: "2.3.4", versionCode: 71, androidApi: 37,
+  exception: "java.lang.IllegalStateException", frames: [crashFrame],
+};
+const crashAdmin = { "X-Admin-Password": "test-admin" };
+const postCrash = (report, id = crypto.randomUUID(), ip = "192.0.2.70") =>
+  call("/api/app/crashes", "POST", report, { "Idempotency-Key": id, "CF-Connecting-IP": ip });
+const listCrashes = (query = "") => call(`/api/admin/crashes${query}`, "GET", null, crashAdmin);
+
+test("crash reports require an exact bounded payload and admin authentication to read", async () => {
+  await reset();
+  assert.equal((await call("/api/admin/crashes")).status, 401);
+  assert.equal((await call("/api/admin/crashes", "GET", null, { "X-Admin-Password": "wrong" })).status, 401);
+  assert.equal((await call("/api/app/crashes")).status, 404);
+  assert.equal((await listCrashes("?page=0")).status, 400);
+  assert.equal((await listCrashes("?size=51")).status, 400);
+
+  const id = "a2345678-90ab-4cde-8f12-3456789abcde";
+  assert.equal((await call("/api/app/crashes", "POST", crashReport, guest("192.0.2.70"))).status, 400);
+  for (const invalid of [id.toUpperCase(), id.replace("4cde", "1cde"), id.replace("8f12", "7f12")]) {
+    assert.equal((await postCrash(crashReport, invalid)).status, 400);
+  }
+  for (const fields of [
+    { schema: 2 }, { message: "private content" }, { versionName: "2.3.4-debug" },
+    { versionCode: 0 }, { versionCode: 2147483648 }, { androidApi: 0 }, { androidApi: 1001 }, { androidApi: 37.5 },
+    { exception: "java.lang.IllegalStateException\n" }, { frames: null }, { frames: Array(13).fill(crashFrame) },
+  ]) {
+    assert.equal((await postCrash({ ...crashReport, ...fields }, id)).status, 400, JSON.stringify(fields));
+  }
+  for (const frame of [
+    { ...crashFrame, fileName: "Source.kt" }, { ...crashFrame, className: "a/b" }, { ...crashFrame, className: "a".repeat(161) },
+    { ...crashFrame, methodName: "<run>" }, { ...crashFrame, line: -1 }, { ...crashFrame, line: 1000001 },
+    { className: "a.b", methodName: "run" }, [],
+  ]) {
+    assert.equal((await postCrash({ ...crashReport, frames: [frame] }, id)).status, 400, JSON.stringify(frame));
+  }
+  assert.equal((await postCrash({ ...crashReport, exception: "x".repeat(17000) }, id)).status, 413);
+  assert.deepEqual(await (await listCrashes()).json(), { reports: [], total: 0, page: 1, size: 20 });
+  assert.equal(await db.prepare("SELECT 1 FROM app_crash_receipts").first(), null);
+  assert.equal(await db.prepare("SELECT 1 FROM write_throttle").first(), null);
+
+  const boundedFrames = Array.from({ length: 12 }, () => ({
+    className: "a".repeat(159) + "$", methodName: "$" + "-".repeat(99), line: 1000000,
+  }));
+  boundedFrames[0] = { ...crashFrame, methodName: "<init>", line: 0 };
+  boundedFrames[1] = { ...crashFrame, methodName: "<clinit>" };
+  const bounded = await postCrash({ ...crashReport, versionCode: 2147483647, androidApi: 1000, frames: boundedFrames }, id);
+  assert.equal(bounded.status, 200);
+  assert.deepEqual(await bounded.json(), { accepted: true });
+  assert.equal((await postCrash({ ...crashReport, frames: [] }, crypto.randomUUID(), "192.0.2.71")).status, 200);
+});
+
+test("crash receipts deduplicate concurrent retries while distinct sends update one version and stack sample", async () => {
+  await reset();
+  const id = crypto.randomUUID();
+  const start = Math.floor(Date.now() / 1000);
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    const response = await postCrash(crashReport, id);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { accepted: true });
+  }));
+
+  const initial = await (await listCrashes()).json();
+  const { firstSeen } = initial.reports[0];
+  assert.ok(Number.isInteger(firstSeen) && firstSeen >= start && firstSeen <= Math.floor(Date.now() / 1000));
+  const { schema, ...sample } = crashReport;
+  assert.deepEqual(initial, { reports: [{ ...sample, reportCount: 1, firstSeen, lastSeen: firstSeen }], total: 1, page: 1, size: 20 });
+  const receipts = (await db.prepare("SELECT * FROM app_crash_receipts").all()).results;
+  assert.equal(receipts.length, 1);
+  assert.match(receipts[0].fingerprint, /^[a-f0-9]{64}$/);
+  assert.deepEqual(receipts[0], { report_id_hash: await sha256(id), fingerprint: receipts[0].fingerprint, received_at: firstSeen });
+  assert.match(await db.prepare("SELECT key FROM write_throttle").first("key"), /^crash:[a-f0-9]{64}$/);
+
+  await db.batch([
+    db.prepare("UPDATE app_crash_reports SET first_seen=unixepoch()-120,last_seen=unixepoch()-60"),
+    db.prepare("UPDATE app_crash_receipts SET received_at=unixepoch()-60"),
+  ]);
+  const previous = (await (await listCrashes()).json()).reports[0];
+  const receiptTime = await db.prepare("SELECT received_at FROM app_crash_receipts").first("received_at");
+  const reordered = {
+    frames: [{ line: 42, methodName: "run", className: "a.b" }], exception: sample.exception, androidApi: 37,
+    versionCode: 71, versionName: "2.3.4", schema,
+  };
+  const movingReplay = await postCrash(reordered, id, "192.0.2.71");
+  assert.equal(movingReplay.status, 200);
+  assert.deepEqual(await movingReplay.json(), { accepted: true });
+  assert.equal((await postCrash({ ...crashReport, androidApi: 34 }, id)).status, 409);
+  const limited = await postCrash(crashReport);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Retry-After"), "30");
+  assert.deepEqual((await (await listCrashes()).json()).reports, [previous]);
+  assert.equal(await db.prepare("SELECT received_at FROM app_crash_receipts").first("received_at"), receiptTime);
+
+  const distinct = await Promise.all(["192.0.2.71", "192.0.2.72"].map(ip =>
+    postCrash({ ...crashReport, androidApi: 34 }, crypto.randomUUID(), ip)));
+  assert.deepEqual(distinct.map(response => response.status), [200, 200]);
+  const grouped = await (await listCrashes()).json();
+  assert.equal(grouped.total, 1);
+  assert.ok(grouped.reports[0].lastSeen > previous.lastSeen);
+  assert.deepEqual(grouped.reports[0], { ...previous, reportCount: 3, lastSeen: grouped.reports[0].lastSeen });
+
+  assert.equal((await postCrash({ ...crashReport, versionCode: 70 }, crypto.randomUUID(), "192.0.2.73")).status, 200);
+  assert.equal((await postCrash({ ...crashReport, frames: [{ ...crashFrame, line: 43 }] }, crypto.randomUUID(), "192.0.2.74")).status, 200);
+  await db.prepare("UPDATE app_crash_reports SET first_seen=unixepoch()-90,last_seen=unixepoch()-90 WHERE version_code=70").run();
+  const lastPage = await (await listCrashes("?page=3&size=1")).json();
+  assert.deepEqual({ total: lastPage.total, page: lastPage.page, size: lastPage.size }, { total: 3, page: 3, size: 1 });
+  assert.equal(lastPage.reports[0].versionCode, 70);
+
+  const conflictingId = crypto.randomUUID();
+  const conflicting = await Promise.all([
+    postCrash(crashReport, conflictingId, "192.0.2.75"),
+    postCrash({ ...crashReport, androidApi: 34 }, conflictingId, "192.0.2.76"),
+  ]);
+  assert.deepEqual(conflicting.map(response => response.status).sort(), [200, 409]);
+});
+
+test("expired crash receipts and samples reset beyond the upload cleanup batch and are pruned by maintenance", async () => {
+  await reset();
+  const id = crypto.randomUUID();
+  assert.equal((await postCrash(crashReport, id)).status, 200);
+  const now = Math.floor(Date.now() / 1000), day = 86400;
+  const group = db.prepare(`INSERT INTO app_crash_reports VALUES(?,'2.3.4',72,37,'fixture.Exception','[]',1,?,?)`);
+  const receipt = db.prepare("INSERT INTO app_crash_receipts VALUES(?,?,?)");
+  await db.batch([
+    db.prepare("UPDATE app_crash_reports SET first_seen=?,last_seen=?,report_count=99").bind(now - 31 * day, now - 30 * day - 60),
+    db.prepare("UPDATE app_crash_receipts SET received_at=?").bind(now - 7 * day - 60),
+    // This sample's first receipt is older than 30 days, but its last receipt keeps it active.
+    group.bind("f".repeat(64), now - 31 * day, now - 29 * day),
+    ...Array.from({ length: 20 }, (_, index) => String(index).padStart(64, "0")).flatMap(key => [
+      group.bind(key, now - 31 * day, now - 31 * day),
+      receipt.bind(key, "0".repeat(64), now - 8 * day),
+    ]),
+  ]);
+  const count = table => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first("n");
+  assert.equal(await count("app_crash_reports"), 22);
+  assert.equal(await count("app_crash_receipts"), 21);
+  const before = await (await listCrashes()).json();
+  assert.equal(before.total, 1);
+  assert.equal(before.reports[0].lastSeen, now - 29 * day);
+
+  const fresh = await postCrash({ ...crashReport, androidApi: 35 }, id, "192.0.2.71");
+  assert.equal(fresh.status, 200);
+  assert.deepEqual(await fresh.json(), { accepted: true });
+  const after = await (await listCrashes()).json();
+  assert.equal(after.total, 2);
+  const refreshed = after.reports[0];
+  assert.equal(refreshed.versionCode, crashReport.versionCode);
+  assert.equal(refreshed.androidApi, 35);
+  assert.equal(refreshed.reportCount, 1);
+  assert.equal(refreshed.firstSeen, refreshed.lastSeen);
+  assert.ok(refreshed.firstSeen >= now);
+  assert.deepEqual(after.reports[1], before.reports[0]);
+  assert.equal(await count("app_crash_reports"), 6);
+  assert.equal(await count("app_crash_receipts"), 5);
+
+  assert.equal((await call("/api/admin/maintenance", "POST", null, crashAdmin)).status, 200);
+  assert.equal(await count("app_crash_reports"), 2);
+  assert.equal(await count("app_crash_receipts"), 1);
+  assert.deepEqual(await (await listCrashes()).json(), after);
+  assert.equal((await postCrash(crashReport, id)).status, 409);
+});
+
+test("a failed crash aggregate write rolls back its receipt and rate claim", async () => {
+  await reset();
+  const id = crypto.randomUUID();
+  await db.prepare(`CREATE TRIGGER reject_test_crash BEFORE INSERT ON app_crash_reports
+    BEGIN SELECT RAISE(ABORT,'test failure'); END`).run();
+  try {
+    assert.equal((await postCrash(crashReport, id)).status, 500);
+    assert.equal(await db.prepare("SELECT 1 FROM app_crash_receipts").first(), null);
+    assert.equal(await db.prepare("SELECT 1 FROM write_throttle").first(), null);
+  } finally {
+    await db.prepare("DROP TRIGGER reject_test_crash").run();
+  }
+  assert.equal((await postCrash(crashReport, id)).status, 200);
 });
 
 test("credential failures never silently publish anonymous comments", async () => {

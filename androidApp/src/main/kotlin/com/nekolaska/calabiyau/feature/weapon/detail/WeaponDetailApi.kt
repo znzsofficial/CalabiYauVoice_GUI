@@ -85,7 +85,10 @@ object WeaponDetailApi {
         val mobileDamageCoefficients: WeaponDamageCoefficients? = null,
         val diagrams: List<WeaponDiagram> = emptyList(),
         val augmentations: List<WeaponAugmentMode> = emptyList(),
-        val mobileSpreadControl: String = ""
+        val mobileSpreadControl: String = "",
+        val mobileRecoilControl: String = "",
+        val mobileReloadSpeed: String = "",
+        val mobileMoveSpeedChange: String = ""
     ) {
         // The main template uses an enumeration comma; a middle dot belongs to the character's full name.
         val users = user.split('、').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -372,8 +375,11 @@ object WeaponDetailApi {
             spreadControl = WeaponStat.SPREAD_CONTROL.read(weaponParams),
             mobileSpreadControl = WeaponStat.MOBILE_SPREAD_CONTROL.read(weaponParams),
             recoilControl = WeaponStat.RECOIL_CONTROL.read(weaponParams),
+            mobileRecoilControl = WeaponStat.MOBILE_RECOIL_CONTROL.read(weaponParams),
             reloadSpeed = WeaponStat.RELOAD_SPEED.read(weaponParams),
+            mobileReloadSpeed = WeaponStat.MOBILE_RELOAD_SPEED.read(weaponParams),
             moveSpeedChange = WeaponStat.MOVE_SPEED_CHANGE.read(weaponParams),
+            mobileMoveSpeedChange = WeaponStat.MOBILE_MOVE_SPEED_CHANGE.read(weaponParams),
             stringDamage = WeaponStat.STRING_DAMAGE.read(weaponParams),
             maxAmmo = WeaponStat.MAX_AMMO.read(weaponParams),
             magCapacity = WeaponStat.MAG_CAPACITY.read(weaponParams),

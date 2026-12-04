@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.feature.wiki.game.api.GameModeApi
 import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
 import com.nekolaska.calabiyau.feature.wiki.game.parser.GameModeParsers
@@ -89,5 +92,21 @@ class WikiNativeLinksTest {
         val wikiAppUrl = "https://wiki.biligame.com/klbq/WIKI%20APP"
         assertNull(nativeWikiRoute(wikiAppUrl))
         assertTrue(WikiNavigationPolicy.mayLoadDocument(wikiAppUrl))
+    }
+
+    @Test fun dropGuideLinksAndSavedRoutesKeepTheSelectedDifficulty() {
+        for (difficulty in DropDifficulty.current) {
+            val expected = WikiRoute.ExtractionCatalog(ExtractionCatalogKind.DROPS, difficulty)
+            val guide = extractionArticleUrl(difficulty.catalogPage)
+            assertEquals(expected, nativeWikiRoute(guide))
+            assertEquals(expected, decodeRoute(expected.encode()))
+            assertNull(nativeWikiRoute("$guide#反向查询"))
+            assertNull(nativeWikiRoute(extractionArticleUrl(difficulty.containersPage)))
+        }
+        val existing = WikiRoute.ExtractionCatalog(ExtractionCatalogKind.DROPS)
+        assertEquals(existing, nativeWikiRoute(extractionArticleUrl(DropDifficulty.LEGACY.catalogPage)))
+        assertEquals(existing, decodeRoute("extractionCatalog|DROPS"))
+        assertNull(decodeRoute("extractionCatalog|DROPS|unknown"))
+        assertNull(decodeRoute("extractionCatalog|LOOT|peak"))
     }
 }

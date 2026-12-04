@@ -17,7 +17,7 @@
 - [资源下载](resource-download-implementation.md)：按需搜索、任务恢复、完整性清单及原子下载。
 - [WebView 与登录](android-webview-auth.md)：Cookie 票据、导航规则、宿主生命周期、弹窗和文件选择。
 - [桌面端指南](desktop-implementation-guide.md)：Windows 窗口、媒体处理及分发。
-- [用户系统后端](user-system-backend.md)：账号、留言/通知、管理 API 和 D1 迁移。
+- [用户系统后端](user-system-backend.md)：账号、留言/通知、崩溃报告、管理 API 和 D1 迁移。
 - [Android 匿名使用统计](app-usage.md)：历史总数、近 30 天趋势、留存、45 天明细归档与 D1 容量。
 
 ## Wiki 功能专题

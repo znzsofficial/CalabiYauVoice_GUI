@@ -2,13 +2,17 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.model
 
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 internal data class DropRateShard(val number: Int, val names: Set<String>)
 
 internal data class DropRate(
-    val source: String, val type: String, val quality: Int?, val pool: String, val percent: BigDecimal
+    val source: String, val type: String, val quality: Int?, val pool: String, val percent: BigDecimal,
+    val exclusiveLabel: String? = null
 ) {
-    val displayPercent: String get() = "${percent.stripTrailingZeros().toPlainString()}%"
+    val displayPercent: String get() =
+        if (percent.signum() > 0 && percent < minDisplayedRate) "<0.001%"
+        else "${percent.setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()}%"
 }
 
 internal data class DropRateRow(val key: String, val rate: DropRate)
@@ -31,3 +35,4 @@ internal fun selectDropRates(rates: List<DropRate>, quality: Int?, showAll: Bool
 }
 
 private val minDropRate = BigDecimal("0.005")
+private val minDisplayedRate = BigDecimal("0.001")

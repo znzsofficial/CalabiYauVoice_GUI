@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
+import com.nekolaska.calabiyau.core.usage.BalanceTrendLoadOutcome
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceResult
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceSettings
@@ -40,6 +41,34 @@ class BalanceTrendStateTest {
         modes = emptyList(), maps = emptyList(), ranks = emptyList(), seasons = seasons,
         positions = emptyList(), characters = emptyList()
     )
+
+    @Test
+    fun trendUsageWaitsForPendingSeasonsUnlessThereIsAlreadyAChart() {
+        val seasons = listOf(season(17), season(18))
+        val empty = BalanceTrendSeason(BalanceResult(emptyList(), emptyList()))
+        val firstSeason = mapOf("18" to empty)
+        assertNull(balanceTrendLoadOutcome(seasons, firstSeason, isLoading = true, hasChart = false, selectionCleared = false))
+        assertNull(balanceTrendLoadOutcome(seasons, firstSeason, isLoading = false, hasChart = false, selectionCleared = false))
+        assertEquals(
+            BalanceTrendLoadOutcome.READY,
+            balanceTrendLoadOutcome(seasons, firstSeason, isLoading = true, hasChart = true, selectionCleared = false)
+        )
+    }
+
+    @Test
+    fun trendUsageSeparatesMissingChartFromFailedLoadsAndExplicitlyClearedSelection() {
+        val seasons = listOf(season(17), season(18))
+        val empty = BalanceTrendSeason(BalanceResult(emptyList(), emptyList()))
+        val completed = mapOf("17" to empty, "18" to empty)
+        val partialFailure = completed + ("17" to BalanceTrendSeason(null, failed = true))
+        fun outcome(results: Map<String, BalanceTrendSeason>, hasChart: Boolean = false, selectionCleared: Boolean = false) =
+            balanceTrendLoadOutcome(seasons, results, isLoading = false, hasChart, selectionCleared)
+
+        assertEquals(BalanceTrendLoadOutcome.EMPTY, outcome(completed))
+        assertEquals(BalanceTrendLoadOutcome.FAILED, outcome(partialFailure))
+        assertEquals(BalanceTrendLoadOutcome.READY, outcome(partialFailure, hasChart = true))
+        assertNull(outcome(completed, selectionCleared = true))
+    }
 
     @Test
     fun resolvesOnlyExactNamesAndVerifiedAliases() {

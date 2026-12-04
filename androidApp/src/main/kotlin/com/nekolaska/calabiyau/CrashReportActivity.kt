@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,20 +34,30 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import kotlinx.coroutines.launch
 
 class CrashReportActivity : ComponentActivity() {
 
-    private var crashLog: String = ""
     private var reportId: String? = null
 
     companion object {
@@ -61,21 +73,23 @@ class CrashReportActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        reportId = savedInstanceState?.getString(CrashHandler.EXTRA_CRASH_ID)
+        val id = savedInstanceState?.getString(CrashHandler.EXTRA_CRASH_ID)
             ?: intent.getStringExtra(CrashHandler.EXTRA_CRASH_ID) ?: CrashHandler.pendingId(this)
-        val report = reportId?.let { CrashHandler.open(this, it) }
-        if (report == null) {
+        val report = id?.let { CrashHandler.open(this, it) }
+        if (id == null || report == null) {
             finish()
             return
         }
-        crashLog = report
+        reportId = id
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CrashReportScreen(
-                    crashLog = crashLog,
-                    onCopy = { copyToClipboard(crashLog) },
-                    onReport = { openGitHubIssue(crashLog) },
+                    crashLog = report.log,
+                    reportId = id,
+                    diagnostic = report.diagnostic,
+                    onCopy = { copyToClipboard(report.log) },
+                    onReport = { openGitHubIssue(report.log) },
                     onRestart = { restartApp() }
                 )
             }
@@ -118,6 +132,8 @@ class CrashReportActivity : ComponentActivity() {
 @Composable
 private fun CrashReportScreen(
     crashLog: String,
+    reportId: String,
+    diagnostic: CrashDiagnostic?,
     onCopy: () -> Unit,
     onReport: () -> Unit,
     onRestart: () -> Unit
@@ -144,16 +160,23 @@ private fun CrashReportScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = "应用意外退出。崩溃日志可复制并反馈给开发者。",
+                text = if (diagnostic == null) "应用意外退出。崩溃日志可复制并反馈给开发者。"
+                    else "应用意外退出。可预览并发送诊断报告，也可复制完整日志。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
 
-            FilledTonalButton(
+            if (diagnostic != null) {
+                CrashUploadButton(reportId, diagnostic)
+                Spacer(Modifier.height(8.dp))
+            }
+
+            OutlinedButton(
                 onClick = onCopy,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -199,9 +222,7 @@ private fun CrashReportScreen(
 
             Surface(
                 tonalElevation = 1.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 SelectionContainer {
                     Text(
@@ -210,7 +231,6 @@ private fun CrashReportScreen(
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
                         modifier = Modifier
-                            .verticalScroll(rememberScrollState())
                             .horizontalScroll(rememberScrollState())
                             .padding(12.dp)
                     )
@@ -220,4 +240,72 @@ private fun CrashReportScreen(
             Spacer(Modifier.height(16.dp))
         }
     }
+}
+
+@Composable
+private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
+    var showPreview by rememberSaveable(reportId) { mutableStateOf(false) }
+    var sent by rememberSaveable(reportId) { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    FilledTonalButton(
+        onClick = {
+            error = null
+            showPreview = true
+        },
+        enabled = !sent,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Text(if (sent) "报告已发送" else "发送崩溃报告")
+    }
+    if (!showPreview || sent) return
+
+    val preview = remember(diagnostic) {
+        buildString {
+            appendLine("应用版本：${diagnostic.versionName}（${diagnostic.versionCode}）")
+            appendLine("系统：Android API ${diagnostic.androidApi}")
+            appendLine("异常：${diagnostic.exception}")
+            diagnostic.frames.forEach { frame ->
+                appendLine("${frame.className}.${frame.methodName}:${frame.line.takeIf { it > 0 } ?: "?"}")
+            }
+        }.trimEnd()
+    }
+    AlertDialog(
+        onDismissRequest = { if (!sending) showPreview = false },
+        title = { Text("发送崩溃报告？") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("以下诊断会发给开发者。同类报告会合并保存。")
+                SelectionContainer {
+                    Text(preview, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+                error?.let {
+                    Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !sending, onClick = {
+                sending = true
+                error = null
+                scope.launch {
+                    try {
+                        error = uploadCrashReport(reportId, diagnostic)
+                        if (error == null) {
+                            sent = true
+                            showPreview = false
+                        }
+                    } finally {
+                        sending = false
+                    }
+                }
+            }) { Text(if (sending) "发送中…" else "确认发送") }
+        },
+        dismissButton = { TextButton(enabled = !sending, onClick = { showPreview = false }) { Text("取消") } }
+    )
 }

@@ -4,6 +4,8 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import org.jsoup.nodes.Element
 import kotlin.math.pow
 
+internal const val unavailableDropCount = "原文件数分布无效"
+
 internal object ExtractionDropTableParser {
     private val poolHeaders = setOf("掉落池条目(完整)", "掉落池条目(按稀有度分行)")
     private val stagePoolHeaders = setOf("候选池", "通用掉落")
@@ -12,7 +14,7 @@ internal object ExtractionDropTableParser {
     private val percentage = Regex("""(\d+(?:\.(\d+))?)%""")
     private val legacyPoolItems = Regex("""^\d+\s*项[：:](.*)$""", RegexOption.DOT_MATCHES_ALL)
 
-    fun parse(table: Element, issues: MutableList<String>): List<ExtractionEntry> {
+    fun parse(table: Element, difficulty: DropDifficulty, issues: MutableList<String>): List<ExtractionEntry> {
         val ownRows = table.select("tr").filter { it.closest("table") === table }
         val headingCells = ownRows.flatMap { row -> row.children().filter { it.tagName() == "th" } } +
             ownRows.take(4).flatMap { row -> row.children().filter { it.tagName() == "td" } }
@@ -23,7 +25,7 @@ internal object ExtractionDropTableParser {
         val isStage = distribution || listOf("阶段", "阈值").all { it in texts }
         if (!isPool && !isStage) return emptyList()
         val rows = extractionTableRows(table)
-        if (distribution) return parseStageShares(rows, issues)
+        if (distribution) return parseStageShares(rows, difficulty, issues)
         val nameHeader = if (isPool) "名称" else "阶段"
         val valueHeaders = if (isPool) poolHeaders else stagePoolHeaders
         val headerIndex = rows.indexOfFirst { row ->
@@ -99,7 +101,9 @@ internal object ExtractionDropTableParser {
     }
 
     /** Revision 120524 reports probabilities, not candidate-pool sizes. Keep the reported precision. */
-    private fun parseStageShares(rows: List<ExtractionTableRow>, issues: MutableList<String>): List<ExtractionEntry> {
+    private fun parseStageShares(
+        rows: List<ExtractionTableRow>, difficulty: DropDifficulty, issues: MutableList<String>
+    ): List<ExtractionEntry> {
         val headerIndex = rows.indexOfFirst { row ->
             !row.malformed && row.cells.size == distributionHeaders.size &&
                 row.cells.map { headerKey(content(it)) }.toSet() == distributionHeaders
@@ -122,14 +126,20 @@ internal object ExtractionDropTableParser {
             fun field(key: String) = values[keys.indexOf(key)]
             val number = field("阶段").toIntOrNull()
             val threshold = field("阈值")
+            val counts = field("件数概率")
+            val countState = dropCountState(counts)
+            // Counts and quality shares are independent. Hide a published but unusable count cell.
+            val omitCounts = !difficulty.isLegacy && counts.isNotBlank() && countState == DropCountState.UNKNOWN
             if (number == null || number < 1 || (threshold.toIntOrNull() ?: -1) < 0 || !seen.add(number) ||
-                dropCountState(field("件数概率")) == DropCountState.UNKNOWN || !validShares(qualityShares.map(::field))) {
+                (countState == DropCountState.UNKNOWN && !omitCounts) || !validShares(qualityShares.map(::field))) {
                 issues += "drop-table: invalid stage distribution for ${field("阶段")}"
                 return@mapNotNull null
             }
             ExtractionEntry(id = "stage:$number:$threshold", name = "阶段 $number · 品质占比", category = "首领阶段掉落分布",
-                fields = keys.indices.filter { keys[it] != "阶段" }.map { ExtractionField(headers[it], values[it]) },
-                type = ExtractionEntryType.DROP_STAGE)
+                fields = keys.indices.filter { keys[it] != "阶段" }.map { index ->
+                    ExtractionField(headers[index], if (omitCounts && keys[index] == "件数概率") unavailableDropCount else values[index])
+                }, type = ExtractionEntryType.DROP_STAGE,
+                dropCountState = if (difficulty.isLegacy) DropCountState.UNKNOWN else countState)
         }.also { if (it.isEmpty()) issues += "drop-table: no stage distributions" }
     }
 

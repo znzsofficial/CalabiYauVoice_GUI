@@ -60,6 +60,7 @@ import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.usage.BalanceTrendLoadOutcome
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric
 import com.nekolaska.calabiyau.feature.wiki.balance.model.CharacterMeta
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
@@ -84,7 +85,8 @@ internal fun BalanceTrendPanel(
     onRetry: () -> Unit,
     initialHeroId: Int? = null,
     unmatchedCharacterName: String? = null,
-    initialSelection: BalanceTrendSelection = BalanceTrendSelection()
+    initialSelection: BalanceTrendSelection = BalanceTrendSelection(),
+    onLoadOutcome: ((BalanceTrendLoadOutcome) -> Unit)? = null
 ) {
     var metric by rememberSaveable { mutableStateOf(BalanceMetric.WIN_RATE) }
     var selectedSeason by rememberSaveable { mutableStateOf<String?>(null) }
@@ -155,6 +157,18 @@ internal fun BalanceTrendPanel(
             }
             BalanceTrendSeries(hero.name, palette.series[slot], slot, values)
         }
+    }
+    val scale = remember(series, chartMetric) {
+        val values = series.flatMap { it.values }.filterNotNull()
+        if (values.isEmpty()) null else BalanceTrendScale.fromValues(values, chartMetric.displayStep)
+    }
+    if (onLoadOutcome != null) {
+        val outcome = balanceTrendLoadOutcome(
+            seasons, results, isLoading,
+            hasChart = scale != null,
+            selectionCleared = savedSelection.slots.isNotEmpty() && selectedHeroes.isEmpty()
+        )
+        LaunchedEffect(outcome, onLoadOutcome) { outcome?.let(onLoadOutcome) }
     }
     val selectedIndex = seasons.indexOfFirst { it.code == selectedSeason }.takeIf { it >= 0 }
         ?: seasons.indexOfLast { results[it.code]?.data != null }.takeIf { it >= 0 }
@@ -247,10 +261,6 @@ internal fun BalanceTrendPanel(
             return@Column
         }
 
-        val scale = remember(series, chartMetric) {
-            val values = series.flatMap { it.values }.filterNotNull()
-            if (values.isEmpty()) null else BalanceTrendScale.fromValues(values, chartMetric.displayStep)
-        }
         val baseline = chartMetric.referenceBaseline?.takeIf { ref ->
             scale != null && ref >= scale.ticks.last() && ref <= scale.ticks.first()
         }

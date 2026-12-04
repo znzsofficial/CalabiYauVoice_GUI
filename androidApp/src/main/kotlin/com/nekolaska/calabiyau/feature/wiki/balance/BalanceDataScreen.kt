@@ -88,6 +88,8 @@ import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
+import com.nekolaska.calabiyau.core.usage.BalanceTrendLoadOutcome
+import com.nekolaska.calabiyau.core.usage.UsageStats
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceSettings
 import com.nekolaska.calabiyau.feature.wiki.balance.model.CharacterMeta
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
@@ -106,11 +108,14 @@ private val BalanceFilterStateSaver = listSaver<BalanceFilterState, String>(
     restore = { BalanceFilterState.restore(it) }
 )
 
+private enum class TrendVisit { NOT_OPEN, OPEN, REPORTED }
+
 @Composable
 fun BalanceDataScreen(
     onBack: () -> Unit,
     initialTrendCharacter: String? = null,
-    initialTrend: Boolean = initialTrendCharacter != null
+    initialTrend: Boolean = initialTrendCharacter != null,
+    isActive: () -> Boolean = { true }
 ) {
 
     val requests = remember { BalanceScreenState() }
@@ -123,6 +128,7 @@ fun BalanceDataScreen(
     var settingsRefreshForTrend by remember { mutableStateOf(false) }
     var dataRetryTrigger by remember { mutableIntStateOf(0) }
     var showTrend by rememberSaveable(initialTrendCharacter, initialTrend) { mutableStateOf(initialTrend) }
+    var trendVisit by rememberSaveable(initialTrendCharacter, initialTrend) { mutableStateOf(TrendVisit.NOT_OPEN) }
     val tabState = rememberSaveableStateHolder()
 
     var filterState by rememberSaveable(stateSaver = BalanceFilterStateSaver) {
@@ -169,6 +175,28 @@ fun BalanceDataScreen(
     // Only an applied query or an explicit retry/refresh can trigger a POST, never draft/side/sort edits.
     val query = if (settings != null) filterState.applied.queryOrNull() else null
     val trendScope = query?.copy(season = "0", compareSeason = "0")
+    val trackTrend = showTrend && isActive()
+    val settingsOutcome = when {
+        isLoadingSettings -> null
+        settings == null && settingsError != null -> BalanceTrendLoadOutcome.FAILED
+        settings?.modes?.isEmpty() == true -> BalanceTrendLoadOutcome.EMPTY
+        else -> null
+    }
+    fun recordTrendVisit(outcome: BalanceTrendLoadOutcome?) {
+        if (!showTrend || !isActive()) return
+        if (trendVisit == TrendVisit.NOT_OPEN) {
+            UsageStats.balanceTrendOpened()
+            trendVisit = TrendVisit.OPEN
+        }
+        if (outcome != null && trendVisit == TrendVisit.OPEN) {
+            UsageStats.balanceTrendLoaded(outcome)
+            trendVisit = TrendVisit.REPORTED
+        }
+    }
+    LaunchedEffect(trackTrend, settingsOutcome) {
+        if (trackTrend) recordTrendVisit(settingsOutcome)
+    }
+
     val trendSeasonOptions = requests.trendSeasonOptions
     val trendSeasonRange = filterState.applied.trendSeasonRange
     val trendSeasons = remember(trendSeasonOptions, trendSeasonRange) {
@@ -239,7 +267,12 @@ fun BalanceDataScreen(
                         .padding(padding)
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        BalanceDataTabs(showTrend, activeTrendPalette) { showTrend = it }
+                        BalanceDataTabs(showTrend, activeTrendPalette) { nextTrend ->
+                            if (showTrend != nextTrend) {
+                                showTrend = nextTrend
+                                trendVisit = TrendVisit.NOT_OPEN
+                            }
+                        }
                         // 模式 / 赛季 / 地图 / 段位收进弹层，避免短屏上把角色列表挤没。
                         val openFilters = { filterState = filterState.beginEditing(settings) }
                         if (!showTrend) {
@@ -294,7 +327,8 @@ fun BalanceDataScreen(
                                     palette = trendPalette,
                                     onRetry = ::retryFailedTrendSeasons,
                                     initialHeroId = initialHeroId,
-                                    unmatchedCharacterName = initialTrendCharacter.takeIf { initialHeroId == null }
+                                    unmatchedCharacterName = initialTrendCharacter.takeIf { initialHeroId == null },
+                                    onLoadOutcome = if (trackTrend && trendVisit != TrendVisit.REPORTED) ::recordTrendVisit else null
                                 )
                             }
                             return@Column

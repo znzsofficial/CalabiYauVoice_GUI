@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropTask
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
 
@@ -31,7 +32,7 @@ sealed interface WikiRoute {
     data object ExtractionGuns : WikiRoute
     data object ExtractionArmor : WikiRoute
     data object ExtractionWorkshop : WikiRoute
-    data class ExtractionCatalog(val kind: ExtractionCatalogKind) : WikiRoute
+    data class ExtractionCatalog(val kind: ExtractionCatalogKind, val difficulty: DropDifficulty = DropDifficulty.BASE) : WikiRoute
     data object BalanceData : WikiRoute
     data class BalanceTrend(val character: String? = null) : WikiRoute
     data object Voting : WikiRoute

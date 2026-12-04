@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
 import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
@@ -96,5 +97,6 @@ private val nativePages: Map<String, WikiRoute> = mapOf(
     "战斗模式/晶源感染/PC端卡牌筛选" to WikiRoute.BioCards,
     "战斗模式/晶源感染/移动端卡牌筛选" to WikiRoute.BioMobileCards,
     "战斗模式/弦溯战线/物品图鉴" to WikiRoute.ExtractionCatalog(ExtractionCatalogKind.LOOT), // verified former title
-    "战斗模式/弦溯战线/掉落图鉴" to WikiRoute.ExtractionCatalog(ExtractionCatalogKind.DROPS)
-) + (extractionEquipmentLinks + extractionGuideLinks).mapNotNull { link -> link.route?.let { link.article to it } }
+    DropDifficulty.LEGACY.catalogPage to WikiRoute.ExtractionCatalog(ExtractionCatalogKind.DROPS)
+) + DropDifficulty.current.associate { it.catalogPage to WikiRoute.ExtractionCatalog(ExtractionCatalogKind.DROPS, it) } +
+    (extractionEquipmentLinks + extractionGuideLinks).mapNotNull { link -> link.route?.let { link.article to it } }

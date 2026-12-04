@@ -8,6 +8,7 @@ import { likes } from "./likes.js";
 import { admin } from "./admin.js";
 import { notifications } from "./notifications.js";
 import { recordUsage } from "./usage.js";
+import { recordCrash } from "./crashes.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -15,6 +16,7 @@ export default {
     try {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
       if (request.method === "POST" && url.pathname === "/api/app/usage") return await recordUsage(request, env);
+      if (request.method === "POST" && url.pathname === "/api/app/crashes") return await recordCrash(request, env);
       if (url.pathname.startsWith("/api/user/avatar/")) return await serveAvatar(request, env, url);
       if (url.pathname.startsWith("/api/user/") || url.pathname.startsWith("/api/admin/")) {
         requireDb(env);

@@ -59,7 +59,10 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
         try {
             CrashContextStore.flush(context)
             val crashLog = buildCrashLog(thread, throwable, context)
-            val id = records(context).save(crashLog)
+            val diagnostic = runCatching {
+                CrashDiagnostic.capture(throwable, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT)
+            }.getOrNull()
+            val id = records(context).save(crashLog, diagnostic)
 
             val intent = Intent(context, CrashReportActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -126,7 +129,7 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
         return runCatching { records(context).save(old) }.getOrNull()?.also { clearLegacyLog(context) }
     }
 
-    fun open(context: Context, id: String) = records(context).open(id)
+    internal fun open(context: Context, id: String): StoredCrashReport? = records(context).open(id)
     fun finishReport(context: Context, id: String) = records(context).finish(id)
 
     private fun clearLegacyLog(context: Context) {

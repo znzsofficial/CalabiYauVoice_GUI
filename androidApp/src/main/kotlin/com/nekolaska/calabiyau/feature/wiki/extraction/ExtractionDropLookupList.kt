@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -36,6 +37,7 @@ internal fun ExtractionDropLookupList(
     loading: Boolean = false,
     loadFailed: Boolean = false,
     rates: LoadState<List<DropRate>>?, onShowRates: (Boolean) -> Unit,
+    canRefreshRates: Boolean = true,
     status: @Composable () -> Unit = {}
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -75,9 +77,16 @@ internal fun ExtractionDropLookupList(
         (sourceCategory == null || it.source.filterCategory == sourceCategory) }
     val hiddenZeroCount = hits.count { it.source.dropCountState == DropCountState.ZERO &&
         (sourceCategory == null || it.source.filterCategory == sourceCategory) }
+    val placeholderState = remember { LazyListState() }
+    val visibleListState = when {
+        selectedName == null && results.isNotEmpty() -> itemListState
+        rates != null && rateSelection?.rows?.isNotEmpty() == true -> ratesListState
+        selectedName != null && rates == null && shownHits.isNotEmpty() -> sourceListState
+        else -> placeholderState
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
-        state = if (selectedName == null) itemListState else if (rates != null) ratesListState else sourceListState,
+        state = visibleListState,
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -181,7 +190,7 @@ internal fun ExtractionDropLookupList(
             }
         }
         if (rates != null && rateSelection != null) {
-            dropRateItems(rates, rateSelection, showLowRates, onShowAll = { showLowRates = it })
+            dropRateItems(rates, rateSelection, showLowRates, canRefresh = canRefreshRates, onShowAll = { showLowRates = it })
         } else if (loading && lookup.isEmpty()) {
             items(6, key = { "lookup-skeleton:$it" }, contentType = { "skeleton" }) {
                 DropLookupRowSkeleton(Modifier.dropItemMotion(this), source = selectedName != null)

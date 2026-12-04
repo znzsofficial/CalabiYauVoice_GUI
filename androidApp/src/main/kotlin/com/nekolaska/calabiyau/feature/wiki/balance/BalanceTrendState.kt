@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.nekolaska.calabiyau.core.usage.BalanceTrendLoadOutcome
 import com.nekolaska.calabiyau.feature.wiki.balance.api.BalanceDataApi
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceResult
 import com.nekolaska.calabiyau.feature.wiki.balance.model.CharacterMeta
@@ -81,6 +82,19 @@ internal data class BalanceTrendSelection(val slots: List<BalanceTrendHero?> = e
 }
 
 internal data class BalanceTrendSeason(val data: BalanceResult?, val failed: Boolean = false)
+
+internal fun balanceTrendLoadOutcome(
+    seasons: List<FilterOption>,
+    results: Map<String, BalanceTrendSeason>,
+    isLoading: Boolean,
+    hasChart: Boolean,
+    selectionCleared: Boolean
+): BalanceTrendLoadOutcome? = when {
+    hasChart -> BalanceTrendLoadOutcome.READY
+    isLoading || selectionCleared || seasons.any { it.code !in results } -> null
+    seasons.any { results[it.code]?.failed == true } -> BalanceTrendLoadOutcome.FAILED
+    else -> BalanceTrendLoadOutcome.EMPTY
+}
 
 internal class BalanceTrendState(
     private val fetchSeason: suspend (BalanceDataQuery) -> ApiResult<BalanceResult> = { query ->

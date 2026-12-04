@@ -21,7 +21,8 @@ data class ExtractionField(val label: String, val value: String)
 /** The source may use codes beyond Q1–Q5; keep its label rather than inventing a rarity name. */
 data class ExtractionDropPoolGroup(
     val label: String, val items: List<String>, val qualityCode: Int? = null,
-    val key: String = label
+    val key: String = label,
+    val exclusiveItems: Set<String> = emptySet()
 )
 
 @kotlinx.serialization.Serializable

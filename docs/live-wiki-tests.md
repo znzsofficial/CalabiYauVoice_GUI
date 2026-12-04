@@ -30,6 +30,7 @@
 | `WIKI_MODE_NOV27_AUDIT_FILE` | 弦溯模式拆章后的完整响应 | 修订 121029 的 `action=parse&prop=wikitext\|text` JSON。`ExtractionModePublicationTest` 离线验证五章、表格记录、缓存重读与缺行回退。 |
 | `WIKI_DEC02_AUDIT_DIR` | 移动端战斗模式、角色趋势、S4 段位勋章 | `mobile-modes.json`、`qiuqiu-battle.json`、`hero-trend-article.json` 为双视图 parse 响应；`revision-texts.json` 是按修订号索引的 wikitext，`balance-settings.json` 是官网元数据，`contrib.json` 是贡献列表；`mobile-badges.html`、`pc-badges.html` 为勋章正文。 |
 | `WIKI_CHAOYIN_AUDIT_DIR` | 潮音移动端散射控制 | `chaoyin-121619.json` 为新修订的双视图 parse 响应，`revision-texts.json` 含父修订 `117804` 的 wikitext；[武器专题](weapon-parsing-audit.md#2026-12-03移动端散射控制)。 |
+| `WIKI_DEC04_SPLIT_DIR` / `WIKI_STAGE_RECHECK_DIR` | 三个难度的弦溯掉落图鉴、全表和单件率 | 前者含 `base/elevated/danger` 对应的 `*-drops.json`、`*-table.json`，以及三份 `base/rise/peak-rates.json`（每份含索引及八片）；后者是较早的两份阶段图鉴和三张全表，用来核对概率异常与新结构兼容。见[掉落专题](extraction-mode-implementation.md#android-开发版适配)。 |
 | `WIKI_TALENT_NOV28_AUDIT_FILE` | 超弦体天赋新版卡片 | 修订 121200 的 `parse.text.*` HTML。`StringerParsersTest` 核对四组共 24 张卡、逐级数值顺序以及缺卡或缺数值时拒收。 |
 | `WIKI_PUSH_CARD_AUDIT_DIR` | 超弦推进图库与渲染用数据 | `push.html`（渲染正文）和 `data-current.lua`（数据模块修订 98002）。`StringerParsersTest` 对照快照中 127 张卡的名称、分类和品质；生产读取不固定卡数。 |
 | `WEAPON_AUDIT_DIR` / `MAP_BIO_AUDIT_DIR` | 武器、地图、生化 | [武器](weapon-parsing-audit.md)、[地图与卡池](rift-bio-pool-followup.md) |

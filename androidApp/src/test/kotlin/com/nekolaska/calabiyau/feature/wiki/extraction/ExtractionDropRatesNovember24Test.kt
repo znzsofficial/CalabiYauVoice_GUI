@@ -3,12 +3,19 @@ package com.nekolaska.calabiyau.feature.wiki.extraction
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.ExtractionDropRateApi
+import com.nekolaska.calabiyau.feature.wiki.extraction.api.extractionDropRateApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty.BASE
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty.LEGACY
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty.PEAK
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty.RISE
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionContainerParser
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionDropRateParser as Parser
-import com.nekolaska.calabiyau.feature.wiki.extraction.source.DROP_RATE_INDEX_TITLE
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.DropRateDirectory
+import com.nekolaska.calabiyau.feature.wiki.extraction.source.dropRateBindingKey
+import com.nekolaska.calabiyau.feature.wiki.extraction.source.dropRateIndexPage
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.dropRateShardTitle
+import com.nekolaska.calabiyau.feature.wiki.extraction.source.page
 import data.ApiResult
 import data.ErrorKind
 import data.SharedJson
@@ -23,10 +30,15 @@ import kotlin.test.*
 class ExtractionDropRatesNovember24Test {
     private val manifest = """{"n":8,"index":{"切割器":7,"巧克力":7,"警探":6},"q":{"切割器":3,"巧克力":1,"警探":[1,8]}}"""
     private val index = assertNotNull(Parser.index(manifest))
-    private fun fixture(part: Int) = checkNotNull(javaClass.getResource("/fixtures/extraction/drop_rates_20261124_$part.json")).readText(Charsets.UTF_8)
-    private fun rows(name: String): List<DropRate> {
+    private val baseIndex = dropRateIndexPage(BASE)
+    private fun fixture(part: Int, difficulty: DropDifficulty = LEGACY): String {
+        val raw = checkNotNull(javaClass.getResource("/fixtures/extraction/drop_rates_20261124_$part.json")).readText(Charsets.UTF_8)
+        return if (difficulty.isLegacy) raw else raw.replace("\"pool\":\"掉落池\"", "\"pool\":\"${difficulty.label}\"")
+    }
+
+    private fun rows(name: String, difficulty: DropDifficulty = LEGACY): List<DropRate> {
         val key = index.getValue(name)
-        return assertNotNull(Parser.shard(fixture(key.number), key)).getValue(name)
+        return assertNotNull(Parser.shard(fixture(key.number, difficulty), key, difficulty)).getValue(name)
     }
 
     @Test fun preservesSourceDifficultyPoolAndQualityWithoutAttachingContainerIds() {
@@ -64,21 +76,21 @@ class ExtractionDropRatesNovember24Test {
     }
 
     @Test fun rejectsMalformedOrMisdirectedRevisionsAndTruncatedShards() {
-        val title = dropRateShardTitle(7)
+        val title = dropRateShardTitle(7, LEGACY)
         val raw = fixture(7)
         assertEquals(raw, Parser.content(envelope(title, raw), title))
-        assertNull(Parser.content(envelope(dropRateShardTitle(0), raw), title))
+        assertNull(Parser.content(envelope(dropRateShardTitle(0, LEGACY), raw), title))
         assertNull(Parser.content("<html>blocked</html>", title))
         assertNull(Parser.content("""{"query":{"pages":[{"title":"$title","missing":true}]}}""", title))
         val key = index.getValue("切割器")
         for (broken in listOf(fixture(6), "{}", """{"切割器":[],"巧克力":[]}""", raw.replace("巧克力", "其他"),
             raw.replace("0.936", "null"), raw.replace("0.936", "\"0.936\""), raw.replace("0.936", "100.01"),
             raw.replace("0.936", "-1"), raw.replace("\"rate\"", "\"weight\""), raw.replace("\"掉落池\"", "\"\""))) {
-            assertNull(Parser.shard(broken, key))
+            assertNull(Parser.shard(broken, key, LEGACY))
         }
         assertNull(Parser.index(manifest.replace(":7", ":8")))
         assertNull(Parser.index(manifest.replace("[1,8]", "[8,1]")))
-        val unclassified = assertNotNull(Parser.shard(raw.replace("\"q\":3", "\"q\":null"), key)).getValue("切割器")
+        val unclassified = assertNotNull(Parser.shard(raw.replace("\"q\":3", "\"q\":null"), key, LEGACY)).getValue("切割器")
         assertTrue(selectDropRates(unclassified, 3, true).rows.isEmpty())
         assertEquals(7, selectDropRates(unclassified, null, true).total)
     }
@@ -91,17 +103,17 @@ class ExtractionDropRatesNovember24Test {
     }.toString()
 
     private inner class Store : DropRateDirectory {
-        val seven = dropRateShardTitle(7)
-        val six = dropRateShardTitle(6)
-        val live = mutableMapOf(DROP_RATE_INDEX_TITLE to manifest, seven to fixture(7), six to fixture(6))
+        val seven = dropRateShardTitle(7, BASE)
+        val six = dropRateShardTitle(6, BASE)
+        val live = mutableMapOf(baseIndex.title to manifest, seven to fixture(7, BASE), six to fixture(6, BASE))
         val disk = mutableMapOf<String, Pair<Long, String>>()
         val requests = mutableListOf<String>()
         val reads = mutableListOf<String>()
         var clock = 1000L
-        private var bindings: String? = null
-        override suspend fun readBindings() = bindings
-        override suspend fun reserveBindings(): suspend (String) -> Unit = { bindings = it }
-        fun api() = ExtractionDropRateApi(this, { clock }) { file, cacheOnly, _, valid ->
+        val bindings = mutableMapOf<String, String>()
+        override suspend fun readBindings(key: String) = bindings[key]
+        override suspend fun reserveBindings(key: String): suspend (String) -> Unit = { bindings[key] = it }
+        fun api(difficulty: DropDifficulty = BASE) = ExtractionDropRateApi(difficulty, this, { clock }) { file, cacheOnly, _, valid ->
             reads += file.cacheKey
             fun cached() = disk[file.cacheKey]?.let { (at, raw) -> OfflineCache.CacheResult(raw, true, clock - at) }
             if (cacheOnly) cached() else fetchValidatedCachePayload(online = true,
@@ -110,34 +122,120 @@ class ExtractionDropRatesNovember24Test {
         }
     }
 
+    @Test fun baseAndLegacyKeepSeparatePhysicalKeysAndSameTierFallbackAge() = runBlocking { with(Store()) {
+        val name = "切割器"
+        val shard = index.getValue(name)
+        val legacyIndex = dropRateIndexPage(LEGACY)
+        val legacyShard = shard.page(LEGACY)
+        val legacyBindings = "extraction_drop_rate_verified_v1"
+        assertEquals("extraction_drop_rate_v1:MediaWiki:弦溯战线掉落反向索引.json", legacyIndex.cacheKey)
+        assertEquals("extraction_drop_rate_v1:shard:7:d3057d125b318f5ff931b62a454deb330458ea972cbf232eaf72027c452f49bb",
+            legacyShard.cacheKey)
+        assertEquals(legacyBindings, dropRateBindingKey(LEGACY))
+        assertEquals(legacyIndex.title, baseIndex.title)
+        assertEquals(legacyShard.title, shard.page(BASE).title)
+        assertEquals(4, DropDifficulty.entries.map { dropRateIndexPage(it).cacheKey }.toSet().size)
+        assertEquals(4, DropDifficulty.entries.map { shard.page(it).cacheKey }.toSet().size)
+        assertEquals(4, DropDifficulty.entries.map(::dropRateBindingKey).toSet().size)
+        assertSame(extractionDropRateApi(BASE), extractionDropRateApi(BASE))
+        assertNotSame(extractionDropRateApi(LEGACY), extractionDropRateApi(BASE))
+
+        disk[legacyIndex.cacheKey] = 800L to envelope(legacyIndex.title, manifest)
+        disk[legacyShard.cacheKey] = 900L to envelope(legacyShard.title, fixture(7))
+        val legacyBinding = """[{"number":7,"names":["巧克力","切割器"],"indexTime":120}]"""
+        bindings[legacyBindings] = legacyBinding
+        val legacy = assertIs<ApiResult.Success<List<DropRate>>>(api(LEGACY).fetch(name, forceRefresh = true))
+        assertTrue(legacy.isOffline)
+        assertEquals(880L, legacy.cacheAgeMs)
+        assertEquals(rows(name), legacy.value)
+        assertTrue(requests.isEmpty())
+
+        val base = api(BASE)
+        assertIs<ApiResult.Error>(base.fetch(name, cacheOnly = true))
+        live[seven] = fixture(7) // Same title and names, but a pre-split payload is not 基点.
+        assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(base.fetch(name)).kind)
+        assertEquals(listOf(baseIndex.title, seven), requests)
+        assertFalse(shard.page(BASE).cacheKey in disk)
+        assertFalse(dropRateBindingKey(BASE) in bindings)
+
+        clock += 25
+        live[seven] = fixture(7, BASE)
+        assertEquals(rows(name, BASE), assertIs<ApiResult.Success<List<DropRate>>>(base.fetch(name)).value)
+        disk.remove(baseIndex.cacheKey)
+        disk.remove(legacyIndex.cacheKey)
+        clock += 15
+        val cachedBase = assertIs<ApiResult.Success<List<DropRate>>>(api(BASE).fetch(name, cacheOnly = true))
+        assertTrue(cachedBase.isOffline)
+        assertEquals(40L, cachedBase.cacheAgeMs) // The index was verified before the raw shard.
+        assertEquals(rows(name, BASE), cachedBase.value)
+        val cachedLegacy = assertIs<ApiResult.Success<List<DropRate>>>(api(LEGACY).fetch(name, cacheOnly = true))
+        assertEquals(920L, cachedLegacy.cacheAgeMs)
+        assertEquals(rows(name), cachedLegacy.value)
+        assertEquals(legacyBinding, bindings[legacyBindings])
+        disk[legacyShard.cacheKey] = clock to envelope(legacyShard.title, fixture(7, BASE))
+        assertIs<ApiResult.Error>(api(LEGACY).fetch(name, cacheOnly = true))
+
+        val riseIndex = dropRateIndexPage(RISE)
+        val riseShard = shard.page(RISE)
+        live[riseIndex.title] = manifest
+        live[riseShard.title] = fixture(7, PEAK)
+        assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(api(RISE).fetch(name)).kind)
+        assertFalse(riseShard.cacheKey in disk)
+        assertFalse(dropRateBindingKey(RISE) in bindings)
+        assertEquals(listOf(baseIndex.title, seven, seven, riseIndex.title, riseShard.title), requests)
+    } }
+
+    @Test fun splitRatesRankAndFilterExactDecimalsAndOnlyLabelExplicitExclusivity() {
+        val key = DropRateShard(0, setOf("样本"))
+        val raw = """{"样本":[
+            {"src":"较低","type":"容器","q":1,"rate":0.0049999999999998,"pool":"升变","ex":1},
+            {"src":"较高","type":"容器","q":1,"rate":0.0050000000000002,"pool":"升变"},
+            {"src":"极低","type":"容器","q":1,"rate":6.9000000276e-6,"pool":"升变","ex":0},
+            {"src":"零","type":"容器","q":1,"rate":0,"pool":"升变","ex":"1"},
+            {"src":"普通","type":"容器","q":1,"rate":5.293974310587949,"pool":"升变","ex":0}
+        ]}"""
+        val rise = assertNotNull(Parser.shard(raw, key, RISE)).getValue("样本")
+        assertEquals(BigDecimal("0.0049999999999998"), rise[0].percent)
+        assertEquals(BigDecimal("0.0050000000000002"), rise[1].percent)
+        assertEquals(listOf("升变新增", null, null, null, null), rise.map { it.exclusiveLabel })
+        assertEquals(listOf("危峰专属", null, null, null, null),
+            assertNotNull(Parser.shard(raw.replace("升变", "危峰"), key, PEAK)).getValue("样本").map { it.exclusiveLabel })
+        val ranked = selectDropRates(rise, 1, true).rows.map { it.rate }
+        assertEquals(listOf("普通", "较高", "较低", "极低", "零"), ranked.map { it.source })
+        assertEquals(listOf("5.294%", "0.005%", "0.005%", "<0.001%", "0%"), ranked.map { it.displayPercent })
+        assertEquals(ranked.take(2), selectDropRates(rise, 1, false).rows.map { it.rate })
+        assertNull(Parser.shard(raw.replace(",\"pool\":\"升变\"", ""), key, RISE))
+        assertNull(Parser.shard(raw.replace("\"pool\":\"升变\",\"ex\":0", "\"pool\":\"危峰\",\"ex\":0"), key, RISE))
+    }
+
     @Test fun loadsOnlySelectedShardReusesSiblingsAndPreservesGoodDiskOnFailedRefresh() = runBlocking { with(Store()) {
         val api = api()
         assertIs<ApiResult.Error>(api.fetch("切割器", cacheOnly = true))
         assertTrue(requests.isEmpty())
-        assertEquals(rows("切割器"), assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("切割器")).value)
-        assertEquals(listOf(DROP_RATE_INDEX_TITLE, seven), requests)
-        assertEquals(rows("巧克力"), assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("巧克力")).value)
+        assertEquals(rows("切割器", BASE), assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("切割器")).value)
+        assertEquals(listOf(baseIndex.title, seven), requests)
+        assertEquals(rows("巧克力", BASE), assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("巧克力")).value)
         assertTrue(assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("未收录")).value.isEmpty())
         assertEquals(2, requests.size)
 
-        val shardKey = disk.keys.single { it != DROP_RATE_INDEX_TITLE }
+        val shardKey = disk.keys.single { it != baseIndex.cacheKey }
         val good = disk.getValue(shardKey)
         live[seven] = "{}"
         clock += 42
         val offline = assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("切割器", forceRefresh = true))
-        assertTrue(offline.isOffline); assertEquals(42L, offline.cacheAgeMs); assertEquals(rows("切割器"), offline.value)
+        assertTrue(offline.isOffline); assertEquals(42L, offline.cacheAgeMs); assertEquals(rows("切割器", BASE), offline.value)
         assertEquals(good, disk[shardKey])
         clock += 3
         val reopened = assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("巧克力"))
         assertTrue(reopened.isOffline); assertEquals(45L, reopened.cacheAgeMs)
         live[six] = "{}"
         assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(api.fetch("警探")).kind)
-        live[six] = fixture(6)
+        live[six] = fixture(6, BASE)
         assertFalse(assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("警探")).isOffline)
-        assertEquals(listOf(DROP_RATE_INDEX_TITLE, seven, DROP_RATE_INDEX_TITLE, seven, seven, six, six), requests)
+        assertEquals(listOf(baseIndex.title, seven, baseIndex.title, seven, seven, six, six), requests)
         assertTrue(assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("警探", cacheOnly = true)).isOffline)
         assertEquals(7, requests.size)
-        live[seven] = fixture(7).replace("0.936", "0.937")
+        live[seven] = fixture(7, BASE).replace("0.936", "0.937")
         assertFalse(assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("巧克力")).isOffline)
         val sibling = assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("切割器"))
         assertFalse(sibling.isOffline); assertEquals("0.937%", sibling.value.first().displayPercent)
@@ -148,18 +246,18 @@ class ExtractionDropRatesNovember24Test {
         val api = api()
         assertIs<ApiResult.Success<*>>(api.fetch("切割器"))
         clock += 400
-        live[DROP_RATE_INDEX_TITLE] = manifest.replace("\"切割器\":7", "\"切割器\":6,\"新物品\":7")
+        live[baseIndex.title] = manifest.replace("\"切割器\":7", "\"切割器\":6,\"新物品\":7")
         live.remove(six) // Cutover incomplete: the old item has moved, the new one has never been validated.
         fun checkOld(name: String, value: ApiResult<List<DropRate>>) {
             val old = assertIs<ApiResult.Success<List<DropRate>>>(value)
-            assertEquals(rows(name), old.value); assertTrue(old.isOffline); assertEquals(clock - 1000L, old.cacheAgeMs)
+            assertEquals(rows(name, BASE), old.value); assertTrue(old.isOffline); assertEquals(clock - 1000L, old.cacheAgeMs)
         }
         checkOld("切割器", api.fetch("切割器", forceRefresh = true))
         val cold = api()
         checkOld("巧克力", cold.fetch("巧克力", cacheOnly = true)) // Same number, changed name set.
         checkOld("切割器", cold.fetch("切割器", cacheOnly = true)) // Different number.
         assertIs<ApiResult.Error>(cold.fetch("新物品"))
-        live.clear(); disk.remove(DROP_RATE_INDEX_TITLE); clock += 200
+        live.clear(); disk.remove(baseIndex.cacheKey); clock += 200
         checkOld("切割器", cold.fetch("切割器", forceRefresh = true)) // No usable manifest at all.
         checkOld("巧克力", api().fetch("巧克力", cacheOnly = true))
         assertIs<ApiResult.Error>(cold.fetch("新物品", cacheOnly = true))
@@ -170,18 +268,19 @@ class ExtractionDropRatesNovember24Test {
         val api = api()
         val name = "切割器"
         assertIs<ApiResult.Success<*>>(api.fetch(name))
-        val olderKey = disk.keys.single { it.startsWith("shard:7:") }
-        val middle = dropRateShardTitle(5)
-        val newest = dropRateShardTitle(4)
+        val shard = index.getValue(name)
+        val olderKey = shard.page(BASE).cacheKey
+        val middle = dropRateShardTitle(5, BASE)
+        val newest = dropRateShardTitle(4, BASE)
         for ((part, title) in listOf(5 to middle, 4 to newest)) {
             clock += 100
-            live[DROP_RATE_INDEX_TITLE] = manifest.replace(":7", ":$part")
-            live[title] = fixture(7).replace("0.936", "0.93$part")
+            live[baseIndex.title] = manifest.replace(":7", ":$part")
+            live[title] = fixture(7, BASE).replace("0.936", "0.93$part")
             assertFalse(assertIs<ApiResult.Success<*>>(api.fetch(name, forceRefresh = true)).isOffline)
         }
-        val middleKey = disk.keys.single { it.startsWith("shard:5:") }
-        val newestKey = disk.keys.single { it.startsWith("shard:4:") }
-        val savedIndex = disk.remove(DROP_RATE_INDEX_TITLE)!!
+        val middleKey = shard.copy(number = 5).page(BASE).cacheKey
+        val newestKey = shard.copy(number = 4).page(BASE).cacheKey
+        val savedIndex = disk.remove(baseIndex.cacheKey)!!
         clock += 42
         val requestCount = requests.size
         val cachedNewest = assertIs<ApiResult.Success<List<DropRate>>>(api().fetch(name, cacheOnly = true))
@@ -194,31 +293,31 @@ class ExtractionDropRatesNovember24Test {
         reads.clear()
         val old = assertIs<ApiResult.Success<List<DropRate>>>(api().fetch(name, cacheOnly = true))
         assertTrue(old.isOffline)
-        assertEquals(rows(name), old.value)
+        assertEquals(rows(name, BASE), old.value)
         assertEquals(242L, old.cacheAgeMs)
-        assertEquals(listOf(DROP_RATE_INDEX_TITLE, newestKey, middleKey, olderKey), reads)
+        assertEquals(listOf(baseIndex.cacheKey, newestKey, middleKey, olderKey), reads)
         assertEquals(requestCount, requests.size)
 
-        disk[DROP_RATE_INDEX_TITLE] = savedIndex
+        disk[baseIndex.cacheKey] = savedIndex
         live.remove(newest)
         reads.clear()
         assertEquals(old, api().fetch(name, forceRefresh = true))
-        assertEquals(listOf(DROP_RATE_INDEX_TITLE, newestKey, middleKey, olderKey), reads)
-        assertEquals(listOf(DROP_RATE_INDEX_TITLE, newest), requests.drop(requestCount))
+        assertEquals(listOf(baseIndex.cacheKey, newestKey, middleKey, olderKey), reads)
+        assertEquals(listOf(baseIndex.title, newest), requests.drop(requestCount))
     } }
 
     @Test fun cancelledSelectedShardIsRetryableAndDoesNotRequestAnotherShard() = runBlocking {
         var attempts = 0
-        val api = ExtractionDropRateApi(Store()) { (title), _, _, _ ->
+        val api = ExtractionDropRateApi(BASE, Store()) { (title), _, _, _ ->
             val content = when (title) {
-                DROP_RATE_INDEX_TITLE -> manifest
-                dropRateShardTitle(7) -> { if (++attempts == 1) throw CancellationException("left item"); fixture(7) }
+                baseIndex.title -> manifest
+                dropRateShardTitle(7, BASE) -> { if (++attempts == 1) throw CancellationException("left item"); fixture(7, BASE) }
                 else -> error("Unexpected shard $title")
             }
             OfflineCache.CacheResult(envelope(title, content), false, 0)
         }
         assertFailsWith<CancellationException> { api.fetch("切割器") }
-        assertEquals(rows("巧克力"), assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("巧克力")).value)
+        assertEquals(rows("巧克力", BASE), assertIs<ApiResult.Success<List<DropRate>>>(api.fetch("巧克力")).value)
         assertEquals(2, attempts)
     }
 
@@ -232,6 +331,58 @@ class ExtractionDropRatesNovember24Test {
         assertEquals(first.history.size, first.showItemRates(true).history.size)
     }
 
+    @Test fun december4SplitSnapshotMatchesAllShardsToTheirOwnIndexes() {
+        val directory = System.getenv("WIKI_DEC04_SPLIT_DIR")?.let(::File)
+        val captures = listOf(Triple(BASE, 302, 8958), Triple(RISE, 355, 10816), Triple(PEAK, 356, 10767))
+        assumeTrue("Set WIKI_DEC04_SPLIT_DIR to the three full December 4 rate captures", directory != null &&
+            captures.all { (difficulty) -> File(directory, "${difficulty.key}-rates.json").isFile })
+
+        for ((difficulty, nameCount, rowCount) in captures) {
+            val file = File(directory!!, "${difficulty.key}-rates.json")
+            val pages = SharedJson.parseToJsonElement(file.readText(Charsets.UTF_8)).jsonObject
+                .getValue("query").jsonObject.getValue("pages").jsonArray
+            val byTitle = pages.associate { item ->
+                val page = item.jsonObject
+                page.getValue("title").jsonPrimitive.content to page
+            }
+            fun content(title: String) = assertNotNull(Parser.content(buildJsonObject {
+                putJsonObject("query") { put("pages", JsonArray(listOf(byTitle.getValue(title)))) }
+            }.toString(), title))
+
+            val assignments = assertNotNull(Parser.index(content(dropRateIndexPage(difficulty).title)))
+            assertEquals(nameCount, assignments.size)
+            val shards = assignments.values.distinctBy { it.number }.sortedBy { it.number }
+            assertEquals((0..7).toList(), shards.map { it.number })
+            var total = 0
+            val rateIdentities = mutableSetOf<Pair<String, Int?>>()
+            for (key in shards) {
+                val content = content(key.page(difficulty).title)
+                val rows = assertNotNull(Parser.shard(content, key, difficulty))
+                val rawRows = SharedJson.parseToJsonElement(content).jsonObject
+                for ((name, rates) in rows) {
+                    total += rates.size
+                    rates.mapTo(rateIdentities) { name to it.quality }
+                    val expected = rawRows.getValue(name).jsonArray.map { it.jsonObject }
+                    assertEquals(expected.map { it.getValue("rate").jsonPrimitive.content.toBigDecimal() }, rates.map { it.percent })
+                    assertEquals(expected.map { raw -> difficulty.exclusiveLabel?.takeIf { raw["ex"]?.jsonPrimitive?.intOrNull == 1 } },
+                        rates.map { it.exclusiveLabel })
+                }
+            }
+            assertEquals(rowCount, total)
+            val tableFile = when (difficulty) {
+                BASE -> "base-table.json"
+                RISE -> "elevated-table.json"
+                PEAK -> "danger-table.json"
+                LEGACY -> error("Expected current difficulty")
+            }
+            val html = SharedJson.parseToJsonElement(File(directory, tableFile).readText()).jsonObject
+                .getValue("parse").jsonObject.getValue("text").jsonPrimitive.content
+            val table = ExtractionContainerParser.parseResult(html, difficulty)
+            assertTrue(table.canCache, table.issues.toString())
+            assertEquals(rateIdentities, buildDropLookup(table.entries).keys.map { it.name to it.qualityCode }.toSet())
+        }
+    }
+
     @Test fun currentSnapshotMatchesEveryNativeItemQualityAndAllTwelveBossStageNames() {
         val directory = System.getenv("EXTRACTION_RATES_NOV24_DIR")
         assumeTrue("Set EXTRACTION_RATES_NOV24_DIR to the local November 24 snapshot", !directory.isNullOrBlank())
@@ -242,7 +393,7 @@ class ExtractionDropRatesNovember24Test {
         assertEquals((0..7).toList(), shards.map { it.number })
         val all = shards.flatMap { part ->
             val raw = read("${part.number}.json")
-            val parsed = assertNotNull(Parser.shard(raw, part))
+            val parsed = assertNotNull(Parser.shard(raw, part, LEGACY))
             val json = SharedJson.parseToJsonElement(raw).jsonObject
             parsed.forEach { (name, rows) ->
                 val expected = json.getValue(name).jsonArray.map { it.jsonObject }

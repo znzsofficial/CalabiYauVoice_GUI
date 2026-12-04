@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nekolaska.calabiyau.SettingsTestCrash
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
@@ -612,7 +613,7 @@ internal fun SettingsDebugItem(
             shape = AppShapes.dialog,
             confirmButton = {
                 FilledTonalButton(
-                    onClick = { throw RuntimeException("手动触发的测试崩溃 - CrashHandler 功能验证") },
+                    onClick = { throw SettingsTestCrash() },
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer

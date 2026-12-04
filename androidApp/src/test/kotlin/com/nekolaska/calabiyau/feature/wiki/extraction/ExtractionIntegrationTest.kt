@@ -115,8 +115,9 @@ class ExtractionIntegrationTest {
 
     @Test fun topicDirectoryRoutesNativeArticlesAndKeepsWikiOriginalsOnTheWeb() {
         val links = extractionEquipmentLinks + extractionGuideLinks
-        assertEquals(listOf("阵列芯元", RIFT_WIDGET_LABEL, "掉落表格"), links.filter { it.route == null }.map { it.label })
+        assertEquals(listOf("阵列芯元", RIFT_WIDGET_LABEL, "掉落表格（基点）"), links.filter { it.route == null }.map { it.label })
         assertEquals("战斗模式/弦溯战线/阵列芯元", extractionGuideLinks.single { it.label == "阵列芯元" }.article)
+        assertEquals(DropDifficulty.BASE.containersPage, extractionGuideLinks.single { it.label == "掉落表格（基点）" }.article)
         assertEquals(setOf(WikiRoute.ExtractionGuns, WikiRoute.ExtractionArmor, WikiRoute.ExtractionWorkshop,
             WikiRoute.ExtractionCatalog(ExtractionCatalogKind.LOOT), WikiRoute.ExtractionCatalog(ExtractionCatalogKind.ATTACHMENTS),
             WikiRoute.ExtractionMode, WikiRoute.MapDetail(RIFT_MAP, null)), links.mapNotNull { it.route }.toSet())

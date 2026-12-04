@@ -6,11 +6,13 @@ import { deleteComment } from "./comments.js";
 import { retireAvatar, cleanupAvatars } from "./avatars.js";
 import { moderate, auditList, auditStatement } from "./moderation.js";
 import { usageSummary, archiveUsage } from "./usage.js";
+import { listCrashes, pruneCrashes } from "./crashes.js";
 
 export async function admin(request, env, url, ctx) {
   await requireAdmin(request, env);
   switch (`${request.method} ${url.pathname}`) {
     case "GET /api/admin/usage": return usageSummary(env.DB);
+    case "GET /api/admin/crashes": return listCrashes(env.DB, url);
     case "GET /api/admin/profile": return getProfile(request, env, url);
     case "PUT /api/admin/comment": return moderate(request, env);
     case "GET /api/admin/audit": return auditList(env, url);
@@ -55,6 +57,7 @@ async function cleanupDatabase(db) {
     db.prepare(`DELETE FROM reply_notifications WHERE rowid IN (
       SELECT rowid FROM reply_notifications WHERE read_at < unixepoch()-7776000 LIMIT 1000)`),
     ...archiveUsage(db),
+    ...pruneCrashes(db),
   ]);
 }
 

@@ -682,7 +682,7 @@ fun WikiHubScreen(
 
             is WikiRoute.ExtractionCatalog -> ExtractionCatalogScreen(
                 kind = route.kind, onBack = { popBackStack() }, onOpenWikiUrl = ::openCurrentWiki,
-                isActive = ::isPageInteractive
+                isActive = ::isPageInteractive, difficulty = route.difficulty
             )
 
             is WikiRoute.Voting -> {
@@ -825,7 +825,8 @@ fun WikiHubScreen(
                 BalanceDataScreen(
                     onBack = ::popBackStack,
                     initialTrendCharacter = (route as? WikiRoute.BalanceTrend)?.character,
-                    initialTrend = route is WikiRoute.BalanceTrend
+                    initialTrend = route is WikiRoute.BalanceTrend,
+                    isActive = ::isPageInteractive
                 )
             }
 

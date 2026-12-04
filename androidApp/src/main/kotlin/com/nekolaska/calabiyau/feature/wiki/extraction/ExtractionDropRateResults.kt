@@ -23,28 +23,31 @@ private val rateColumns = object : Arrangement.Horizontal by Arrangement.SpaceBe
 }
 
 internal fun LazyListScope.dropRateItems(
-    state: LoadState<List<DropRate>>, selection: DropRateSelection, showAll: Boolean, onShowAll: (Boolean) -> Unit
+    state: LoadState<List<DropRate>>, selection: DropRateSelection, showAll: Boolean,
+    canRefresh: Boolean = true, onShowAll: (Boolean) -> Unit
 ) {
     item("rate-info") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("每抽一件时抽中该物品的概率。它不等于开箱至少获得一件的概率。",
+            Text("单次抽取的命中率，最多显示三位小数。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (state.isOffline && !state.isShowingCachedPrefetch) OfflineBanner(ageMs = state.cacheAgeMs)
-            if (state.error != null || (state.isOffline && !state.isShowingCachedPrefetch)) {
+            if (canRefresh && (state.error != null || (state.isOffline && !state.isShowingCachedPrefetch))) {
                 DropErrorBanner(if (state.error != null && state.data.isEmpty()) "单件抽中率暂不可用" else "单件抽中率未能更新", "重试") {
                     state.reload(forceRefresh = true)
                 }
+            } else if (!canRefresh && state.error != null && state.data.isEmpty()) {
+                Text("旧版缓存中没有可用的单件抽中率。", style = MaterialTheme.typography.bodyMedium)
             }
             if (state.isShowingCachedPrefetch || state.isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (selection.total > 0) {
                 val summary = when {
-                    selection.allBelowThreshold && !showAll -> "所有单件率均低于 0.005%，列出前 ${selection.rows.size} 条"
-                    selection.rows.size < selection.total -> "${selection.rows.size} 条来源记录，已隐藏 ${selection.total - selection.rows.size} 条低于 0.005% 的记录"
+                    selection.allBelowThreshold && !showAll -> "原始概率均低于 0.005%，列出前 ${selection.rows.size} 条"
+                    selection.rows.size < selection.total -> "${selection.rows.size} 条来源记录，已隐藏 ${selection.total - selection.rows.size} 条原始概率低于 0.005% 的记录"
                     else -> "${selection.total} 条来源记录"
                 }
                 Text(summary, style = MaterialTheme.typography.labelMedium)
                 if (selection.rows.any { it.rate.percent.signum() == 0 }) {
-                    Text("Wiki 的概率精确到小数点后三位，显示 0% 不表示一定不会掉落。",
+                    Text("Wiki 原始数据中的 0% 可能来自取整。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (showAll || selection.rows.size < selection.total) TextButton(onClick = { onShowAll(!showAll) }) {
@@ -70,7 +73,7 @@ internal fun LazyListScope.dropRateItems(
                     Text(rate.displayPercent, style = MaterialTheme.typography.titleMedium.tacticalTabular(),
                         fontWeight = FontWeight.SemiBold, color = colors.primary, softWrap = false)
                 }
-                Text(listOf(rate.type, rate.pool, rate.quality?.let { "Q$it" } ?: "品质未标注").joinToString(" · "),
+                Text(listOfNotNull(rate.type, rate.pool, rate.exclusiveLabel, rate.quality?.let { "Q$it" } ?: "品质未标注").joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }

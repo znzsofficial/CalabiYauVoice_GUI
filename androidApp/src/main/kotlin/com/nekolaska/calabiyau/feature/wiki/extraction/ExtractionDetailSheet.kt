@@ -230,6 +230,8 @@ internal fun ExtractionDetailSheet(
     onViewSourceNotes: (() -> Unit)? = null,
     sharedSourceList: Boolean = false,
     evidenceGroups: List<ExtractionDropPoolGroup> = entry.dropPoolGroups,
+    difficulty: DropDifficulty,
+    onViewTableOriginal: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -268,6 +270,7 @@ internal fun ExtractionDetailSheet(
         fields.partition { entry.type == ExtractionEntryType.DROP_SOURCE && it.label in sourceSummaryLabels }
     }
     val otherFields = referenceFields.filterNot { it == countRule }
+    val visibleContainerId = entry.containerId.takeIf { difficulty.isLegacy }
     val evidence = remember(entry, query, evidenceGroups) { extractionDropMatchEvidence(entry, query, evidenceGroups) }
     LaunchedEffect(entry.dropPoolGroups) {
         if (entry.dropPoolGroups.isNotEmpty()) selectedQuality = effectiveQuality
@@ -304,7 +307,8 @@ internal fun ExtractionDetailSheet(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
-                        val subtitle = (listOf(entry.category, entry.qualityLabel) + entry.tags).filter { it.isNotBlank() }.distinct()
+                        val subtitle = (listOf(difficulty.label, entry.category, entry.qualityLabel) + entry.tags)
+                            .filter { it.isNotBlank() }.distinct()
                         if (subtitle.isNotEmpty()) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -344,7 +348,7 @@ internal fun ExtractionDetailSheet(
                 }
             }
         }
-        item(key = "detail-actions") {
+        if (!difficulty.isLegacy || onViewSourceNotes != null) item(key = "detail-actions") {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -354,7 +358,7 @@ internal fun ExtractionDetailSheet(
                         Text("来源说明")
                     }
                 }
-                OutlinedButton(
+                if (!difficulty.isLegacy) OutlinedButton(
                     onClick = { resource.reload(forceRefresh = true) },
                     enabled = !pending,
                     shape = smoothCornerShape(10.dp),
@@ -442,8 +446,11 @@ internal fun ExtractionDetailSheet(
                             Icon(Icons.Outlined.Info, null, Modifier.size(16.dp), tint = colors.primary)
                             val reportedCount = countRule?.value
                             Text(
-                                if (reportedCount.isNullOrBlank() || reportedCount == "—") "掉落件数未知"
-                                else "掉落件数未知\n件数概率：$reportedCount",
+                                when (reportedCount) {
+                                    "暂不可用" -> "件数概率暂不可用"
+                                    null, "", "—" -> "掉落件数未知"
+                                    else -> "掉落件数未知\n件数概率：$reportedCount"
+                                },
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = colors.onSurfaceVariant
                             )
@@ -478,8 +485,10 @@ internal fun ExtractionDetailSheet(
                             Spacer(Modifier.width(8.dp))
                             Text(if (entry.containerId == null) "查看共用掉落池" else "查看完整掉落池")
                         }
+                    } else if (onViewTableOriginal != null) {
+                        TextButton(onClick = onViewTableOriginal) { Text("查看本难度掉落表") }
                     } else if (entry.containerId == null) {
-                        Text("暂无对应的掉落池", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text("未关联候选池", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                     if (entry.dropImages.isNotEmpty() || summaryFields.isNotEmpty()) {
                         Text("掉落概览", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -555,6 +564,7 @@ internal fun ExtractionDetailSheet(
                     group,
                     expanded = group.key in expandedGroups,
                     artwork = artwork,
+                    exclusiveLabel = difficulty.exclusiveLabel,
                     onItemClick = onFindItem?.let { find ->
                         { name -> find(ExtractionDropItem(name, group.label, group.qualityCode)) }
                     },
@@ -565,7 +575,7 @@ internal fun ExtractionDetailSheet(
             }
         }
         if (!referenceIsMainContent) {
-            val hasReference = otherFields.isNotEmpty() || readingDescription.isNotBlank() || containerDetails || entry.containerId != null
+            val hasReference = otherFields.isNotEmpty() || readingDescription.isNotBlank() || containerDetails || visibleContainerId != null
             if (hasReference) item(key = "reference-toggle", contentType = "reference-toggle") {
                 Surface(
                     onClick = { referenceExpanded = !referenceExpanded },
@@ -595,7 +605,7 @@ internal fun ExtractionDetailSheet(
                 }
             }
             if (referenceExpanded) {
-                if (entry.containerId != null) item(key = "container-id", contentType = "field") {
+                if (visibleContainerId != null) item(key = "container-id", contentType = "field") {
                     Surface(
                         Modifier.dropItemMotion(this).fillMaxWidth(),
                         shape = smoothCornerShape(12.dp),
@@ -604,7 +614,7 @@ internal fun ExtractionDetailSheet(
                     ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("容器编号", style = MaterialTheme.typography.labelLarge, color = colors.primary, fontWeight = FontWeight.SemiBold)
-                            Text(entry.containerId, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                            Text(visibleContainerId, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
                         }
                     }
                 }

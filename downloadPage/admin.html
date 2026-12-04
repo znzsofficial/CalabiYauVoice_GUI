@@ -120,6 +120,11 @@
       .usage-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
       .usage-daily { max-height: 21rem; }
       .usage-daily th { position: sticky; top: 0; background: var(--bg); }
+      .crash-table { overflow-x: auto; }
+      .crash-exception { min-width: 11rem; overflow-wrap: anywhere; }
+      .crash-exception summary { cursor: pointer; }
+      .crash-stack { margin: 6px 0; max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .crash-number { text-align: right; font-variant-numeric: tabular-nums; }
       @media (max-width: 640px) {
         .usage-periods { grid-template-columns: 1fr; }
         .usage-table th, .usage-table td { padding: 7px 4px; }
@@ -146,6 +151,7 @@
           <button id="sectionComments">留言板管理</button>
           <button id="sectionAudit">操作记录</button>
           <button id="sectionUsage">应用统计</button>
+          <button id="sectionCrashes">崩溃报告</button>
           <button id="logoutBtn" class="logout">退出</button>
         </p>
         <!-- 用户档案区块 -->
@@ -249,14 +255,37 @@
             </table></div>
 
             <h3>今日活跃版本</h3><div class="usage-table"><table><thead><tr><th>版本</th><th>活跃安装数</th><th>占比</th></tr></thead><tbody id="usageVersions"></tbody></table></div>
-            <h3>近 30 天功能成功率</h3><div class="usage-table"><table><thead><tr><th>功能</th><th>成功（次）</th><th>网络失败（次）</th><th>资料错误（次）</th><th>其他失败（次）</th><th>成功率</th></tr></thead><tbody id="usageFeatures"></tbody></table></div>
+            <h3 id="usageFeaturesTitle">近 30 天功能使用</h3>
+            <p class="hint">每项功能各自去重：同一安装多次使用只计一个。</p>
+            <div class="usage-table" role="region" aria-labelledby="usageFeaturesTitle" tabindex="0"><table aria-labelledby="usageFeaturesTitle">
+              <thead><tr><th>功能</th><th>使用安装数</th><th>尝试（次）</th><th>成功（次）</th><th>网络失败（次）</th><th>资料错误（次）</th><th>其他失败（次）</th><th>成功率</th></tr></thead><tbody id="usageFeatures"></tbody>
+            </table></div>
             <p class="hint" id="usageRecovered"></p>
+            <h3 id="usageTrendTitle">近 30 天平衡趋势</h3>
+            <p class="hint">每次打开最多计一个首载结果，提前退出可能只计打开。</p>
+            <div class="usage-table" role="region" aria-labelledby="usageTrendTitle" tabindex="0"><table aria-labelledby="usageTrendTitle">
+              <thead><tr><th>使用安装数</th><th>打开（次）</th><th>有数据（次）</th><th>无数据（次）</th><th>加载失败（次）</th></tr></thead><tbody id="usageTrend"></tbody>
+            </table></div>
             <h3 id="usageRetentionTitle">新增安装留存</h3>
             <p class="hint">留存率是当日新增安装中，第 1 天或第 7 天再次进入前台的比例。</p>
             <div class="usage-table usage-daily" role="region" aria-labelledby="usageRetentionTitle" tabindex="0"><table aria-labelledby="usageRetentionTitle">
               <thead><tr><th>首次参与日期</th><th>新增安装数</th><th>次日留存</th><th>7 日留存</th></tr></thead><tbody id="usageRetention"></tbody>
             </table></div>
           </div>
+        </section>
+        <section id="crashesSection" class="card" style="display:none">
+          <div class="usage-heading"><h2 id="crashesTitle">Android 崩溃报告</h2><button id="refreshCrashes">刷新报告</button></div>
+          <p class="hint">仅统计用户主动发送的报告。同一应用版本和堆栈合并；30 天未再收到的报告从列表移除。</p>
+          <div class="crash-table" role="region" aria-labelledby="crashesTitle" tabindex="0">
+            <table aria-labelledby="crashesTitle">
+              <thead><tr><th>应用版本</th><th>异常与堆栈</th><th class="crash-number">收到（次）</th><th>首次收到</th><th>最近收到</th></tr></thead>
+              <tbody id="crashRows"><tr><td colspan="5" class="empty">正在读取…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <button id="crashPrev" disabled>上一页</button><span id="crashPageInfo"></span><button id="crashNext" disabled>下一页</button>
+          </div>
+          <div id="crashError" class="error" role="status"></div>
         </section>
         <div id="auditSection" class="card" style="display:none">
           <h2>管理操作记录</h2>
@@ -531,11 +560,14 @@
         $("commentsSection").style.display = name === "comments" ? "" : "none";
         $("auditSection").style.display = name === "audit" ? "" : "none";
         $("usageSection").style.display = name === "usage" ? "" : "none";
+        $("crashesSection").style.display = name === "crashes" ? "" : "none";
         $("sectionProfiles").className = name === "profiles" ? "primary" : "";
         $("sectionComments").className = name === "comments" ? "primary" : "";
         $("sectionAudit").className = name === "audit" ? "primary" : "";
         $("sectionUsage").className = name === "usage" ? "primary" : "";
+        $("sectionCrashes").className = name === "crashes" ? "primary" : "";
         if (name === "usage") loadUsage();
+        if (name === "crashes") loadCrashes();
         if (name === "comments") loadAdminComments();
         if (name === "audit") loadAudit();
       }
@@ -543,6 +575,7 @@
       $("sectionComments").addEventListener("click", () => showSection("comments"));
       $("sectionAudit").addEventListener("click", () => showSection("audit"));
       $("sectionUsage").addEventListener("click", () => showSection("usage"));
+      $("sectionCrashes").addEventListener("click", () => showSection("crashes"));
       $("refreshUsage").addEventListener("click", loadUsage);
       let usageVersion = 0;
       async function loadUsage() {
@@ -567,7 +600,7 @@
             sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return;
           }
           if (!response.ok) throw new Error(`读取统计失败（HTTP ${response.status}）`);
-          const { days, versions, totals, lifetime } = await response.json();
+          const { days, versions, totals, lifetime, featureInstalls } = await response.json();
           if (ticket !== usageVersion) return;
           if (lifetime.since === null) {
             $("usageContent").hidden = true;
@@ -590,11 +623,14 @@
           const retention = (returned, installs) => !installs ? "无新增" : returned == null ? "观察日未结束" : percent(returned, installs);
           rows("usageRetention", recent.map(d => [d.date, d.newInstalls, retention(d.d1, d.newInstalls), retention(d.d7, d.newInstalls)]));
           rows("usageVersions", versions.length ? versions.map(v => [v.version, v.installs, percent(v.installs, today.dau)]) : [["暂无活跃安装", "—", "—"]]);
-          rows("usageFeatures", [["cards","卡牌首开"],["vote","投票提交"],["download","资源下载"],["subtitle","字幕导出"]].map(([key,label]) => {
+          rows("usageFeatures", [["cards","卡牌首开"],["vote","投票提交"],["download","资源下载"]].map(([key,label]) => {
             const [ok,network,data,other] = ["ok","network","data","other"].map(k => totals[`${key}_${k}`]);
-            return [label,ok,network,data,other,percent(ok,ok+network+data+other)];
+            const attempts = ok+network+data+other;
+            return [label,featureInstalls?.[key] ?? "—",attempts,ok,network,data,other,percent(ok,attempts)];
           }));
           $("usageRecovered").textContent = `卡牌首开失败后，在同次访问刷新成功：${totals.cards_recovered} 次`;
+          rows("usageTrend", [[featureInstalls?.balance_trend ?? "—",
+            ...["open","ok","empty","error"].map(k => totals[`balance_trend_${k}`] ?? "—")]]);
           $("usageContent").hidden = false; showError($("usageError"), "");
         } catch (error) {
           if (ticket !== usageVersion) return;
@@ -604,6 +640,57 @@
         }
         finally { if (ticket === usageVersion) $("refreshUsage").disabled = false; }
       }
+
+      let crashPage = 1;
+      let crashPages = 1;
+      let crashRequest = 0;
+      async function loadCrashes(page = crashPage) {
+        const ticket = ++crashRequest;
+        $("crashesSection").setAttribute("aria-busy", "true");
+        $("refreshCrashes").disabled = $("crashPrev").disabled = $("crashNext").disabled = true;
+        showError($("crashError"), "");
+        try {
+          const response = await fetch(`/api/admin/crashes?page=${page}`, { headers: headers() });
+          if (ticket !== crashRequest) return;
+          if (response.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
+          if (!response.ok) throw new Error(`读取报告失败（HTTP ${response.status}）`);
+          const { reports, page: current, total, size } = await response.json();
+          if (ticket !== crashRequest) return;
+          const pages = Math.max(1, Math.ceil(total / size));
+          if (current > pages) { await loadCrashes(pages); return; }
+          $("crashRows").innerHTML = reports.map(report => {
+            const stack = report.frames.map(frame => `${frame.className}.${frame.methodName}:${frame.line || "?"}`).join("\n");
+            return `<tr>
+              <td>${escapeHtml(report.versionName)}（${escapeHtml(report.versionCode)}）</td>
+              <td class="crash-exception"><div>${escapeHtml(report.exception)}</div>
+                <details><summary>堆栈 · API ${escapeHtml(report.androidApi)}</summary><pre class="crash-stack">${escapeHtml(stack || "未捕获堆栈帧")}</pre></details></td>
+              <td class="crash-number">${escapeHtml(report.reportCount)}</td>
+              <td>${formatTime(report.firstSeen)}</td><td>${formatTime(report.lastSeen)}</td>
+            </tr>`;
+          }).join("") || '<tr><td colspan="5" class="empty">暂无收到的崩溃报告</td></tr>';
+          crashPage = current;
+          crashPages = pages;
+          $("crashPageInfo").textContent = `共 ${total} 组 · 第 ${current}/${pages} 页`;
+        } catch (error) {
+          if (ticket === crashRequest) {
+            showError($("crashError"), error.message || "读取报告失败");
+            if (!$("crashPageInfo").textContent) {
+              $("crashRows").innerHTML = '<tr><td colspan="5" class="empty">暂时无法显示报告</td></tr>';
+            }
+          }
+        } finally {
+          if (ticket === crashRequest) {
+            $("crashesSection").removeAttribute("aria-busy");
+            $("refreshCrashes").disabled = false;
+            $("crashPrev").disabled = crashPage <= 1;
+            $("crashNext").disabled = crashPage >= crashPages;
+          }
+        }
+      }
+      $("refreshCrashes").addEventListener("click", () => loadCrashes());
+      $("crashPrev").addEventListener("click", () => loadCrashes(crashPage - 1));
+      $("crashNext").addEventListener("click", () => loadCrashes(crashPage + 1));
+
       let auditPage = 1;
       let auditPages = 1;
       let auditCursors = [null];

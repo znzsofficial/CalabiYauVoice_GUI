@@ -30,10 +30,11 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 @Composable
 fun ExtractionCatalogScreen(
     kind: ExtractionCatalogKind, onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit,
-    isActive: () -> Boolean = { true }
+    isActive: () -> Boolean = { true },
+    difficulty: DropDifficulty = DropDifficulty.BASE
 ) {
     if (kind == ExtractionCatalogKind.DROPS) {
-        ExtractionDropsScreen(onBack, onOpenWikiUrl, isActive = isActive)
+        ExtractionDropsScreen(onBack, onOpenWikiUrl, isActive = isActive, initialDifficulty = difficulty)
         return
     }
     val state = rememberLoadState(

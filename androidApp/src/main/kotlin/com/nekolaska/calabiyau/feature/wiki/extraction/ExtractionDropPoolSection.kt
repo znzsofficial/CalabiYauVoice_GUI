@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropArtworkIndex
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionDropPoolGroup
@@ -29,7 +30,7 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionDropPoolG
 /** Each visible item is independently lazy, including after expanding a 300+ item pool. */
 internal fun LazyListScope.extractionDropPoolSection(
     group: ExtractionDropPoolGroup, expanded: Boolean, onItemClick: ((String) -> Unit)? = null,
-    artwork: DropArtworkIndex = DropArtworkIndex.Empty, onToggle: () -> Unit
+    artwork: DropArtworkIndex = DropArtworkIndex.Empty, exclusiveLabel: String? = null, onToggle: () -> Unit
 ) {
     item(key = "pool-heading:${group.key}", contentType = "pool-heading") {
         val colors = MaterialTheme.colorScheme
@@ -102,6 +103,7 @@ internal fun LazyListScope.extractionDropPoolSection(
             qualityLabel = group.label,
             qualityCode = group.qualityCode ?: -1,
             imageUrl = artwork.imageFor(name, group.label),
+            secondaryBadge = exclusiveLabel?.takeIf { name in group.exclusiveItems },
             onClick = onItemClick?.let { { it(name) } }
         )
     }
@@ -110,7 +112,7 @@ internal fun LazyListScope.extractionDropPoolSection(
 @Composable
 internal fun ExtractionDetailItemRow(
     name: String, qualityLabel: String, qualityCode: Int, imageUrl: String?, onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier, secondaryBadge: String? = null
 ) {
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
@@ -136,7 +138,12 @@ internal fun ExtractionDetailItemRow(
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                if (qualityLabel.isNotBlank()) ExtractionDropQualityBadge(label = qualityLabel, code = qualityCode)
+                if (qualityLabel.isNotBlank() || secondaryBadge != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (qualityLabel.isNotBlank()) ExtractionDropQualityBadge(label = qualityLabel, code = qualityCode)
+                        secondaryBadge?.let { TacticalBadge(it, dotColor = colors.tertiary) }
+                    }
+                }
             }
             if (onClick != null) Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowRight,

@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.parser
 
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropRate
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropRateShard
 import data.SharedJson
@@ -42,7 +43,7 @@ internal object ExtractionDropRateParser {
         return assignments.mapValues { shards.getValue(it.value) }
     }
 
-    fun shard(text: String, expected: DropRateShard): Map<String, List<DropRate>>? {
+    fun shard(text: String, expected: DropRateShard, difficulty: DropDifficulty): Map<String, List<DropRate>>? {
         val root = obj(text) ?: return null
         if (root.isEmpty() || root.keys != expected.names) return null
         return root.mapValues { (_, value) ->
@@ -50,13 +51,23 @@ internal object ExtractionDropRateParser {
             if (rows.isEmpty()) return null
             rows.map { element ->
                 val row = element as? JsonObject ?: return null
+                val pool = row.text("pool") ?: return null
+                val matchesDifficulty = if (difficulty.isLegacy) {
+                    // An older app could have cached the new 基点 payload under the shared title.
+                    DropDifficulty.current.none { it.label == pool }
+                } else {
+                    pool == difficulty.label
+                }
+                if (!matchesDifficulty) return null
                 val rate = row["rate"] as? JsonPrimitive ?: return null
                 val percent = rate.takeUnless { it.isString }?.content?.toBigDecimalOrNull() ?: return null
                 if (percent.signum() < 0 || percent > BigDecimal.valueOf(100)) return null
                 val q = row["q"]
                 val quality = if (q == null || q == JsonNull) null else q.integer()?.takeIf { it >= 0 } ?: return null
+                // Missing or unknown flags say nothing about a row's exclusivity.
+                val exclusiveLabel = difficulty.exclusiveLabel?.takeIf { row["ex"].integer() == 1 }
                 DropRate(row.text("src") ?: return null, row.text("type") ?: return null,
-                    quality, row.text("pool") ?: return null, percent)
+                    quality, pool, percent, exclusiveLabel)
             }
         }
     }

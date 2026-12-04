@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.api
 import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.cache.VersionedMemoryCache
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropRate
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropRateShard
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionDropRateParser as Parser
@@ -15,9 +16,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
-internal val extractionDropRateApi = ExtractionDropRateApi().also {
-    MemoryCacheRegistry.register("ExtractionDropRates", it::clearMemory)
-}
+private val dropRateApis = DropDifficulty.entries.associateWith { ExtractionDropRateApi(it) }
+    .also { apis -> MemoryCacheRegistry.register("ExtractionDropRates") { apis.values.forEach { it.clearMemory() } } }
+
+internal fun extractionDropRateApi(difficulty: DropDifficulty): ExtractionDropRateApi = dropRateApis.getValue(difficulty)
 
 // Each entry points only to a shard checked against these exact names, newest publication first.
 @Serializable
@@ -31,10 +33,13 @@ private class RateSession(val index: Map<String, DropRateShard>, val indexTime: 
 }
 
 internal class ExtractionDropRateApi(
+    private val difficulty: DropDifficulty,
     private val directory: DropRateDirectory = ExtractionDropRateSource,
     private val now: () -> Long = System::currentTimeMillis,
     private val read: suspend (DropRatePage, Boolean, Boolean, (String) -> Boolean) -> OfflineCache.CacheResult? = ExtractionDropRateSource::read
 ) {
+    private val indexPage = dropRateIndexPage(difficulty)
+    private val bindingKey = dropRateBindingKey(difficulty)
     private val memory = VersionedMemoryCache<Unit, RateSession>()
     // Serialize live index/shard publications; a cache-only preview never waits for the network.
     private val live = Mutex()
@@ -42,7 +47,8 @@ internal class ExtractionDropRateApi(
 
     suspend fun fetch(name: String, cacheOnly: Boolean = false, forceRefresh: Boolean = false): ApiResult<List<DropRate>> =
         ioApiCall("单件抽中率加载失败") {
-            if (cacheOnly) lookup(name, cacheOnly = true, force = false) else live.withLock { lookup(name, false, forceRefresh) }
+            if (cacheOnly || difficulty.isLegacy) lookup(name, cacheOnly = true, force = false)
+            else live.withLock { lookup(name, cacheOnly = false, force = forceRefresh) }
         }
 
     private suspend fun lookup(name: String, cacheOnly: Boolean, force: Boolean): ApiResult<List<DropRate>> {
@@ -52,10 +58,10 @@ internal class ExtractionDropRateApi(
         session?.shards?.get(warmKey)?.get(name)?.let { return ApiResult.Success(it) }
         if (session != null && warmKey == null) return ApiResult.Success(emptyList())
 
-        val publish = if (cacheOnly) null else directory.reserveBindings()
+        val publish = if (cacheOnly) null else directory.reserveBindings(bindingKey)
         val token = if (!cacheOnly && session == null) memory.begin(Unit) else null
         val manifest = session?.let { ApiResult.Success(it.index) } ?: when (val result =
-            page(DropRatePage(DROP_RATE_INDEX_TITLE), cacheOnly, force, Parser::index)) {
+            page(indexPage, cacheOnly, force, Parser::index)) {
             is ApiResult.Success -> result
             is ApiResult.Error -> return previous(name) ?: result
         }
@@ -85,7 +91,7 @@ internal class ExtractionDropRateApi(
         return ApiResult.Success(result.value.getValue(name), offline, age)
     }
 
-    private suspend fun bindings(): List<Binding> = directory.readBindings()?.let {
+    private suspend fun bindings(): List<Binding> = directory.readBindings(bindingKey)?.let {
         runCatching { SharedJson.decodeFromString<List<Binding>>(it) }.getOrNull()
     }.orEmpty()
 
@@ -99,7 +105,7 @@ internal class ExtractionDropRateApi(
     }
 
     private suspend fun readShard(key: DropRateShard, cacheOnly: Boolean, force: Boolean) =
-        page(key.page(), cacheOnly, force) { Parser.shard(it, key) }
+        page(key.page(difficulty), cacheOnly, force) { Parser.shard(it, key, difficulty) }
 
     private suspend fun <T : Any> page(file: DropRatePage, cacheOnly: Boolean, force: Boolean, parse: (String) -> T?): ApiResult<T> {
         var checked: String? = null

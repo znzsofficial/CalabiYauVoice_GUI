@@ -38,10 +38,10 @@ import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropTask
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.EXTRACTION_MODE_PAGE
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
-import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_MAP
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_LABEL
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_URL
@@ -59,7 +59,7 @@ internal val extractionGuideLinks = listOf(
     TopicLink("维里昂裂隙资料", RIFT_MAP, WikiRoute.MapDetail(RIFT_MAP, null)),
     TopicLink(RIFT_WIDGET_LABEL, RIFT_MAP, null, originalUrl = RIFT_WIDGET_URL),
     TopicLink("工坊", "$EXTRACTION_MODE_PAGE/工坊", WikiRoute.ExtractionWorkshop),
-    TopicLink("掉落表格", ExtractionCatalogRemoteSource.CONTAINERS_PAGE, null)
+    TopicLink("掉落表格（基点）", DropDifficulty.BASE.containersPage, null)
 )
 
 internal data class TopicLink(

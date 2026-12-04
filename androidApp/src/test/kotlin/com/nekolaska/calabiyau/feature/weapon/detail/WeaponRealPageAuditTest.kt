@@ -80,6 +80,46 @@ class WeaponRealPageAuditTest {
         assertNull(store.disk)
     }
 
+    @Test fun december4MobileWeaponScoresMatchCapturedRevisions() {
+        val directory = System.getenv("WIKI_DEC04_INSPECT_DIR")
+        assumeTrue("Set WIKI_DEC04_INSPECT_DIR to the December 4 captures", !directory.isNullOrBlank())
+        val file = File(requireNotNull(directory), "weapon-revisions.json")
+        val pages = SharedJson.parseToJsonElement(file.readText(Charsets.UTF_8)).jsonObject
+            .getValue("query").jsonObject.getValue("pages").jsonArray
+        val sources = buildMap {
+            for (item in pages) {
+                val page = item.jsonObject
+                val name = page.getValue("title").jsonPrimitive.content
+                for (revision in page.getValue("revisions").jsonArray) {
+                    val revisionData = revision.jsonObject
+                    val id = revisionData.getValue("revid").jsonPrimitive.int
+                    val main = revisionData.getValue("slots").jsonObject.getValue("main").jsonObject
+                    put(id, name to main.getValue("content").jsonPrimitive.content)
+                }
+            }
+        }
+        val expected = mapOf(
+            121642 to Triple("后坐力控制", "70", "60"), // 雨晦
+            121647 to Triple("装填速度", "24", "21"),   // 鸣火
+            121648 to Triple("后坐力控制", "66", "62"), // 卫冕
+            121649 to Triple("移速变化", "53", "54"),   // 空境
+            121650 to Triple("移速变化", "53", "54"),   // 谢幕曲
+            121651 to Triple("移速变化", "54", "53"),   // 破晓
+            121652 to Triple("移速变化", "54", "53")    // 校准仪
+        )
+        for ((id, scores) in expected) {
+            val (name, source) = sources.getValue(id)
+            val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext(name, source), "$name $id")
+            val (label, pc, mobile) = scores
+            val mobileLabel = "移动端$label"
+            assertEquals(
+                listOf(label to pc, mobileLabel to mobile),
+                weaponStats(detail).filter { (stat, _) -> stat == label || stat == mobileLabel },
+                "$name $id"
+            )
+        }
+    }
+
     @Test fun fushanPublishesFiveDistancesAndThreeStagesButNoCommentedPerformanceSection() {
         val path = System.getenv("WIKI_NOV21_AUDIT_DIR")
         assumeTrue("Set WIKI_NOV21_AUDIT_DIR to the November 21 captures", !path.isNullOrBlank())

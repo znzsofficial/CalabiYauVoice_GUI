@@ -14,6 +14,8 @@
 
 `core/usage` 只接收固定类别的计数，使用独立客户端异步上传。主界面记录前台活跃，业务页面只报告结果；统计与 Wiki 身份、Cookie 和操作内容分离。数据保留及管理页见[使用统计](app-usage.md)。
 
+主进程未捕获的 Java/Kotlin 异常由 `CrashHandler` 写入本机；独立报告进程按记录 ID 打开。完整日志仍可查看和复制；旧版日志及设置里手动触发的测试崩溃只供本机查看和复制。经用户预览确认才发送结构化诊断，同一记录的手动重试沿用同一编号。[后端与保留规则](user-system-backend.md#崩溃报告)
+
 ## 导航与状态所有权
 
 `MainActivity → core/navigation/MainScreen → WikiHubScreen / 下载 / 工具 / 设置 / 留言板`。

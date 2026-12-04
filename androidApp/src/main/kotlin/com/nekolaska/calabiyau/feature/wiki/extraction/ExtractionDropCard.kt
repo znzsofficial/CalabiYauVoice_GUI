@@ -24,7 +24,7 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 internal fun ExtractionDropCard(
     modifier: Modifier = Modifier, entry: ExtractionEntry, query: String = "",
     isContainer: Boolean = false, sharedPool: ExtractionEntry? = null,
-    artwork: DropArtworkIndex = DropArtworkIndex.Empty, onClick: () -> Unit
+    artwork: DropArtworkIndex = DropArtworkIndex.Empty, supportingLabel: String? = null, onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val groups = sharedPool?.dropPoolGroups ?: entry.dropPoolGroups
@@ -53,7 +53,7 @@ internal fun ExtractionDropCard(
                         overflow = TextOverflow.Ellipsis,
                         color = if (evidence?.isNameMatch == true) colors.primary else colors.onSurface
                     )
-                    val subtitle = (listOfNotNull(poolSummary, entry.category) + entry.tags)
+                    val subtitle = (listOfNotNull(supportingLabel, poolSummary, entry.category) + entry.tags)
                         .filter { it.isNotBlank() && it != entry.name }.distinct().joinToString("，")
                     if (subtitle.isNotBlank()) {
                         Text(

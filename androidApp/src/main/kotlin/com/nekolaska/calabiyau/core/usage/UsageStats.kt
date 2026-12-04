@@ -22,8 +22,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
-internal enum class UsageFeature(val key: String) { CARDS("cards"), VOTE("vote"), DOWNLOAD("download"), SUBTITLE("subtitle") }
+internal enum class UsageFeature(val key: String) { CARDS("cards"), VOTE("vote"), DOWNLOAD("download") }
 internal enum class Outcome(val key: String) { OK("ok"), NETWORK("network"), DATA("data"), OTHER("other") }
+internal enum class BalanceTrendLoadOutcome(val key: String) { READY("ok"), EMPTY("empty"), FAILED("error") }
 internal fun ApiResult<*>.usageOutcome() = when (this) {
     is ApiResult.Success -> Outcome.OK // Includes usable offline data.
     is ApiResult.Error -> when (kind) {
@@ -108,6 +109,8 @@ internal object UsageStats {
     }
     fun result(feature: UsageFeature, outcome: Outcome) = mark(metric = "${feature.key}_${outcome.key}")
     fun cardRecovered() = mark(metric = "cards_recovered")
+    fun balanceTrendOpened() = mark(metric = "balance_trend_open")
+    fun balanceTrendLoaded(outcome: BalanceTrendLoadOutcome) = mark(metric = "balance_trend_${outcome.key}")
 
     private fun mark(active: Boolean = false, cold: Boolean = false, metric: String? = null) {
         val generation = epoch

@@ -2,9 +2,19 @@ import { hmac } from "./auth.js";
 import { HttpError, json, readJson, requireDb } from "./http.js";
 import { writeGate, requireClaim } from "./writes.js";
 
-const features = ["cards", "vote", "download", "subtitle"];
 const outcomes = ["ok", "network", "data", "other"];
-const metrics = [...features.flatMap(f => outcomes.map(o => `${f}_${o}`)), "cards_recovered"];
+const outcomeMetrics = feature => outcomes.map(outcome => `${feature}_${outcome}`);
+const featureInstallMetrics = {
+  cards: outcomeMetrics("cards"),
+  vote: outcomeMetrics("vote"),
+  download: outcomeMetrics("download"),
+  balance_trend: ["balance_trend_open"],
+};
+const metrics = [
+  ...Object.values(featureInstallMetrics).flat(),
+  "cards_recovered",
+  "balance_trend_ok", "balance_trend_empty", "balance_trend_error",
+];
 const today = () => Math.floor((Date.now() + 8 * 3600000) / 86400000);
 const validInt = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
 const object = v => v != null && typeof v === "object" && !Array.isArray(v);
@@ -35,13 +45,18 @@ export async function recordUsage(request, env) {
     throw new HttpError(400, "统计格式无效");
   }
   const seen = new Set();
-  for (const r of body.days) {
+  const days = body.days.map(r => {
     if (!only(r, ["day", "version", "seq", "active", "starts", "counts"]) || !validInt(r.day, Math.max(body.cohort, now - 7), now) ||
         seen.has(r.day) || typeof r.version !== "string" || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(r.version) ||
         !validInt(r.seq, 1, 1000000) || !validInt(r.active, 0, 1) || !validInt(r.starts, 0, 10000) || (r.starts && !r.active) ||
-        !only(r.counts, metrics) || Object.values(r.counts).some(v => !validInt(v, 0, 100000))) throw new HttpError(400, "统计字段无效");
+        !object(r.counts)) throw new HttpError(400, "统计字段无效");
+    const entries = Object.entries(r.counts);
+    if (entries.some(([, value]) => !validInt(value, 0, 100000))) throw new HttpError(400, "统计字段无效");
+    // Retired or not-yet-supported counters must not block the rest of a daily snapshot.
+    const counts = Object.fromEntries(entries.filter(([key]) => metrics.includes(key)));
     seen.add(r.day);
-  }
+    return { ...r, counts: JSON.stringify(counts) };
+  });
   if (!env.GUEST_SECRET || env.GUEST_SECRET.length < 32) throw new HttpError(503, "统计暂不可用");
   const ip = request.headers.get("CF-Connecting-IP");
   if (!ip) throw new HttpError(400, "缺少请求来源");
@@ -53,7 +68,7 @@ export async function recordUsage(request, env) {
     ON CONFLICT(day,install_key) DO UPDATE SET version=excluded.version,seq=excluded.seq,
     active=MAX(active,excluded.active),starts=MAX(starts,excluded.starts),counts=excluded.counts
     WHERE excluded.seq>seq AND excluded.cohort=cohort`;
-  await db.batch([...body.days.map(r => db.prepare(sql).bind(r.day, key.slice(0,32), body.cohort, r.version, r.seq, r.active, r.starts, JSON.stringify(r.counts))),
+  await db.batch([...days.map(r => db.prepare(sql).bind(r.day, key.slice(0,32), body.cohort, r.version, r.seq, r.active, r.starts, r.counts)),
     ...archiveUsage(db,now,16),
     db.prepare("DELETE FROM write_throttle WHERE key IN (SELECT key FROM write_throttle WHERE last_at < unixepoch()-86400 LIMIT 8)")]);
   return json({ accepted: true });
@@ -61,9 +76,14 @@ export async function recordUsage(request, env) {
 
 export async function usageSummary(db) {
   const end = today(), start = end - 29;
-  const sums = metrics.map(k => `SUM(COALESCE(json_extract(counts,'$.${k}'),0)) AS ${k}`).join(",");
-  const [daily, cohorts, versions, older] = await db.batch([
-    db.prepare(`SELECT day,SUM(active) AS dau,SUM(starts) AS starts,${sums} FROM app_usage_daily WHERE day BETWEEN ? AND ? GROUP BY day`).bind(start,end),
+  const metricValue = key => `json_extract(counts,'$.${key}')`;
+  const sums = metrics.map(key => `COALESCE(SUM(${metricValue(key)}),0) AS ${key}`);
+  const distinctInstalls = Object.entries(featureInstallMetrics).map(([feature, keys]) => {
+    const positive = keys.map(key => `${metricValue(key)} > 0`).join(" OR ");
+    return `COUNT(DISTINCT install_key) FILTER (WHERE ${positive}) AS ${feature}`;
+  });
+  const [daily, cohorts, versions, older, featureStats] = await db.batch([
+    db.prepare(`SELECT day,SUM(active) AS dau,SUM(starts) AS starts FROM app_usage_daily WHERE day BETWEEN ? AND ? GROUP BY day`).bind(start,end),
     db.prepare(`SELECT c.day,COUNT(*) AS installs,SUM(COALESCE(d1.active,0)) AS d1,SUM(COALESCE(d7.active,0)) AS d7 FROM app_usage_daily c
       LEFT JOIN app_usage_daily d1 ON d1.day=c.day+1 AND d1.install_key=c.install_key
       LEFT JOIN app_usage_daily d7 ON d7.day=c.day+7 AND d7.install_key=c.install_key
@@ -74,12 +94,15 @@ export async function usageSummary(db) {
       SELECT day,starts,new_installs FROM app_usage_history
       UNION ALL SELECT day,starts,CASE WHEN day=cohort THEN active ELSE 0 END FROM app_usage_daily WHERE day < ?
     )`).bind(start),
+    db.prepare(`SELECT ${[...sums, ...distinctInstalls].join(",\n      ")}
+      FROM app_usage_daily WHERE day BETWEEN ? AND ?`).bind(start,end),
   ]);
   const dailyByDay=new Map(daily.results.map(r=>[r.day,r])), byCohort=new Map(cohorts.results.map(r=>[r.day,r]));
-  const totals=Object.fromEntries(metrics.map(k=>[k,0]));
+  const [featureRow] = featureStats.results;
+  const totals = Object.fromEntries(metrics.map(key => [key, featureRow[key]]));
+  const featureInstalls = Object.fromEntries(Object.keys(featureInstallMetrics).map(feature => [feature, featureRow[feature]]));
   const days=Array.from({length:30},(_,i)=>{
     const day=start+i, row=dailyByDay.get(day), cohort=byCohort.get(day);
-    for(const k of metrics) totals[k]+=row?.[k]??0;
     return {date:new Date(day*86400000).toISOString().slice(0,10),dau:row?.dau??0,starts:row?.starts??0,newInstalls:cohort?.installs??0,
       d1:day+1<end&&cohort ? cohort.d1:null,d7:day+7<end&&cohort ? cohort.d7:null};
   });
@@ -87,5 +110,5 @@ export async function usageSummary(db) {
   const first = since ?? (daily.results.length ? Math.min(...daily.results.map(r => r.day)) : null);
   const lifetime = {since:first === null ? null : new Date(first*86400000).toISOString().slice(0,10),
     starts:starts+days.reduce((n,d)=>n+d.starts,0), newInstalls:newInstalls+days.reduce((n,d)=>n+d.newInstalls,0)};
-  return json({days, versions:versions.results, totals, lifetime});
+  return json({days, versions:versions.results, totals, lifetime, featureInstalls});
 }

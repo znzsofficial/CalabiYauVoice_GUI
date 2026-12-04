@@ -18,8 +18,20 @@ internal enum class WeaponStat(
         sourceKey = "散射控制移动端"
     ),
     RECOIL_CONTROL("后坐力控制", WeaponDetail::recoilControl),
+    MOBILE_RECOIL_CONTROL(
+        "移动端后坐力控制", WeaponDetail::mobileRecoilControl,
+        sourceKey = "后坐力控制移动端"
+    ),
     RELOAD_SPEED("装填速度", WeaponDetail::reloadSpeed),
+    MOBILE_RELOAD_SPEED(
+        "移动端装填速度", WeaponDetail::mobileReloadSpeed,
+        sourceKey = "装填速度移动端"
+    ),
     MOVE_SPEED_CHANGE("移速变化", WeaponDetail::moveSpeedChange),
+    MOBILE_MOVE_SPEED_CHANGE(
+        "移动端移速变化", WeaponDetail::mobileMoveSpeedChange,
+        sourceKey = "移速变化移动端"
+    ),
     STRING_DAMAGE("弦化伤害", WeaponDetail::stringDamage),
     MAG_CAPACITY("弹匣容量", WeaponDetail::magCapacity),
     MOBILE_MAG_CAPACITY(

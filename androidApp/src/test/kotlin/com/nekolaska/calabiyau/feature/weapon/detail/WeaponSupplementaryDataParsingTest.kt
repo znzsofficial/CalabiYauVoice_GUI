@@ -196,4 +196,30 @@ class WeaponSupplementaryDataParsingTest {
             assertEquals(expected, weaponStats(detail), mobileField)
         }
     }
+
+    @Test fun mobileRecoilReloadAndMovementHaveIndependentOptionalDataRows() {
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("测试武器", """
+            {{武器|散射控制=11|后坐力控制=70|后坐力控制移动端=60
+            |装填速度=24|装填速度移动端=21|移速变化=53|移速变化移动端=54|弦化伤害=67}}
+        """.trimIndent()))
+        assertEquals(listOf(
+            "散射控制" to "11",
+            "后坐力控制" to "70",
+            "移动端后坐力控制" to "60",
+            "装填速度" to "24",
+            "移动端装填速度" to "21",
+            "移速变化" to "53",
+            "移动端移速变化" to "54",
+            "弦化伤害" to "67"
+        ), weaponStats(detail))
+
+        val sparse = assertNotNull(WeaponDetailApi.parseWeaponWikitext(
+            "测试武器", "{{武器|后坐力控制=70|后坐力控制移动端=   |装填速度=24|移速变化移动端=0}}"
+        ))
+        assertEquals(listOf(
+            "后坐力控制" to "70",
+            "装填速度" to "24",
+            "移动端移速变化" to "0"
+        ), weaponStats(sparse))
+    }
 }

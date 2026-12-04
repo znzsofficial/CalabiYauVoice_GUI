@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 
 import android.net.Uri
 import androidx.compose.runtime.saveable.listSaver
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
 
@@ -50,7 +51,8 @@ internal fun WikiRoute.encode(): String = when (this) {
     WikiRoute.ExtractionGuns -> "extractionGuns"
     WikiRoute.ExtractionArmor -> "extractionArmor"
     WikiRoute.ExtractionWorkshop -> "extractionWorkshop"
-    is WikiRoute.ExtractionCatalog -> "extractionCatalog|${kind.name}"
+    is WikiRoute.ExtractionCatalog -> "extractionCatalog|${kind.name}" +
+        if (kind == ExtractionCatalogKind.DROPS && difficulty != DropDifficulty.BASE) "|${difficulty.key}" else ""
     WikiRoute.BalanceData -> "balanceData"
     is WikiRoute.BalanceTrend -> character?.let { "balanceTrend$ROUTE_SEPARATOR${encodeRoutePart(it)}" } ?: "balanceTrend"
     WikiRoute.Voting -> "voting"
@@ -140,7 +142,13 @@ internal fun decodeRoute(encoded: String): WikiRoute? {
         "extractionGuns" -> WikiRoute.ExtractionGuns
         "extractionArmor" -> WikiRoute.ExtractionArmor
         "extractionWorkshop" -> WikiRoute.ExtractionWorkshop
-        "extractionCatalog" -> ExtractionCatalogKind.entries.find { it.name == parts.getOrNull(1) }?.let { WikiRoute.ExtractionCatalog(it) }
+        "extractionCatalog" -> {
+            val kind = ExtractionCatalogKind.entries.find { it.name == parts.getOrNull(1) } ?: return null
+            if (parts.size == 2) WikiRoute.ExtractionCatalog(kind)
+            else if (parts.size == 3 && kind == ExtractionCatalogKind.DROPS) {
+                DropDifficulty.current.firstOrNull { it.key == parts[2] }?.let { WikiRoute.ExtractionCatalog(kind, it) }
+            } else null
+        }
         "balanceData" -> WikiRoute.BalanceData
         "balanceTrend" -> WikiRoute.BalanceTrend(decodeRoutePart(parts.getOrNull(1)))
         "voting" -> WikiRoute.Voting
