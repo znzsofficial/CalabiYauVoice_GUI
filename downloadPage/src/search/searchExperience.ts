@@ -1,46 +1,48 @@
 import type { ProfileValue } from './searchTypes';
 
 export const SEARCH_TASKS = [
-  { profile: 'voiceSubtitle', title: '角色语音与字幕', description: '多语言台词试听、音频与字幕批量导出', icon: 'lucide:audio-lines' },
-  { profile: 'images', title: '图片与文件素材', description: '高清立绘、壁纸、图标预览与批量打包', icon: 'lucide:images' },
-  { profile: 'default', title: 'Wiki 词条检索', description: '角色设定、武器数值、地图与系统玩法资料', icon: 'lucide:book-open' }
+  { profile: 'voiceSubtitle', title: '角色台词与字幕', icon: 'lucide:audio-lines' },
+  { profile: 'images', title: '搜图片和音频', icon: 'lucide:images' },
+  { profile: 'exactFiles', title: '按文件名下载', icon: 'lucide:list' },
+  { profile: 'default', title: '查 Wiki 资料', icon: 'lucide:book-open' }
 ] as const;
 
-export function searchTask(profile: ProfileValue): 'voice' | 'assets' | 'wiki' {
-  if (profile === 'voiceSubtitle') return 'voice';
-  if (profile === 'images' || profile === 'categoryDownload' || profile === 'voiceCategory') return 'assets';
-  return 'wiki';
+export function searchTask(profile: ProfileValue): typeof SEARCH_TASKS[number]['profile'] {
+  if (profile === 'categoryDownload' || profile === 'voiceCategory') return 'images';
+  if (profile === 'all' || profile === 'advanced') return 'default';
+  return profile;
 }
 
 export function initialSearchProfile(params: URLSearchParams): ProfileValue {
   const profile = params.get('mode');
-  if (['voiceSubtitle', 'images', 'default', 'all', 'advanced', 'voiceCategory', 'categoryDownload'].includes(profile || '')) return profile as ProfileValue;
+  if (['voiceSubtitle', 'images', 'exactFiles', 'default', 'all', 'advanced', 'voiceCategory', 'categoryDownload'].includes(profile || '')) return profile as ProfileValue;
   // Existing navigation links with ?q= remain Wiki searches, not voice filters.
   return params.get('q')?.trim() ? 'default' : 'voiceSubtitle';
 }
 
 export function searchGuide(profile: ProfileValue) {
   if (profile === 'voiceSubtitle') return {
-    title: '角色语音与字幕',
-    description: '收录中、日、英角色语音台词，支持在线试听及音频与 TXT 字幕打包下载。',
-    placeholder: '筛选角色或台词…',
+    description: '中、日、英角色台词试听 · 音频与 TXT 字幕下载',
+    placeholder: '角色名或台词关键词…',
     examples: ['星绘', '信', '芙拉薇娅']
   };
   if (profile === 'categoryDownload' || profile === 'voiceCategory') return {
-    title: profile === 'voiceCategory' ? '语音分类目录' : '分类资源打包',
-    description: profile === 'voiceCategory' ? 'Wiki 分类音频预览与批量下载。' : 'Wiki 分类文件预览与批量打包。',
-    placeholder: '搜索分类名称，例如：角色、武器、时装…',
-    examples: profile === 'voiceCategory' ? ['语音', '星绘'] : ['角色', '武器', '时装']
+    description: profile === 'voiceCategory' ? '按 Wiki 分类打包 · 仅音频' : '按 Wiki 分类打包 · 全部文件',
+    placeholder: '搜索分类名…',
+    examples: profile === 'voiceCategory' ? ['语音', '星绘'] : ['角色', '武器', '地图', '时装', '语音']
+  };
+  if (profile === 'exactFiles') return {
+    description: '按完整文件名匹配 Wiki 素材 · 批量下载 ZIP',
+    placeholder: '',
+    examples: []
   };
   if (profile === 'images') return {
-    title: '图片与文件素材',
-    description: 'Wiki 立绘、壁纸、图标及其他附件，支持在线预览与 ZIP 打包。',
-    placeholder: '搜索立绘、壁纸、图标、道具…',
-    examples: ['星绘', '壁纸', '头像']
+    description: '立绘、壁纸、背景音乐及其他 Wiki 附件',
+    placeholder: '搜索素材关键词…',
+    examples: ['星绘', '壁纸', '香奈美 BGM']
   };
   return {
-    title: 'Wiki 词条检索',
-    description: '卡拉彼丘角色设定、武器数据、地图、玩法与活动资料。',
+    description: '角色设定、武器数据、地图与玩法资料',
     placeholder: '搜索角色、武器、地图、玩法…',
     examples: ['星绘', '北极星', '空间实验室']
   };
@@ -65,13 +67,24 @@ export function searchTourSteps(profile: ProfileValue): SearchTourStep[] {
   const steps: SearchTourStep[] = [{
     selector: tourTarget('task'),
     title: '从功能栏开始',
-    description: '三个入口分别用于下载角色语音、找素材和查 Wiki。语音与字幕下载在第一项。'
+    description: '角色台词和字幕、图片和背景音乐、已知文件名的批量下载，以及 Wiki 资料，都可以直接从这里打开。'
+  }];
+
+  if (profile === 'exactFiles') return [...steps, {
+    selector: tourTarget('exact-file-names'),
+    title: '粘贴文件名清单',
+    description: '粘贴带扩展名的完整文件名，支持换行或逗号分隔。文件名本身含逗号时，用英文双引号括起来。'
+  }, {
+    selector: tourTarget('exact-file-zip'),
+    fallback: tourTarget('exact-file-names'),
+    title: '核对结果并下载',
+    description: '清单会标出找到和未找到的文件。「下载 ZIP」会打包找到的文件。'
   }];
 
   if (profile === 'voiceSubtitle') return [...steps, {
     selector: SEARCH_FIELD,
     title: '筛选角色或台词',
-    description: '输入角色名即可筛选，例如「星绘」。按一句对白找角色时，可以使用「台词全文检索」。'
+    description: '输入角色名即可筛选，例如「星绘」。按一句对白找角色时，可以先启用「台词搜索」。'
   }, {
     selector: tourTarget('character'),
     fallback: tourTarget('character-list'),
@@ -98,8 +111,8 @@ export function searchTourSteps(profile: ProfileValue): SearchTourStep[] {
     selector: SEARCH_FIELD,
     title: '搜索关键词',
     description: isCategory
-      ? '输入分类主题，例如「角色」或「时装」，再点击「搜索」；下方也有快捷检索。'
-      : '输入关键词后点击「搜索」或按回车。「快捷检索」可直接查看示例结果。'
+      ? '输入分类主题，例如「角色」或「时装」，再点击「搜索」；下方也有快捷搜索。'
+      : '输入关键词后点击「搜索」或按回车。「快捷搜索」可直接查看示例结果。'
   });
   if (isCategory) return [...steps, {
     selector: tourTarget('category-files'),
@@ -115,7 +128,7 @@ export function searchTourSteps(profile: ProfileValue): SearchTourStep[] {
   }];
   return [...steps, {
     selector: tourTarget('article'),
-    fallback: '.idle-portal-btn',
+    fallback: SEARCH_FIELD,
     title: '阅读 Wiki 词条',
     description: '点击结果标题可打开原词条，也可以通过「Wiki 导航」按主题浏览。'
   }];

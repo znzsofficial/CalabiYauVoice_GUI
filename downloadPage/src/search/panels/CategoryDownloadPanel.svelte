@@ -4,14 +4,6 @@
   import type { SearchAliasResolution } from '../../nav/searchAliases';
   import type { Status } from '../searchTypes';
 
-  const QUICK_CATEGORIES: Array<{ label: string; icon: string; term: string }> = [
-    { label: '角色', icon: 'lucide:users', term: '角色' },
-    { label: '武器', icon: 'lucide:swords', term: '武器' },
-    { label: '地图', icon: 'lucide:map', term: '地图' },
-    { label: '时装', icon: 'lucide:shirt', term: '时装' },
-    { label: '语音', icon: 'lucide:mic', term: '语音' }
-  ];
-
   let {
     audioOnly,
     status,
@@ -26,7 +18,6 @@
     categoryDownloading,
     downloadConcurrency,
     aliasNotice,
-    onQuickSearch,
     onSearchTerm,
     onSelectPage,
     onClearAllSelections,
@@ -50,7 +41,6 @@
     categoryDownloading: boolean;
     downloadConcurrency: number;
     aliasNotice: SearchAliasResolution | null;
-    onQuickSearch: (term: string) => void;
     onSearchTerm: (term: string) => void;
     onSelectPage: (selected: boolean) => void;
     onClearAllSelections: () => void;
@@ -80,42 +70,15 @@
       <div class="alias-notice" role="status">
         <iconify-icon icon="lucide:sparkles"></iconify-icon>
         <span>已将「{aliasNotice.from}」匹配为</span>
-        <button class="alias-term" type="button" onclick={() => onSearchTerm(aliasNotice.primary)}>{aliasNotice.primary}</button>
+        <button class="search-tool search-suggestion alias-term" type="button" onclick={() => onSearchTerm(aliasNotice.primary)}>{aliasNotice.primary}</button>
         {#if aliasNotice.alternates.length > 0}
           <span class="alias-alt-label">相关：</span>
           {#each aliasNotice.alternates as alt (alt)}
-            <button class="alias-alt" type="button" onclick={() => onSearchTerm(alt)}>{alt}</button>
+            <button class="search-tool search-suggestion" type="button" onclick={() => onSearchTerm(alt)}>{alt}</button>
           {/each}
         {/if}
       </div>
     {/if}
-    {#if status === 'idle'}
-      <div class="search-idle-portal">
-        <div class="idle-portal-main">
-          <div class="idle-portal-icon-box">
-            <iconify-icon icon="lucide:folder-down"></iconify-icon>
-          </div>
-          <div class="idle-portal-texts">
-            <h2 class="idle-portal-title">Wiki 分类资源目录</h2>
-            <p class="idle-portal-desc">角色、武器、时装等素材分类，支持文件预览与 ZIP 打包。</p>
-          </div>
-          <a class="idle-portal-btn" href="/nav/">
-            <span>前往 Wiki 导航</span>
-            <iconify-icon icon="lucide:arrow-right"></iconify-icon>
-          </a>
-        </div>
-        <div class="idle-portal-chips">
-          <span class="portal-chips-label">热门分类：</span>
-          {#each QUICK_CATEGORIES as item (item.term)}
-            <button class="portal-chip-item" type="button" onclick={() => onQuickSearch(item.term)}>
-              <iconify-icon icon={item.icon}></iconify-icon>
-              <span>{item.label}</span>
-            </button>
-          {/each}
-        </div>
-      </div>
-    {/if}
-
     {#if status === 'ready'}
       <div class="category-result-toolbar">
         <div class="result-meta">

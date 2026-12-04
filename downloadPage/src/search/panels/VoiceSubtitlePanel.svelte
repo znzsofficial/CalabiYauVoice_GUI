@@ -364,15 +364,13 @@
       <aside class={`voice-hit-pane ${query.trim() && (voiceFilterResult.hits?.length || 0) > 0 ? 'has-query' : ''}`}>
         <div class="voice-pane-header">
           <strong>台词检索</strong>
-          <span>
-            {#if voiceFilterResult.hits}
+          {#if query.trim() && voiceFilterResult.hits}
+            <span>
               {voiceFilterResult.hitTotal > VOICE_HIT_LIMIT
                 ? `前 ${voiceFilterResult.hits.length} / ${voiceFilterResult.hitTotal}`
                 : voiceFilterResult.hits.length}
-            {:else}
-              0
-            {/if}
-          </span>
+            </span>
+          {/if}
         </div>
         {#if voiceFilterResult.hits && voiceFilterResult.hits.length > 0}
           <div class="voice-search-hits">
@@ -399,15 +397,10 @@
           {#if voiceFilterResult.hitTotal > VOICE_HIT_LIMIT}
             <NoticeCard icon="lucide:list-filter" tone="muted" title={`显示前 ${VOICE_HIT_LIMIT} 条`} desc={`共 ${voiceFilterResult.hitTotal} 条匹配台词`} />
           {/if}
-        {:else if query.trim()}
+        {:else if query.trim() && voiceIndexReady}
           <div class="voice-pane-empty">
             <iconify-icon icon="lucide:search-x"></iconify-icon>
-            <span>{voiceIndexReady || voiceIndexDone > 0 ? '无匹配台词' : '暂无已加载台词'}</span>
-          </div>
-        {:else}
-          <div class="voice-pane-empty">
-            <iconify-icon icon="lucide:text-search"></iconify-icon>
-            <span>暂无检索结果</span>
+            <span>无匹配台词</span>
           </div>
         {/if}
 
@@ -420,7 +413,6 @@
           </NoticeCard>
         {:else if voiceIndexReady}
           <button class="notice-card tone-success notice-card-action" type="button" onclick={rebuildVoiceIndex} title="重新构建索引">
-            <div class="notice-card-glow"></div>
             <div class="notice-card-head notice-card-head-default">
               <span class="notice-card-icon success"><iconify-icon icon={voiceIndexFromCache ? 'lucide:database' : 'lucide:check-circle-2'}></iconify-icon></span>
               <span>
@@ -484,8 +476,8 @@
             {/snippet}
           </NoticeCard>
         {:else if voiceCharacters.length > 0}
-          <NoticeCard icon="lucide:text-search" tone="muted" title="台词全文检索" desc="跨角色查找台词与出处。">
-            {#snippet actions()}<button class="btn outline" type="button" onclick={resumeIndexBuild}>开启台词全文索引</button>{/snippet}
+          <NoticeCard icon="lucide:text-search" tone="muted" title="台词数据尚未加载" desc="跨角色查找台词与出处。">
+            {#snippet actions()}<button class="btn outline" type="button" onclick={resumeIndexBuild}>启用台词搜索</button>{/snippet}
           </NoticeCard>
         {/if}
       </aside>

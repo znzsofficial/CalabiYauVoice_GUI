@@ -5,15 +5,15 @@
   import Pagination from './Pagination.svelte';
   import SearchResults from './SearchResults.svelte';
   import {
-    downloadBlob, downloadFailuresText, downloadFilesInParallel, fileNameFromTitle, generateZip,
+    downloadBlob, downloadFailuresText, downloadFilesInParallel, downloadFilesZip, fileNameFromTitle, generateZip,
     saveZip, uniqueFileName,
   } from './download';
   import {
-    apiErrorMessage, ensureProxyDownloadUrl, fetchCategoryFiles, fetchCategoryMembers, fetchFileAssets,
-    fetchPageExtra, fetchPrefixSuggestions, formatFileSize, httpErrorMessage, mediaFileNameFromUrl,
-    searchWiki, WIKI_BASE,
+    apiErrorMessage, ensureProxyDownloadUrl, fetchCategoryFiles, fetchCategoryMembers,
+    fetchPrefixSuggestions, formatFileSize, httpErrorMessage, hydrateSearchResultMetadata,
+    mediaFileNameFromUrl, searchWiki, WIKI_BASE,
   } from './searchApi';
-  import type { CategoryFile, FileAsset, ResultImage, Suggestion, WikiSearchItem } from './searchApi';
+  import type { CategoryFile, FileAsset, Suggestion, WikiSearchItem } from './searchApi';
   import type {
     CategoryTree, NamespaceOption, ProfileValue, ResultSelection, SearchResult, SortValue, Status,
   } from './searchTypes';
@@ -26,6 +26,7 @@
   import VoiceSubtitlePanel from './panels/VoiceSubtitlePanel.svelte';
   import WikiSearchPanel from './panels/WikiSearchPanel.svelte';
   import CategoryDownloadPanel from './panels/CategoryDownloadPanel.svelte';
+  import ExactFileDownloadPanel from './panels/ExactFileDownloadPanel.svelte';
 
   const PAGE_SIZE = 20;
   const SUGGEST_LIMIT = 8;
@@ -49,10 +50,14 @@
   const nsNameMap: Record<number, string> = Object.fromEntries(NS_EXTENDED.map(ns => [ns.id, ns.name]));
   type SubmittedSearch = { query: string; requestQuery: string };
 
-  let inputValue = $state('');
+  const initialParams = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+  const initialQuery = initialParams.get('q') ?? '';
+  let inputValue = $state(initialQuery);
+  let exactFileNames = $state('');
+  let exactDownloading = $state(false);
   let submittedSearch = $state<SubmittedSearch | null>(null);
   let query = $derived(submittedSearch?.query ?? '');
-  let activeProfile = $state('voiceSubtitle' as ProfileValue);
+  let activeProfile = $state<ProfileValue>(initialSearchProfile(initialParams));
   let guide = $derived(searchGuide(activeProfile));
   let searchMain: HTMLElement | undefined = $state();
   let tourOpen = $state(false);
@@ -68,6 +73,7 @@
   let searchAbortController = $state(null) as AbortController | null;
   let status = $state('idle' as Status);
   let errorMessage = $state('');
+  let fileDetailsStatus = $state<'idle' | 'loading' | 'error'>('idle');
   let results = $state([]) as SearchResult[];
   let resultSuggestion = $state('');
   let selectedFiles = $state(new Set<string>());
@@ -121,7 +127,7 @@
   let selectedCategoriesTotal = $derived(selectedCategoryResults.size);
   let categorySelectionEnabled = $derived(categorySearchActive && (categoryResults.length > 0 || selectedCategoriesTotal > 0));
   let voiceSubtitleActive = $derived(activeProfile === 'voiceSubtitle');
-  let downloadBusy = $derived(zipDownloading || categoryDownloading);
+  let downloadBusy = $derived(zipDownloading || categoryDownloading || exactDownloading);
   let fileSelection: ResultSelection | undefined = $derived(fileSelectionEnabled ? {
     selected: selectedFiles,
     disabled: downloadBusy,
@@ -146,11 +152,8 @@
 
   onMount(() => {
     aliasSearchEnabled = isAliasSearchEnabled();
-    const params = new URLSearchParams(location.search);
-    const urlQ = params.get('q');
-    inputValue = urlQ ?? '';
-    setProfile(initialSearchProfile(params));
-    if (!urlQ?.trim() && !params.has('mode')) {
+    setProfile(activeProfile);
+    if (!initialQuery.trim() && !initialParams.has('mode')) {
       try { tourOpen = localStorage.getItem(TOUR_SEEN_KEY) !== '1'; } catch { /* Help remains available manually. */ }
     }
     return () => {
@@ -193,11 +196,11 @@
     if (value === 'voiceSubtitle') {
       selectedNS = [0];
       nsExpanded = false;
-    } else if (value !== 'advanced') {
+    } else if (value !== 'advanced' && value !== 'exactFiles') {
       selectedNS = isCategorySearchProfile(value) ? [14] : [...PROFILE_NS_MAP[value]];
       nsExpanded = false;
     }
-    if (value === 'voiceSubtitle' || !inputValue.trim()) resetSearch();
+    if (value === 'voiceSubtitle' || value === 'exactFiles' || !inputValue.trim()) resetSearch();
     else submitSearch(inputValue);
   }
 
@@ -306,7 +309,7 @@
 
   function submitSearch(value: string, skipAlias = false): void {
     const term = value.trim();
-    if (voiceSubtitleActive || downloadBusy || !term) return;
+    if (voiceSubtitleActive || activeProfile === 'exactFiles' || downloadBusy || !term) return;
     // 别名联想开启且整词命中时，以主词条搜索，其余展开项做相关推荐。
     const alias = aliasSearchEnabled && !skipAlias ? resolveSearchAlias(term) : null;
     inputValue = value;
@@ -336,7 +339,9 @@
     searchAbortController = controller;
     const requestId = ++searchRequestId;
     const signal = controller.signal;
+    const isCurrent = () => requestId === searchRequestId && activeProfile === requestProfile && !signal.aborted;
     status = 'loading';
+    fileDetailsStatus = 'idle';
     errorMessage = '';
     resultSuggestion = '';
 
@@ -349,7 +354,7 @@
         sort: requestSort,
         signal,
       });
-      if (requestId !== searchRequestId || activeProfile !== requestProfile || signal.aborted) return;
+      if (!isCurrent()) return;
       const apiErr = apiErrorMessage(data);
       if (apiErr) throw new Error(apiErr);
 
@@ -364,34 +369,39 @@
         return;
       }
 
-      let nextResults: SearchResult[];
+      const nextResults = search.map(normalizeResult);
       if (requestCategorySearchActive) {
-        nextResults = search.map((item, index) => normalizeResult(item, undefined, undefined, undefined, index));
         await hydrateCategoryHierarchy(nextResults, signal);
-      } else {
-        const titles = search.map(item => item.title);
-        const nsMap = Object.fromEntries(search.map(item => [item.title, item.ns]));
-        const [fileAssets, extra] = await Promise.all([
-          fetchFileAssets(titles, nsMap, signal),
-          fetchPageExtra(titles, signal),
-        ]);
-        nextResults = search.map((item, index) => normalizeResult(item, fileAssets.images[item.title], fileAssets.files[item.title], extra[item.title], index));
+        if (!isCurrent()) return;
+        categoryAllResults = nextResults;
+        results = displayCategoryResults(nextResults);
+        status = 'ready';
+        return;
       }
-      if (requestId !== searchRequestId || activeProfile !== requestProfile || signal.aborted) return;
-      categoryAllResults = requestCategorySearchActive ? nextResults : [];
-      results = requestCategorySearchActive ? displayCategoryResults(nextResults) : nextResults;
-      // Refresh cached file assets for any already-selected titles that appear on this page.
-      if (!requestCategorySearchActive) {
-        const nextAssets = { ...selectedFileAssets };
-        for (const result of nextResults) {
-          if (result.file && selectedFiles.has(result.title)) nextAssets[result.title] = result.file;
-        }
-        selectedFileAssets = nextAssets;
-      }
-      // Nested expands are independent of the result page; root cards default open.
+
+      // Titles and paging are ready; the visible file controls still require a verified asset URL.
+      categoryAllResults = [];
+      results = nextResults;
+      if (requestProfile === 'images') fileDetailsStatus = 'loading';
       status = 'ready';
+      await hydrateSearchResultMetadata(search, metadata => {
+        if (!isCurrent()) return;
+        fileDetailsStatus = 'idle';
+        const nextAssets = { ...selectedFileAssets };
+        results = results.map(result => {
+          const extra = metadata.get(result.title);
+          if (!extra) return result;
+          if (extra.file && selectedFiles.has(result.title)) nextAssets[result.title] = extra.file;
+          return { ...result, ...extra, fileSize: extra.file?.size ? formatFileSize(extra.file.size) : result.fileSize };
+        });
+        selectedFileAssets = nextAssets;
+      }, signal).catch(err => {
+        if (!isCurrent()) return;
+        if (requestProfile === 'images') fileDetailsStatus = 'error';
+        console.warn('[SearchApp] hydrateSearchResultMetadata failed:', err);
+      });
     } catch (err) {
-      if (requestId !== searchRequestId || activeProfile !== requestProfile || signal.aborted) return;
+      if (!isCurrent()) return;
       const error = toError(err);
       status = 'error';
       errorMessage = error.name === 'AbortError'
@@ -450,18 +460,16 @@
     results = displayCategoryResults(categoryAllResults.length > 0 ? categoryAllResults : results);
   }
 
-  function normalizeResult(item: WikiSearchItem, image: ResultImage | undefined, file: FileAsset | undefined, extra: { categories?: string[] } | undefined, index: number): SearchResult {
+  function normalizeResult(item: WikiSearchItem, index: number): SearchResult {
     const date = new Date(item.timestamp);
     return {
       ...item,
-      image,
-      file,
-      categories: extra?.categories || [],
+      categories: [],
       url: WIKI_BASE + encodeURIComponent(item.title.replace(/ /g, '_')),
       nsName: nsNameMap[item.ns] || '',
       dateStr: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
       pageSizeKB: item.size ? formatFileSize(item.size) : '',
-      fileSize: file?.size ? formatFileSize(file.size) : '',
+      fileSize: '',
       wordCountStr: item.wordcount ? item.wordcount.toLocaleString() : '',
       delay: `${index * 0.03}s`
     };
@@ -655,30 +663,16 @@
     zipAbortController = controller;
     zipProgress = `准备打包 0/${files.length}`;
     try {
-      const zip = await generateZip();
-      const usedNames = new Set<string>();
-      const downloaded = await downloadFilesInParallel(files, downloadConcurrency, progress => {
-        zipProgress = progress.failed > 0 ? `正在下载 ${progress.finished}/${progress.total}，失败 ${progress.failed}` : `正在下载 ${progress.finished}/${progress.total}`;
-      }, {
-        signal: controller.signal
+      const result = await downloadFilesZip(files, {
+        fileName: `klbq-files-${new Date().toISOString().slice(0, 10)}.zip`,
+        concurrency: downloadConcurrency,
+        signal: controller.signal,
+        onProgress: ({ finished, total, failed }) => {
+          zipProgress = failed > 0 ? `正在下载 ${finished}/${total}，失败 ${failed}` : `正在下载 ${finished}/${total}`;
+        },
+        onPacking: () => zipProgress = '正在生成 ZIP',
       });
-      if (controller.signal.aborted) throw new Error('已取消下载');
-      const failures: Array<{ name: string; error: string }> = [];
-      let successCount = 0;
-      for (const file of downloaded) {
-        if (file.ok) {
-          zip.file(uniqueFileName(file.name, usedNames), file.blob);
-          successCount++;
-        } else {
-          failures.push({ name: file.name, error: file.error });
-        }
-      }
-      if (successCount === 0) throw new Error(failures.length > 0 ? `下载失败：${failures.length} 个文件均无法获取` : '没有可下载文件');
-      if (failures.length > 0) zip.file('_download_failed.txt', downloadFailuresText(failures));
-
-      zipProgress = '正在生成 ZIP';
-      await saveZip(zip, `klbq-files-${new Date().toISOString().slice(0, 10)}.zip`, controller.signal);
-      zipProgress = failures.length > 0 ? `已打包 ${successCount} 个文件，${failures.length} 个失败` : '';
+      zipProgress = result.failed > 0 ? `已打包 ${result.downloaded} 个文件，${result.failed} 个失败` : '';
     } catch (error) {
       zipProgress = toError(error).message || '打包失败';
     } finally {
@@ -914,85 +908,76 @@
 <header class="header">
   <div class="header-content">
     <a href="/" class="header-back" aria-label="返回下载页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></a>
-    <h1 class="header-title"><img src="/icon.svg" alt="" class="header-logo">卡拉彼丘素材与 Wiki</h1>
+    <h1 class="header-title"><img src="/icon.svg" alt="" class="header-logo">卡拉彼丘搜索</h1>
     <div class="header-actions">
-      {#if !voiceSubtitleActive}<button
-        class="header-link alias-toggle"
-        class:active={aliasSearchEnabled}
-        type="button"
-        aria-pressed={aliasSearchEnabled}
-        onclick={toggleAliasSearch}
-        title={aliasSearchEnabled ? '别名联想已开启：匹配已知别名对应的正式词条' : '别名联想已关闭：按原关键词搜索'}
-      >
-        <iconify-icon icon="lucide:sparkles" class="ext-icon"></iconify-icon>
-        <span class="btn-text-desktop">别名联想</span>
-      </button>{/if}
       <a class="header-link" href="/nav/" title="前往全站 Wiki 导航目录">
         <iconify-icon icon="lucide:compass" class="ext-icon"></iconify-icon>
         <span>Wiki 导航</span>
       </a>
-      <a class="header-link" href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer" title="前往哔哩哔哩卡拉彼丘官方BWiki">
+      <a class="header-link header-source" href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer" aria-label="访问原站" title="前往哔哩哔哩卡拉彼丘官方BWiki">
         <span>访问原站</span>
-        <iconify-icon icon="lucide:external-link" class="ext-icon"></iconify-icon>
+        <iconify-icon icon="lucide:external-link" class="ext-icon" aria-hidden="true"></iconify-icon>
       </a>
     </div>
   </div>
 </header>
 
-<main bind:this={searchMain} class:main-wide={activeProfile === 'images' || categorySearchActive || voiceSubtitleActive} class="main">
+<main bind:this={searchMain} class="main">
   <div class="search-controls-shell">
     <nav class="search-task-nav" aria-label="搜索模块">
       {#each SEARCH_TASKS as task (task.profile)}
-        {@const active = searchTask(activeProfile) === searchTask(task.profile)}
-        <button type="button" class:task-active={active} aria-pressed={active} data-search-tour={active ? 'task' : undefined} disabled={downloadBusy} onclick={() => { if (!active) setProfile(task.profile); }}>
-          <iconify-icon icon={task.icon}></iconify-icon><span><strong>{task.title}</strong><small>{task.description}</small></span>
+        {@const active = searchTask(activeProfile) === task.profile}
+        <button type="button" class:task-active={active} aria-pressed={active} data-search-tour={active ? 'task' : undefined} disabled={downloadBusy} onclick={() => { if (activeProfile !== task.profile) setProfile(task.profile); }}>
+          <iconify-icon icon={task.icon} aria-hidden="true"></iconify-icon><span>{task.title}</span>
         </button>
       {/each}
     </nav>
     <div class="search-task-intro">
-      <div class="search-task-heading">
-        <h2>{guide.title}</h2>
-        <button class="search-tour-trigger" type="button" aria-haspopup="dialog" onclick={() => tourOpen = true}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.6-2.5 2-2.5 4M12 17h.01"/></svg>
-          使用指引
-        </button>
-      </div>
       <p>{guide.description}</p>
+      <button class="search-tool" type="button" aria-haspopup="dialog" onclick={() => tourOpen = true}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.6-2.5 2-2.5 4M12 17h.01"/></svg>
+        使用指引
+      </button>
     </div>
+    {#if activeProfile !== 'exactFiles'}
+      <SearchBox
+        bind:value={inputValue}
+        bind:modePrefix={searchModePrefix}
+        {voiceSubtitleActive}
+        suggestionScope={`${activeProfile}:${getActiveNSParam()}`}
+        placeholder={guide.placeholder}
+        showSearchMode={activeProfile === 'advanced'}
+        disabled={downloadBusy}
+        {status}
+        fetchSuggestions={fetchSearchSuggestions}
+        onSubmit={submitSearch}
+        onClear={clearSearch}
+      />
+      {#if !inputValue.trim()}
+        <div class="search-task-examples"><span>快捷搜索：</span>{#each guide.examples as example (example)}<button type="button" disabled={downloadBusy} onclick={() => { if (voiceSubtitleActive) inputValue = example; else submitSearch(example); }}>{example}<iconify-icon icon="lucide:arrow-up-left" aria-hidden="true"></iconify-icon></button>{/each}</div>
+      {/if}
+    {/if}
     <SearchFilters
       {activeProfile}
       {activeSort}
       {selectedNS}
       {nsList}
       {nsExpanded}
+      {aliasSearchEnabled}
       disabled={downloadBusy}
-      {voiceSubtitleActive}
       onSetProfile={setProfile}
       onSetSort={setSort}
+      onToggleAliasSearch={toggleAliasSearch}
       onToggleNS={toggleNamespace}
       onToggleAllNS={toggleAllNamespaces}
       onToggleNSExpanded={() => { if (!downloadBusy) nsExpanded = !nsExpanded; }}
     />
-    <SearchBox
-      bind:value={inputValue}
-      bind:modePrefix={searchModePrefix}
-      {voiceSubtitleActive}
-      suggestionScope={`${activeProfile}:${getActiveNSParam()}`}
-      placeholder={guide.placeholder}
-      showSearchMode={activeProfile === 'advanced'}
-      disabled={downloadBusy}
-      {status}
-      fetchSuggestions={fetchSearchSuggestions}
-      onSubmit={submitSearch}
-      onClear={clearSearch}
-    />
-    {#if !inputValue.trim()}
-      <div class="search-task-examples"><span>快捷检索：</span>{#each guide.examples as example (example)}<button type="button" disabled={downloadBusy} onclick={() => { if (voiceSubtitleActive) inputValue = example; else submitSearch(example); }}>{example}<iconify-icon icon="lucide:arrow-up-left"></iconify-icon></button>{/each}</div>
-    {/if}
   </div>
 
   {#if voiceSubtitleActive}
     <VoiceSubtitlePanel query={inputValue} />
+  {:else if activeProfile === 'exactFiles'}
+    <ExactFileDownloadPanel concurrency={downloadConcurrency} bind:text={exactFileNames} bind:downloading={exactDownloading} />
   {:else if categorySearchActive}
     <CategoryDownloadPanel
       audioOnly={activeProfile === 'voiceCategory'}
@@ -1008,7 +993,6 @@
       {categoryDownloading}
       {downloadConcurrency}
       {aliasNotice}
-      onQuickSearch={submitSearch}
       onSearchTerm={searchCanonical}
       onSelectPage={setAllCategoryResultSelection}
       onClearAllSelections={clearAllSelections}
@@ -1030,6 +1014,7 @@
       {resultSuggestion}
       {totalHits}
       {fileSelectionEnabled}
+      {fileDetailsStatus}
       fileCount={fileResults.length}
       {selectedFilesOnPage}
       {selectedFilesTotal}
@@ -1042,6 +1027,7 @@
       onSelectPage={setAllFileSelection}
       onClearAllSelections={clearAllSelections}
       onDownloadFiles={downloadSelectedFilesZip}
+      onRetry={doSearch}
       onCancelFiles={cancelSelectedFilesZip}
       onConcurrencyChange={setDownloadConcurrency}
     >
@@ -1064,7 +1050,7 @@
   <SearchTour scope={searchMain} steps={searchTourSteps(activeProfile)} onDismiss={dismissTour} />
 {/if}
 
-<footer class="footer"><p>数据来源：<a href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer">卡拉彼丘 Wiki</a> · Powered by MediaWiki API</p></footer>
+<footer class="footer"><p>数据来源：<a href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer">卡拉彼丘 Wiki<iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon></a></p></footer>
 
 {#if lightboxOpen}
   <Lightbox src={lightboxSrc} downloading={lightboxDownloading} hasPrev={lightboxIndex > 0} hasNext={lightboxIndex < lightboxImages.length - 1} counter={lightboxImages.length > 1 ? `${lightboxIndex + 1} / ${lightboxImages.length}` : ''} onPrev={lightboxPrev} onNext={lightboxNext} onClose={closeLightbox} onDownload={downloadLightboxImage} />

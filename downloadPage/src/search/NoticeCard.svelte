@@ -36,7 +36,6 @@
   class:tone-warn={tone === 'warn'}
   role={role}
 >
-  <div class="notice-card-glow"></div>
   <div class="notice-card-head">
     <span class="notice-card-icon {tone}">
       {#if iconSnippet}{@render iconSnippet()}{:else}<iconify-icon {icon}></iconify-icon>{/if}

@@ -10,6 +10,7 @@
     resultSuggestion,
     totalHits,
     fileSelectionEnabled,
+    fileDetailsStatus,
     fileCount,
     selectedFilesOnPage,
     selectedFilesTotal,
@@ -22,6 +23,7 @@
     onSelectPage,
     onClearAllSelections,
     onDownloadFiles,
+    onRetry,
     onCancelFiles,
     onConcurrencyChange,
     children,
@@ -31,6 +33,7 @@
     resultSuggestion: string;
     totalHits: number;
     fileSelectionEnabled: boolean;
+    fileDetailsStatus: 'idle' | 'loading' | 'error';
     fileCount: number;
     selectedFilesOnPage: number;
     selectedFilesTotal: number;
@@ -43,6 +46,7 @@
     onSelectPage: (selected: boolean) => void;
     onClearAllSelections: () => void;
     onDownloadFiles: () => void;
+    onRetry: () => void;
     onCancelFiles: () => void;
     onConcurrencyChange: (value: number) => void;
     children: Snippet;
@@ -57,17 +61,17 @@
   });
 </script>
 
-<div class={`wiki-workbench ${status === 'ready' && fileSelectionEnabled ? 'has-rail' : ''}`}>
+<div class={`wiki-workbench ${status === 'ready' && assetsMode ? 'has-rail' : ''}`}>
   <section class="wiki-results-pane">
     {#if aliasNotice && (status === 'ready' || status === 'empty')}
       <div class="alias-notice" role="status">
         <iconify-icon icon="lucide:sparkles"></iconify-icon>
         <span>已将「{aliasNotice.from}」匹配为</span>
-        <button class="alias-term" type="button" onclick={() => onSearchTerm(aliasNotice.primary)}>{aliasNotice.primary}</button>
+        <button class="search-tool search-suggestion alias-term" type="button" onclick={() => onSearchTerm(aliasNotice.primary)}>{aliasNotice.primary}</button>
         {#if aliasNotice.alternates.length > 0}
           <span class="alias-alt-label">相关：</span>
           {#each aliasNotice.alternates as alt (alt)}
-            <button class="alias-alt" type="button" onclick={() => onSearchTerm(alt)}>{alt}</button>
+            <button class="search-tool search-suggestion" type="button" onclick={() => onSearchTerm(alt)}>{alt}</button>
           {/each}
         {/if}
       </div>
@@ -76,32 +80,17 @@
       <div class="result-meta">
         找到 <strong>{totalHits.toLocaleString()}</strong> 条结果
         {#if resultSuggestion}
-          · 相关搜索：<button class="suggestion-link" onclick={() => onSuggestion(resultSuggestion)}>{resultSuggestion}</button>
+          · 相关搜索：<button class="search-tool search-suggestion" type="button" onclick={() => onSuggestion(resultSuggestion)}>{resultSuggestion}</button>
         {/if}
-      </div>
-    {:else if status === 'idle'}
-      <div class="search-idle-portal">
-        <div class="idle-portal-main">
-          <div class="idle-portal-icon-box">
-            <iconify-icon icon="lucide:compass"></iconify-icon>
-          </div>
-          <div class="idle-portal-texts">
-            <h2 class="idle-portal-title">{assetsMode ? '文件与媒体资源检索' : 'Wiki 全站词条检索'}</h2>
-            <p class="idle-portal-desc">{assetsMode ? '图片、音频及其他附件，支持大图预览、单文件下载与 ZIP 打包。' : '角色、武器、地图及玩法资料目录。'}</p>
-          </div>
-          <a class="idle-portal-btn" href="/nav/">
-            <span>前往 Wiki 导航</span>
-            <iconify-icon icon="lucide:arrow-right"></iconify-icon>
-          </a>
-        </div>
-        {#if !assetsMode}<div class="idle-portal-chips">
-          <span class="portal-chips-label">常用快捷入口：</span>
-          <a class="portal-chip-item" href="/nav/"><iconify-icon icon="lucide:shirt"></iconify-icon><span>角色时装投票</span></a>
-          <a class="portal-chip-item" href="/nav/"><iconify-icon icon="lucide:crosshair"></iconify-icon><span>武器筛选</span></a>
-          <a class="portal-chip-item" href="/nav/"><iconify-icon icon="lucide:bar-chart-3"></iconify-icon><span>主武器理论数据</span></a>
-          <a class="portal-chip-item" href="/nav/"><iconify-icon icon="lucide:map"></iconify-icon><span>地图一览</span></a>
-          <a class="portal-chip-item" href="/nav/"><iconify-icon icon="lucide:gift"></iconify-icon><span>兑换码</span></a>
-        </div>{/if}
+        {#if assetsMode}
+          <span role="status">
+            {#if fileDetailsStatus === 'loading'} · 正在读取文件地址…
+            {:else if fileDetailsStatus === 'error'} · 文件地址加载失败
+            {:else if fileCount === 0} · 本页暂无可下载文件
+            {/if}
+          </span>
+          {#if fileDetailsStatus === 'error'}<button class="search-tool search-suggestion" type="button" disabled={zipDownloading} onclick={onRetry}>重试</button>{/if}
+        {/if}
       </div>
     {/if}
 

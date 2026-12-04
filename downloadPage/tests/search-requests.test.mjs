@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 // In-memory bundles resolve the application's extensionless TS imports without
 // writing shared build output. Every test gets fresh module-level caches/queue.
-const bundles = await Promise.all(['searchApi.ts', 'voice/voiceIndexBuilder.ts', 'download/index.ts'].map(async entry => {
+const bundles = await Promise.all(['searchApi.ts', 'voice/voiceIndexBuilder.ts', 'download/index.ts', 'exactFileLookup.ts'].map(async entry => {
   const result = await build({ entryPoints: [fileURLToPath(new URL(`../src/search/${entry}`, import.meta.url))], bundle: true, write: false, format: 'esm', platform: 'browser' });
   return result.outputFiles[0].text;
 }));
@@ -72,6 +72,101 @@ test('Wiki misses are serial, with a 6.5s quiet period after success and failure
   await c;
   assert.deepEqual(clock.calls.map(call => call.at), [0, 7_500, 14_000]);
   assert.equal(clock.timers.size, 0);
+});
+
+test('exact file lists share one lookup and retain the requested names and order', async t => {
+  const info = (url, size) => [{ url: `https://patchwiki.biligame.com/${url}.mp3`, size, mime: 'audio/mpeg' }];
+  const clock = setup(t, async () => json({ query: {
+    normalized: [{ from: 'File:demo_曲.mp3', to: '文件:Demo 曲.mp3' }],
+    redirects: [
+      { from: '文件:Demo 曲.mp3', to: '文件:香奈美角色曲.mp3' },
+      { from: '文件:另一个名字.mp3', to: '香奈美角色曲伴奏.mp3' },
+    ],
+    pages: [
+      { title: '文件:不存在.mp3', ns: 6, missing: true },
+      { title: '文件:香奈美角色曲伴奏.mp3', ns: 6, imageinfo: info('backing', 55) },
+      { title: '文件:香奈美角色曲.mp3', ns: 6, imageinfo: info('song', 77) },
+    ],
+  } }));
+  const api = await load(3);
+  const names = api.parseFileNames(' File:demo_曲.mp3,不存在.mp3，\n文件：香奈美角色曲伴奏.mp3；demo 曲.mp3、不能|用.mp3\n另一个名字.mp3');
+  assert.deepEqual(names, ['demo_曲.mp3', '不存在.mp3', '香奈美角色曲伴奏.mp3', '不能|用.mp3', '另一个名字.mp3']);
+  assert.deepEqual(api.parseFileNames('"Track, Remix.mp3";"歌名；伴奏.mp3"\n'), ['Track, Remix.mp3', '歌名；伴奏.mp3']);
+  const { matches, error } = await api.lookupExactFiles(names);
+  assert.equal(error, undefined);
+  assert.deepEqual(matches.map(result => [result.name, result.status, result.file?.name, result.file?.size]), [
+    [names[0], 'found', names[0], 77], [names[1], 'missing', undefined, undefined],
+    [names[2], 'found', names[2], 55], [names[3], 'invalid', undefined, undefined],
+    [names[4], 'missing', undefined, undefined],
+  ]);
+  assert.equal(clock.calls.length, 1);
+  const params = new URL(clock.calls[0].url, 'https://example.test').searchParams;
+  assert.equal(params.get('titles'), 'File:demo_曲.mp3|File:不存在.mp3|File:香奈美角色曲伴奏.mp3|File:另一个名字.mp3');
+  assert.equal(params.get('prop'), 'imageinfo');
+});
+
+test('file lookup follows Wiki continuation and serializes batches above the Wiki title limit', async t => {
+  const clock = setup(t, async (url, _options, request) => {
+    const params = new URL(url, 'https://example.test').searchParams;
+    const titles = params.get('titles').split('|');
+    if (request === 1) {
+      assert.equal(titles.length, 50);
+      return json({ continue: { continue: '||', iicontinue: 'next' }, query: { pages: [] } });
+    }
+    if (request === 2) assert.equal(params.get('iicontinue'), 'next');
+    return json({ query: { pages: titles.map(title => ({ title, ns: 6, imageinfo: [{ url: 'https://patchwiki.biligame.com/file.mp3' }] })) } });
+  });
+  const api = await load(3);
+  const pending = api.lookupExactFiles(Array.from({ length: 51 }, (_, index) => `test-${index}.mp3`));
+  await flush();
+  await clock.advance(6_500);
+  await clock.advance(6_500);
+  assert.equal((await pending).matches.filter(match => match.status === 'found').length, 51);
+  assert.deepEqual(clock.calls.map(call => call.at), [0, 6500, 13000]);
+});
+
+test('a later exact-file request failure preserves completed matches and marks unchecked names', async t => {
+  const clock = setup(t, async (_url, _options, request) => request === 1 ? json({ query: { pages: [
+    { title: '文件:test-0.mp3', ns: 6, imageinfo: [{ url: 'https://patchwiki.biligame.com/file.mp3' }] },
+  ] } }) : json({}, 429));
+  const api = await load(3);
+  const pending = api.lookupExactFiles(Array.from({ length: 51 }, (_, index) => `test-${index}.mp3`));
+  await flush();
+  await clock.advance(6_500);
+  const { matches, error } = await pending;
+  assert.equal(error.status, 429);
+  assert.deepEqual([matches[0].status, matches[1].status, matches.at(-1).status], ['found', 'missing', 'unresolved']);
+});
+
+test('a failed file lookup continuation preserves hits already returned in the same batch', async t => {
+  const clock = setup(t, async (_url, _options, request) => request === 1 ? json({
+    continue: { continue: '||', iicontinue: 'next' },
+    query: { pages: [{ title: '文件:found.mp3', ns: 6, imageinfo: [{ url: 'https://patchwiki.biligame.com/file.mp3' }] }] },
+  }) : json({}, 429));
+  const api = await load(3);
+  const pending = api.lookupExactFiles(['found.mp3', 'unchecked.mp3']);
+  await flush();
+  await clock.advance(6_500);
+  const { matches, error } = await pending;
+  assert.equal(error.status, 429);
+  assert.deepEqual(matches.map(match => match.status), ['found', 'unresolved']);
+});
+
+test('ZIP filenames are safe to extract on case-insensitive file systems', async () => {
+  const { uniqueFileName } = await load(2);
+  const names = new Set();
+  assert.equal(uniqueFileName('Demo.mp3', names), 'Demo.mp3');
+  assert.equal(uniqueFileName('demo.mp3', names), 'demo-2.mp3');
+  assert.equal(uniqueFileName('Demo-2.MP3', names), 'Demo-2-2.MP3');
+});
+
+test('exact file downloads prefer CDN and fall back to the proxy on incomplete media', async t => {
+  const cdnUrl = 'https://patchwiki.biligame.com/kanami.mp3';
+  const clock = setup(t, async (url, _options, request) => new Response(request === 1 ? 'x' : 'mp3'));
+  const { downloadFilesInParallel } = await load(2);
+  const [file] = await downloadFilesInParallel([{ name: '香奈美角色曲.mp3', url: cdnUrl, size: 3 }], 1, () => {}, { preferDirect: true });
+  assert.equal(await file.blob.text(), 'mp3');
+  assert.deepEqual(clock.calls.map(call => call.url), [cdnUrl, `/api/file-download?url=${encodeURIComponent(cdnUrl)}`]);
 });
 
 test('HTTP errors also delay the next actual request', async t => {
@@ -250,6 +345,99 @@ test('character catalog and suggestions accept lifecycle cancellation while queu
   controller.abort();
   await Promise.all([characters, suggestions]);
   await clock.advance(20_000);
+  assert.equal(clock.calls.length, 1);
+  assert.equal(clock.timers.size, 0);
+});
+
+test('ordinary search returns text before combined metadata, then backfills article thumbnails', async t => {
+  const items = [
+    { title: '卡娜美', ns: 0, snippet: '卡娜美的语音' },
+    { title: '条目_别名', ns: 0 },
+    { title: 'File:Kanami.mp3', ns: 6 },
+    { title: '文件:Kanami.png', ns: 6 },
+  ];
+  const audio = 'https://patchwiki.biligame.com/Kanami.mp3';
+  const image = 'https://patchwiki.biligame.com/Kanami.png';
+  const thumb = 'https://patchwiki.biligame.com/Kanami-120.png';
+  const clock = setup(t, async (_url, _options, n) => {
+    if (n === 1) return json({ query: { search: items, searchinfo: { totalhits: 31 } } });
+    if (n === 2) return json({ query: {
+      normalized: [{ from: 'File:Kanami.mp3', to: '文件:Kanami.mp3' }, { from: '条目_别名', to: '条目 别名' }],
+      pages: {
+        1: { title: '卡娜美', categories: [{ title: '分类:超弦体' }] },
+        2: { title: '条目 别名', categories: [{ title: 'Category:资料' }] },
+        3: { title: '文件:Kanami.mp3', imageinfo: [{ url: audio, mime: 'audio/mpeg', size: 123 }] },
+        4: { title: '文件:Kanami.png', imageinfo: [{ url: image, thumburl: thumb, mime: 'image/png', size: 456 }] },
+      },
+    } });
+    return json({ query: {
+      normalized: [{ from: '条目_别名', to: '条目 别名' }],
+      pages: { 2: { title: '条目 别名', revisions: [{ slots: { main: { '*': '[[文件:备用.png|图标]]' } } }] } },
+    } });
+  });
+  const api = await load();
+  const search = await api.searchWiki({ search: '卡娜美', namespace: '0|6', limit: 20, offset: 20, sort: 'relevance' });
+  assert.equal(search.query.search[0].snippet, '卡娜美的语音');
+  assert.equal(search.query.searchinfo.totalhits, 31);
+  assert.equal(clock.calls.length, 1);
+
+  const updates = [];
+  const hydration = api.hydrateSearchResultMetadata(search.query.search, metadata => updates.push(metadata));
+  await clock.advance(6_499);
+  assert.equal(clock.calls.length, 1);
+  assert.equal(updates.length, 0);
+
+  await clock.advance(1);
+  assert.equal(clock.calls.length, 2);
+  assert.equal(updates.length, 1);
+  const params = new URL(clock.calls[1].url, 'https://local.test').searchParams;
+  assert.equal(params.get('prop'), 'categories|imageinfo');
+  assert.equal(params.get('iiurlwidth'), '120');
+  assert.deepEqual(params.get('titles').split('|'), items.map(item => item.title));
+  const [metadata] = updates;
+  assert.deepEqual(metadata.get('File:Kanami.mp3').file, { url: audio, mime: 'audio/mpeg', size: 123 });
+  assert.equal(metadata.get('File:Kanami.mp3').image, undefined);
+  assert.equal(metadata.get('文件:Kanami.png').image.full, api.proxyMediaUrl(image));
+  assert.equal(metadata.get('文件:Kanami.png').image.thumb, api.proxyMediaUrl(thumb));
+  assert.deepEqual(metadata.get('卡娜美').categories, ['超弦体']);
+  assert.deepEqual(metadata.get('条目_别名').categories, ['资料']);
+
+  await clock.advance(6_500);
+  await hydration;
+  const fallback = new URL(clock.calls[2].url, 'https://local.test').searchParams;
+  assert.equal(fallback.get('prop'), 'revisions');
+  assert.equal(fallback.get('titles'), '卡娜美|条目_别名');
+  assert.deepEqual([...updates[1].keys()], ['条目_别名']);
+  assert.match(decodeURIComponent(updates[1].get('条目_别名').image.full), /Special:Redirect\/file\//);
+  assert.deepEqual(clock.calls.map(call => call.at), [0, 6_500, 13_000]);
+});
+
+test('ordinary metadata cancellation abandons queued thumbnail fallback after first publication', async t => {
+  const clock = setup(t, async () => json({ query: { pages: { 1: { title: 'Article' } } } }));
+  const api = await load();
+  const controller = new AbortController();
+  const publish = t.mock.fn();
+  const hydration = api.hydrateSearchResultMetadata([{ title: 'Article', ns: 0 }], publish, controller.signal);
+  const rejected = assert.rejects(hydration, { name: 'AbortError' });
+  await flush();
+  assert.equal(publish.mock.callCount(), 1);
+  assert.equal(new URL(clock.calls[0].url, 'https://local.test').searchParams.get('prop'), 'categories');
+  controller.abort();
+  await rejected;
+  await clock.advance(6_500);
+  assert.equal(clock.calls.length, 1);
+  assert.equal(publish.mock.callCount(), 1);
+  assert.equal(clock.timers.size, 0);
+});
+
+test('ordinary metadata stops on rate limits without issuing a thumbnail fallback', async t => {
+  const clock = setup(t, async () => json({}, 429));
+  const api = await load();
+  const publish = t.mock.fn();
+  await assert.rejects(api.hydrateSearchResultMetadata([{ title: 'Article', ns: 0 }], publish), {
+    name: 'WikiBackoffError', status: 429,
+  });
+  assert.equal(publish.mock.callCount(), 0);
   assert.equal(clock.calls.length, 1);
   assert.equal(clock.timers.size, 0);
 });

@@ -3,6 +3,7 @@ import { ensureProxyDownloadUrl, httpErrorMessage, type CategoryFile } from '../
 export type DownloadProgress = { finished: number; total: number; failed: number; currentName?: string };
 export type DownloadedFile = { ok: true; index: number; name: string; blob: Blob } | { ok: false; index: number; name: string; error: string };
 export type DownloadRetryOptions = { retries?: number; signal?: AbortSignal };
+export type FileQueueOptions = DownloadRetryOptions & { preferDirect?: boolean };
 
 function shouldRetryStatus(status: number): boolean {
   return status === 429 || status >= 500;
@@ -22,7 +23,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export async function downloadUrlWithRetry(url: string, options: DownloadRetryOptions = {}): Promise<Blob> {
+export async function downloadUrlWithRetry(url: string, options: DownloadRetryOptions = {}, expectedSize?: number): Promise<Blob> {
   const retries = options.retries ?? 2;
   let lastError = '';
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -41,6 +42,7 @@ export async function downloadUrlWithRetry(url: string, options: DownloadRetryOp
         if (attempt < retries) continue;
         throw new Error(lastError);
       }
+      if (expectedSize && blob.size !== expectedSize) throw new Error('文件大小与 Wiki 记录不符');
       return blob;
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
@@ -51,10 +53,38 @@ export async function downloadUrlWithRetry(url: string, options: DownloadRetryOp
   throw new Error(lastError || '下载失败');
 }
 
-async function downloadOneFile(file: CategoryFile, index: number, options: DownloadRetryOptions): Promise<DownloadedFile> {
-  const url = ensureProxyDownloadUrl(file.url);
+function isMediaCdnUrl(url: string): boolean {
   try {
-    const blob = await downloadUrlWithRetry(url, options);
+    const parsed = new URL(url);
+    return parsed.origin === 'https://patchwiki.biligame.com' && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+async function downloadFile(file: CategoryFile, options: FileQueueOptions): Promise<Blob> {
+  if (options.preferDirect && isMediaCdnUrl(file.url)) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const timer = setTimeout(abort, 20_000);
+    options.signal?.addEventListener('abort', abort, { once: true });
+    try {
+      if (options.signal?.aborted) abort();
+      return await downloadUrlWithRetry(file.url, { signal: controller.signal, retries: 0 }, file.size);
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      // Browsers may be unable to read a CDN response; the existing proxy is the fallback.
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', abort);
+    }
+  }
+  return downloadUrlWithRetry(ensureProxyDownloadUrl(file.url), options, options.preferDirect ? file.size : undefined);
+}
+
+async function downloadOneFile(file: CategoryFile, index: number, options: FileQueueOptions): Promise<DownloadedFile> {
+  try {
+    const blob = await downloadFile(file, options);
     return { ok: true, index, name: file.name, blob };
   } catch (error) {
     const message = error instanceof DOMException && error.name === 'AbortError'
@@ -68,7 +98,7 @@ export async function downloadFilesInParallel(
   files: CategoryFile[],
   concurrency: number,
   onProgress: (progress: DownloadProgress) => void,
-  options: DownloadRetryOptions = {}
+  options: FileQueueOptions = {}
 ): Promise<DownloadedFile[]> {
   const output: DownloadedFile[] = new Array(files.length);
   let nextIndex = 0;

@@ -4,7 +4,7 @@ import { SEARCH_TASKS, initialSearchProfile, searchTask, searchTourSteps } from 
 import { layoutSearchTour } from '../src/search/searchTourLayout.ts';
 
 test('voice download is the first task and the default landing surface', () => {
-  assert.equal(SEARCH_TASKS[0].profile, 'voiceSubtitle');
+  assert.deepEqual(SEARCH_TASKS.map(task => task.profile), ['voiceSubtitle', 'images', 'exactFiles', 'default']);
   assert.equal(initialSearchProfile(new URLSearchParams()), 'voiceSubtitle');
   assert.equal(initialSearchProfile(new URLSearchParams('q=')), 'voiceSubtitle');
 });
@@ -15,14 +15,16 @@ test('legacy query links still open wiki; explicit task links work', () => {
   assert.equal(initialSearchProfile(new URLSearchParams('q=星绘&mode=voiceCategory')), 'voiceCategory');
   assert.equal(initialSearchProfile(new URLSearchParams('q=星绘&mode=categoryDownload')), 'categoryDownload');
   assert.equal(initialSearchProfile(new URLSearchParams('mode=images')), 'images');
+  assert.equal(initialSearchProfile(new URLSearchParams('mode=exactFiles')), 'exactFiles');
   assert.equal(initialSearchProfile(new URLSearchParams('mode=bogus')), 'voiceSubtitle');
   assert.equal(initialSearchProfile(new URLSearchParams('q=星绘&mode=bogus')), 'default');
 });
 
 test('every legacy tool stays reachable under a clear task', () => {
-  assert.equal(searchTask('voiceSubtitle'), 'voice');
-  for (const profile of ['images', 'categoryDownload', 'voiceCategory']) assert.equal(searchTask(profile), 'assets');
-  for (const profile of ['default', 'all', 'advanced']) assert.equal(searchTask(profile), 'wiki');
+  assert.equal(searchTask('voiceSubtitle'), 'voiceSubtitle');
+  assert.equal(searchTask('exactFiles'), 'exactFiles');
+  for (const profile of ['images', 'categoryDownload', 'voiceCategory']) assert.equal(searchTask(profile), 'images');
+  for (const profile of ['default', 'all', 'advanced']) assert.equal(searchTask(profile), 'default');
 });
 
 test('each search profile has a short tour with the relevant result target', () => {
@@ -34,6 +36,7 @@ test('each search profile has a short tour with the relevant result target', () 
   assert.ok(voice.slice(3).every(step => step.inCharacter));
   for (const [profile, lastTarget] of [
     ['images', 'file-select'],
+    ['exactFiles', 'exact-file-zip'],
     ['categoryDownload', 'category-files'],
     ['voiceCategory', 'category-files'],
     ['default', 'article'],

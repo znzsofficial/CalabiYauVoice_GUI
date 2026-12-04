@@ -3,6 +3,18 @@ html, body, #search-app {
     touch-action: manipulation;
 }
 
+html { color-scheme: light dark; }
+
+body { background-color: color-mix(in srgb, var(--background) 87%, var(--muted)); }
+body::before { display: none; }
+body::after { opacity: 0.012; }
+
+#search-app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+}
+
 button, a, input, select {
     -webkit-tap-highlight-color: transparent !important;
 }
@@ -10,31 +22,27 @@ button, a, input, select {
 /* ── Header ── */
 
 :root {
-    /* sticky 子元素（下载 rail / 语音命中栏）的顶部偏移：sticky header 实高 ~57px + 呼吸空隙 */
-    --sticky-top: 76px;
+    /* 顶栏下方保留 16px。 */
+    --sticky-top: 77px;
 }
 
 .header {
     position: sticky;
     top: 0;
     z-index: 50;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, rgba(255, 255, 255, 0.25));
-    background-color: color-mix(in srgb, var(--background) 60%, transparent);
-    backdrop-filter: blur(28px) saturate(190%);
-    -webkit-backdrop-filter: blur(28px) saturate(190%);
-    padding: 10px 16px;
-    box-shadow: 0 4px 20px -8px color-mix(in srgb, var(--foreground) 6%, transparent);
-    transition: background-color 0.2s ease, border-color 0.2s ease;
+    border-bottom: 1px solid var(--border);
+    background-color: var(--background);
 }
 
 .header-content {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 12px;
     width: 100%;
-    max-width: 1180px;
+    max-width: var(--search-page-width);
     margin: 0 auto;
+    padding: 10px var(--search-gutter);
 }
 
 .header-back {
@@ -42,21 +50,18 @@ button, a, input, select {
     align-items: center;
     justify-content: center;
     width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--border) 45%, rgba(255, 255, 255, 0.25));
-    background-color: color-mix(in srgb, var(--card) 60%, transparent);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.25);
+    height: 40px;
+    border-radius: calc(var(--radius) - 2px);
+    border: 1px solid var(--border);
+    background-color: var(--card);
     color: var(--foreground);
-    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background-color 0.15s, border-color 0.15s;
     flex-shrink: 0;
 }
 
 .header-back:hover {
-    background-color: color-mix(in srgb, var(--card) 85%, transparent);
-    border-color: color-mix(in srgb, var(--foreground) 30%, var(--border));
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.35), 0 2px 8px -2px color-mix(in srgb, var(--foreground) 10%, transparent);
-    transform: translateX(-1px);
+    background-color: var(--muted);
+    border-color: var(--search-field-border);
 }
 
 .header-back svg {
@@ -75,6 +80,7 @@ button, a, input, select {
     flex: 1;
     min-width: 0;
     color: var(--foreground);
+    white-space: nowrap;
 }
 
 .header-logo {
@@ -84,6 +90,8 @@ button, a, input, select {
 }
 
 @media (prefers-color-scheme: dark) {
+    body::after { opacity: 0.018; }
+
     .header-logo {
         filter: invert(1);
     }
@@ -101,18 +109,17 @@ button, a, input, select {
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 34px;
+    height: 40px;
     padding: 0 12px;
-    border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--border) 45%, rgba(255, 255, 255, 0.25));
-    background-color: color-mix(in srgb, var(--card) 60%, transparent);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.25);
+    border-radius: calc(var(--radius) - 2px);
+    border: 1px solid var(--border);
+    background-color: var(--card);
     font-size: 0.8125rem;
     font-weight: 600;
     line-height: 1;
     color: var(--foreground);
     text-decoration: none;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s, border-color 0.15s, transform 0.15s;
     white-space: nowrap;
     box-sizing: border-box;
 }
@@ -128,75 +135,27 @@ button, a, input, select {
 }
 
 .header-link:hover {
-    background-color: color-mix(in srgb, var(--card) 85%, transparent);
-    border-color: color-mix(in srgb, var(--foreground) 25%, var(--border));
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.35), 0 2px 8px -2px color-mix(in srgb, var(--foreground) 10%, transparent);
-    transform: translateY(-1px);
-    color: var(--foreground);
+    background-color: var(--muted);
+    border-color: var(--search-field-border);
 }
 
 .header-link:active {
-    transform: scale(0.97);
+    transform: scale(0.98);
 }
 
-button.header-link {
-    font-family: inherit;
-    cursor: pointer;
-}
-
-button.header-link:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring);
-}
-
-/* 别名联想开关：激活态用与提示条一致的蓝调 */
-.alias-toggle.active {
-    border-color: color-mix(in srgb, #3b82f6 45%, var(--border));
-    background-color: color-mix(in srgb, #3b82f6 12%, var(--card));
-    color: #2563eb;
-}
-
-.alias-toggle.active .ext-icon {
-    opacity: 1;
-}
-
-.alias-toggle.active:hover {
-    background-color: color-mix(in srgb, #3b82f6 18%, var(--card));
-    border-color: color-mix(in srgb, #3b82f6 55%, var(--border));
-}
-
-@media (prefers-color-scheme: dark) {
-    .alias-toggle.active {
-        border-color: color-mix(in srgb, #60a5fa 45%, var(--border));
-        background-color: color-mix(in srgb, #60a5fa 14%, var(--card));
-        color: #60a5fa;
-    }
-
-    .alias-toggle.active:hover {
-        background-color: color-mix(in srgb, #60a5fa 20%, var(--card));
-        border-color: color-mix(in srgb, #60a5fa 55%, var(--border));
-    }
+.header-link:focus-visible, .header-back:focus-visible {
+    outline: 2px solid var(--search-focus);
+    outline-offset: 2px;
 }
 
 /* ── Main ── */
 
 .main {
     flex: 1;
-    max-width: 900px;
+    max-width: var(--search-page-width);
     width: 100%;
     margin: 0 auto;
-    padding: 20px 16px;
-}
-
-.main.main-wide {
-    max-width: 1180px;
-}
-
-.search-controls-shell {
-    width: 100%;
-    /* 宽度上限：main 扩宽（wide profile）时，搜索控件仍保持舒适行宽，不跟随拉满 */
-    max-width: 868px;
-    margin: 0 auto;
+    padding: 24px var(--search-gutter);
 }
 
 .wiki-workbench.has-rail,
@@ -207,6 +166,8 @@ button.header-link:focus-visible {
     gap: 16px;
     align-items: start;
 }
+
+.wiki-workbench:not(.has-rail) { max-width: var(--search-reading-width); }
 
 .wiki-results-pane,
 .category-results-pane {
@@ -230,19 +191,18 @@ button.header-link:focus-visible {
     position: relative;
     display: flex;
     align-items: center;
-    height: 50px;
-    border: 1px solid color-mix(in srgb, var(--border) 45%, rgba(255, 255, 255, 0.3));
-    border-radius: 14px;
-    background-color: color-mix(in srgb, var(--card) 75%, transparent);
-    backdrop-filter: blur(20px) saturate(170%);
-    -webkit-backdrop-filter: blur(20px) saturate(170%);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.35), 0 4px 18px -4px color-mix(in srgb, var(--foreground) 6%, transparent);
-    transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+    flex: 1;
+    min-width: 0;
+    height: 48px;
+    border: 1px solid var(--search-field-border);
+    border-radius: var(--search-field-radius);
+    background-color: var(--card);
+    transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .search-input-wrap:focus-within {
-    border-color: color-mix(in srgb, var(--foreground) 45%, var(--border));
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.5), 0 0 0 3px color-mix(in srgb, #3b82f6 15%, transparent), 0 8px 24px -6px color-mix(in srgb, var(--foreground) 12%, transparent);
+    border-color: var(--search-focus);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--search-focus) 18%, transparent);
 }
 
 .mode-select {
@@ -256,9 +216,9 @@ button.header-link:focus-visible {
     align-self: stretch;
     display: flex;
     align-items: center;
-    padding: 0 10px 0 12px;
-    border-right: 1px solid var(--border);
-    color: var(--muted-foreground);
+    padding-left: 12px;
+    color: var(--search-secondary-text);
+    font-size: 1rem;
     flex-shrink: 0;
 }
 
@@ -361,7 +321,7 @@ button.header-link:focus-visible {
 }
 
 .search-input::placeholder {
-    color: var(--muted-foreground);
+    color: var(--search-secondary-text);
 }
 
 .search-kbd {
@@ -403,6 +363,12 @@ button.header-link:focus-visible {
 .search-clear:hover {
     background-color: var(--accent);
     color: var(--foreground);
+}
+
+.search-clear:focus-visible, .result-thumb:focus-visible, .checkbox-container:focus-visible,
+.result-title-link:focus-visible, .result-open-link:focus-visible, .voice-char-item:focus-visible {
+    outline: 2px solid var(--search-focus);
+    outline-offset: 2px;
 }
 
 .search-clear svg {
@@ -483,13 +449,12 @@ button.header-link:focus-visible {
 
 .suggest-title .match-mark,
 .result-title .match-mark,
-.result-redirect .match-mark {
-    background: none;
+.result-redirect .match-mark,
+.result-snippet mark {
+    background: var(--search-match-background);
     color: var(--foreground);
-    box-shadow: inset 0 -0.38em 0 color-mix(in srgb, var(--ring) 18%, transparent);
-    border-radius: 0;
-    padding: 0;
-    font-weight: 700;
+    border-radius: 2px;
+    padding: 0 1px;
 }
 
 .suggest-meta {
@@ -596,25 +561,9 @@ button.header-link:focus-visible {
 
 .result-meta {
     font-size: 0.8125rem;
-    color: var(--muted-foreground);
+    color: var(--search-secondary-text);
     margin-bottom: 12px;
     line-height: 1.6;
-}
-
-.suggestion-link {
-    background: none;
-    border: none;
-    color: var(--foreground);
-    font-weight: 500;
-    font-family: inherit;
-    font-size: inherit;
-    cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-}
-
-.suggestion-link:hover {
-    opacity: 0.8;
 }
 
 /* ── Results ── */
@@ -643,14 +592,13 @@ button.header-link:focus-visible {
 .result-card {
     position: relative;
     display: flex;
-    gap: 14px;
-    padding: 14px;
+    gap: 12px;
+    padding: 16px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background-color: var(--card);
     color: var(--card-foreground);
-    box-shadow: 0 1px 3px 0 color-mix(in srgb, var(--foreground) 5%, transparent), 0 1px 2px -1px color-mix(in srgb, var(--foreground) 5%, transparent);
-    transition: border-color 0.25s, transform 0.25s, box-shadow 0.25s;
+    transition: border-color 0.15s;
     animation: cardIn 0.3s ease backwards;
 }
 
@@ -660,9 +608,7 @@ button.header-link:focus-visible {
 }
 
 .result-title-link:hover {
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 3px;
+    color: var(--search-secondary-text);
 }
 
 .result-open-link {
@@ -688,8 +634,12 @@ button.header-link:focus-visible {
 }
 
 .result-card:hover {
-    border-color: color-mix(in srgb, var(--border) 60%, var(--foreground));
-    box-shadow: 0 8px 18px -14px color-mix(in srgb, var(--foreground) 12%, transparent);
+    border-color: var(--search-field-border);
+}
+
+.result-card:has(.result-select[aria-checked="true"]) {
+    border-color: var(--search-field-border);
+    background-color: color-mix(in srgb, var(--muted) 40%, var(--card));
 }
 
 .result-thumb {
@@ -827,7 +777,7 @@ button.header-link:focus-visible {
     margin: 6px 0 0;
     font-size: 0.8125rem;
     line-height: 1.6;
-    color: var(--muted-foreground);
+    color: var(--search-secondary-text);
     display: -webkit-box;
     line-clamp: 3;
     -webkit-line-clamp: 3;
@@ -836,19 +786,13 @@ button.header-link:focus-visible {
     word-break: break-word;
 }
 
-.result-snippet mark {
-    background-color: color-mix(in srgb, #fbbf24 25%, transparent);
-    color: inherit;
-    border-radius: 2px;
-    padding: 0 1px;
-}
-
 .result-meta-row {
     display: flex;
     gap: 12px;
     margin-top: 6px;
     font-size: 0.6875rem;
-    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+    color: var(--search-secondary-text);
 }
 
 .result-cats {
@@ -918,137 +862,6 @@ button.header-link:focus-visible {
 .empty-hint {
     margin-top: 6px !important;
     font-size: 0.75rem !important;
-}
-
-/* ── 空搜索态：Wiki 导航指引卡 ── */
-
-.search-idle-portal {
-    border: 1px solid color-mix(in srgb, var(--border) 45%, rgba(255, 255, 255, 0.25));
-    border-radius: 18px;
-    background-color: color-mix(in srgb, var(--card) 68%, transparent);
-    backdrop-filter: blur(24px) saturate(175%);
-    -webkit-backdrop-filter: blur(24px) saturate(175%);
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.3), 0 6px 24px -8px color-mix(in srgb, var(--foreground) 6%, transparent);
-    padding: 24px;
-    margin-bottom: 24px;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.search-idle-portal:hover {
-    border-color: color-mix(in srgb, #3b82f6 45%, var(--border));
-    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.4), 0 10px 32px -8px color-mix(in srgb, #3b82f6 18%, transparent);
-}
-
-.idle-portal-main {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    flex-wrap: wrap;
-}
-
-.idle-portal-icon-box {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-    display: grid;
-    place-items: center;
-    font-size: 1.5rem;
-    background-color: color-mix(in srgb, #3b82f6 12%, transparent);
-    color: #2563eb;
-    flex-shrink: 0;
-}
-
-@media (prefers-color-scheme: dark) {
-    .idle-portal-icon-box {
-        color: #60a5fa;
-        background-color: color-mix(in srgb, #60a5fa 16%, transparent);
-    }
-}
-
-.idle-portal-texts {
-    flex: 1;
-    min-width: 240px;
-}
-
-.idle-portal-title {
-    margin: 0 0 4px;
-    font-size: 1.125rem;
-    font-weight: 700;
-    letter-spacing: -0.015em;
-    color: var(--foreground);
-}
-
-.idle-portal-desc {
-    margin: 0;
-    font-size: 0.8125rem;
-    color: var(--muted-foreground);
-    line-height: 1.5;
-}
-
-.idle-portal-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 40px;
-    padding: 0 16px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background-color: var(--background);
-    color: var(--foreground);
-    font-size: 0.875rem;
-    font-weight: 600;
-    text-decoration: none;
-    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-    flex-shrink: 0;
-}
-
-.idle-portal-btn:hover {
-    background-color: var(--primary);
-    color: var(--primary-foreground);
-    border-color: var(--primary);
-    transform: translateX(2px);
-    box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--primary) 35%, transparent);
-}
-
-.idle-portal-chips {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px dashed color-mix(in srgb, var(--border) 70%, transparent);
-}
-
-.portal-chips-label {
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--muted-foreground);
-    flex-shrink: 0;
-}
-
-.portal-chip-item {
-    display: inline-flex;
-    align-items: center;
-    height: 28px;
-    padding: 0 10px;
-    border-radius: 999px;
-    border: 1px solid color-mix(in srgb, var(--border) 45%, rgba(255, 255, 255, 0.2));
-    background-color: color-mix(in srgb, var(--card) 55%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    color: var(--foreground);
-    font-size: 0.75rem;
-    font-weight: 500;
-    text-decoration: none;
-    transition: all 0.15s ease;
-}
-
-.portal-chip-item:hover {
-    background-color: color-mix(in srgb, #3b82f6 14%, var(--card));
-    border-color: color-mix(in srgb, #3b82f6 45%, var(--border));
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px -2px color-mix(in srgb, #3b82f6 20%, transparent);
 }
 
 /* 模式分段控件（第一级意图）+ 子项 chips（第二级） */
@@ -1140,19 +953,6 @@ button.header-link:focus-visible {
     }
 }
 
-/* portal-chip-item 用作按钮（分类快捷入口）时的适配 */
-button.portal-chip-item {
-    font-family: inherit;
-    cursor: pointer;
-}
-
-.portal-chip-item iconify-icon {
-    font-size: 0.8125rem;
-    opacity: 0.7;
-    flex-shrink: 0;
-    margin-right: 2px;
-}
-
 /* ── 别名匹配提示（导航页词库联动） ── */
 .alias-notice {
     display: flex;
@@ -1174,38 +974,9 @@ button.portal-chip-item {
     flex-shrink: 0;
 }
 
-.alias-term {
-    border: 0;
-    padding: 0;
-    background: none;
-    color: #2563eb;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-}
-
 .alias-notice .alias-alt-label {
     color: var(--muted-foreground);
     font-size: 0.75rem;
-}
-
-.alias-alt {
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 1px 8px;
-    background: var(--background);
-    color: var(--muted-foreground);
-    font-family: inherit;
-    font-size: 0.75rem;
-    cursor: pointer;
-    transition: color 0.15s, border-color 0.15s;
-}
-
-.alias-alt:hover {
-    color: var(--foreground);
-    border-color: color-mix(in srgb, var(--border) 50%, var(--foreground));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1214,8 +985,7 @@ button.portal-chip-item {
         background: color-mix(in srgb, #60a5fa 10%, var(--card));
     }
 
-    .alias-notice > iconify-icon,
-    .alias-term {
+    .alias-notice > iconify-icon {
         color: #60a5fa;
     }
 }
@@ -1291,15 +1061,6 @@ button.portal-chip-item {
     box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring);
 }
 
-@media (prefers-color-scheme: dark) {
-    .search-input-wrap:focus-within,
-    .filters:focus-within,
-    .result-card:hover {
-        border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
-        box-shadow: 0 0 20px -5px color-mix(in srgb, var(--primary) 15%, transparent);
-    }
-}
-
 .page-btn.active {
     background-color: var(--primary);
     color: var(--primary-foreground);
@@ -1329,10 +1090,10 @@ button.portal-chip-item {
 /* ── Footer ── */
 
 .footer {
-    padding: 12px 16px 20px;
+    padding: 16px var(--search-gutter) 20px;
     text-align: center;
     font-size: 0.75rem;
-    color: var(--muted-foreground);
+    color: var(--search-secondary-text);
 }
 
 .footer p {
@@ -1340,14 +1101,22 @@ button.portal-chip-item {
 }
 
 .footer a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     color: var(--foreground);
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    font-weight: 600;
+    text-decoration: none;
 }
+
+.footer a:hover { color: var(--search-secondary-text); }
+.footer a:focus-visible { outline: 2px solid var(--search-focus); outline-offset: 2px; }
 
 /* ── Responsive ── */
 
 @media (max-width: 640px) {
+    .main { padding-block: 16px 24px; }
+
     .header-content {
         gap: 8px;
     }
@@ -1357,19 +1126,12 @@ button.portal-chip-item {
     }
 
     .header-link {
-        height: 30px;
         padding: 0 8px;
-        font-size: 0.75rem;
+        font-size: 0.8125rem;
         gap: 4px;
     }
 
-    .btn-text-desktop {
-        display: none;
-    }
-
     .search-input {
-        height: 44px;
-        font-size: 0.9375rem;
         padding-left: 8px;
     }
 
@@ -1443,6 +1205,13 @@ button.portal-chip-item {
     }
 }
 
+@media (max-width: 480px) {
+    .header-back { width: 36px; }
+    .header-actions { gap: 6px; }
+    .header-source { width: 36px; padding: 0; }
+    .header-source > span { display: none; }
+}
+
 /* ── 语音字幕角色网格 ── */
 
 .voice-char-section {
@@ -1483,8 +1252,9 @@ button.portal-chip-item {
 }
 
 .voice-pane-header span {
-    color: var(--muted-foreground);
+    color: var(--search-secondary-text);
     font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
 }
 
 .voice-char-grid {
@@ -1505,23 +1275,15 @@ button.portal-chip-item {
     border-radius: var(--radius);
     background-color: var(--card);
     cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: border-color 0.15s, background-color 0.15s;
     font: inherit;
     color: var(--foreground);
     text-align: center;
 }
 
 .voice-char-item:hover {
-    border-color: color-mix(in srgb, var(--foreground) 40%, transparent);
-    transform: translateY(-2px);
-    box-shadow: 0 8px 30px rgba(0,0,0,0.04), 0 0 0 1px color-mix(in srgb, var(--foreground) 5%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-    .voice-char-item:hover {
-        box-shadow: 0 8px 30px rgba(0,0,0,0.2), 0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent), 0 0 20px -5px color-mix(in srgb, var(--primary) 20%, transparent);
-        border-color: color-mix(in srgb, var(--primary) 60%, transparent);
-    }
+    border-color: var(--search-field-border);
+    background-color: color-mix(in srgb, var(--muted) 50%, var(--card));
 }
 
 .voice-char-avatar {
@@ -1584,18 +1346,14 @@ button.portal-chip-item {
     font-size: 1rem;
 }
 
-/* Reused from homepage access-notice card style */
 .notice-card {
     position: relative;
     overflow: hidden;
     margin-top: 8px;
-    padding: 14px;
-    border: 1px solid color-mix(in srgb, var(--border) 70%, var(--foreground));
+    padding: 12px;
+    border: 1px solid var(--border);
     border-radius: var(--radius);
-    background-color: color-mix(in srgb, var(--card) 94%, transparent);
-    box-shadow: 0 12px 28px -18px color-mix(in srgb, var(--foreground) 28%, transparent);
-    backdrop-filter: blur(12px) saturate(160%);
-    -webkit-backdrop-filter: blur(12px) saturate(160%);
+    background-color: var(--card);
 }
 
 button.notice-card {
@@ -1611,7 +1369,7 @@ button.notice-card {
 }
 
 .notice-card-action {
-    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+    transition: border-color 0.15s, background-color 0.15s;
 }
 
 .notice-card-action .notice-card-head-hover {
@@ -1622,8 +1380,11 @@ button.notice-card {
 .notice-card-action:focus-visible {
     border-color: color-mix(in srgb, #16a34a 55%, var(--border));
     background-color: color-mix(in srgb, #22c55e 12%, var(--card));
-    box-shadow: 0 14px 30px -16px color-mix(in srgb, #16a34a 35%, transparent);
-    outline: none;
+}
+
+.notice-card-action:focus-visible {
+    outline: 2px solid var(--search-focus);
+    outline-offset: 2px;
 }
 
 .notice-card-action:hover .notice-card-head-default,
@@ -1650,13 +1411,6 @@ button.notice-card {
     .notice-card-action .notice-card-head-default .notice-card-desc::after {
         content: ' · 点按刷新';
     }
-}
-
-.notice-card-glow {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 8%, transparent), color-mix(in srgb, var(--accent) 40%, transparent));
-    pointer-events: none;
 }
 
 .notice-card-head {
@@ -1712,10 +1466,6 @@ button.notice-card {
     background-color: color-mix(in srgb, #22c55e 7%, var(--card));
 }
 
-.notice-card.tone-success .notice-card-glow {
-    background: linear-gradient(135deg, color-mix(in srgb, #22c55e 14%, transparent), color-mix(in srgb, #86efac 18%, transparent));
-}
-
 .notice-card.tone-success .notice-card-title {
     color: color-mix(in srgb, #15803d 55%, var(--foreground));
 }
@@ -1723,10 +1473,6 @@ button.notice-card {
 .notice-card.tone-warn {
     border-color: color-mix(in srgb, #f59e0b 40%, var(--border));
     background-color: color-mix(in srgb, #f59e0b 7%, var(--card));
-}
-
-.notice-card.tone-warn .notice-card-glow {
-    background: linear-gradient(135deg, color-mix(in srgb, #f59e0b 14%, transparent), color-mix(in srgb, #fde68a 16%, transparent));
 }
 
 .notice-card.tone-warn .notice-card-title {
@@ -1738,10 +1484,6 @@ button.notice-card {
     background-color: color-mix(in srgb, #3b82f6 6%, var(--card));
 }
 
-.notice-card.tone-info .notice-card-glow {
-    background: linear-gradient(135deg, color-mix(in srgb, #3b82f6 12%, transparent), color-mix(in srgb, #93c5fd 14%, transparent));
-}
-
 .notice-card.tone-info .notice-card-title {
     color: color-mix(in srgb, #1d4ed8 45%, var(--foreground));
 }
@@ -1749,10 +1491,6 @@ button.notice-card {
 .notice-card.tone-error {
     border-color: color-mix(in srgb, var(--destructive, #dc2626) 40%, var(--border));
     background-color: color-mix(in srgb, var(--destructive, #dc2626) 6%, var(--card));
-}
-
-.notice-card.tone-error .notice-card-glow {
-    background: linear-gradient(135deg, color-mix(in srgb, var(--destructive, #dc2626) 12%, transparent), transparent);
 }
 
 .notice-card-title {
@@ -1767,7 +1505,7 @@ button.notice-card {
     display: block;
     margin-top: 2px;
     font-size: 0.75rem;
-    color: var(--muted-foreground);
+    color: var(--search-secondary-text);
     line-height: 1.45;
 }
 
@@ -1779,7 +1517,7 @@ button.notice-card {
 }
 
 .notice-card-actions .btn {
-    height: 32px;
+    min-height: 36px;
     padding: 0 12px;
     font-size: 0.75rem;
 }
@@ -1937,12 +1675,6 @@ button.notice-card {
 }
 
 @media (max-width: 900px) {
-    .main,
-    .main.main-wide {
-        max-width: none;
-        padding-inline: 12px;
-    }
-
     .voice-workbench {
         display: flex;
         flex-direction: column;
@@ -1995,6 +1727,7 @@ button.notice-card {
         position: static;
         max-height: none;
         overflow: visible;
+        width: 100%;
     }
 
     .voice-hit-pane.has-query {

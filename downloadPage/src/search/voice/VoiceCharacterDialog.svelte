@@ -708,10 +708,10 @@
               {#if downloadProgress}<span class="voice-footer-progress"> · {downloadProgress}</span>{/if}
             </span>
             {#if downloading}
-              <button class="btn outline" type="button" onclick={cancelDownload}>取消</button>
+              <button class="btn outline search-action" type="button" onclick={cancelDownload}>取消</button>
             {:else}
-              <button class="btn primary" data-search-tour="voice-download" disabled={totalAudioFileCount === 0} onclick={handleDownload}>
-                <iconify-icon icon="lucide:download" style="margin-right:6px;"></iconify-icon>
+              <button class="btn primary search-action" type="button" data-search-tour="voice-download" disabled={totalAudioFileCount === 0} onclick={handleDownload}>
+                <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>
                 下载
               </button>
             {/if}

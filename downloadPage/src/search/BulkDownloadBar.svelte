@@ -53,10 +53,12 @@
     {#if progress}<span>{progress}</span>{/if}
   </div>
   <div class="bulk-download-actions">
-    <button class="btn outline" type="button" disabled={downloading} onclick={onToggleAll}>{allSelected ? '取消全选本页' : '全选本页'}</button>
-    {#if clearAllEnabled}
-      <button class="btn outline" type="button" disabled={downloading || disabled} onclick={onClearAll}>清空全部</button>
-    {/if}
+    <div class="bulk-selection-actions">
+      <button class="btn outline" type="button" disabled={downloading} onclick={onToggleAll}>{allSelected ? '取消全选本页' : '全选本页'}</button>
+      {#if clearAllEnabled}
+        <button class="btn outline" type="button" disabled={downloading || disabled} onclick={onClearAll}>清空全部</button>
+      {/if}
+    </div>
     {#if showIncludeSubcats}
       <label class="include-subcats">
         <input type="checkbox" checked={includeSubcats} disabled={downloading} onchange={onToggleIncludeSubcats}>
@@ -64,7 +66,7 @@
       </label>
     {/if}
     <label class="concurrency-control">
-      <span>线程</span>
+      <span>同时下载数</span>
       {#if variant === 'rail'}
         <div class="concurrency-slider-wrap">
           <input value={concurrency} type="range" min="1" max="16" step="1" disabled={downloading} oninput={handleConcurrencyChange}>
@@ -75,9 +77,11 @@
       {/if}
     </label>
     {#if downloading}
-      <button class="btn outline" type="button" onclick={onCancel}>取消</button>
+      <button class="btn outline search-action" type="button" onclick={onCancel}>取消</button>
     {:else}
-      <button class="btn primary" type="button" disabled={disabled} onclick={onDownload}>{downloadLabel}</button>
+      <button class="btn primary search-action" type="button" disabled={disabled} onclick={onDownload}>
+        <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>{downloadLabel}
+      </button>
     {/if}
   </div>
 </div>
@@ -94,14 +98,10 @@
     background-color: var(--card);
     color: var(--card-foreground);
     margin-bottom: 12px;
-    box-shadow: 0 1px 3px 0 color-mix(in srgb, var(--foreground) 5%, transparent), 0 1px 2px -1px color-mix(in srgb, var(--foreground) 5%, transparent);
-    transition: border-color 0.2s, box-shadow 0.2s;
   }
 
-  .bulk-download-bar:hover,
   .bulk-download-bar:focus-within {
-    border-color: color-mix(in srgb, var(--border) 60%, var(--foreground));
-    box-shadow: 0 12px 24px -10px color-mix(in srgb, var(--foreground) 10%, transparent);
+    border-color: var(--search-field-border);
   }
 
   .bulk-download-info {
@@ -119,7 +119,7 @@
   }
 
   .bulk-download-info span {
-    color: var(--muted-foreground);
+    color: var(--search-secondary-text);
     white-space: nowrap;
   }
 
@@ -129,6 +129,12 @@
     gap: 8px;
     flex-shrink: 0;
     flex-wrap: wrap;
+  }
+
+  .bulk-selection-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .include-subcats {
@@ -200,8 +206,8 @@
     align-items: stretch;
   }
 
-  .bulk-download-bar.rail .bulk-download-actions .btn {
-    width: 100%;
+  .rail .bulk-selection-actions .btn {
+    flex: 1 0 auto;
   }
 
   .bulk-download-bar.rail .concurrency-control {
@@ -240,14 +246,6 @@
     color: var(--foreground);
     font-size: 0.75rem;
     font-weight: 600;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    .bulk-download-bar:hover,
-    .bulk-download-bar:focus-within {
-      border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
-      box-shadow: 0 0 20px -5px color-mix(in srgb, var(--primary) 15%, transparent);
-    }
   }
 
   @media (max-width: 640px) {

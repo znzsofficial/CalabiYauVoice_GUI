@@ -29,7 +29,6 @@ export { formatFileSize, fileNameFromTitle };
 
 type WikiPage = {
   title: string;
-  thumbnail?: { source?: string };
   imageinfo?: Array<{ mime?: string; thumburl?: string; url: string; size?: number }>;
   revisions?: Array<{ slots?: { main?: { '*': string } } }>;
   categories?: Array<{ title: string }>;
@@ -43,7 +42,11 @@ export type SearchResponse = {
   };
 };
 type CategoryMembersResponse = { continue?: { cmcontinue?: string }; query?: { categorymembers?: Array<{ ns: number; title: string }> } };
-type PagesResponse = { continue?: { gcmcontinue?: string }; query?: { pages?: Record<string, WikiPage> } };
+type PagesResponse = {
+  continue?: { gcmcontinue?: string };
+  query?: { pages?: Record<string, WikiPage>; normalized?: Array<{ from: string; to: string }> };
+};
+type SearchResultMetadata = { image?: ResultImage; file?: FileAsset; categories?: string[] };
 
 export const WIKI_BASE = 'https://wiki.biligame.com/klbq/';
 // Same-origin proxy avoids browser CORS/WAF issues on direct wiki.biligame.com requests.
@@ -201,77 +204,69 @@ export async function fetchPrefixSuggestions(params: {
   }));
 }
 
-export async function fetchFileAssets(titles: string[], nsMap: Record<string, number>, signal?: AbortSignal): Promise<{ images: Record<string, ResultImage>; files: Record<string, FileAsset> }> {
-  const images: Record<string, ResultImage> = {};
-  const files: Record<string, FileAsset> = {};
-  const piThumbs: Record<string, string> = {};
-  try {
-    const params = new URLSearchParams({ action: 'query', prop: 'pageimages', piprop: 'thumbnail', pithumbnail: '120', pilicense: 'any', titles: titles.join('|'), format: 'json' });
-    const data = await (await fetchWithTimeout(`${API}?${params}`, 8000, signal)).json() as PagesResponse;
-    for (const page of Object.values(data.query?.pages || {})) if (page.thumbnail?.source) piThumbs[page.title] = page.thumbnail.source;
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    console.warn('[searchApi] fetchPageImages failed:', err);
+function pagesByRequestedTitle(data: PagesResponse, titles: string[]): Map<string, WikiPage> {
+  const pages = new Map(Object.values(data.query?.pages || {}).map(page => [page.title, page]));
+  const normalized = new Map(data.query?.normalized?.map(({ from, to }) => [from, to]));
+  const matched = new Map<string, WikiPage>();
+  for (const title of titles) {
+    const page = pages.get(normalized.get(title) ?? title);
+    if (page) matched.set(title, page);
   }
-
-  const fileTitles = titles.filter(title => nsMap[title] === 6);
-  if (fileTitles.length > 0) {
-    try {
-      const params = new URLSearchParams({ action: 'query', prop: 'imageinfo', iiprop: 'url|size|mime', iiurlwidth: '120', titles: fileTitles.map(title => 'File:' + title.replace(/^文件:/, '')).join('|'), format: 'json' });
-      const data = await (await fetchWithTimeout(`${API}?${params}`, 8000, signal)).json() as PagesResponse;
-      for (const page of Object.values(data.query?.pages || {})) {
-        const info = page.imageinfo?.[0];
-        const origTitle = page.title.replace(/^文件:/, '');
-        if (info?.url) {
-          files[origTitle] = { mime: info.mime, size: info.size, url: info.url };
-          files[page.title] = files[origTitle];
-        }
-        if (info?.mime?.startsWith('image/')) {
-          images[origTitle] = { thumb: proxyMediaUrl(info.thumburl || info.url), full: proxyMediaUrl(info.url), size: info.size };
-          images[page.title] = images[origTitle];
-        }
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
-      console.warn('[searchApi] fetchImageInfo failed:', err);
-    }
-  }
-
-  const missingTitles = titles.filter(title => !images[title] && (nsMap[title] === 0 || nsMap[title] === 14));
-  if (missingTitles.length > 0) {
-    try {
-      const params = new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: missingTitles.slice(0, 10).join('|'), format: 'json' });
-      const data = await (await fetchWithTimeout(`${API}?${params}`, 8000, signal)).json() as PagesResponse;
-      for (const page of Object.values(data.query?.pages || {})) {
-        const content = page.revisions?.[0]?.slots?.main?.['*'] || '';
-        const match = content.match(/\[\[(?:文件|File):([^|\]\]]+)/i);
-        if (match) {
-          const fullUrl = proxyMediaUrl(WIKI_BASE + 'Special:Redirect/file/' + encodeURIComponent(match[1].trim()));
-          images[page.title] = { thumb: fullUrl, full: fullUrl };
-        }
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
-      console.warn('[searchApi] fetchRevisions failed:', err);
-    }
-  }
-
-  for (const title of titles) if (!images[title] && piThumbs[title]) {
-    const proxied = proxyMediaUrl(piThumbs[title]);
-    images[title] = { thumb: proxied, full: proxied };
-  }
-  return { images, files };
+  return matched;
 }
 
-export async function fetchPageExtra(titles: string[], signal?: AbortSignal): Promise<Record<string, { categories: string[] }>> {
-  try {
-    const params = new URLSearchParams({ action: 'query', prop: 'categories', cllimit: '5', clshow: '!hidden', titles: titles.join('|'), format: 'json' });
-    const data = await (await fetchWithTimeout(`${API}?${params}`, 8000, signal)).json() as PagesResponse;
-    return Object.fromEntries(Object.values(data.query?.pages || {}).map(page => [page.title, { categories: (page.categories || []).map(category => category.title.replace(/^分类:/, '')) }]));
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    return {};
+export async function hydrateSearchResultMetadata(
+  items: Array<Pick<WikiSearchItem, 'title' | 'ns'>>,
+  publish: (metadata: ReadonlyMap<string, SearchResultMetadata>) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (items.length === 0) return;
+  const titles = items.map(item => item.title);
+  const params = new URLSearchParams({
+    action: 'query', prop: 'categories', titles: titles.join('|'), format: 'json',
+    // cllimit caps the whole reply, not categories per title. Only a few tags are shown per card.
+    cllimit: '100', clshow: '!hidden',
+  });
+  if (items.some(item => item.ns === 6)) {
+    params.set('prop', 'categories|imageinfo');
+    params.set('iiprop', 'url|size|mime');
+    params.set('iiurlwidth', '120');
   }
+  const data = await (await fetchWithTimeout(`${API}?${params}`, 8000, signal)).json() as PagesResponse;
+  if (signal?.aborted) throw abortError();
+
+  const metadata = new Map<string, SearchResultMetadata>();
+  for (const [title, page] of pagesByRequestedTitle(data, titles)) {
+    const categories = (page.categories || []).map(category => category.title.replace(/^(分类|Category):/, ''));
+    const extra: SearchResultMetadata = { categories };
+    const info = page.imageinfo?.[0];
+    if (info?.url) extra.file = { mime: info.mime, size: info.size, url: info.url };
+    if (info?.url && info.mime?.startsWith('image/')) {
+      extra.image = { thumb: proxyMediaUrl(info.thumburl || info.url), full: proxyMediaUrl(info.url), size: info.size };
+    }
+    metadata.set(title, extra);
+  }
+  publish(metadata);
+
+  // This BWiki does not expose PageImages. Keep the bounded source fallback for page previews.
+  const previewTitles = items.filter(item => item.ns === 0 || item.ns === 14)
+    .slice(0, 10).map(item => item.title);
+  if (previewTitles.length === 0) return;
+
+  const revisions = new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: previewTitles.join('|'), format: 'json' });
+  const revisionData = await (await fetchWithTimeout(`${API}?${revisions}`, 8000, signal)).json() as PagesResponse;
+  if (signal?.aborted) throw abortError();
+
+  const fallback = new Map<string, SearchResultMetadata>();
+  for (const [title, page] of pagesByRequestedTitle(revisionData, previewTitles)) {
+    const content = page.revisions?.[0]?.slots?.main?.['*'] || '';
+    const match = content.match(/\[\[(?:文件|File):([^|\]]+)/i);
+    if (match) {
+      const url = proxyMediaUrl(WIKI_BASE + 'Special:Redirect/file/' + encodeURIComponent(match[1].trim()));
+      fallback.set(title, { image: { thumb: url, full: url } });
+    }
+  }
+  if (fallback.size > 0) publish(fallback);
 }
 
 export async function fetchCategoryMembers(category: string, namespace: number, type: 'subcat' | 'file' | 'page', signal?: AbortSignal): Promise<string[]> {

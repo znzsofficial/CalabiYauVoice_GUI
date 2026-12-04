@@ -62,7 +62,12 @@
       if (event.key === 'Enter' || event.key === ' ') toggleSelection(event, selection, title);
     }}
   >
-    <iconify-icon icon={checked ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none">
+      <rect x="3" y="3" width="18" height="18" rx="4" fill={checked ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.75" />
+      {#if checked}
+        <path d="m7.5 12 3 3 6-6" stroke="var(--primary-foreground)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+      {/if}
+    </svg>
   </div>
 {/snippet}
 
@@ -75,7 +80,7 @@
       <p>未找到「{query}」相关结果</p>
       {#if suggestion}
         {@const { text, select } = suggestion}
-        <p class="empty-hint">相关搜索：<button class="suggestion-link" onclick={() => select(text)}>{text}</button></p>
+        <p class="empty-hint">相关搜索：<button class="search-tool search-suggestion" type="button" onclick={() => select(text)}>{text}</button></p>
       {/if}
       <div class="empty-nav-jump">
         <a class="empty-nav-link" href="/nav/">
@@ -95,9 +100,10 @@
     {#each results as result (result.title)}
       {@const tree = result.ns === 14 ? categoryTree : undefined}
       {@const openLightbox = onOpenLightbox}
+      {@const displayTitle = result.ns === 6 ? result.title.replace(/^(?:文件|File):/i, '') : result.title}
       <article class:category-tree-card={!!tree} class="result-card" style:animation-delay={result.delay}>
         {#if fileSelection && result.file}
-          {@render selectionBox(result.title, `选择 ${result.title}`, fileSelection, 'file-select')}
+          {@render selectionBox(result.title, `选择 ${displayTitle}`, fileSelection, 'file-select')}
         {:else if tree}
           {@render selectionBox(result.title, `选择分类 ${result.title}`, tree.selection, undefined)}
         {/if}
@@ -114,8 +120,8 @@
         <div class="result-body">
           <div class="result-title-row">
             {#if result.nsName}<span class="result-ns">{result.nsName}</span>{/if}
-            <h3 class="result-title"><a class="result-title-link" data-search-tour="article" href={result.url} target="_blank" rel="noopener noreferrer">{@html highlightMatch(result.title, query)}</a></h3>
-            <a class="result-open-link" href={result.url} target="_blank" rel="noopener noreferrer" aria-label={`打开 ${result.title}`}><iconify-icon icon="lucide:external-link"></iconify-icon></a>
+            <h3 class="result-title"><a class="result-title-link" data-search-tour="article" href={result.url} target="_blank" rel="noopener noreferrer">{@html highlightMatch(displayTitle, query)}</a></h3>
+            <a class="result-open-link" href={result.url} target="_blank" rel="noopener noreferrer" aria-label={`打开 ${displayTitle}`}><iconify-icon icon="lucide:external-link"></iconify-icon></a>
             {#if tree}
               <button
                 class="category-item-files"

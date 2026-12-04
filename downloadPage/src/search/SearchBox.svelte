@@ -231,8 +231,8 @@
         </div>
       </div>
     {:else}
-      <span class="search-mode-badge">
-        <iconify-icon icon={voiceSubtitleActive ? 'lucide:audio-lines' : 'lucide:search'} style="font-size:0.85rem;"></iconify-icon>
+      <span class="search-mode-badge" aria-hidden="true">
+        <iconify-icon icon="lucide:search"></iconify-icon>
       </span>
     {/if}
     <input
@@ -255,8 +255,8 @@
     {/if}
   </div>
   {#if !voiceSubtitleActive}
-    <button class="task-search-submit" type="button" disabled={disabled || !value.trim()} onclick={submit}>
-      <iconify-icon icon="lucide:search"></iconify-icon><span>搜索</span>
+    <button class="btn primary search-action task-search-submit" type="button" disabled={disabled || !value.trim()} onclick={submit}>
+      搜索
     </button>
   {/if}
   {#if showSuggestDropdown}
