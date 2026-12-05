@@ -67,8 +67,8 @@ type WikiResponseBody = {
 // Callers already stop fallback chains on WikiBackoffError. A busy slot should
 // stop those chains too, without putting unrelated work into a cooldown.
 class WikiBusyError extends WikiBackoffError {
-  constructor(retryAt: number) {
-    super(503, retryAt, '本站正在处理其他 Wiki 请求，请稍后重试');
+  constructor(retryAt: number, message = '本站正在处理其他 Wiki 请求，请稍后重试') {
+    super(503, retryAt, message);
     this.name = 'WikiBusyError';
   }
 }
@@ -91,7 +91,7 @@ async function checkWikiAdmission(response: Response, signal?: AbortSignal | nul
   signal?.throwIfAborted();
   if (body?.errorCode === 'wiki_upstream_busy') {
     const retryMs = parseRetryAfter(response.headers.get('retry-after'));
-    throw new WikiBusyError(Date.now() + (retryMs ?? 0));
+    throw new WikiBusyError(Date.now() + (retryMs ?? 0), typeof body.error === 'string' && body.error.trim() ? body.error : undefined);
   }
 
   const apiError = typeof body?.error === 'object' ? body.error : body?.errors?.[0];

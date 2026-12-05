@@ -21,6 +21,10 @@ function probeBusy() {
     503, { 'Retry-After': '2' });
 }
 
+function gateStoreError(operation, host, error) {
+  console.error(JSON.stringify({ event: 'wiki_gate_store_error', operation, host, error: String(error) }));
+}
+
 export function isWikiPolicyStatus(status) {
   return POLICY_STATUSES.has(status);
 }
@@ -40,6 +44,17 @@ async function readGate(db, key) {
 /** A healthy origin has no coordination write. After a block, only one request can probe recovery. */
 export async function beginWikiUpstream(db, host) {
   if (!db) return {};
+  try {
+    return await acquireWikiProbe(db, host);
+  } catch (error) {
+    gateStoreError('acquire', host, error);
+    // Without shared state, don't guess that this upstream can receive traffic.
+    return { blocked: json({ error: 'Wiki 暂时无法确认访问状态，请稍后再试', errorCode: 'wiki_upstream_busy' },
+      503, { 'Retry-After': '5' }) };
+  }
+}
+
+async function acquireWikiProbe(db, host) {
   const key = gateKey(host);
   let state = await readGate(db, key);
   if (!state) return {};
@@ -66,28 +81,37 @@ export async function recordWikiBlock(db, host, status, retryAfter) {
   const now = Date.now();
   const until = now + retryDelay(status, retryAfter, now);
   if (db) {
-    // A new explicit refusal invalidates any probe token. A late success cannot clear it.
-    const row = await db.prepare(`INSERT INTO maintenance_state(key,value) VALUES (?,json_object('status',?,'until',?))
+    try {
+      // A new explicit refusal invalidates any probe token. A late success cannot clear it.
+      const row = await db.prepare(`INSERT INTO maintenance_state(key,value) VALUES (?,json_object('status',?,'until',?))
       ON CONFLICT(key) DO UPDATE SET value=json_object(
         'status', CASE WHEN json_extract(maintenance_state.value,'$.until')>json_extract(excluded.value,'$.until')
           THEN json_extract(maintenance_state.value,'$.status') ELSE json_extract(excluded.value,'$.status') END,
         'until', MAX(json_extract(maintenance_state.value,'$.until'),json_extract(excluded.value,'$.until')))
       RETURNING value`).bind(gateKey(host), status, until).first();
-    const saved = JSON.parse(row.value);
-    return blockedResponse(saved.status, saved.until, Date.now());
+      const saved = JSON.parse(row.value);
+      return blockedResponse(saved.status, saved.until, Date.now());
+    } catch (error) {
+      gateStoreError('record', host, error);
+    }
   }
   return blockedResponse(status, until, now);
 }
 
-export async function finishWikiProbe(db, host, token, recovered) {
+export async function finishWikiProbe(db, host, token, outcome) {
   if (!db || !token) return;
   const key = gateKey(host);
-  if (recovered) {
-    await db.prepare("DELETE FROM maintenance_state WHERE key=? AND json_extract(value,'$.probe')=?").bind(key, token).run();
-  } else {
-    await db.prepare(`UPDATE maintenance_state
-      SET value=json_remove(json_set(value,'$.until',MAX(json_extract(value,'$.until'),?)),'$.probe','$.probeUntil')
-      WHERE key=? AND json_extract(value,'$.probe')=?`)
-      .bind(Date.now() + PROBE_RETRY_MS, key, token).run();
+  try {
+    if (outcome === 'recovered') {
+      await db.prepare("DELETE FROM maintenance_state WHERE key=? AND json_extract(value,'$.probe')=?").bind(key, token).run();
+    } else {
+      const retryAt = outcome === 'cancelled' ? 0 : Date.now() + PROBE_RETRY_MS;
+      await db.prepare(`UPDATE maintenance_state
+        SET value=json_remove(json_set(value,'$.until',MAX(json_extract(value,'$.until'),?)),'$.probe','$.probeUntil')
+        WHERE key=? AND json_extract(value,'$.probe')=?`).bind(retryAt, key, token).run();
+    }
+  } catch (error) {
+    // A probe lease expires on its own if cleanup cannot reach the store.
+    gateStoreError('finish', host, error);
   }
 }

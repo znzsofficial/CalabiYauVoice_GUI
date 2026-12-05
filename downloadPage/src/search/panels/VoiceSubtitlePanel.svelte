@@ -4,10 +4,14 @@
   import NoticeCard from '../NoticeCard.svelte';
   import { buildVoiceSearchIndexMap } from '../voice/voiceIndexBuilder';
   import { loadVoiceIndexCache, saveVoiceIndexCache } from '../voice/voiceIndexStore';
-  import { VOICE_INDEX_TTL_MS, type VoiceIndexFailure, type VoiceIndexSections } from '../voice/voiceIndexTypes';
+  import {
+    findVoiceIndexMatch, VOICE_INDEX_TTL_MS, type VoiceIndexFailure, type VoiceIndexHit, type VoiceIndexSections,
+  } from '../voice/voiceIndexTypes';
   import { readVoiceCatalog, refreshVoiceCatalog } from '../voice/voiceData';
   import { toError } from '../utils';
   import VoiceCharacterDialog from '../voice/VoiceCharacterDialog.svelte';
+
+  type VoiceSearchResult = VoiceIndexHit & { character: CategoryPage };
 
   let { query = '' }: { query?: string } = $props();
 
@@ -26,9 +30,7 @@
   let voiceSearchQuery = $state('');
   let voiceDialogOpen = $state(false);
   let voiceDialogCharacter = $state(null) as CategoryPage | null;
-  let voiceDialogNavSection = $state(0);
-  let voiceDialogNavLine = $state(undefined) as number | undefined;
-  let voiceDialogNavQuery = $state('');
+  let voiceDialogHit = $state<VoiceIndexHit | undefined>(undefined);
   let indexAbortController: AbortController | null = null;
   let catalogRefresh: AbortController | undefined;
   let catalogRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +69,7 @@
 
   let voiceFilterResult = $derived.by((): {
     characters: CategoryPage[];
-    hits: Array<{ character: CategoryPage; sectionIdx: number; sectionTitle: string; lineIdx: number; lineText: string }> | null;
+    hits: VoiceSearchResult[] | null;
     hitTotal: number;
   } => {
     const q = voiceSearchQuery.toLowerCase();
@@ -77,7 +79,7 @@
     }
 
     const matchedChars = new Set<CategoryPage>();
-    const hits: Array<{ character: CategoryPage; sectionIdx: number; sectionTitle: string; lineIdx: number; lineText: string }> = [];
+    const hits: VoiceSearchResult[] = [];
     for (const c of voiceCharacters) {
       if (c.title.toLowerCase().includes(q)) matchedChars.add(c);
       const sections = voiceSearchIndex.get(c.title);
@@ -87,10 +89,10 @@
         if (sec.title.toLowerCase().includes(q)) matchedChars.add(c);
         for (let li = 0; li < sec.lines.length; li++) {
           const line = sec.lines[li];
-          const haystack = [line.cnText, line.jpText, line.enText, line.category].join(' ').toLowerCase();
-          if (haystack.includes(q)) {
+          const matchField = findVoiceIndexMatch(line, q);
+          if (matchField) {
             matchedChars.add(c);
-            hits.push({ character: c, sectionIdx: si, sectionTitle: sec.title, lineIdx: li, lineText: line.cnText || line.jpText || line.enText || line.category });
+            hits.push({ character: c, sectionIndex: si, sectionTitle: sec.title, lineIndex: li, line, matchField, query: voiceSearchQuery });
           }
         }
       }
@@ -294,12 +296,10 @@
     runIndexBuild(voiceCharacters, { keepExisting: true, revalidateAll: true });
   }
 
-  function openVoiceDialog(character: CategoryPage, sectionIdx?: number, query?: string, lineIdx?: number): void {
+  function openVoiceDialog(character: CategoryPage, hit?: VoiceIndexHit): void {
     pauseCatalogRefresh();
     voiceDialogCharacter = character;
-    voiceDialogNavSection = sectionIdx ?? 0;
-    voiceDialogNavLine = lineIdx;
-    voiceDialogNavQuery = query ?? '';
+    voiceDialogHit = hit;
     voiceDialogOpen = true;
   }
 
@@ -369,8 +369,8 @@
         </div>
         {#if voiceFilterResult.hits && voiceFilterResult.hits.length > 0}
           <div class="voice-search-hits">
-            {#each voiceFilterResult.hits as hit (hit.character.pageid + '-' + hit.sectionIdx + '-' + hit.lineIdx)}
-              <button class="voice-hit-item" onclick={() => openVoiceDialog(hit.character, hit.sectionIdx, query.trim(), hit.lineIdx)}>
+            {#each voiceFilterResult.hits as hit (hit.character.pageid + '-' + hit.sectionIndex + '-' + hit.lineIndex)}
+              <button class="voice-hit-item" onclick={() => openVoiceDialog(hit.character, hit)}>
                 <div class="voice-hit-avatar">
                   {#if hit.character.thumbnail}
                     <img src={hit.character.thumbnail} alt="" loading="lazy">
@@ -383,7 +383,7 @@
                   {#if hit.sectionTitle}
                     <span class="voice-hit-section">{hit.sectionTitle}</span>
                   {/if}
-                  <span class="voice-hit-text">{hit.lineText}</span>
+                  <span class="voice-hit-text">{hit.line[hit.matchField]}</span>
                 </div>
                 <iconify-icon icon="lucide:chevron-right" class="voice-hit-arrow"></iconify-icon>
               </button>
@@ -490,5 +490,5 @@
 </div>
 
 {#if voiceDialogOpen && voiceDialogCharacter}
-  <VoiceCharacterDialog character={voiceDialogCharacter} initialSection={voiceDialogNavSection} initialLineIndex={voiceDialogNavLine} highlightQuery={voiceDialogNavQuery} onClose={closeVoiceDialog} />
+  <VoiceCharacterDialog character={voiceDialogCharacter} initialHit={voiceDialogHit} onClose={closeVoiceDialog} />
 {/if}

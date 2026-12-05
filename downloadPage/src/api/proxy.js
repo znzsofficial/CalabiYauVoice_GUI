@@ -59,7 +59,28 @@ function allowedFileUrl(url) {
   return url.protocol === "https:" && !url.username && !url.password && !url.port && FILE_HOSTS.has(url.hostname);
 }
 
-async function proxyFile(request, url, db) {
+function watchWikiProbe(request, ctx, db, host, token) {
+  if (!token) return () => {};
+  const signal = request.signal;
+  const lifetime = ctx && Promise.withResolvers();
+  if (lifetime) ctx.waitUntil(lifetime.promise);
+  let release;
+  const settle = outcome => {
+    release ??= finishWikiProbe(db, host, token, outcome);
+    lifetime?.resolve(release);
+    return release;
+  };
+  const cancel = () => {
+    void settle("cancelled");
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
+  return recovered => {
+    signal?.removeEventListener("abort", cancel);
+    return settle(recovered ? "recovered" : signal?.aborted ? "cancelled" : "failed");
+  };
+}
+
+async function proxyFile(request, url, ctx, db) {
   let target;
   try { target = new URL(url.searchParams.get("url")); }
   catch { throw new HttpError(400, "不支持的文件地址"); }
@@ -69,6 +90,7 @@ async function proxyFile(request, url, db) {
     const host = target.hostname;
     const { blocked, token } = await beginWikiUpstream(db, host);
     if (blocked) return blocked;
+    const settleProbe = watchWikiProbe(request, ctx, db, host, token);
     let recovered = false;
     try {
       const signal = proxySignal(request, 15000);
@@ -91,6 +113,10 @@ async function proxyFile(request, url, db) {
       }
 
       await discardBody(response);
+      if (response.status === 404 || response.status === 410) {
+        recovered = true;
+        throw new HttpError(response.status, "Wiki 文件不存在或已移除");
+      }
       if (!REDIRECTS.has(response.status)) throw new HttpError(502, `文件请求失败（HTTP ${response.status}）`);
       const location = response.headers.get("Location");
       if (!location) throw new HttpError(502, "文件重定向无效");
@@ -99,7 +125,7 @@ async function proxyFile(request, url, db) {
       if (!allowedFileUrl(target)) throw new HttpError(502, "文件重定向目标不受支持");
       recovered = true;
     } finally {
-      if (token) await finishWikiProbe(db, host, token, recovered);
+      await settleProbe(recovered);
     }
   }
   throw new HttpError(502, "文件重定向次数过多");
@@ -207,6 +233,7 @@ async function proxyWiki(request, url, ctx, db) {
   const host = target.hostname;
   const { blocked, token } = await beginWikiUpstream(db, host);
   if (blocked) return stale ? cachedWikiResponse(stale, true) : blocked;
+  const settleProbe = watchWikiProbe(request, ctx, db, host, token);
   const signal = proxySignal(request, 10000);
   let recovered = false;
   let usingStale = false;
@@ -234,7 +261,7 @@ async function proxyWiki(request, url, ctx, db) {
     return reply.response;
   } finally {
     if (stale && !usingStale) void discardBody(stale);
-    if (token) await finishWikiProbe(db, host, token, recovered);
+    await settleProbe(recovered);
   }
 }
 
@@ -304,7 +331,7 @@ export async function proxyApi(request, env, url, ctx) {
   try {
     if (url.pathname === WIKI_PATH) return await proxyWiki(request, url, ctx, env?.DB);
     if (url.pathname === CACHED_VOICE_PATH) return await cachedVoicePages(url);
-    if (FILE_PATHS.has(url.pathname)) return await proxyFile(request, url, env?.DB);
+    if (FILE_PATHS.has(url.pathname)) return await proxyFile(request, url, ctx, env?.DB);
     return await proxyBalance(request, BALANCE_ROUTES.get(url.pathname).path);
   } catch (error) {
     if (error instanceof HttpError) return json({ error: error.message }, error.status, error.headers);

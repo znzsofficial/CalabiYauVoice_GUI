@@ -11,6 +11,7 @@
     type LangKey, type MergeMode, type NamingMode, type SubtitleFormat, type SubtitleMode, type WavBitDepth,
   } from './voiceDownload';
   import { downloadVoiceAudio } from './voiceAudioRequests';
+  import { findVoiceIndexMatch, resolveVoiceIndexHit, type VoiceIndexHit, type VoiceIndexPosition } from './voiceIndexTypes';
   import { toggleVoiceSelection, type VoiceSectionSelections } from './voiceSelection';
   import AudioPlayButton from './AudioPlayButton.svelte';
 
@@ -18,15 +19,11 @@
 
   let {
     character,
-    initialSection = 0,
-    initialLineIndex,
-    highlightQuery = '',
+    initialHit,
     onClose = () => {}
   }: {
     character: CategoryPage;
-    initialSection?: number;
-    initialLineIndex?: number;
-    highlightQuery?: string;
+    initialHit?: VoiceIndexHit;
     onClose?: () => void;
   } = $props();
 
@@ -50,15 +47,18 @@
   let namingMode = $state<NamingMode>('both');
   let namingTemplate = $state('{category}_{text}');
   let exportDetailFiles = $state(false);
-  let activeTab = $state({} as Record<number, LangKey>);
+  let activeTab = $state<Record<string, LangKey>>({});
   let downloading = $state(false);
   let downloadProgress = $state('');
   let downloadConcurrency = $state(4);
   let downloadAbortController = $state(null) as AbortController | null;
-  let highlightedLineIndex = $state(undefined) as number | undefined;
+  let highlightedLine = $state<VoiceIndexPosition | undefined>(undefined);
+  let indexedHitMissing = $state(false);
+  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
   const metadataController = new AbortController();
 
   const langShort: Record<LangKey, string> = { cn: '中', jp: '日', en: '英' };
+  const hitLanguages: Partial<Record<VoiceIndexHit['matchField'], LangKey>> = { cnText: 'cn', jpText: 'jp', enText: 'en' };
 
   let totalSelectedLines = $derived(
     Object.values(sectionSelections).reduce((sum, selection) => sum + (selection?.size ?? 0), 0)
@@ -128,6 +128,7 @@
   function abortDialogWork(): void {
     metadataController.abort();
     downloadAbortController?.abort();
+    clearTimeout(highlightTimer);
   }
   function handleClose(): void {
     abortDialogWork();
@@ -135,14 +136,13 @@
     else onClose();
   }
   function getTabLang(index: number): LangKey {
-    return activeTab[index] || defaultLangForLine(voiceLines[index]);
+    return activeTab[`${activeSectionIdx}:${index}`] || defaultLangForLine(voiceLines[index]);
   }
-  function setTabLang(index: number, lang: LangKey): void { activeTab = { ...activeTab, [index]: lang }; }
+  function setTabLang(index: number, lang: LangKey): void {
+    activeTab[`${activeSectionIdx}:${index}`] = lang;
+  }
   function defaultLangForLine(line: VoiceLine): LangKey {
-    if (getText(line, 'cn')) return 'cn';
-    if (getText(line, 'jp')) return 'jp';
-    if (getText(line, 'en')) return 'en';
-    return 'cn';
+    return voiceLanguages.find(lang => getText(line, lang)) ?? voiceLanguages.find(lang => getAudio(line, lang)) ?? 'cn';
   }
 
   function resolvePlaySrc(line: VoiceLine, lang: LangKey): string {
@@ -268,45 +268,19 @@
     downloadProgress = failures.length > 0 ? `${completed}，${failures.length} 个失败` : completed;
   }
 
-  async function scrollToLine(index: number | undefined): Promise<void> {
-    if (index == null) return;
-    highlightedLineIndex = index;
-    // Ensure target row is visible even if highlightQuery filters it out.
-    if (searchQuery.trim()) {
-      const line = voiceLines[index];
-      if (line && !lineMatchesSearch(line, searchQuery.trim().toLowerCase())) {
-        searchQuery = '';
-      }
-    }
+  async function scrollToLine(position: VoiceIndexPosition): Promise<void> {
+    highlightedLine = position;
     await tick();
-    let target = dialogRef?.querySelector(`[data-voice-line="${index}"]`);
-    if (!target) {
-      await tick();
-      target = dialogRef?.querySelector(`[data-voice-line="${index}"]`);
+    if (metadataController.signal.aborted) return;
+    if (activeSectionIdx === position.sectionIndex) {
+      dialogRef?.querySelector(`[data-voice-line="${position.lineIndex}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
-    if (!target && searchQuery) {
-      searchQuery = '';
-      await tick();
-      target = dialogRef?.querySelector(`[data-voice-line="${index}"]`);
-    }
-    target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    setTimeout(() => {
-      if (highlightedLineIndex === index) highlightedLineIndex = undefined;
-    }, 1800);
-  }
-
-  function lineSearchText(line: VoiceLine): string {
-    return [
-      line.category,
-      getText(line, 'cn'), getText(line, 'jp'), getText(line, 'en'),
-      getAudio(line, 'cn'), getAudio(line, 'jp'), getAudio(line, 'en')
-    ].join('\n').toLowerCase();
+    highlightTimer = setTimeout(() => { highlightedLine = undefined; }, 1800);
   }
 
   function lineMatchesSearch(line: VoiceLine, q: string): boolean {
     if (filterLanguage !== 'all' && !getAudio(line, filterLanguage) && !getText(line, filterLanguage)) return false;
-    if (q) return lineSearchText(line).includes(q);
-    return true;
+    return !q || !!findVoiceIndexMatch(line, q) || voiceLanguages.some(lang => getAudio(line, lang).toLowerCase().includes(q));
   }
 
   let groupedVoiceLines = $derived.by(() => {
@@ -344,16 +318,25 @@
     try {
       const sections = await loadVoiceSections(character.title, metadataController.signal);
       if (metadataController.signal.aborted) return;
+      const hit = initialHit;
+      const position = hit ? resolveVoiceIndexHit(sections, hit) : undefined;
+      if (hit) {
+        searchQuery = hit.query;
+        indexedHitMissing = !position;
+      }
       if (sections.length === 0) {
         status = 'empty';
         return;
       }
 
       sectionGroups = sections;
-      activeSectionIdx = Math.max(0, Math.min(initialSection, sectionGroups.length - 1));
-      if (highlightQuery) searchQuery = highlightQuery;
       status = 'ready';
-      await scrollToLine(initialLineIndex);
+      if (hit && position) {
+        activeSectionIdx = position.sectionIndex;
+        const lang = hitLanguages[hit.matchField];
+        if (lang) setTabLang(position.lineIndex, lang);
+        await scrollToLine(position);
+      }
       void refreshStaleVoiceSections(character.title, metadataController.signal);
     } catch (err) {
       if (metadataController.signal.aborted) return;
@@ -552,7 +535,7 @@
         {/if}
 
         <div class="voice-dialog-body">
-          {#if status === 'ready' && voiceLines.length > 0}
+          {#if status === 'ready' && (voiceLines.length > 0 || indexedHitMissing)}
             <div class="voice-search-bar">
               <div class="voice-search-input-wrap">
                 <iconify-icon icon="lucide:search" class="voice-search-icon"></iconify-icon>
@@ -576,6 +559,10 @@
                 <span class="voice-search-info">                匹配 {voiceMatchedCount} / {voiceLines.length} 条</span>
               {/if}
             </div>
+          {/if}
+
+          {#if indexedHitMissing}
+            <p class="voice-sidebar-hint" role="status">当前语音台词中找不到这条索引结果。</p>
           {/if}
 
           {#if status === 'loading'}
@@ -616,7 +603,7 @@
                 {#each group.lines as { line, globalIndex } (globalIndex)}
                   {@const activeLang = getTabLang(globalIndex)}
                   {@const selectable = hasExportableContent(line)}
-                  <div class:selected={selectedIndices.has(globalIndex)} class:voice-line-muted={!selectable} class:voice-line-highlighted={highlightedLineIndex === globalIndex} class="voice-line" data-voice-line={globalIndex}>
+                  <div class:selected={selectedIndices.has(globalIndex)} class:voice-line-muted={!selectable} class:voice-line-highlighted={highlightedLine?.sectionIndex === activeSectionIdx && highlightedLine.lineIndex === globalIndex} class="voice-line" data-voice-line={globalIndex}>
                     {#if selectable}
                       <button class="voice-line-check" data-search-tour="voice-line" disabled={downloading} onclick={() => toggleSelection([globalIndex])} aria-label="选择" aria-pressed={selectedIndices.has(globalIndex)}>
                         <iconify-icon icon={selectedIndices.has(globalIndex) ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
@@ -629,7 +616,7 @@
                     <div class="voice-line-tabs">
                       {#each voiceLanguages as lang (lang)}
                         {@const text = getText(line, lang)}
-                        {#if text || lang === 'cn'}
+                        {#if text || getAudio(line, lang) || lang === 'cn'}
                           <button class:active={activeLang === lang} class="voice-tab" onclick={() => setTabLang(globalIndex, lang)} title={langLabels[lang]}>
                             {langShort[lang]}
                           </button>

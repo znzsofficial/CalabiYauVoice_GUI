@@ -36,8 +36,39 @@ function getTitles(url) {
   return new URL(url, 'https://example.test').searchParams.get('titles').split('|');
 }
 
-const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
+const json = (data, status = 200, headers) => new Response(JSON.stringify(data), { status, headers });
 const sidebar = title => json({ query: { allmessages: [{ '*': `* 首页\n** ${title}` }] } });
+const busy = () => mediaBackoff('wiki_upstream_busy');
+const flushMedia = async () => { for (let i = 0; i < 6; i++) await setImmediate(); };
+
+function mediaBackoff(errorCode) {
+  return json({ errorCode }, 503, { 'content-type': 'application/json', 'retry-after': '2' });
+}
+
+function mockMediaClock(t) {
+  let now = Date.now();
+  let sequence = 0;
+  const timers = new Map();
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
+    const id = ++sequence;
+    timers.set(id, { callback, at: now + delay });
+    return id;
+  });
+  t.mock.method(globalThis, 'clearTimeout', id => timers.delete(id));
+  return {
+    timers,
+    async advance(ms) {
+      now += ms;
+      for (const [id, { callback, at }] of [...timers]) {
+        if (at > now) continue;
+        timers.delete(id);
+        callback();
+      }
+      await flushMedia();
+    }
+  };
+}
 
 test('stale sidebar remains readable after explicit refresh fails or is cancelled', async t => {
   const storage = mockStorage(t, 'localStorage');
@@ -113,14 +144,12 @@ test('media batches only requested names and reuses cached assets and overlappin
 
 test('failed or incomplete media lookup leaves stale assets intact and eligible for a later lookup', async t => {
   const storage = mockStorage(t, 'localStorage');
-  let now = Date.now();
-  t.mock.method(Date, 'now', () => now);
   const oldUrl = 'https://example.test/old.png';
   const newUrl = 'https://example.test/new.png';
   storage.set(MEDIA_KEY, JSON.stringify({ avatars: {}, weapons: {}, maps: { '88区': { time: 0, url: oldUrl } } }));
   const lastGood = storage.get(MEDIA_KEY);
   const controller = new AbortController();
-  let response = () => json({}, 429);
+  let response = () => json({}, 500);
   t.mock.method(globalThis, 'fetch', async (_url, { signal }) => {
     assert.equal(signal, controller.signal);
     return response();
@@ -133,7 +162,6 @@ test('failed or incomplete media lookup leaves stale assets intact and eligible 
   await setImmediate();
   assert.equal(storage.get(MEDIA_KEY), lastGood);
 
-  now += 60_000;
   response = () => json({ query: { pages: { '-1': { title: '文件:地图-88区.png', missing: '' } } } });
   loader.request([asset]);
   await setImmediate();
@@ -145,6 +173,79 @@ test('failed or incomplete media lookup leaves stale assets intact and eligible 
   assert.deepEqual(published, [['maps', '88区', oldUrl], ['maps', '88区', newUrl]]);
   assert.equal(JSON.parse(storage.get(MEDIA_KEY)).maps['88区'].url, newUrl);
 });
+
+for (const reason of ['busy', 'cooldown']) {
+  test(`media resumes still-visible groups once at Retry-After after Wiki ${reason}`, async t => {
+    const storage = mockStorage(t, 'localStorage');
+    const clock = mockMediaClock(t);
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async url => {
+      const titles = getTitles(url);
+      calls.push(titles);
+      if (calls.length === 1) return mediaBackoff(`wiki_upstream_${reason}`);
+      return json({ query: { pages: Object.fromEntries(titles.map((title, i) => [i, { title, missing: '' }])) } });
+    });
+    const loader = createNavMediaLoader(new AbortController().signal, () => {});
+    const assets = Array.from({ length: 42 }, (_, i) => ({ kind: 'weapons', title: `w${i}`, files: [`w${i}.png`] }));
+    const exited = assets.slice(0, 40);
+    loader.request(exited);
+    loader.request(assets.slice(39, 41));
+    await flushMedia();
+
+    loader.release(exited);
+    loader.request(assets.slice(41));
+    await clock.advance(1_999);
+    assert.deepEqual(calls.map(batch => batch.length), [40]);
+    assert.equal(clock.timers.size, 1);
+    assert.equal(storage.has(MEDIA_KEY), false);
+
+    await clock.advance(1);
+    assert.deepEqual(calls[1], ['文件:w39.png', '文件:w40.png', '文件:w41.png']);
+    assert.equal(clock.timers.size, 0);
+    assert.equal(calls.length, 2);
+  });
+}
+
+test('media stops automatic recovery after a second backoff and defers new demand until Retry-After', async t => {
+  mockStorage(t, 'localStorage');
+  const clock = mockMediaClock(t);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => busy());
+  const controller = new AbortController();
+  const loader = createNavMediaLoader(controller.signal, () => {});
+  loader.request([{ kind: 'maps', title: 'map', files: ['map.png'] }]);
+  await flushMedia();
+  await clock.advance(2_000);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(clock.timers.size, 0);
+
+  loader.request([{ kind: 'maps', title: 'new', files: ['new.png'] }]);
+  await clock.advance(1_999);
+  assert.equal(fetch.mock.callCount(), 2);
+  await clock.advance(1);
+  assert.equal(fetch.mock.callCount(), 3);
+  assert.deepEqual(getTitles(fetch.mock.calls[2].arguments[0]), ['文件:new.png']);
+  controller.abort();
+});
+
+for (const cancel of ['group exit', 'loader abort']) {
+  test(`media cancels a scheduled retry on ${cancel}`, async t => {
+    mockStorage(t, 'localStorage');
+    const clock = mockMediaClock(t);
+    const fetch = t.mock.method(globalThis, 'fetch', async () => busy());
+    const controller = new AbortController();
+    const loader = createNavMediaLoader(controller.signal, () => {});
+    const group = [{ kind: 'maps', title: 'map', files: ['map.png'] }];
+    loader.request(group);
+    await flushMedia();
+    assert.equal(clock.timers.size, 1);
+
+    if (cancel === 'group exit') loader.release(group);
+    else controller.abort();
+    assert.equal(clock.timers.size, 0);
+    await clock.advance(2_000);
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+}
 
 test('cancellation discards a late media batch and skips the remaining queued names', async t => {
   const storage = mockStorage(t, 'localStorage');

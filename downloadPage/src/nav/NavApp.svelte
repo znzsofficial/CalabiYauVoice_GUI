@@ -114,7 +114,6 @@
   function openBirthdayModal(trigger?: HTMLElement): void {
     modalTriggerEl = trigger || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     birthdayModalOpen = true;
-    mediaLoader?.request(characterCandidates.filter(item => BIRTHDAY_MAP[item.title]).map(getAvatarAsset));
   }
 
   function closeBirthdayModal(): void {
@@ -232,9 +231,10 @@
       if (assets.length === 0 || typeof IntersectionObserver === 'undefined') return;
       mediaObserver ??= new IntersectionObserver(entries => {
         for (const entry of entries) {
-          const visible = observedMedia.get(entry.target);
-          if (!entry.isIntersecting || !visible) continue;
-          mediaLoader?.request(visible);
+          const group = observedMedia.get(entry.target);
+          if (!group) continue;
+          if (entry.isIntersecting) mediaLoader?.request(group);
+          else mediaLoader?.release(group);
         }
       });
       observedMedia.set(node, assets);
@@ -242,6 +242,7 @@
       return () => {
         mediaObserver?.unobserve(node);
         observedMedia.delete(node);
+        mediaLoader?.release(assets);
       };
     };
   }
@@ -633,6 +634,13 @@
     if (modalOpen) {
       void tick().then(() => modalCloseEl?.focus());
     }
+  });
+
+  $effect(() => {
+    if (!birthdayModalOpen) return;
+    const assets = characterCandidates.filter(item => BIRTHDAY_MAP[item.title]).map(getAvatarAsset);
+    mediaLoader?.request(assets);
+    return () => mediaLoader?.release(assets);
   });
 
   function measureTabIndicator(opts?: { scroll?: boolean }): void {

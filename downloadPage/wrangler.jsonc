@@ -3,6 +3,7 @@
   "name": "calabiyauwiki",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-05-25",
+  "compatibility_flags": ["enable_request_signal"],
   "d1_databases": [
     {
       "binding": "DB",

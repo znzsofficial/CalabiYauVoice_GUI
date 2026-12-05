@@ -16,6 +16,10 @@ const { downloadFilesInParallel, downloadUrlWithRetry } = await import(
 
 const cdn = 'https://patchwiki.biligame.com/';
 const file = name => ({ name, url: cdn + name });
+const fileProxyUrl = url => `/api/file-download?url=${encodeURIComponent(url)}`;
+const busyResponse = (retryAfter, status = 503) => Response.json({
+  error: 'Wiki 繁忙，请稍后再试', errorCode: 'wiki_upstream_busy',
+}, { status, headers: retryAfter === undefined ? {} : { 'Retry-After': retryAfter } });
 
 test('visible CDN policy statuses stop retries and proxy fallback', async t => {
   for (const status of [403, 429, 567]) {
@@ -45,7 +49,6 @@ test('visible CDN policy statuses stop retries and proxy fallback', async t => {
 test('proxy gates retain the error details and stop retrying', async t => {
   for (const [status, upstreamStatus, errorCode] of [
     [429, 567, 'wiki_upstream_cooldown'],
-    [503, undefined, 'wiki_upstream_busy'],
     [502, 403, undefined],
     [502, 429, undefined],
   ]) {
@@ -66,9 +69,72 @@ test('proxy gates retain the error details and stop retrying', async t => {
   }
 });
 
+test('busy without a usable Retry-After fails only that file, even in a policy-status envelope', async t => {
+  const files = ['no-delay.mp3', 'long-delay.mp3', 'invalid-delay.mp3', 'done.mp3'].map(file);
+  const fetchMock = t.mock.method(globalThis, 'fetch', async url => {
+    if (url === fileProxyUrl(files[0].url)) return busyResponse(undefined, 429);
+    if (url === fileProxyUrl(files[1].url)) return busyResponse('3');
+    if (url === fileProxyUrl(files[2].url)) return busyResponse('1.5');
+    return new Response('done');
+  });
+  const { signal } = new AbortController();
+  const progress = [];
+  const results = await downloadFilesInParallel(files, 1, update => progress.push(update), { signal });
+
+  assert.deepEqual(results.map(({ index, name, ok }) => [index, name, ok]), files.map(({ name }, index) => [index, name, index === 3]));
+  for (const result of results.slice(0, 3)) assert.match(result.error, /Wiki 繁忙/);
+  assert.equal(await results[3].blob.text(), 'done');
+  assert.deepEqual(progress.at(-1), { finished: 4, total: 4, failed: 3, currentName: 'done.mp3' });
+
+  const nextCategory = file('next-category.mp3');
+  const [nextResult] = await downloadFilesInParallel([nextCategory], 1, () => {}, { signal });
+  assert.equal(nextResult.ok, true);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [...files, nextCategory].map(({ url }) => fileProxyUrl(url)));
+});
+
+test('a short Retry-After waits before retrying the same file once', async t => {
+  const now = Date.UTC(2026, 11, 5);
+  for (const [retryAfter, retrySucceeds] of [['2', false], [new Date(now + 1000).toUTCString(), true]]) {
+    await t.test(retryAfter, async t => {
+      t.mock.method(Date, 'now', () => now);
+      const waits = [];
+      t.mock.method(globalThis, 'setTimeout', (callback, ms) => waits.push({ callback, ms }));
+      const target = fileProxyUrl(file('busy.mp3').url);
+      let attempts = 0;
+      const fetchMock = t.mock.method(globalThis, 'fetch', async url => {
+        if (url === target && (++attempts === 1 || !retrySucceeds)) return busyResponse(retryAfter);
+        return new Response('done');
+      });
+      const results = downloadFilesInParallel([file('busy.mp3'), file('next.mp3')], 1, () => {});
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(fetchMock.mock.callCount(), 1);
+      assert.deepEqual(waits.map(wait => wait.ms), [retrySucceeds ? 1000 : 2000]);
+      waits[0].callback();
+
+      assert.deepEqual((await results).map(({ index, ok }) => [index, ok]), [[0, retrySucceeds], [1, true]]);
+      assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [target, target, fileProxyUrl(file('next.mp3').url)]);
+    });
+  }
+});
+
+test('explicit busy on the direct route does not trigger proxy fallback, even if its retry fails', async t => {
+  const setTimer = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, ms) => setTimer(callback, ms === 2_000 ? 0 : ms));
+  const clip = file('direct.mp3');
+  let attempts = 0;
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => {
+    if (++attempts === 1) return busyResponse('2');
+    throw new TypeError('Failed to fetch');
+  });
+  const [result] = await downloadFilesInParallel([clip], 1, () => {}, { preferDirect: true });
+
+  assert.equal(result.ok, false);
+  assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [clip.url, clip.url]);
+});
+
 test('client HTTP errors are terminal while ordinary transfer failures get bounded retries', async t => {
-  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
-  await assert.rejects(downloadUrlWithRetry('/missing'), { status: 404 });
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json({ error: '文件请求失败（HTTP 404）' }, { status: 404 }));
+  await assert.rejects(downloadUrlWithRetry(fileProxyUrl(file('missing.mp3').url)), { status: 404, message: /文件请求失败/ });
   assert.equal(fetchMock.mock.callCount(), 1);
 
   fetchMock.mock.mockImplementation(async () => new Response(null, { status: 503 }));
@@ -87,14 +153,14 @@ test('a CORS failure with no visible status can still use the proxy', async t =>
   assert.equal(result.ok, true);
   assert.equal(await result.blob.text(), 'clip');
   assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [
-    clip.url, `/api/file-download?url=${encodeURIComponent(clip.url)}`,
+    clip.url, fileProxyUrl(clip.url),
   ]);
 });
 
 test('a batch keeps completed transfers and records every skipped file without starting more fetches', async t => {
   const files = ['done.mp3', 'blocked.mp3', 'cors.mp3', 'inflight.mp3', 'skip1.mp3', 'skip2.mp3'].map(file);
   // A relative URL sends the blocked file through the Worker even with preferDirect enabled.
-  files[1].url = `/api/file-download?url=${encodeURIComponent(files[1].url)}`;
+  files[1].url = fileProxyUrl(files[1].url);
   const { promise: blocked, resolve: sendBlock } = Promise.withResolvers();
   const { promise: cors, reject: failCors } = Promise.withResolvers();
   const { promise: inflight, resolve: finishInflight } = Promise.withResolvers();
@@ -103,7 +169,9 @@ test('a batch keeps completed transfers and records every skipped file without s
     if (url === files[1].url) return blocked;
     if (url === files[2].url) return cors;
     if (url === files[3].url) {
-      sendBlock(Response.json({ error: 'Wiki 繁忙，请稍后再试', errorCode: 'wiki_upstream_busy' }, { status: 503 }));
+      sendBlock(Response.json({
+        error: 'Wiki 暂时限制访问', errorCode: 'wiki_upstream_cooldown', upstreamStatus: 567,
+      }, { status: 503 }));
       return inflight;
     }
     assert.fail(`unexpected fetch ${url}`);
@@ -123,11 +191,11 @@ test('a batch keeps completed transfers and records every skipped file without s
   ]));
   assert.equal(await results[0].blob.text(), 'done');
   assert.equal(await results[3].blob.text(), 'inflight');
-  for (const index of [1, 2, 4, 5]) assert.match(results[index].error, /Wiki 繁忙.*HTTP 503/);
+  for (const index of [1, 2, 4, 5]) assert.match(results[index].error, /Wiki 暂时限制访问.*HTTP 503.*HTTP 567/);
   assert.deepEqual(progress.at(-1), { finished: 6, total: 6, failed: 4, currentName: 'skip2.mp3' });
 
   const [nextCategory] = await downloadFilesInParallel([file('skip3.mp3')], 1, () => {}, { signal });
-  assert.match(nextCategory.error, /未开始下载.*Wiki 繁忙/);
+  assert.match(nextCategory.error, /未开始下载.*Wiki 暂时限制访问/);
   assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), files.slice(0, 4).map(({ url }) => url));
 });
 
@@ -148,12 +216,15 @@ test('a worker already waiting to retry does not fetch again after a peer hits t
 });
 
 test('cancellation during backoff stops retries and leaves untouched files unrequested', async t => {
-  const controller = new AbortController();
-  const fetchMock = t.mock.method(globalThis, 'fetch', async () => {
-    setTimeout(() => controller.abort(), 0);
-    return new Response(null, { status: 502 });
-  });
-  const results = await downloadFilesInParallel([file('one.mp3'), file('two.mp3')], 1, () => {}, { signal: controller.signal });
-  assert.equal(fetchMock.mock.callCount(), 1);
-  assert.deepEqual(results, [{ ok: false, index: 0, name: 'one.mp3', error: '已取消' }]);
+  for (const [reason, response] of [['ordinary failure', () => new Response(null, { status: 502 })], ['busy', () => busyResponse('2')]]) {
+    await t.test(reason, async t => {
+      const controller = new AbortController();
+      const fetchMock = t.mock.method(globalThis, 'fetch', async () => response());
+      const pending = downloadFilesInParallel([file('one.mp3'), file('two.mp3')], 1, () => {}, { signal: controller.signal });
+      await new Promise(resolve => setImmediate(resolve));
+      controller.abort();
+      assert.deepEqual(await pending, [{ ok: false, index: 0, name: 'one.mp3', error: '已取消' }]);
+      assert.equal(fetchMock.mock.callCount(), 1);
+    });
+  }
 });

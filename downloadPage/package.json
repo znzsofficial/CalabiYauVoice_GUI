@@ -8,7 +8,7 @@
     "test:worker": "node --test tests/backend.test.mjs tests/wiki-proxy-cache.test.mjs tests/wiki-upstream-gate.test.mjs",
     "test:balance": "node --test tests/balance-seasons.test.mjs tests/balance-view.test.mjs tests/balance-requests.test.mjs",
     "test:nav": "node --test tests/nav-requests.test.mjs",
-    "test:search": "node --test tests/search-experience.test.mjs tests/search-requests.test.mjs tests/category-search.test.mjs tests/voice-export.test.mjs tests/voice-export-network.test.mjs tests/download-queue.test.mjs",
+    "test:search": "node --test tests/search-experience.test.mjs tests/search-requests.test.mjs tests/category-search.test.mjs tests/voice-export.test.mjs tests/voice-export-network.test.mjs tests/download-queue.test.mjs tests/voice-index-hit.test.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "preview": "vite preview"
   },

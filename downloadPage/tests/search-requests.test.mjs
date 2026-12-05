@@ -367,7 +367,7 @@ test('directory busy retry is cancellable and ignores delays over two seconds', 
 for (const [reason, response] of [
   ['shared cooldown', () => json({ errorCode: 'wiki_upstream_cooldown', upstreamStatus: 567 }, 503, { 'retry-after': '2' })],
   ['busy recovery probe', busyResponse],
-]) test(`navigation media drops queued batches after a ${reason}`, async t => {
+]) test(`navigation media pauses visible batches until a ${reason} expires`, async t => {
   const clock = setup(t, async (_url, _options, n) => n === 1 ? response() : json({ query: { pages: {} } }));
   const { createNavMediaLoader } = await load(4);
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -387,9 +387,10 @@ for (const [reason, response] of [
   assert.equal(clock.calls.length, 1);
   assert.equal(publish.mock.callCount(), 0);
   assert.equal(setItem.mock.callCount(), 0);
-  assert.equal(clock.timers.size, 0);
-  await clock.advance(1);
+  assert.equal(clock.timers.size, 1);
+  loader.release(assets);
   loader.request(assets.slice(-1));
+  await clock.advance(1);
   await flush();
   assert.equal(clock.calls.length, 2);
   assert.equal(new URL(clock.calls[1].url, 'https://example.test').searchParams.get('titles'), '文件:w80.png');

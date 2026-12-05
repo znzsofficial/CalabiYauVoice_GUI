@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
@@ -10,12 +11,13 @@ const origin = 'https://example.test';
 const wikiHost = 'wiki.biligame.com';
 const cdnHost = 'patchwiki.biligame.com';
 const voiceTree = '<root><template><title>语音台词</title></template></root>';
+const workerConfig = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
 
 async function setup(t, outboundService) {
   const { outputFiles } = await build({
     stdin: { contents: `import { proxyApi } from './src/api/proxy.js';
       import { recordWikiBlock } from './src/api/wikiUpstreamGate.js';
-      export default { async fetch(request, env) {
+      export default { async fetch(request, env, ctx) {
         const url = new URL(request.url);
         if (url.pathname === '/fixture/age-cache') {
           const key = new URL('/api/wiki-cache-v2', url);
@@ -30,17 +32,28 @@ async function setup(t, outboundService) {
         if (url.pathname === '/fixture/report-block') {
           return recordWikiBlock(env.DB, 'wiki.biligame.com', Number(url.searchParams.get('status')), url.searchParams.get('retry'));
         }
+        if (request.headers.has('X-Fixture-Cancellation')) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 500);
+          try { return await proxyApi(new Request(request, { signal: controller.signal }), env, url, ctx); }
+          catch (error) {
+            if (error.name !== 'AbortError') throw error;
+            return new Response(null, { status: 499 });
+          } finally { clearTimeout(timer); }
+        }
         return proxyApi(request, env, url);
       } };`, resolveDir: process.cwd() },
     bundle: true, write: false, platform: 'browser', format: 'esm',
   });
-  const worker = new Miniflare({ modules: true, script: outputFiles[0].text, compatibilityDate: '2026-05-25',
+  const worker = new Miniflare({ modules: true, script: outputFiles[0].text,
+    compatibilityDate: workerConfig.compatibility_date, compatibilityFlags: workerConfig.compatibility_flags,
     d1Databases: ['DB'], outboundService });
   t.after(() => worker.dispose());
   const db = await worker.getD1Database('DB');
   await db.prepare('CREATE TABLE maintenance_state (key TEXT PRIMARY KEY, value TEXT)').run();
   return {
     request: (path, options) => worker.dispatchFetch(origin + path, options),
+    failStore: () => db.prepare('DROP TABLE maintenance_state').run(),
     expire: host => db.prepare("UPDATE maintenance_state SET value=json_set(value,'$.until',0) WHERE key=?").bind(`wiki_upstream:${host}`).run(),
     state: async host => {
       const row = await db.prepare('SELECT value FROM maintenance_state WHERE key=?').bind(`wiki_upstream:${host}`).first();
@@ -70,6 +83,59 @@ test('567 is shared by requests from independent clients; cache and the healthy 
   assert.equal(calls.length, 3);
   assert.equal((await state(wikiHost)).status, 567);
   assert.equal(await state(cdnHost), null);
+});
+
+test('a definitive missing file clears recovery without masking its status or blocking other queries', async t => {
+  const { request, expire, state } = await setup(t, async req => new URL(req.url).pathname.endsWith('/missing.mp3')
+    ? new Response('missing', { status: 404, headers: { 'Content-Type': 'text/html' } })
+    : Response.json({ query: { search: [] } }));
+  await request('/fixture/report-block?status=567&retry=60');
+  await expire(wikiHost);
+  const missing = await request(media(`https://${wikiHost}/klbq/Special:Redirect/file/missing.mp3`));
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('Retry-After'), null);
+  assert.equal(await state(wikiHost), null);
+  assert.equal((await request(generic)).status, 200);
+});
+
+test('a gate-store outage preserves stale public data and returns a clear 503 for uncached requests', async t => {
+  let calls = 0;
+  const { request, failStore } = await setup(t, async () => {
+    calls++;
+    return Response.json({ parse: { parsetree: { '*': voiceTree } } });
+  });
+  await request(voice);
+  await request(voice.replace('/api/wiki', '/fixture/age-cache'));
+  await failStore();
+  const stale = await request(voice);
+  assert.equal(stale.status, 200);
+  assert.equal(stale.headers.get('X-Wiki-Cache'), 'stale');
+  assert.deepEqual(await stale.json(), { parse: { parsetree: { '*': voiceTree } } });
+  for (const path of [generic, media(`https://${wikiHost}/klbq/test.mp3`)]) {
+    const unavailable = await request(path);
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers.get('Retry-After'), '5');
+    assert.deepEqual(await unavailable.json(), { error: 'Wiki 暂时无法确认访问状态，请稍后再试', errorCode: 'wiki_upstream_busy' });
+  }
+  assert.equal(calls, 1);
+});
+
+test('an aborted request releases the probe without extending cooldown', { timeout: 15_000 }, async t => {
+  const held = Promise.withResolvers();
+  const { request, expire, state } = await setup(t, async req => {
+    const url = new URL(req.url);
+    if (url.searchParams.get('srsearch') === 'cancel') await held.promise;
+    return Response.json({ query: { search: [] } });
+  });
+  await request('/fixture/report-block?status=567&retry=60');
+  await expire(wikiHost);
+  try {
+    const cancelled = await request(generic.replace('srsearch=test', 'srsearch=cancel'), { headers: { 'X-Fixture-Cancellation': '1' } });
+    assert.equal(cancelled.status, 499);
+    assert.deepEqual(await state(wikiHost), { status: 567, until: 0 });
+    assert.equal((await request(generic)).status, 200);
+    assert.equal(await state(wikiHost), null);
+  } finally { held.resolve(); }
 });
 
 test('recovery is a single probe and busy is distinct from cooldown', async t => {

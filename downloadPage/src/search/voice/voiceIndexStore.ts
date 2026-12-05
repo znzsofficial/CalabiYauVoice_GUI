@@ -9,6 +9,8 @@ const DB_NAME = 'klbq-voice-index';
 const DB_VERSION = 1;
 const STORE_NAME = 'index';
 const RECORD_KEY = 'main';
+// Both parsed details and the index need to be rebuilt when the parser retains new rows.
+const CACHE_KEY_PREFIX = `v${VOICE_INDEX_SCHEMA_VERSION}:`;
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -64,7 +66,7 @@ export async function readVoiceCache(key: string): Promise<unknown> {
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
-      return await idbRequest(store.get(key));
+      return await idbRequest(store.get(CACHE_KEY_PREFIX + key));
     } finally {
       db.close();
     }
@@ -95,7 +97,7 @@ export async function writeVoiceCache(key: string, value: unknown): Promise<void
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      await idbRequest(store.put(value, key));
+      await idbRequest(store.put(value, CACHE_KEY_PREFIX + key));
     } finally {
       db.close();
     }
@@ -110,7 +112,7 @@ export async function clearVoiceIndexCache(): Promise<void> {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      await idbRequest(store.delete(RECORD_KEY));
+      await idbRequest(store.delete(CACHE_KEY_PREFIX + RECORD_KEY));
     } finally {
       db.close();
     }
