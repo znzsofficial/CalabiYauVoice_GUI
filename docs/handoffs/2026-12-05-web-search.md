@@ -1,12 +1,12 @@
 # 网站搜索与联网优化交接 · 2026-12-05
 
-正式入口为 [搜索](https://wiki.nekolaska.vip/search/) 和 [Wiki 导航](https://wiki.nekolaska.vip/nav/)。下方记录线上基线；本轮与 [Android / Windows](2026-12-05-native-request-search.md) 同步复审的网页改动保留在本地，尚未部署。
+正式入口为 [搜索](https://wiki.nekolaska.vip/search/) 和 [Wiki 导航](https://wiki.nekolaska.vip/nav/)。本轮网页与 Worker 随 `56a7fca` [独立上线](../releases/2026-12-05-web-network.md#搜索与请求可靠性修复)。[Android / Windows](2026-12-05-native-request-search.md) 的同轮修订仍在开发版。
 
 ## 发布与验证基线
 
 - [12 月 1 日导览](../releases/2026-12-01-web-search.md)（`6db07b9`）：聚光灯可以跳过、重播；手机提示框按可见区域居中，横屏和缩放避让目标。
 - [12 月 4 日素材搜索](../releases/2026-12-04-web-search.md)（`7af9d94`）：入口拍平，加入按文件名下载，普通搜索先显示标题。正式站用香奈美六首 MP3 验证一次查齐，ZIP 的文件名、大小和 CRC 均通过；测试清单见[原生交接](2026-12-05-native-request-search.md#验收夹具)。
-- [12 月 5 日联网提速和恢复修复](../releases/2026-12-05-web-network.md)（`608a421`、`15fb90e`）：当前生产构建是 `15fb90e`，在 [Pages 部署](https://42f96517.calabiyauwiki.pages.dev)可查。生产已应用 `0014` 崩溃报告迁移；恢复修复没有新迁移。Android 安装包仍是 [2.3.4（71）](../releases/2.3.4.md)；`6547bf3` 的 Android 开发改动已推送但尚未随安装包发布。
+- [12 月 5 日联网提速和恢复修复](../releases/2026-12-05-web-network.md)（`608a421`、`15fb90e`）：当时部署至 [Pages `42f96517`](https://42f96517.calabiyauwiki.pages.dev)。生产已应用 `0014` 崩溃报告迁移；之后的修复没有新迁移。Android 安装包仍是 [2.3.4（71）](../releases/2.3.4.md)。
 - `15fb90e` 本地通过类型检查和构建、搜索 88 项、导航 11 项、Worker 72 项。本地浏览器夹具另外核对：角色列表不先查 Wiki，首次开角色一次查询、刷新后复用台词、TXT 导出零音频请求；分类首屏一次查询；关闭壁纸没有壁纸请求；返回同一平衡筛选不额外查询。主站核对的是新版资源、台词缓存、崩溃接口的错误响应与 APK 下载，不把本地夹具当作线上耗时实测。Worker 收到取消信号后的释放已用本地夹具验证，未在生产主动触发 567 或真实连接中断。
 
 ## 接续时从哪里读
