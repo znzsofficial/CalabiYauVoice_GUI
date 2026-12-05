@@ -6,12 +6,13 @@ import { build } from 'esbuild';
 
 const bundle = await build({
   stdin: {
-    contents: ['sidebar', 'media', 'wallpaper'].map(name => `export * from './${name}';`).join('\n'),
+    contents: ['sidebar', 'media', 'wallpaper', 'avatars', 'gameAssets', 'toolboxes'].map(name => `export * from './${name}';`).join('\n'),
     resolveDir: fileURLToPath(new URL('../src/nav/', import.meta.url)),
   },
   bundle: true, write: false, format: 'esm', platform: 'browser',
 });
-const { fetchNavSections, readCachedNavSections, createNavMediaLoader, getRandomWallpaper, isWallpaperEnabled, readCurrentWallpaper } =
+const { fetchNavSections, readCachedNavSections, createNavMediaLoader, getRandomWallpaper, isWallpaperEnabled, readCurrentWallpaper,
+  getAvatarAsset, getGameAsset, getFilterToolsModal, isFilterToolsGroup, parseSidebar } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
 const SIDEBAR_KEY = 'downloadPage.nav.sidebar';
@@ -40,6 +41,43 @@ const json = (data, status = 200, headers) => new Response(JSON.stringify(data),
 const sidebar = title => json({ query: { allmessages: [{ '*': `* 首页\n** ${title}` }] } });
 const busy = () => mediaBackoff('wiki_upstream_busy');
 const flushMedia = async () => { for (let i = 0; i < 6; i++) await setImmediate(); };
+
+test('published image names include the operations portraits, the new sniper and the Rift', () => {
+  assert.deepEqual(['宣传车', '官博娘', '卡璐酱'].map(title => getAvatarAsset({ title }).files[0]),
+    ['宣传车头像像素.png', '官博娘头像.jpg', '卡璐酱头像.jpg']);
+  assert.equal(getGameAsset('weapons', '伏闪').files[0], '伏闪-weapon.png');
+  assert.equal(getGameAsset('maps', '维里昂裂隙').files[0], '地图-维里昂裂隙.png');
+  assert.equal(getGameAsset('maps', '新地图').files[0], '地图-新地图.png');
+});
+
+test('the catalog dialog follows the current sidebar order and destinations', () => {
+  const [home] = parseSidebar('* 首页\n** 图鉴工具\n*** 战斗模式/弦溯战线/掉落图鉴(基点)|弦溯战线掉落图鉴\n*** 另一路径|新图鉴');
+  assert.ok(isFilterToolsGroup(home.items[0].title));
+  assert.ok(isFilterToolsGroup('常用筛选表'));
+  const links = home.items[0].children;
+  const modal = getFilterToolsModal(links);
+  assert.deepEqual(modal.items.map(({ title, url }) => [title, url]), links.map(({ title, url }) => [title, url]));
+  assert.equal(modal.items[0].tag, '弦溯战线');
+});
+
+test('a cached missing avatar is queried again when its file candidates change', async t => {
+  const local = mockStorage(t, 'localStorage');
+  local.set(MEDIA_KEY, JSON.stringify({ avatars: { 宣传车: { time: Date.now() } }, weapons: {}, maps: {} }));
+  const fetch = t.mock.method(globalThis, 'fetch', async url => json({ query: {
+    pages: Object.fromEntries(getTitles(url).map((title, i) => [i, { title, missing: '' }]))
+  } }));
+  const loader = createNavMediaLoader(new AbortController().signal, () => {});
+  const group = [getAvatarAsset({ title: '宣传车' })];
+  loader.request(group);
+  await flushMedia();
+  assert.ok(getTitles(fetch.mock.calls[0].arguments[0]).includes('文件:宣传车头像像素.png'));
+  loader.request(group);
+  await flushMedia();
+  assert.equal(fetch.mock.callCount(), 1);
+  loader.request([{ ...group[0], files: ['new.png'] }]);
+  await flushMedia();
+  assert.equal(fetch.mock.callCount(), 2);
+});
 
 function mediaBackoff(errorCode) {
   return json({ errorCode }, 503, { 'content-type': 'application/json', 'retry-after': '2' });

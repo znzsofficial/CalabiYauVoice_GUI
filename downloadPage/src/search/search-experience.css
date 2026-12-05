@@ -29,11 +29,15 @@
 .search-tool.search-suggestion { min-height: 28px; padding-inline: 8px; border-color: var(--border); background: var(--card); }
 .search-tool.search-suggestion:hover:not(:disabled) { background: var(--muted); border-color: var(--search-field-border); }
 .search-suggestion.alias-term { font-weight: 650; color: var(--foreground); }
-.task-search-options { margin-top: 8px; max-width: var(--search-reading-width); display: flex; align-items: flex-start; flex-wrap: wrap; color: var(--search-secondary-text); gap: 4px; }
+.task-search-options { margin-top: 8px; max-width: var(--search-reading-width); display: flex; align-items: flex-start; flex-wrap: wrap; color: var(--search-secondary-text); gap: 8px 14px; }
 .task-subnav { display: flex; flex-wrap: wrap; gap: 6px; }
 .task-subnav button { background: transparent; border: 1px solid var(--search-field-border); color: var(--search-secondary-text); padding: 7px 12px; border-radius: 6px; font: inherit; font-size: .8125rem; cursor: pointer; }
 .task-subnav button:hover:not(.active):not(:disabled) { color: var(--foreground); background: var(--accent); }
 .task-subnav button.active { background: var(--foreground); border-color: var(--foreground); color: var(--background); }
+.task-file-modes { margin-bottom: 10px; max-width: var(--search-reading-width); }
+.task-file-modes button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; }
+.task-file-modes iconify-icon { flex-shrink: 0; font-size: 16px; }
+.task-category-contents { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 36px; font-size: .8125rem; }
 .task-advanced { font-size: .8125rem; color: var(--search-secondary-text); }
 .task-advanced[open] { flex-basis: 100%; }
 .task-advanced summary { width: fit-content; list-style: none; }
@@ -62,6 +66,7 @@
     .search-controls-shell { margin-bottom: 20px; }
     .btn.task-search-submit { min-width: 4rem; }
     .task-subnav button { min-height: 44px; padding-inline: 9px; }
+    .task-file-modes button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
     .search-task-nav > button, .btn.search-action, .search-tool, .header-link, .header-back { transition: none; }

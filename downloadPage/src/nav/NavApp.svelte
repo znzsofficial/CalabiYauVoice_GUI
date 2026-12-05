@@ -15,7 +15,8 @@
   import {
     CATGIRL_TOOLBOX_MODAL,
     OFFICIAL_CHANNELS_MODAL,
-    FILTER_TOOLS_MODAL,
+    getFilterToolsModal,
+    isFilterToolsGroup,
     GAME_EXTENSIONS_MODAL,
     type CollectionModalData
   } from './toolboxes';
@@ -56,6 +57,9 @@
   );
 
   // 弹窗状态
+  const filterToolsModal = $derived(getFilterToolsModal(
+    sections.find(section => section.title === '首页')?.items.find(item => isFilterToolsGroup(item.title))?.children
+  ));
   let activeCollectionModal = $state<CollectionModalData | null>(null);
   let birthdayModalOpen = $state(false);
 
@@ -197,13 +201,14 @@
     '雨晦': '诺诺',
     '鸣火': '艾卡',
     '齿锋': '绯莎',
-    '静风': '全员通用'
+    '静风': '通用',
+    '伏闪': '通用'
   };
 
   function getWeaponOwnerDisplay(weaponName: string): { name: string; avatarKey: string } | null {
     const full = PRIMARY_WEAPON_OWNERS[weaponName];
     if (!full) return null;
-    if (full === '全员通用') return { name: '通用', avatarKey: '' };
+    if (full === '通用') return { name: full, avatarKey: '' };
     return { name: full.split('·')[0], avatarKey: full };
   }
 
@@ -214,9 +219,9 @@
     const assets: NavMediaAsset[] = [];
     const ownerNames = new Set<string>();
     for (const child of children) {
-      const asset = getGameAsset(kind, child.title);
-      if (asset) assets.push(asset);
-      const owner = kind === 'weapons' && child.url ? getWeaponOwnerDisplay(child.title) : null;
+      if (!child.url?.startsWith('https://wiki.biligame.com/klbq/') || child.children.length > 0) continue;
+      assets.push(getGameAsset(kind, child.title));
+      const owner = kind === 'weapons' ? getWeaponOwnerDisplay(child.title) : null;
       if (owner?.avatarKey) {
         ownerNames.add(owner.avatarKey);
         ownerNames.add(owner.name);
@@ -248,6 +253,7 @@
   }
 
   function getSubgroupIcon(title: string): string {
+    if (title === '弦溯战线模式') return 'lucide:compass';
     if (title.includes('步枪') || title.includes('狙击') || title.includes('枪')) return 'lucide:crosshair';
     if (title.includes('近战') || title.includes('刀')) return 'lucide:sword';
     if (title.includes('战术') || title.includes('道具') || title.includes('雷')) return 'lucide:bomb';
@@ -294,6 +300,7 @@
     '弦区争夺模式': '#f59e0b',
     '枪王乱斗模式': '#3b82f6',
     '晶能冲突模式': '#10b981',
+    '弦溯战线模式': '#0d9488',
     '自动步枪': '#ef4444',
     '微型冲锋枪': '#f97316',
     '狙击步枪': '#8b5cf6',
@@ -329,28 +336,28 @@
   function getCollectionIcon(title: string): string {
     if (title === '猫娘的百宝箱') return 'lucide:box';
     if (title === '常用链接') return 'lucide:globe';
-    if (title === '常用筛选表') return 'lucide:filter';
+    if (isFilterToolsGroup(title)) return 'lucide:filter';
     return 'lucide:layers';
   }
 
   function getCollectionDesc(title: string): string {
     if (title === '猫娘的百宝箱') return 'GuGuTalk、卡牌生成器、重构模拟等 8 款同人工具';
     if (title === '常用链接') return 'PC国服/国际服官网、移动端预约与官方B站';
-    if (title === '常用筛选表') return '角色时装外观、武器皮肤与生化卡牌速查';
+    if (isFilterToolsGroup(title)) return '时装、武器外观、晶源感染卡牌与弦溯图鉴';
     return '分类快捷合集';
   }
 
   function getCollectionColor(title: string): string {
     if (title === '猫娘的百宝箱') return '#06b6d4';
     if (title === '常用链接') return '#2563eb';
-    if (title === '常用筛选表') return '#f59e0b';
+    if (isFilterToolsGroup(title)) return '#f59e0b';
     return '#6b7280';
   }
 
   function getModalDataForGroup(groupTitle: string): CollectionModalData | null {
     if (groupTitle === '猫娘的百宝箱') return CATGIRL_TOOLBOX_MODAL;
     if (groupTitle === '常用链接') return OFFICIAL_CHANNELS_MODAL;
-    if (groupTitle === '常用筛选表') return FILTER_TOOLS_MODAL;
+    if (isFilterToolsGroup(groupTitle)) return filterToolsModal;
     if (groupTitle === '游戏延伸') return GAME_EXTENSIONS_MODAL;
     return null;
   }
@@ -387,9 +394,9 @@
       isModal: true
     },
     {
-      title: '全站筛选图鉴',
-      desc: '时装外观、武器皮肤、功能道具与生化卡牌',
-      action: (el) => openCollectionModal(FILTER_TOOLS_MODAL, el),
+      title: '图鉴工具',
+      desc: '时装、武器外观、功能道具、卡牌与弦溯图鉴',
+      action: (el) => openCollectionModal(filterToolsModal, el),
       icon: 'lucide:filter',
       color: '#f59e0b',
       tag: '筛选',

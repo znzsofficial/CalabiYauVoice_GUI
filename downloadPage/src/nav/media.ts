@@ -10,7 +10,7 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 
 type AssetKind = 'avatars' | 'weapons' | 'maps';
 type AssetUrls = Record<string, string>;
-type CachedAsset = { time: number; url?: string };
+type CachedAsset = { time: number; url?: string; missingFiles?: string };
 type MediaCache = Record<AssetKind, Record<string, CachedAsset>>;
 
 export type NavMediaAsset = { kind: AssetKind; title: string; files: string[] };
@@ -194,7 +194,9 @@ export function createNavMediaLoader(signal: AbortSignal, publish: (kind: AssetK
           const url = matches.find((match): match is string => typeof match === 'string');
           if (!url && !matches.every(match => match === null)) continue;
           const lastGood = saved[kind]?.[title]?.url || cache[kind][title]?.url;
-          const entry = { time: Date.now(), url: url || lastGood };
+          const keptUrl = url || lastGood;
+          const entry: CachedAsset = keptUrl ? { time: Date.now(), url: keptUrl }
+            : { time: Date.now(), missingFiles: JSON.stringify(files) };
           cache[kind][title] = entry;
           saved[kind] = { ...saved[kind], [title]: entry };
           if (entry.url) publish(kind, title, entry.url);
@@ -228,7 +230,8 @@ export function createNavMediaLoader(signal: AbortSignal, publish: (kind: AssetK
         const { kind, title, files } = asset;
         const entry = cache[kind][title];
         const key = `${kind}:${title}`;
-        if (files.length === 0 || (entry && Number.isFinite(entry.time) && now - entry.time < CACHE_TTL)) continue;
+        const fresh = entry && Number.isFinite(entry.time) && now - entry.time < CACHE_TTL;
+        if (files.length === 0 || (fresh && (entry.url || entry.missingFiles === JSON.stringify(files)))) continue;
         const work = pending.get(key);
         if (work) work.groups.add(group);
         else pending.set(key, { asset, groups: new Set([group]) });

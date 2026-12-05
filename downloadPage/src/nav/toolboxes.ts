@@ -179,11 +179,11 @@ export const OFFICIAL_CHANNELS_MODAL: CollectionModalData = {
   ]
 };
 
-/** 常用筛选表：5 大全站分类筛选工具 */
-export const FILTER_TOOLS_MODAL: CollectionModalData = {
+/** 首页图鉴工具的展示信息；目录未加载时也能打开。 */
+const FILTER_TOOLS_MODAL: CollectionModalData = {
   id: 'filter-tools',
-  title: '全站筛选图鉴',
-  subtitle: '时装外观、武器皮肤、功能道具与卡组筛选检索工具',
+  title: '图鉴工具',
+  subtitle: '时装、武器外观、功能道具、晶源感染卡牌与弦溯图鉴',
   icon: 'lucide:filter',
   color: '#f59e0b',
   footerTip: '直达 Wiki 各维度的动态筛选矩阵页面，支持多条件筛选',
@@ -235,9 +235,42 @@ export const FILTER_TOOLS_MODAL: CollectionModalData = {
       icon: 'lucide:smartphone',
       tag: '移动专属',
       color: '#10b981'
+    },
+    {
+      title: '弦溯战线掉落图鉴',
+      desc: '按基点查看弦溯战线的容器与物资掉落',
+      url: 'https://wiki.biligame.com/klbq/战斗模式/弦溯战线/掉落图鉴(基点)',
+      icon: 'lucide:package-search',
+      tag: '弦溯战线',
+      color: '#0d9488'
+    },
+    {
+      title: '弦溯战线物资图鉴',
+      desc: '查阅弦溯战线的物资、品质与基础资料',
+      url: 'https://wiki.biligame.com/klbq/战斗模式/弦溯战线/物资图鉴',
+      icon: 'lucide:backpack',
+      tag: '弦溯战线',
+      color: '#0d9488'
     }
   ]
 };
+
+export function isFilterToolsGroup(title: string): boolean {
+  return title === '图鉴工具' || title === '常用筛选表';
+}
+
+export function getFilterToolsModal(entries?: ReadonlyArray<{ title: string; url: string | null }>): CollectionModalData {
+  if (!entries?.some(entry => entry.url)) return FILTER_TOOLS_MODAL;
+  const items = entries.flatMap(({ title, url }) => {
+    if (!url) return [];
+    const href = URL.canParse(url) ? new URL(url).href : url;
+    const metadata = FILTER_TOOLS_MODAL.items.find(item => new URL(item.url).href === href);
+    return [metadata ? { ...metadata, title, url } : {
+      title, url, desc: '', icon: FILTER_TOOLS_MODAL.icon, tag: 'Wiki 图鉴', color: FILTER_TOOLS_MODAL.color
+    }];
+  });
+  return { ...FILTER_TOOLS_MODAL, items };
+}
 
 /** 游戏延伸：7 大官方衍生内容与周边汇总 */
 export const GAME_EXTENSIONS_MODAL: CollectionModalData = {

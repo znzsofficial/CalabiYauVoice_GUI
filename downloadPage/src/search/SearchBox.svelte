@@ -8,6 +8,7 @@
     value = $bindable(),
     modePrefix = $bindable(),
     voiceSubtitleActive,
+    categorySearchActive,
     suggestionScope,
     placeholder,
     showSearchMode,
@@ -20,6 +21,7 @@
     value: string;
     modePrefix: string;
     voiceSubtitleActive: boolean;
+    categorySearchActive: boolean;
     suggestionScope: string;
     placeholder: string;
     showSearchMode: boolean;
@@ -244,7 +246,7 @@
       onkeydown={handleKeydown}
       type="text"
       class="search-input"
-      aria-label={voiceSubtitleActive ? '筛选角色或台词' : '搜索关键词'}
+      aria-label={voiceSubtitleActive ? '筛选角色或台词' : categorySearchActive ? '搜索分类名' : '搜索关键词'}
       {placeholder}
       autocomplete="off"
       {disabled}
@@ -259,7 +261,7 @@
   </div>
   {#if !voiceSubtitleActive}
     <button class="btn primary search-action task-search-submit" type="button" disabled={disabled || !value.trim()} onclick={submit}>
-      搜索
+      {categorySearchActive ? '查找分类' : '搜索'}
     </button>
   {/if}
   {#if showSuggestDropdown}

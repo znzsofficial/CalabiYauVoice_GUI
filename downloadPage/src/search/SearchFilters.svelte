@@ -14,28 +14,25 @@
 
 {#if activeProfile !== 'voiceSubtitle' && activeProfile !== 'exactFiles'}
   <div class="task-search-options">
-    {#if activeProfile === 'images'}
-      <button class="search-tool" type="button" disabled={disabled} onclick={() => onSetProfile('categoryDownload')}>
-        <iconify-icon icon="lucide:folder-archive" aria-hidden="true"></iconify-icon>按分类打包
-      </button>
-    {:else if activeProfile === 'categoryDownload' || activeProfile === 'voiceCategory'}
-      <button class="search-tool" type="button" disabled={disabled} onclick={() => onSetProfile('images')}>
-        <iconify-icon icon="lucide:arrow-left" aria-hidden="true"></iconify-icon>返回素材搜索
-      </button>
-      <button class="search-tool" type="button" disabled={disabled} onclick={() => onSetProfile(activeProfile === 'voiceCategory' ? 'categoryDownload' : 'voiceCategory')}>
-        <iconify-icon icon={activeProfile === 'voiceCategory' ? 'lucide:files' : 'lucide:audio-lines'} aria-hidden="true"></iconify-icon>
-        {activeProfile === 'voiceCategory' ? '全部文件' : '仅音频'}
-      </button>
+    {#if activeProfile === 'categoryDownload' || activeProfile === 'voiceCategory'}
+      <div class="task-category-contents">
+        <span id="task-category-contents-label">打包内容</span>
+        <div class="task-subnav" role="group" aria-labelledby="task-category-contents-label">
+          <button class:active={activeProfile === 'categoryDownload'} aria-pressed={activeProfile === 'categoryDownload'} type="button" {disabled} onclick={() => { if (activeProfile !== 'categoryDownload') onSetProfile('categoryDownload'); }}>全部文件</button>
+          <button class:active={activeProfile === 'voiceCategory'} aria-pressed={activeProfile === 'voiceCategory'} type="button" {disabled} onclick={() => { if (activeProfile !== 'voiceCategory') onSetProfile('voiceCategory'); }}>仅音频</button>
+        </div>
+      </div>
     {/if}
     <details class="task-advanced" open={activeProfile === 'advanced'}>
       <summary class="search-tool">
         <iconify-icon icon="lucide:sliders-horizontal" aria-hidden="true"></iconify-icon>
-        <span>搜索设置</span>
+        <span>{searchTask(activeProfile) === 'default' ? '范围、排序与别名' : '排序与别名'}</span>
         <iconify-icon class="task-advanced-chevron" icon="lucide:chevron-down" aria-hidden="true"></iconify-icon>
       </summary>
       <div class="task-advanced-body">
         {#if searchTask(activeProfile) === 'default'}
-          <div class="task-subnav" role="group" aria-label="Wiki 搜索范围">
+          <p class="task-advanced-note" id="task-wiki-scope-label">搜索范围</p>
+          <div class="task-subnav" role="group" aria-labelledby="task-wiki-scope-label">
             {#each [{ value: 'default', label: '条目' }, { value: 'all', label: '全部页面' }, { value: 'advanced', label: '自选页面类型' }] as item (item.value)}
               <button class:active={activeProfile === item.value} aria-pressed={activeProfile === item.value} type="button" disabled={disabled} onclick={() => onSetProfile(item.value as ProfileValue)}>{item.label}</button>
             {/each}

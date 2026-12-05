@@ -27,7 +27,7 @@ export function searchGuide(profile: ProfileValue) {
     examples: ['星绘', '信', '芙拉薇娅']
   };
   if (profile === 'categoryDownload' || profile === 'voiceCategory') return {
-    description: profile === 'voiceCategory' ? '按 Wiki 分类打包 · 仅音频' : '按 Wiki 分类打包 · 全部文件',
+    description: 'Wiki 分类素材 · 批量下载 ZIP',
     placeholder: '搜索分类名…',
     examples: profile === 'voiceCategory' ? ['语音', '星绘'] : ['角色', '武器', '地图', '时装', '语音']
   };
@@ -109,9 +109,9 @@ export function searchTourSteps(profile: ProfileValue): SearchTourStep[] {
   const isCategory = profile === 'categoryDownload' || profile === 'voiceCategory';
   steps.push({
     selector: SEARCH_FIELD,
-    title: '搜索关键词',
+    title: isCategory ? '查找素材分类' : '搜索关键词',
     description: isCategory
-      ? '输入分类主题，例如「角色」或「时装」，再点击「搜索」；下方也有快捷搜索。'
+      ? '输入分类主题，例如「角色」或「时装」，再点「查找分类」。下方也有快捷搜索。'
       : '输入关键词后点击「搜索」或按回车。「快捷搜索」可直接查看示例结果。'
   });
   if (isCategory) return [...steps, {
@@ -124,7 +124,7 @@ export function searchTourSteps(profile: ProfileValue): SearchTourStep[] {
     selector: tourTarget('file-select'),
     fallback: SEARCH_FIELD,
     title: '素材预览与下载',
-    description: '结果中的缩略图可打开预览。勾选所需文件后，在「批量下载」中使用「下载 ZIP」。'
+    description: '勾选单个文件后，可在「批量下载」中下载 ZIP。要下载整类素材，在搜索框上方切到「按分类下载 ZIP」。'
   }];
   return [...steps, {
     selector: tourTarget('article'),

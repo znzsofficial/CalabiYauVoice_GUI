@@ -1,29 +1,10 @@
 import type { NavMediaAsset } from './media';
 
-const WEAPON_NAMES = new Set([
-  '北极星', '警探', '卫冕', '夜镰', '审判官', '幻霜', '彩绘', '影袭', '枫鸣', '校准仪',
-  '欺诈师', '潮音', '独舞', '破晓', '空境', '绝对执行', '绽放', '自由意志', '谢幕曲',
-  '逆焰', '隼', '雨晦', '鸣火', '齿锋', '静风',
-  '忍锋', '战镰', '大剑',
-  '小蜜蜂', '焚焰者', '雪鸮', '重焰',
-  '破片手雷', '治疗雷', '风场雷', '减速雷', '闪光弹', '烟雾弹', '拦截者', '警报器', '雪球', '防弹屏障'
-]);
-
-const MAP_NAMES = new Set([
-  '404基地', '88区', '风曳镇', '欧拉港口', '空间实验室', '柯西街区', '科斯迷特', '奥卡努斯', '莱布伦城',
-  '2号仓库', '花明弓道馆', '鹿鹿潮玩区', '水下发电厂', '莱特园区', '码头小镇',
-  '离境区', '亚克萨工厂', '簌雪东区', '泰芙绿洲', '厄瑞洞窟', '熔岩工厂',
-  '洛希街区', '迦纳古城', '极地研究所', '欧拉夜港', '猩红废墟', '虚空残岸', '狄拉克矿区'
-]);
-
-export function getGameAsset(kind: 'weapons' | 'maps', title: string): NavMediaAsset | null {
-  if (kind === 'weapons' && WEAPON_NAMES.has(title)) {
-    return { kind, title, files: [`${title}-weapon.png`, `武器-${title}.png`] };
-  }
-  if (kind === 'maps' && MAP_NAMES.has(title)) {
-    return { kind, title, files: [`地图-${title}.png`, `地图-${title}.jpg`, `${title}.png`] };
-  }
-  return null;
+/** The caller supplies article leaves from the Wiki's weapon and map groups. */
+export function getGameAsset(kind: 'weapons' | 'maps', title: string): NavMediaAsset {
+  const files = kind === 'weapons' ? [`${title}-weapon.png`, `武器-${title}.png`]
+    : [`地图-${title}.png`, `地图-${title}.jpg`, `${title}.png`];
+  return { kind, title, files };
 }
 
 // 常见未配备图片词条的语义图标字典
@@ -41,6 +22,8 @@ export const ITEM_ICON_MAP: Record<string, string> = {
   '角色阵营': 'lucide:shield',
   '超弦体定位': 'lucide:crosshair',
   '超弦体设定': 'lucide:book-open',
+  '角色平衡数据': 'lucide:chart-bar',
+  '角色平衡数据变化趋势': 'lucide:trending-up',
   '宣传车': 'lucide:truck',
   '官博娘': 'lucide:tv-2',
   '卡璐酱': 'lucide:sparkles',
@@ -98,6 +81,7 @@ export const ITEM_ICON_MAP: Record<string, string> = {
   '超弦体动作': 'lucide:activity',
   '休息室手办': 'lucide:toy-brick',
   '房间外观': 'lucide:bed',
+  '个性名片': 'lucide:id-card',
   '星弦杯': 'lucide:star',
   '高校赛': 'lucide:graduation-cap',
   '魔卡杯': 'lucide:trophy'

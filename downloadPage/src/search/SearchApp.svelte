@@ -1144,6 +1144,16 @@
         使用指引
       </button>
     </div>
+    {#if searchTask(activeProfile) === 'images'}
+      <div class="task-subnav task-file-modes" role="group" aria-label="素材查找方式">
+        <button class:active={!categorySearchActive} aria-pressed={!categorySearchActive} type="button" disabled={downloadBusy} onclick={() => { if (categorySearchActive) setProfile('images'); }}>
+          <iconify-icon icon="lucide:file-search" aria-hidden="true"></iconify-icon>按关键词找文件
+        </button>
+        <button class:active={categorySearchActive} aria-pressed={categorySearchActive} type="button" disabled={downloadBusy} onclick={() => { if (!categorySearchActive) setProfile('categoryDownload'); }}>
+          <iconify-icon icon="lucide:folder-archive" aria-hidden="true"></iconify-icon>按分类下载 ZIP
+        </button>
+      </div>
+    {/if}
     {#if activeProfile !== 'exactFiles'}
       <SearchBox
         bind:value={inputValue}
@@ -1151,6 +1161,7 @@
         {voiceSubtitleActive}
         suggestionScope={`${activeProfile}:${getActiveNSParam()}`}
         placeholder={guide.placeholder}
+        {categorySearchActive}
         showSearchMode={activeProfile === 'advanced'}
         disabled={downloadBusy}
         {status}
