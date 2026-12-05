@@ -15,6 +15,7 @@
 - [Hub 转场](hub-transition-stability.md)：共享元素、预测返回和迟到回调保护。
 - [缓存、网络与文件管理](android-core-file-manager.md)：取消、清理代数、文件路径边界和安装包清理。
 - [资源下载](resource-download-implementation.md)：按需搜索、任务恢复、完整性清单及原子下载。
+- [Android / Windows 请求与搜索优化交接](handoffs/2026-12-05-native-request-search.md)：文件名批量查询、公共 Wiki 冷却和缓存复用的实施范围与验收。
 - [WebView 与登录](android-webview-auth.md)：Cookie 票据、导航规则、宿主生命周期、弹窗和文件选择。
 - [桌面端指南](desktop-implementation-guide.md)：Windows 窗口、媒体处理及分发。
 - [用户系统后端](user-system-backend.md)：账号、留言/通知、崩溃报告、管理 API 和 D1 迁移。
