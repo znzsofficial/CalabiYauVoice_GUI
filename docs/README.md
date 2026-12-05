@@ -54,7 +54,7 @@
 
 当前发布：[Android 2.3.4（71）与网站／Worker](releases/2.3.4.md)，2026-12-03。该页保存本版变更、APK 指纹、生产部署与验证结果。查过去某次变更见[历版发布记录](releases/README.md)；客户端读取的版本、下载地址和完整 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
-网站最近一次独立发布：[12 月 4 日搜索与按文件名下载](releases/2026-12-04-web-search.md)。Android 发版前后的历史基线分别见 [11 月 24 日交接](handoffs/2026-11-24-2.3.1.md)和 [11 月 30 日交接](handoffs/2026-11-30-2.3.3.md)。
+网站最近一次独立发布：[12 月 5 日联网提速与崩溃报告](releases/2026-12-05-web-network.md)。Android 发版前后的历史基线分别见 [11 月 24 日交接](handoffs/2026-11-24-2.3.1.md)和 [11 月 30 日交接](handoffs/2026-11-30-2.3.3.md)。
 
 ## 归档与维护口径
 
