@@ -8,7 +8,8 @@ const bundle = await build({
   entryPoints: [fileURLToPath(new URL('../src/balanceRequests.ts', import.meta.url))],
   bundle: true, write: false, format: 'esm', platform: 'browser',
 });
-const { createBalanceDataLoader } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { createBalanceDataLoader, createBalanceSettingsLoader, reconcileBalanceFilters } =
+  await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
 const query = { mode: 'ranked', map: '', rank: [], season1: '18', season2: '' };
 const empty = { jData: { iRet: 0, data1: { side1: [], side2: [] } } };
@@ -129,4 +130,109 @@ test('successful no-match results are reusable; rejections and upstream errors a
   assert.deepEqual(result.attackers, []);
   assert.deepEqual(result.defenders.filter(hasBalanceStats), []);
   assert.deepEqual(compare.defenders, { 2: { winRate: 0, kd: 0 } });
+});
+
+test('malformed primary responses are retried; a single explicitly empty side remains valid', async () => {
+  const duplicate = { id: 101, winRate: 48 };
+  const malformed = [undefined, {}, { side1: null }, { side1: [null] },
+    { side2: [{ winRate: 48 }] }, { side1: [duplicate, { ...duplicate, id: '101' }] }];
+  const { loader, calls, updates } = setup(async n => ({
+    jData: { iRet: 0, data1: n <= malformed.length ? malformed[n - 1] : { side2: [] } },
+  }));
+  for (const _ of malformed) {
+    await loader.load(query);
+    assert.equal(updates.at(-1).status, 'error');
+    assert.equal(updates.at(-1).snapshot, undefined);
+  }
+  await loader.load(query);
+  await loader.load(query);
+  assert.equal(calls.length, malformed.length + 1);
+  assert.deepEqual(updates.at(-1).snapshot.result, { attackers: [], defenders: [] });
+});
+
+test('a broken comparison leaves the new main table on reopen and never reuses the old complete hit', async () => {
+  const withStats = (winRate, data2) => ({ jData: {
+    iRet: 0, data1: { side1: [{ id: 101, heroName: '香奈美', winRate }] }, data2,
+  } });
+  const { loader, calls, updates } = setup(async n => {
+    if (n === 1) return withStats(48, { side1: { 101: { winRate: 45 } } });
+    if (n === 2) return withStats(50, { side1: { 101: { id: 105, winRate: 46 } } });
+    if (n === 3) return { jData: { iRet: 0, data1: {} } };
+    return withStats(51, { side1: [{ id: 101, winRate: 47 }] });
+  });
+  const filters = { ...query, season2: '17' };
+  const last = () => updates.at(-1);
+  const mainRate = () => last().snapshot.result.attackers[0].winRate;
+  await loader.load(filters);
+  assert.equal(mainRate(), 48);
+  await loader.load(filters, true);
+  assert.equal(mainRate(), 50);
+  assert.equal(last().snapshot.compare, null);
+  assert.equal(last().snapshot.comparisonMalformed, true);
+
+  loader.cancel(); // Close/reopen keeps the loader for this page instance.
+  const reopen = loader.load(filters);
+  assert.equal(calls.length, 3);
+  assert.equal(mainRate(), 50);
+  await reopen;
+  assert.equal(last().status, 'error');
+  assert.equal(mainRate(), 50);
+
+  await loader.load(filters);
+  await loader.load(filters);
+  assert.equal(calls.length, 4);
+  assert.equal(mainRate(), 51);
+  assert.deepEqual(last().snapshot.compare.attackers, { 101: { winRate: 47 } });
+});
+
+test('settings refresh retains only a valid catalog on failure and reconciles the live form on recovery', async t => {
+  const fixture = (mode, map) => {
+    const entries = rows => rows.map(row => ({ content: JSON.stringify(row) }));
+    return { code: 0, data: { value: {
+      setting: {
+        mode: entries(mode), map: entries(map), rank: entries([{ code: 'gold', name: '黄金' }]),
+        season: entries([{ code: 18, name: '本赛季' }, { code: '17', name: '上赛季' }]),
+      },
+      role_list: {
+        position: entries([{ position_code: 'duel', position_name: '对枪' }]),
+        role_list: entries([{ character_code: '101', character_name: '香奈美', position_code: 'duel' }]),
+      },
+    } } };
+  };
+  const mode = { code: 'ranked', name: '排位爆破' };
+  const alternate = { code: 'casual', name: '休闲爆破' };
+  const map = { code: '404', name: '404 基地' };
+  const selected = { mode: 'casual', map: '404', rank: ['gold'], season1: '17', season2: '18' };
+  const updates = [];
+  const fetchJson = t.mock.fn(async () => fixture([mode, alternate], [map]));
+  const loader = createBalanceSettingsLoader(fetchJson, update => updates.push(update));
+  const last = () => updates.at(-1);
+  assert.equal(await loader.load(), true);
+  const settings = last().settings;
+  assert.equal(settings.positions[0].name, '对枪');
+  assert.equal(settings.characters[0].code, '101');
+  assert.equal(reconcileBalanceFilters(settings, { ...selected, mode: '', season1: '' }).mode, 'ranked');
+  assert.equal(await loader.load(), true);
+  assert.equal(fetchJson.mock.callCount(), 1);
+
+  fetchJson.mock.mockImplementation(async () => fixture([], []));
+  assert.equal(await loader.load(true), true);
+  assert.equal(last().status, 'stale');
+  assert.equal(last().settings, settings);
+  assert.deepEqual(reconcileBalanceFilters(last().settings, selected), selected);
+  assert.equal(fetchJson.mock.calls[1].arguments[0], '/api/balance/settings');
+  assert.equal(fetchJson.mock.calls[1].arguments[1].headers['Cache-Control'], 'no-cache');
+
+  const delayed = deferred();
+  fetchJson.mock.mockImplementation(async () => delayed.promise);
+  const cancelled = loader.load();
+  loader.cancel();
+  assert.equal(fetchJson.mock.calls[2].arguments[1].signal.aborted, true);
+  fetchJson.mock.mockImplementation(async () => fixture([mode], []));
+  assert.equal(await loader.load(), true);
+  delayed.resolve(fixture([alternate], [map]));
+  assert.equal(await cancelled, false);
+  assert.equal(last().status, 'ready');
+  assert.deepEqual(reconcileBalanceFilters(last().settings, selected), { ...selected, mode: 'ranked', map: '' });
+  assert.equal(fetchJson.mock.callCount(), 4);
 });

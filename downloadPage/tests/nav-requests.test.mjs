@@ -174,6 +174,57 @@ test('failed or incomplete media lookup leaves stale assets intact and eligible 
   assert.equal(JSON.parse(storage.get(MEDIA_KEY)).maps['88区'].url, newUrl);
 });
 
+test('media waits for imageinfo continuation before saving the preferred file and its alias', async t => {
+  const storage = mockStorage(t, 'localStorage');
+  const requests = [];
+  const url = 'https://example.test/preferred.png';
+  const fallback = 'https://example.test/fallback.jpg';
+  let malformed = true;
+  t.mock.method(globalThis, 'fetch', async address => {
+    const params = new URL(address, 'https://example.test').searchParams;
+    requests.push(params.get('iicontinue'));
+    if (params.get('iicontinue')) {
+      return json({ query: { pages: { 2: { title: 'File:New.png', imageinfo: [{ url: '//example.test/preferred.png' }] } } } });
+    }
+    return json({
+      continue: malformed ? { continue: '||' } : { continue: '||', iicontinue: '2|text' },
+      query: {
+        redirects: [{ from: '文件:Preferred.png', to: 'File:New.png' }],
+        pages: { 1: { title: '文件:Fallback.jpg', imageinfo: [{ url: fallback }] } },
+      },
+    });
+  });
+  const seen = [];
+  const loader = createNavMediaLoader(new AbortController().signal, (...args) => seen.push(args));
+  const assets = [{ kind: 'maps', title: 'Map', files: ['Preferred.png', 'Fallback.jpg'] }];
+  loader.request(assets);
+  await flushMedia();
+  assert.equal(storage.has(MEDIA_KEY), false);
+
+  malformed = false;
+  loader.request(assets);
+  await flushMedia();
+  assert.deepEqual(requests, [null, null, '2|text']);
+  assert.deepEqual(seen, [['maps', 'Map', url]]);
+  assert.equal(JSON.parse(storage.get(MEDIA_KEY)).maps.Map.url, url);
+});
+
+test('a media group that left the viewport does not request its next page', async t => {
+  const storage = mockStorage(t, 'localStorage');
+  let release;
+  const reply = new Promise(resolve => { release = resolve; });
+  const fetch = t.mock.method(globalThis, 'fetch', () => reply);
+  const loader = createNavMediaLoader(new AbortController().signal, () => assert.fail('hidden media published'));
+  const group = [{ kind: 'avatars', title: 'A', files: ['A.png'] }];
+  loader.request(group);
+  await flushMedia();
+  loader.release(group);
+  release(json({ continue: { iicontinue: 'next' }, query: { pages: {} } }));
+  await flushMedia();
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(storage.has(MEDIA_KEY), false);
+});
+
 for (const reason of ['busy', 'cooldown']) {
   test(`media resumes still-visible groups once at Retry-After after Wiki ${reason}`, async t => {
     const storage = mockStorage(t, 'localStorage');

@@ -10,4 +10,4 @@
 
 - `15fb90e` 已推送并通过 `webPush` 部署至 [Pages 生产环境](https://42f96517.calabiyauwiki.pages.dev)。修复缺失文件、短暂忙碌和取消对冷却与下载的影响；共享状态查询失败时保留旧缓存，导航仅补载仍可见的图片，字幕命中按章节和内容定位。没有新增数据库迁移或重打 APK。
 - 本地类型检查、构建和搜索 88 项、导航 11 项、Worker 72 项测试通过。Worker 取消通过本地模拟，未在生产主动制造连接中断或冷却。主站确认新版搜索与导航产物；台词缓存 `200`、无效崩溃上报 `400`、未授权管理读取 `401`，Android 2.3.4（71）APK HEAD `200`、4,346,020 字节。
-- 原生端后续见 [Android / Windows 请求与搜索交接](../handoffs/2026-12-05-native-request-search.md)。
+- 网页接续入口见[网站搜索与联网优化交接](../handoffs/2026-12-05-web-search.md)；原生端后续见 [Android / Windows 请求与搜索交接](../handoffs/2026-12-05-native-request-search.md)。

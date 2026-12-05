@@ -4,7 +4,7 @@
   import { loadVoiceSections, refreshStaleVoiceSections } from './voiceData';
   import type { VoiceSectionGroup } from './voiceParser';
   import { toError } from '../utils';
-  import { downloadFailuresText, generateZip, saveZip } from '../download';
+  import { downloadCancelledText, downloadFailuresText, generateZip, saveZip } from '../download';
   import {
     buildVoiceSubtitleExport, buildVoiceZipEntries, getAudio, getText, langLabels, mergeMp3Buffers, mergeMp3BuffersToWav,
     mp3BufferToWavBlob, saveVoiceSubtitleExport, voiceLanguages, type AudioExportFormat, type FolderMode,
@@ -55,7 +55,10 @@
   let highlightedLine = $state<VoiceIndexPosition | undefined>(undefined);
   let indexedHitMissing = $state(false);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
-  const metadataController = new AbortController();
+  let metadataController: AbortController | undefined;
+  let metadataLoading = $state(false);
+  let metadataStale = $state(false);
+  let closed = false;
 
   const langShort: Record<LangKey, string> = { cn: '中', jp: '日', en: '英' };
   const hitLanguages: Partial<Record<VoiceIndexHit['matchField'], LangKey>> = { cnText: 'cn', jpText: 'jp', enText: 'en' };
@@ -126,8 +129,11 @@
     if (event.target === dialogRef) handleClose();
   }
   function abortDialogWork(): void {
-    metadataController.abort();
+    closed = true;
+    metadataController?.abort();
+    metadataController = undefined;
     downloadAbortController?.abort();
+    downloadAbortController = null;
     clearTimeout(highlightTimer);
   }
   function handleClose(): void {
@@ -171,41 +177,49 @@
   }
 
   function cancelDownload(): void {
-    downloadAbortController?.abort();
+    if (!downloadAbortController) return;
+    downloadAbortController.abort();
     downloadProgress = '正在取消...';
   }
 
   async function handleDownload(onlySubtitles = false): Promise<void> {
     const subtitles = onlySubtitles ? subtitlePlan : null;
-    if (downloading || (onlySubtitles ? !subtitles : totalAudioFileCount === 0)) return;
+    if (closed || downloading || metadataLoading || (onlySubtitles ? !subtitles : totalAudioFileCount === 0)) return;
     downloading = true;
     downloadProgress = subtitles ? '正在导出字幕...' : '准备下载...';
     const controller = new AbortController();
     downloadAbortController = controller;
     const signal = controller.signal;
+    let transferred = 0;
 
     try {
       if (subtitles) {
         await saveVoiceSubtitleExport(subtitles, signal);
-        downloadProgress = `已导出 ${subtitles.textFiles.length} 个字幕文件`;
+        if (downloadAbortController === controller) downloadProgress = `已导出 ${subtitles.textFiles.length} 个字幕文件`;
         return;
       }
-      await downloadAudioZip(zipPlan, signal);
+      await downloadAudioZip(zipPlan, controller, count => transferred = count);
     } catch (err) {
-      downloadProgress = signal.aborted ? '已取消下载' : toError(err).message || '下载失败';
+      if (downloadAbortController === controller) downloadProgress = signal.aborted ? downloadCancelledText(transferred) : toError(err).message || '下载失败';
     } finally {
-      downloading = false;
-      downloadAbortController = null;
+      if (downloadAbortController === controller) {
+        downloading = false;
+        downloadAbortController = null;
+      }
     }
   }
 
-  async function downloadAudioZip(plan: typeof zipPlan, signal: AbortSignal): Promise<void> {
+  async function downloadAudioZip(plan: typeof zipPlan, controller: AbortController, onDownloaded: (count: number) => void): Promise<void> {
+    const signal = controller.signal;
+    const isCurrent = () => downloadAbortController === controller && !signal.aborted;
     const { fileName, audioFiles, textFiles, clipCount } = plan;
     const limit = Math.max(1, Math.min(12, downloadConcurrency));
     const names = audioFiles.flatMap(file => file.clips.map(clip => clip.audioName));
     const results = await downloadVoiceAudio(names, limit, signal, ({ finished, total, failed }) => {
-      if (!signal.aborted) downloadProgress = `正在下载 ${finished}/${total}${failed ? `，失败 ${failed}` : ''}`;
-    }, () => { downloadProgress = '正在查询音频地址...'; });
+      if (!isCurrent()) return;
+      onDownloaded(finished - failed);
+      downloadProgress = `正在下载 ${finished}/${total}${failed ? `，失败 ${failed}` : ''}`;
+    }, () => { if (isCurrent()) downloadProgress = '正在查询音频地址...'; });
     const zip = await generateZip();
     const failures: Array<{ name: string; error: string; category: string }> = [];
     let clipIndex = 0;
@@ -265,13 +279,13 @@
     await saveZip(zip, fileName, signal);
     const modeLabel = mergeMode === 'all' ? '全部合并' : '按语言合并';
     const completed = mergeMode === 'none' ? `已打包 ${finished} 个文件` : `${modeLabel} ${finished} 个文件（${mergedClipCount} 段）`;
-    downloadProgress = failures.length > 0 ? `${completed}，${failures.length} 个失败` : completed;
+    if (downloadAbortController === controller) downloadProgress = failures.length > 0 ? `${completed}，${failures.length} 个失败` : completed;
   }
 
-  async function scrollToLine(position: VoiceIndexPosition): Promise<void> {
+  async function scrollToLine(position: VoiceIndexPosition, controller: AbortController): Promise<void> {
     highlightedLine = position;
     await tick();
-    if (metadataController.signal.aborted) return;
+    if (controller.signal.aborted || metadataController !== controller) return;
     if (activeSectionIdx === position.sectionIndex) {
       dialogRef?.querySelector(`[data-voice-line="${position.lineIndex}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
@@ -314,10 +328,19 @@
     return abortDialogWork;
   });
 
-  async function loadMetadata(): Promise<void> {
+  async function loadMetadata(fresh = false): Promise<void> {
+    if (closed || downloading || metadataLoading) return;
+    metadataController?.abort();
+    const controller = new AbortController();
+    metadataController = controller;
+    metadataLoading = true;
+    if (status !== 'ready') status = 'loading';
+    errorMessage = '';
     try {
-      const sections = await loadVoiceSections(character.title, metadataController.signal);
-      if (metadataController.signal.aborted) return;
+      const { sections, stale } = await loadVoiceSections(character.title, controller.signal, { fresh });
+      if (controller.signal.aborted || metadataController !== controller) return;
+      metadataStale = stale;
+      if (fresh && stale && sectionGroups.length) return;
       const hit = initialHit;
       const position = hit ? resolveVoiceIndexHit(sections, hit) : undefined;
       if (hit) {
@@ -325,23 +348,32 @@
         indexedHitMissing = !position;
       }
       if (sections.length === 0) {
+        sectionGroups = [];
         status = 'empty';
         return;
       }
 
+      if (fresh) {
+        activeSectionIdx = 0;
+        sectionSelections = {};
+        activeTab = {};
+      }
       sectionGroups = sections;
       status = 'ready';
       if (hit && position) {
         activeSectionIdx = position.sectionIndex;
         const lang = hitLanguages[hit.matchField];
         if (lang) setTabLang(position.lineIndex, lang);
-        await scrollToLine(position);
+        await scrollToLine(position, controller);
       }
-      void refreshStaleVoiceSections(character.title, metadataController.signal);
+      if (!fresh) void refreshStaleVoiceSections(character.title, controller.signal);
     } catch (err) {
-      if (metadataController.signal.aborted) return;
-      status = 'error';
-      errorMessage = toError(err).message || '加载语音台词失败';
+      if (controller.signal.aborted || metadataController !== controller) return;
+      if (sectionGroups.length === 0) status = 'error';
+      const error = toError(err);
+      errorMessage = error.name === 'AbortError' ? '加载语音台词超时，请重试' : error.message || '加载语音台词失败';
+    } finally {
+      if (metadataController === controller) metadataLoading = false;
     }
   }
 </script>
@@ -350,7 +382,7 @@
   class="voice-dialog"
   data-search-tour="character-dialog"
   data-search-tour-error={status === 'error' ? errorMessage : undefined}
-  aria-busy={status === 'loading'}
+  aria-busy={metadataLoading}
   bind:this={dialogRef}
   onclick={closeOnBackdrop}
   oncancel={abortDialogWork}
@@ -564,6 +596,11 @@
           {#if indexedHitMissing}
             <p class="voice-sidebar-hint" role="status">当前语音台词中找不到这条索引结果。</p>
           {/if}
+          {#if status === 'ready' && (metadataStale || errorMessage)}
+            <p class="voice-sidebar-hint" role="status">{errorMessage || '正在显示上次成功读取的台词'}
+              <button class="btn outline search-action" type="button" disabled={metadataLoading || downloading} onclick={() => loadMetadata(true)}>重试</button>
+            </p>
+          {/if}
 
           {#if status === 'loading'}
             <div class="voice-loading">
@@ -579,6 +616,7 @@
             <div class="voice-placeholder">
               <iconify-icon icon="lucide:alert-circle"></iconify-icon>
               <p>{errorMessage}</p>
+              <button class="btn outline search-action" type="button" onclick={() => loadMetadata(true)}>重试</button>
             </div>
           {:else if voiceLines.length === 0}
             <div class="voice-placeholder">

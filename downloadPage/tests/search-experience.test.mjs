@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SEARCH_TASKS, initialSearchProfile, searchTask, searchTourSteps } from '../src/search/searchExperience.ts';
 import { layoutSearchTour } from '../src/search/searchTourLayout.ts';
+import { claimPreview, createAudioPreview, releasePreview } from '../src/search/preview.ts';
 
 test('voice download is the first task and the default landing surface', () => {
   assert.deepEqual(SEARCH_TASKS.map(task => task.profile), ['voiceSubtitle', 'images', 'exactFiles', 'default']);
@@ -88,4 +89,61 @@ test('the panel keeps its skip control accessible when no space remains around t
   assert.equal(layout.spotlight, null);
   assert.equal(layout.top, 12);
   assert.equal(layout.maxHeight, 116);
+});
+
+test('late media callbacks cannot change a newer preview or close another owner', async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'Audio');
+  const players = [];
+  Object.defineProperty(globalThis, 'Audio', { configurable: true, value: class extends EventTarget {
+    currentTime = 0;
+    duration = 4;
+    pauses = 0;
+    attempts = [];
+    constructor() { super(); players.push(this); }
+    removeAttribute() { this.src = ''; }
+    load() {}
+    pause() { this.pauses++; }
+    play() {
+      const attempt = Promise.withResolvers();
+      this.attempts.push(attempt);
+      return attempt.promise;
+    }
+  } });
+  const images = t.mock.fn();
+  const categoryUpdates = [];
+  const voiceUpdates = [];
+  const category = createAudioPreview(state => categoryUpdates.push(state));
+  const voice = createAudioPreview(state => voiceUpdates.push(state));
+  t.after(() => {
+    category.stop();
+    voice.stop();
+    releasePreview(images);
+    if (descriptor) Object.defineProperty(globalThis, 'Audio', descriptor);
+    else delete globalThis.Audio;
+  });
+
+  claimPreview(images);
+  const first = category.toggle('category.mp3');
+  assert.equal(images.mock.callCount(), 1);
+  const second = voice.toggle('voice.mp3');
+  assert.equal(players[0].src, '');
+  assert.equal(players[0].pauses, 1);
+  assert.equal(categoryUpdates.at(-1).url, '');
+  players[0].attempts[0].reject(new Error('late transient failure'));
+  players[0].dispatchEvent(new Event('ended'));
+  category.stop();
+  releasePreview(images);
+  await first;
+  assert.deepEqual([voiceUpdates.at(-1).url, voiceUpdates.at(-1).playing], ['voice.mp3', true]);
+
+  await voice.toggle('voice.mp3'); // Pause the pending play, then restart that same row.
+  const third = voice.toggle('voice.mp3');
+  players[1].attempts[0].reject(new Error('first play interrupted'));
+  await second;
+  assert.equal(voiceUpdates.at(-1).playing, true);
+  claimPreview(images);
+  players[1].attempts[1].resolve();
+  await third;
+  assert.deepEqual([players[1].src, voiceUpdates.at(-1).url, voiceUpdates.at(-1).playing], ['', '', false]);
+  assert.equal(images.mock.callCount(), 1);
 });

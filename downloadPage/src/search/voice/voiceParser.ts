@@ -1,4 +1,5 @@
 import type { VoiceLine } from '../searchApi';
+import { stripFileNamespace } from '../utils';
 
 export type VoiceSectionGroup = { title: string; lines: VoiceLine[] };
 
@@ -127,7 +128,7 @@ function extractTemplateVoiceLines(template: Element): VoiceLine[] {
 }
 
 function cleanFilename(raw: string): string {
-  return raw.trim().replace(/^文件[:：]|^File[:：]/i, '');
+  return stripFileNamespace(raw.trim());
 }
 
 function cleanText(raw: string): string {

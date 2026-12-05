@@ -1,6 +1,6 @@
 import { json } from './http.js';
 
-const POLICY_STATUSES = new Set([403, 429, 567]);
+const POLICY_STATUSES = new Set([403, 429, 503, 567]);
 const PROBE_LEASE_MS = 25_000;
 const PROBE_RETRY_MS = 30_000;
 
@@ -10,9 +10,10 @@ function gateKey(host) {
 
 function blockedResponse(status, until, now) {
   const retryAfter = String(Math.max(1, Math.ceil((until - now) / 1000)));
+  const error = status === 429 ? 'Wiki 请求频率受限，请稍后再试'
+    : status === 503 ? 'Wiki 上游暂时不可用，请稍后重试' : 'Wiki 暂时限制访问，请稍后再试';
   return json({
-    error: status === 429 ? 'Wiki 请求频率受限，请稍后再试' : 'Wiki 暂时限制访问，请稍后再试',
-    errorCode: 'wiki_upstream_cooldown', upstreamStatus: status,
+    error, errorCode: 'wiki_upstream_cooldown', upstreamStatus: status,
   }, status === 429 ? 429 : 503, { 'Retry-After': retryAfter });
 }
 
@@ -29,11 +30,11 @@ export function isWikiPolicyStatus(status) {
   return POLICY_STATUSES.has(status);
 }
 
-function retryDelay(status, retryAfter, now) {
+function retryDelay(retryAfter, now, fallback) {
   const value = (retryAfter || '').trim();
   const upstream = /^\d+$/.test(value) ? Number(value) * 1000 : /^[a-z]/i.test(value) ? Date.parse(value) - now : NaN;
   if (Number.isSafeInteger(now + upstream)) return Math.max(1000, upstream);
-  return status === 429 ? 60_000 : 300_000;
+  return fallback;
 }
 
 async function readGate(db, key) {
@@ -79,7 +80,8 @@ async function acquireWikiProbe(db, host) {
 
 export async function recordWikiBlock(db, host, status, retryAfter) {
   const now = Date.now();
-  const until = now + retryDelay(status, retryAfter, now);
+  const fallback = status === 429 ? 60_000 : status === 503 ? PROBE_RETRY_MS : 300_000;
+  const until = now + retryDelay(retryAfter, now, fallback);
   if (db) {
     try {
       // A new explicit refusal invalidates any probe token. A late success cannot clear it.
@@ -98,14 +100,15 @@ export async function recordWikiBlock(db, host, status, retryAfter) {
   return blockedResponse(status, until, now);
 }
 
-export async function finishWikiProbe(db, host, token, outcome) {
+export async function finishWikiProbe(db, host, token, outcome, retryAfter) {
   if (!db || !token) return;
   const key = gateKey(host);
   try {
     if (outcome === 'recovered') {
       await db.prepare("DELETE FROM maintenance_state WHERE key=? AND json_extract(value,'$.probe')=?").bind(key, token).run();
     } else {
-      const retryAt = outcome === 'cancelled' ? 0 : Date.now() + PROBE_RETRY_MS;
+      const now = Date.now();
+      const retryAt = outcome === 'cancelled' ? 0 : now + Math.max(PROBE_RETRY_MS, retryDelay(retryAfter, now, PROBE_RETRY_MS));
       await db.prepare(`UPDATE maintenance_state
         SET value=json_remove(json_set(value,'$.until',MAX(json_extract(value,'$.until'),?)),'$.probe','$.probeUntil')
         WHERE key=? AND json_extract(value,'$.probe')=?`).bind(retryAt, key, token).run();

@@ -188,6 +188,81 @@ test('a stale public record survives policy refusal and is never sent as fresh',
   assert.equal(calls, 2);
 });
 
+test('a 503 preserves old data, honors Retry-After, and a malformed recovery cannot release the gate', async t => {
+  let calls = 0;
+  const lastGood = { parse: { parsetree: { '*': voiceTree } } };
+  const { request, expire, state } = await setup(t, async () => {
+    calls++;
+    if (calls === 1) return Response.json(lastGood);
+    if (calls === 2) return new Response(null, { status: 503, headers: { 'Retry-After': '80' } });
+    if (calls === 3) return Response.json({ parse: {} });
+    return Response.json(lastGood);
+  });
+  await request(voice);
+  await request(voice.replace('/api/wiki', '/fixture/age-cache'));
+
+  const old = await request(voice);
+  assert.equal(old.headers.get('X-Wiki-Cache'), 'stale');
+  assert.equal(old.headers.get('Cache-Control'), 'no-store');
+  assert.ok(Number(old.headers.get('Retry-After')) >= 79);
+  assert.deepEqual(await old.json(), lastGood);
+  for (const path of [generic, generic + '2', media(`https://${wikiHost}/klbq/test.mp3`)]) {
+    const blocked = await request(path);
+    assert.equal(blocked.status, 503);
+    assert.equal((await blocked.json()).upstreamStatus, 503);
+  }
+  assert.equal(calls, 2);
+
+  await expire(wikiHost);
+  const staleAfterProbe = await request(voice);
+  assert.equal(staleAfterProbe.headers.get('X-Wiki-Cache'), 'stale');
+  assert.deepEqual(await staleAfterProbe.json(), lastGood);
+  const retry = await request(generic + '3');
+  assert.equal(retry.status, 503);
+  assert.ok(Number(retry.headers.get('Retry-After')) >= 29);
+  assert.equal((await state(wikiHost)).probe, undefined);
+  assert.equal(calls, 3);
+
+  await expire(wikiHost);
+  const recovered = await request(voice);
+  assert.equal(recovered.headers.get('X-Wiki-Cache'), null);
+  assert.equal(await state(wikiHost), null);
+  assert.equal(calls, 4);
+});
+
+test('a failed file probe retains a longer Retry-After and the cooldown stays on its own origin', async t => {
+  const calls = [];
+  let retryDate;
+  const balanceHost = 'klbq-prod-www.idreamsky.com';
+  const { request, expire, state } = await setup(t, async req => {
+    const host = new URL(req.url).hostname;
+    calls.push(host);
+    if (host === cdnHost) return new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } });
+    if (host === balanceHost) {
+      assert.equal(req.headers.get('Cache-Control'), 'no-cache');
+      assert.equal(req.headers.has('X-Wiki-Cookie'), false);
+      return Response.json({ code: 0 }, { headers: { 'Cache-Control': 'public, max-age=600' } });
+    }
+    retryDate = new Date(Date.now() + 75_000).toUTCString();
+    return new Response(null, { status: 502, headers: { 'Retry-After': retryDate } });
+  });
+  await request('/fixture/report-block?status=503&retry=15');
+  await expire(wikiHost);
+  const path = media(`https://${wikiHost}/klbq/test.mp3`);
+  const failed = await request(path);
+  assert.equal(failed.status, 502);
+  assert.equal(failed.headers.get('Retry-After'), retryDate);
+  const blocked = await request(path);
+  assert.equal(blocked.status, 503);
+  assert.ok(Number(blocked.headers.get('Retry-After')) >= 73);
+  assert.equal((await request(media(`https://${cdnHost}/images/test.mp3`))).status, 200);
+  const balance = await request('/api/balance/settings', { headers: { 'Cache-Control': 'no-cache', 'X-Wiki-Cookie': 'test' } });
+  assert.equal(balance.status, 200);
+  assert.equal(balance.headers.get('Cache-Control'), 'no-store');
+  assert.equal(await state(cdnHost), null);
+  assert.deepEqual(calls, [wikiHost, cdnHost, balanceHost]);
+});
+
 test('a new refusal wins over a late successful probe and a shorter refusal', async t => {
   let markStarted, finishResponse;
   const started = new Promise(resolve => { markStarted = resolve; });

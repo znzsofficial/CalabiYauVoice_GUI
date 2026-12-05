@@ -1,10 +1,7 @@
 export type SortField = 'winRate' | 'selectRate' | 'kd' | 'damageAve' | 'score';
 type BalanceStats = Partial<Record<SortField, number>>;
-type RawBalanceStats = Partial<Record<SortField, unknown>>;
 export type BalanceHero = BalanceStats & { id: number; heroName: string };
-export type RawBalanceHero = RawBalanceStats & { id?: number | string; heroName?: string };
-export type RawCompareSide = Record<string, RawBalanceStats | null> | (RawBalanceHero | null)[];
-export type BalanceOption = { code: string; name: string; character_code?: string; character_image?: string; imageUrl?: string; position_code?: string; positionCode?: string; position_name?: string };
+export type BalanceOption = { code: string; name: string; character_image?: string; imageUrl?: string; position_code?: string; positionCode?: string };
 export type BalanceSide = 'attackers' | 'defenders';
 export type BalanceStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type BalanceSettings = { modes: BalanceOption[]; maps: BalanceOption[]; ranks: BalanceOption[]; seasons: BalanceOption[]; positions: BalanceOption[]; characters: BalanceOption[] };
@@ -21,10 +18,14 @@ function isMetricValue(value: number | undefined): value is number {
   return Number.isFinite(value);
 }
 
-function parseBalanceStats(raw: RawBalanceStats | null): BalanceStats {
+export function isBalanceRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseBalanceStats(raw: Record<string, unknown>): BalanceStats {
   const stats: BalanceStats = {};
   for (const { field } of balanceMetrics) {
-    const value = raw?.[field];
+    const value = raw[field];
     if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) continue;
     const numeric = Number(value);
     if (isMetricValue(numeric)) stats[field] = numeric;
@@ -32,8 +33,15 @@ function parseBalanceStats(raw: RawBalanceStats | null): BalanceStats {
   return stats;
 }
 
-export function parseBalanceHero(raw: RawBalanceHero): BalanceHero {
-  return { id: Number(raw.id ?? 0), heroName: raw.heroName || '', ...parseBalanceStats(raw) };
+function heroId(value: unknown): number {
+  const id = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('返回数据格式异常');
+  return id;
+}
+
+export function parseBalanceHero(raw: unknown): BalanceHero {
+  if (!isBalanceRecord(raw) || (raw.heroName != null && typeof raw.heroName !== 'string')) throw new Error('返回数据格式异常');
+  return { id: heroId(raw.id), heroName: raw.heroName ?? '', ...parseBalanceStats(raw) };
 }
 
 export function hasBalanceStats(stats: BalanceStats): boolean {
@@ -42,13 +50,18 @@ export function hasBalanceStats(stats: BalanceStats): boolean {
     !balanceMetrics.every(({ field }) => stats[field] === 0);
 }
 
-export function parseCompareSide(side?: RawCompareSide | null): CompareSide {
-  const rows = Array.isArray(side)
-    ? side.flatMap(hero => hero?.id == null ? [] : [[String(Number(hero.id)), hero] as const])
-    : Object.entries(side ?? {});
-  return Object.fromEntries(rows
-    .map(([id, raw]) => [id, parseBalanceStats(raw)] as const)
-    .filter(([, stats]) => hasBalanceStats(stats)));
+export function parseCompareSide(side?: unknown): CompareSide {
+  if (side == null) return {};
+  if (!Array.isArray(side) && !isBalanceRecord(side)) throw new Error('返回数据格式异常');
+  const rows = new Map<number, BalanceStats>();
+  for (const [key, raw] of Array.isArray(side) ? side.map(value => [null, value] as const) : Object.entries(side)) {
+    if (raw === null) continue;
+    if (!isBalanceRecord(raw)) throw new Error('返回数据格式异常');
+    const id = heroId(key ?? raw.id);
+    if ((key !== null && raw.id != null && heroId(raw.id) !== id) || rows.has(id)) throw new Error('返回数据格式异常');
+    rows.set(id, parseBalanceStats(raw));
+  }
+  return Object.fromEntries([...rows].filter(([, stats]) => hasBalanceStats(stats)));
 }
 
 export function formatBalanceMetric(value: number | undefined, field: SortField): string {

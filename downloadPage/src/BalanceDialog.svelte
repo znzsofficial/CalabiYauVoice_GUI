@@ -6,26 +6,27 @@
   import type { BalanceOption, BalanceHero, BalanceStatus, SortField, BalanceSettings, BalanceResult, CompareData } from './balanceView';
 
   let {
-    dialogRef = $bindable(null), settings, characterMap = {}, positionMap = {},
+    dialogRef = $bindable(null), settings, characterMap = {}, positionMap = {}, settingsLoading = false, settingsStale = false,
     selectedModeCode = '', selectedMapCode = '', selectedSeasonCode = '', selectedSeason2Code = '', selectedRankCodes = [],
-    balanceResult = null, compareData = null, showAttackers = false, sortField = 'winRate', sortDesc = true,
+    balanceResult = null, compareData = null, comparisonMalformed = false, showAttackers = false, sortField = 'winRate', sortDesc = true,
     balanceStatus = 'idle', balanceError = '',
     onSelectMode, onSelectSeason, onSelectSeason2, onToggleMap, onToggleRank, onResetFilters, onClearRanks, onSwapSeasons,
-    onSetSort, onToggleSide, onRetry
+    onSetSort, onToggleSide, onRetry, onRefresh
   }: {
     dialogRef?: HTMLDialogElement | null;
     settings: BalanceSettings | null;
     characterMap?: Record<number, BalanceOption>;
     positionMap?: Record<string, BalanceOption>;
+    settingsLoading?: boolean; settingsStale?: boolean;
     selectedModeCode?: string; selectedMapCode?: string; selectedSeasonCode?: string; selectedSeason2Code?: string;
     selectedRankCodes?: string[];
-    balanceResult?: BalanceResult | null; compareData?: CompareData | null;
+    balanceResult?: BalanceResult | null; compareData?: CompareData | null; comparisonMalformed?: boolean;
     showAttackers?: boolean; sortField?: SortField; sortDesc?: boolean;
     balanceStatus?: BalanceStatus; balanceError?: string;
     onSelectMode: (code: string) => void; onSelectSeason: (code: string) => void; onSelectSeason2: (code: string) => void;
     onToggleMap: (code: string) => void; onToggleRank: (code: string) => void;
     onResetFilters: () => void; onClearRanks: () => void; onSwapSeasons: () => void;
-    onSetSort: (field: SortField) => void; onToggleSide: (attackers: boolean) => void; onRetry: () => void;
+    onSetSort: (field: SortField) => void; onToggleSide: (attackers: boolean) => void; onRetry: () => void; onRefresh: () => void;
   } = $props();
 
   let filtersOpen = $state(false);
@@ -52,6 +53,10 @@
     listElement?.scrollTo({ top: 0, behavior: 'instant' });
   });
 
+  $effect(() => {
+    if (settings && position && !settings.positions.some(role => role.code === position)) position = '';
+  });
+
   function closeOnBackdrop(event: MouseEvent): void {
     if (event.target === dialogRef) dialogRef?.close();
   }
@@ -75,7 +80,7 @@
   <div class="bd-identity">
     <span class="bd-mobile-rank">{rank}</span>
     <BalanceAvatar id={hero.id} name={hero.heroName} officialUrl={image} />
-    <span class="bd-hero-info"><strong>{hero.heroName}</strong><small>{role?.position_name || role?.name || '超弦体'}</small></span>
+    <span class="bd-hero-info"><strong>{hero.heroName}</strong><small>{role?.name || '超弦体'}</small></span>
   </div>
 {/snippet}
 
@@ -106,7 +111,7 @@
     </header>
 
     {#if settings}
-      <section class="bd-controls" aria-label="查询条件">
+      <section class="bd-controls" aria-label="查询条件" aria-busy={settingsLoading}>
         <div class="bd-primary-filters">
           <label class="bd-field bd-mode"><span>游戏模式</span><span class="bd-select-wrap">
             <select value={selectedModeCode} onchange={(e) => onSelectMode(e.currentTarget.value)} aria-label="游戏模式">
@@ -128,6 +133,7 @@
             <iconify-icon icon="lucide:sliders-horizontal"></iconify-icon>地图 / 段位{#if filterCount}<span class="bd-filter-count">{filterCount}</span>{/if}
           </button>
         </div>
+        {#if settingsStale}<p class="bd-settings-note" role="status">筛选设置刷新失败，仍使用上次加载的选项。</p>{/if}
         {#if filtersOpen}
           <div class="bd-advanced" id="bd-advanced">
             <div class="bd-filter-group"><span class="bd-filter-label">地图<small>单选</small></span><div class="bd-chips">
@@ -153,7 +159,7 @@
         <div class="bd-local-filters">
           <label class="bd-search"><iconify-icon icon="lucide:search" aria-hidden="true"></iconify-icon><input type="search" placeholder="搜索超弦体" aria-label="搜索超弦体" bind:value={query}></label>
           <span class="bd-select-wrap bd-position"><select aria-label="定位筛选" bind:value={position}><option value="">全部定位</option>
-            {#each settings?.positions || [] as role (role.position_code || role.code)}<option value={role.position_code || role.code}>{role.position_name || role.name}</option>{/each}
+            {#each settings?.positions || [] as role (role.code)}<option value={role.code}>{role.name}</option>{/each}
           </select><iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon></span>
         </div>
       </div>
@@ -163,8 +169,18 @@
         <span class="bd-result-count" role="status">{balanceStatus === 'loading' ? '查询中…' : balanceStatus === 'ready' ? `${activeList.length} / ${validCount} 位超弦体` : ''}</span>
       </div>
 
+      {#if balanceStatus === 'error' && balanceResult}
+        <p class="bd-result-note" role="status">查询失败，仍显示上次可用的统计。</p>
+      {/if}
       {#if hasCompare}
-        <div class="bd-compare-legend"><span><strong>上排</strong> 当前赛季 <span class="bd-legend-divider">/</span> <strong>下排</strong> {selectedSeason2?.name} <span class="bd-legend-note">· 变化以对比赛季为基准</span></span><button class="bd-text-button" onclick={onSwapSeasons} title="互换当前与对比赛季"><iconify-icon icon="lucide:arrow-left-right"></iconify-icon>互换</button></div>
+        <div class="bd-compare-legend">
+          {#if comparisonMalformed}
+            <span role="status"><strong>对比赛季数据暂不可用</strong> · 仍可查看当前赛季</span>
+          {:else}
+            <span><strong>上排</strong> 当前赛季 <span class="bd-legend-divider">/</span> <strong>下排</strong> {selectedSeason2?.name} <span class="bd-legend-note">· 变化以对比赛季为基准</span></span>
+          {/if}
+          <button class="bd-text-button" onclick={onSwapSeasons} title="互换当前与对比赛季"><iconify-icon icon="lucide:arrow-left-right"></iconify-icon>互换</button>
+        </div>
       {/if}
 
       <div class="bd-mobile-sort"><span class="bd-select-wrap"><select aria-label="排序指标" value={effectiveSort} onchange={(e) => onSetSort(e.currentTarget.value as SortField)}>
@@ -172,17 +188,17 @@
       </select><iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon></span><button class="bd-icon-button" aria-label={sortDesc ? '当前降序，切换为升序' : '当前升序，切换为降序'} onclick={() => onSetSort(effectiveSort)}><iconify-icon icon={sortDesc ? 'lucide:arrow-down-wide-narrow' : 'lucide:arrow-up-narrow-wide'}></iconify-icon></button></div>
 
       <div class="bd-data-scroll" bind:this={listElement}>
-        {#if balanceStatus === 'idle' || balanceStatus === 'loading'}
+        {#if (balanceStatus === 'idle' || balanceStatus === 'loading') && !balanceResult}
           <div class="bd-loading" role="status"><span class="bd-sr-only">正在查询平衡数据</span>
             {#each Array(7) as _, i (i)}<div class="bd-skeleton-row" aria-hidden="true"><span class="bd-skeleton-avatar"></span><span class="bd-skeleton-name"></span>{#each Array(4) as _, j (j)}<span></span>{/each}</div>{/each}
           </div>
-        {:else if balanceStatus === 'error'}
+        {:else if balanceStatus === 'error' && !balanceResult}
           <div class="bd-empty"><iconify-icon icon="lucide:cloud-off"></iconify-icon><h3>暂时无法获取数据</h3><p>{balanceError}</p><button class="bd-action" onclick={onRetry}><iconify-icon icon="lucide:rotate-cw"></iconify-icon>重新查询</button></div>
         {:else if !activeList.length}
           <div class="bd-empty"><iconify-icon icon={validCount ? 'lucide:search-x' : 'lucide:chart-no-axes-column'}></iconify-icon><h3>{validCount ? '没有匹配的超弦体' : '暂无有效统计'}</h3><p>{validCount ? '试试其他角色名，或取消定位筛选。' : '官网未提供当前赛季、地图、段位与攻防方的有效数据。试试其他查询条件。'}</p>{#if query || position}<button class="bd-action" onclick={clearLocalFilters}>清除搜索与定位</button>{:else if filterCount}<button class="bd-action" onclick={onResetFilters}>查看全部地图与段位</button>{/if}</div>
         {:else}
           <table class="bd-table" class:bd-comparing={hasCompare}>
-            <caption class="bd-sr-only">{selectedSeason?.name} · {showAttackers ? '进攻方' : '防守方'}。{hasCompare ? `与${selectedSeason2?.name}对比，上排当前，下排对比。` : ''}</caption>
+            <caption class="bd-sr-only">{selectedSeason?.name} · {showAttackers ? '进攻方' : '防守方'}。{#if hasCompare && !comparisonMalformed}与{selectedSeason2?.name}对比，上排当前，下排对比。{/if}</caption>
             <thead><tr><th scope="col" class="bd-rank">#</th><th scope="col" class="bd-name-col">超弦体</th>
               {#each balanceMetrics as { field, label } (field)}<th scope="col" class:bd-sorted={effectiveSort === field} aria-sort={effectiveSort === field ? sortDesc ? 'descending' : 'ascending' : 'none'}>
                 <button disabled={field === 'score' && !scoreAvailable} onclick={() => onSetSort(field)}>{label}<iconify-icon icon={effectiveSort === field ? sortDesc ? 'lucide:arrow-down' : 'lucide:arrow-up' : 'lucide:arrow-down-up'}></iconify-icon></button>
@@ -197,6 +213,6 @@
       </div>
     </section>
 
-    <footer class="bd-footer"><span><iconify-icon icon="lucide:info"></iconify-icon>{!scoreAvailable || (hasCompare && !compareScoreAvailable) ? 'S8 以前无表现分，以 — 标示。' : hasCompare ? 'pp = 百分点；数值变化不代表角色强弱。' : '仅展示官网有有效统计的超弦体。'}</span><button class="bd-text-button" disabled={balanceStatus === 'loading' || balanceStatus === 'idle'} onclick={onRetry} aria-label="刷新平衡数据"><iconify-icon icon="lucide:rotate-cw"></iconify-icon>刷新</button></footer>
+    <footer class="bd-footer"><span><iconify-icon icon="lucide:info"></iconify-icon>{!scoreAvailable || (hasCompare && !compareScoreAvailable) ? 'S8 以前无表现分，以 — 标示。' : hasCompare ? 'pp = 百分点；数值变化不代表角色强弱。' : '仅展示官网有有效统计的超弦体。'}</span><button class="bd-text-button" disabled={settingsLoading || balanceStatus === 'loading' || balanceStatus === 'idle'} onclick={onRefresh} aria-label="刷新平衡数据"><iconify-icon icon="lucide:rotate-cw"></iconify-icon>刷新</button></footer>
   </div>
 </dialog>

@@ -3,6 +3,7 @@
   import { ensureProxyDownloadUrl, proxyMediaUrl } from './searchApi';
   import { downloadBlob, downloadUrlWithRetry } from './download';
   import { formatFileSize } from './utils';
+  import { createAudioPreview, idleAudioPreview } from './preview';
 
   type CategoryFile = { name: string; url: string; mime?: string; size?: number };
   type FileFilter = 'all' | 'image' | 'audio' | 'other';
@@ -14,6 +15,8 @@
     files = [],
     loading = false,
     error = '',
+    missing = 0,
+    previewOpen = false,
     onClose = () => {},
     onPreview = (_url: string) => {},
     onRetry = () => {},
@@ -24,6 +27,8 @@
     files?: CategoryFile[];
     loading?: boolean;
     error?: string;
+    missing?: number;
+    previewOpen?: boolean;
     onClose?: () => void;
     onPreview?: (url: string) => void;
     onRetry?: () => void;
@@ -32,25 +37,15 @@
   let filter = $state('all' as FileFilter);
   let query = $state('');
   let downloadingUrl = $state('');
-  let activeAudioUrl = $state('');
-  let audioPlaying = $state(false);
-  let audioCurrentTime = $state(0);
-  let audioDuration = $state(0);
+  let downloadController: AbortController | undefined;
+  let playback = $state(idleAudioPreview);
   let dialogRoot: HTMLDivElement | null = $state(null);
-  let audioPlayer: HTMLAudioElement | null = null;
-
-  const audioHandlers = {
-    timeupdate: () => { audioCurrentTime = audioPlayer?.currentTime || 0; },
-    durationchange: () => { audioDuration = Number.isFinite(audioPlayer?.duration || 0) ? audioPlayer?.duration || 0 : 0; },
-    ended: () => { audioPlaying = false; },
-    pause: () => { audioPlaying = false; },
-    play: () => { audioPlaying = true; },
-  } as const;
+  const preview = createAudioPreview(next => playback = next);
 
   onMount(() => {
     dialogRoot?.focus();
     const onKeydown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !previewOpen && !e.defaultPrevented) {
         e.preventDefault();
         close();
       }
@@ -58,12 +53,7 @@
     window.addEventListener('keydown', onKeydown);
     return () => {
       window.removeEventListener('keydown', onKeydown);
-      if (audioPlayer) {
-        for (const [event, handler] of Object.entries(audioHandlers)) audioPlayer.removeEventListener(event, handler as EventListener);
-        audioPlayer.pause();
-        audioPlayer.src = '';
-        audioPlayer = null;
-      }
+      stopDialogWork();
     };
   });
 
@@ -72,8 +62,7 @@
     void title;
     filter = 'all';
     query = '';
-    downloadingUrl = '';
-    stopAudioPreview();
+    stopDialogWork();
   });
 
   function isAudioFile(url: string, mime?: string): boolean {
@@ -114,59 +103,33 @@
     });
   });
 
-  function ensureAudioPlayer(): HTMLAudioElement {
-    if (audioPlayer) return audioPlayer;
-    audioPlayer = new Audio();
-    audioPlayer.preload = 'metadata';
-    for (const [event, handler] of Object.entries(audioHandlers)) audioPlayer.addEventListener(event, handler as EventListener);
-    return audioPlayer;
-  }
-
-  async function toggleAudioPreview(url: string): Promise<void> {
-    const player = ensureAudioPlayer();
-    if (activeAudioUrl === url && !player.paused) {
-      player.pause();
-      return;
-    }
-    if (activeAudioUrl !== url) {
-      activeAudioUrl = url;
-      audioCurrentTime = 0;
-      audioDuration = 0;
-      player.src = url;
-      player.load();
-    }
-    try {
-      await player.play();
-    } catch {
-      audioPlaying = false;
-    }
-  }
-
-  function stopAudioPreview(): void {
-    if (!audioPlayer) return;
-    audioPlayer.pause();
-    audioPlayer.src = '';
-    activeAudioUrl = '';
-    audioPlaying = false;
-    audioCurrentTime = 0;
-    audioDuration = 0;
+  function stopDialogWork(): void {
+    preview.stop();
+    downloadController?.abort();
+    downloadController = undefined;
+    downloadingUrl = '';
   }
 
   function close(): void {
-    stopAudioPreview();
+    stopDialogWork();
     onClose();
   }
 
   async function downloadOne(file: CategoryFile): Promise<void> {
-    if (downloadingUrl) return;
+    if (downloadController) return;
+    const controller = new AbortController();
+    downloadController = controller;
     downloadingUrl = file.url;
     try {
-      const blob = await downloadUrlWithRetry(ensureProxyDownloadUrl(file.url));
-      downloadBlob(blob, file.name || 'download');
+      const blob = await downloadUrlWithRetry(ensureProxyDownloadUrl(file.url), { signal: controller.signal }, file.size);
+      if (downloadController === controller) downloadBlob(blob, file.name || 'download');
     } catch {
-      open(proxyMediaUrl(file.url), '_blank', 'noopener,noreferrer');
+      if (downloadController === controller) open(proxyMediaUrl(file.url), '_blank', 'noopener,noreferrer');
     } finally {
-      downloadingUrl = '';
+      if (downloadController === controller) {
+        downloadController = undefined;
+        downloadingUrl = '';
+      }
     }
   }
 </script>
@@ -179,18 +142,19 @@
         <h2>{title}</h2>
         <p>
           {subtitle}
-          {#if !loading && !error && files.length > 0}
+          {#if files.length > 0}
             · {files.length} 个文件
             {#if filteredFiles.length !== files.length}
               · 显示 {filteredFiles.length}
             {/if}
           {/if}
+          {#if missing > 0} · {missing} 个文件没有可下载地址{/if}
         </p>
       </div>
       <button class="btn outline" type="button" onclick={close}>关闭</button>
     </div>
 
-    {#if !loading && !error && files.length > 0}
+    {#if files.length > 0}
       <div class="category-file-toolbar">
         <div class="category-file-filters" role="group" aria-label="文件类型">
           <button class:active={filter === 'all'} type="button" onclick={() => filter = 'all'}>全部 {counts.all}</button>
@@ -223,12 +187,13 @@
           <span>{error}</span>
           <button class="btn outline" type="button" onclick={onRetry}>重试</button>
         </div>
-      {:else if files.length === 0}
+      {/if}
+      {#if !loading && !error && files.length === 0}
         <div class="category-file-state">
           <iconify-icon icon="lucide:folder-open"></iconify-icon>
           <span>{emptyMessage}</span>
         </div>
-      {:else if filteredFiles.length === 0}
+      {:else if files.length > 0 && filteredFiles.length === 0}
         <div class="category-file-state">
           <iconify-icon icon="lucide:search-x"></iconify-icon>
           <span>没有匹配的文件</span>
@@ -244,10 +209,10 @@
                 <img src={mediaUrl} alt="" loading="lazy">
               </button>
             {:else if kind === 'audio'}
-              {@const pct = activeAudioUrl === mediaUrl && audioDuration > 0 ? Math.max(0, Math.min(100, (audioCurrentTime / audioDuration) * 100)) : 0}
-              {@const isActive = activeAudioUrl === mediaUrl && audioPlaying}
+              {@const pct = playback.url === mediaUrl && playback.duration > 0 ? Math.max(0, Math.min(100, (playback.currentTime / playback.duration) * 100)) : 0}
+              {@const isActive = playback.url === mediaUrl && playback.playing}
               {@const C = 2 * Math.PI * 21}
-              <button class="category-audio-ring" class:playing={isActive} type="button" aria-label={isActive ? '暂停' : '播放'} onclick={() => toggleAudioPreview(mediaUrl)}>
+              <button class="category-audio-ring" class:playing={isActive} type="button" aria-label={isActive ? '暂停' : '播放'} onclick={() => preview.toggle(mediaUrl)}>
                 <svg class="audio-ring-svg" viewBox="0 0 48 48" fill="none">
                   <circle cx="24" cy="24" r="21" stroke="var(--border)" stroke-width="3" fill="none" />
                   <circle cx="24" cy="24" r="21" stroke="var(--muted-foreground)" stroke-width="3" fill="none" stroke-linecap="round" stroke-dasharray={C} stroke-dashoffset={C * (1 - pct / 100)} />

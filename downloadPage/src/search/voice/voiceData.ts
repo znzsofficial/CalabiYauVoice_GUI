@@ -1,4 +1,4 @@
-import { fetchAllCharacters, fetchVoicePageParsetree, proxyMediaUrl, WIKI_BASE, type CategoryPage } from '../searchApi';
+import { fetchAllCharacters, fetchVoicePageParsetree, proxyMediaUrl, WikiUpstreamError, WIKI_BASE, type CategoryPage } from '../searchApi';
 import { readVoiceCache, writeVoiceCache } from './voiceIndexStore';
 import { VOICE_INDEX_TTL_MS } from './voiceIndexTypes';
 import { parseVoiceSections, type VoiceSectionGroup } from './voiceParser';
@@ -6,6 +6,7 @@ import initialCatalog from './voiceCharacterCatalog.json';
 
 type Catalog = { updatedAt: number; characters: CategoryPage[] };
 type VoiceRecord = { schemaVersion: 1; fetchedAt: number; sections: VoiceSectionGroup[] };
+export type VoiceRead = { sections: VoiceSectionGroup[]; stale: boolean };
 
 const CATALOG_KEY = 'klbq.voice.catalog.v1';
 const DETAIL_MEMORY_LIMIT = 64;
@@ -13,6 +14,7 @@ const details = new Map<string, VoiceRecord>();
 const refreshAttempts = new Map<string, number>();
 const lineFields = ['category', 'cnAudio', 'cnText', 'jpAudio', 'jpText', 'enAudio', 'enText'] as const;
 const EDGE_BATCH_SIZE = 10;
+const MISSING_VOICE_TTL_MS = 60_000;
 
 function parseCatalog(value: unknown): Catalog | null {
   if (!value || typeof value !== 'object') return null;
@@ -65,7 +67,7 @@ function isVoiceRecord(record: unknown): record is VoiceRecord {
   if (!record || typeof record !== 'object') return false;
   const candidate = record as VoiceRecord;
   return candidate.schemaVersion === 1 && Number.isFinite(candidate.fetchedAt) && Array.isArray(candidate.sections)
-    && candidate.sections.some(section => section?.lines?.length > 0)
+    && (candidate.sections.length === 0 || candidate.sections.some(section => section?.lines?.length > 0))
     && candidate.sections.every(section => section && typeof section.title === 'string' && Array.isArray(section.lines)
       && section.lines.every(line => line && lineFields.every(field => typeof line[field] === 'string')));
 }
@@ -85,7 +87,12 @@ async function cachedVoiceRecord(title: string): Promise<VoiceRecord | undefined
       rememberVoiceRecord(title, record);
     }
   }
+  if (record && record.sections.length === 0 && Date.now() - record.fetchedAt >= MISSING_VOICE_TTL_MS) return;
   return record;
+}
+
+function isStaleVoiceRecord(record: VoiceRecord): boolean {
+  return Date.now() - record.fetchedAt >= VOICE_INDEX_TTL_MS;
 }
 
 function parseSections(tree: string): VoiceSectionGroup[] {
@@ -94,22 +101,25 @@ function parseSections(tree: string): VoiceSectionGroup[] {
   return sections;
 }
 
-async function saveSections(title: string, sections: VoiceSectionGroup[]): Promise<void> {
+async function saveSections(title: string, sections: VoiceSectionGroup[], signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   const next: VoiceRecord = { schemaVersion: 1, fetchedAt: Date.now(), sections };
   rememberVoiceRecord(title, next);
-  await writeVoiceCache(`detail:${title}`, next);
+  await writeVoiceCache(`detail:${title}`, next, () => details.get(title) === next);
 }
 
 /** Ask the site's edge cache for hits only. The normal Wiki lane still owns every miss. */
-export async function primeVoiceIndexFromCache(titles: string[], signal?: AbortSignal): Promise<Map<string, VoiceSectionGroup[]>> {
+export async function primeVoiceIndexFromCache(titles: string[], signal?: AbortSignal): Promise<Map<string, VoiceRead>> {
   const missing: string[] = [];
-  const available = new Map<string, VoiceSectionGroup[]>();
+  const available = new Map<string, VoiceRead>();
   for (const title of titles) {
     signal?.throwIfAborted();
     const record = await cachedVoiceRecord(title);
-    if (record) available.set(title, record.sections);
-    if (!record || Date.now() - record.fetchedAt >= VOICE_INDEX_TTL_MS) missing.push(title);
+    const stale = record ? isStaleVoiceRecord(record) : false;
+    if (record) available.set(title, { sections: record.sections, stale });
+    if (!record || stale) missing.push(title);
   }
+  signal?.throwIfAborted();
   if (missing.length === 0) return available;
 
   const controller = new AbortController();
@@ -129,15 +139,15 @@ export async function primeVoiceIndexFromCache(titles: string[], signal?: AbortS
         controller.signal.throwIfAborted();
         if (!Array.isArray(entry) || !batch.includes(entry[0]) || typeof entry[1] !== 'string') continue;
         const latest = details.get(entry[0]);
-        if (latest && Date.now() - latest.fetchedAt < VOICE_INDEX_TTL_MS) {
-          available.set(entry[0], latest.sections);
+        if (latest && !isStaleVoiceRecord(latest) && (latest.sections.length || Date.now() - latest.fetchedAt < MISSING_VOICE_TTL_MS)) {
+          available.set(entry[0], { sections: latest.sections, stale: false });
           continue;
         }
         let sections: VoiceSectionGroup[];
         try { sections = parseSections(entry[1]); }
         catch { continue; }
-        await saveSections(entry[0], sections);
-        available.set(entry[0], sections);
+        await saveSections(entry[0], sections, controller.signal);
+        available.set(entry[0], { sections, stale: false });
       }
     }
   } catch {
@@ -146,22 +156,29 @@ export async function primeVoiceIndexFromCache(titles: string[], signal?: AbortS
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
   }
+  signal?.throwIfAborted();
   return available;
 }
 
-export async function loadVoiceSections(title: string, signal?: AbortSignal, forceRefresh = false): Promise<VoiceSectionGroup[]> {
+export async function loadVoiceSections(title: string, signal?: AbortSignal, options: { fresh?: boolean; revalidate?: boolean } = {}): Promise<VoiceRead> {
   signal?.throwIfAborted();
   const record = await cachedVoiceRecord(title);
   signal?.throwIfAborted();
-  if (!forceRefresh && record) return record.sections;
+  const isStale = record ? isStaleVoiceRecord(record) : false;
+  if (!options.fresh && record && (!options.revalidate || !isStale)) return { sections: record.sections, stale: isStale };
 
-  const { tree, stale } = await fetchVoicePageParsetree(`${title}/语音台词`, signal, forceRefresh);
+  const { tree, stale } = await fetchVoicePageParsetree(`${title}/语音台词`, signal, options.fresh);
   signal?.throwIfAborted();
-  if (!tree && !record) return [];
-  const sections = parseSections(tree);
-  if (!stale) await saveSections(title, sections);
+  if (stale && record?.sections.length) return { sections: record.sections, stale: true };
+  let sections: VoiceSectionGroup[];
+  try { sections = tree ? parseSections(tree) : []; }
+  catch (error) {
+    if (stale) throw new WikiUpstreamError('Wiki 回退的语音缓存不可用');
+    throw error;
+  }
+  if (!stale) await saveSections(title, sections, signal);
   signal?.throwIfAborted();
-  return sections;
+  return { sections, stale };
 }
 
 /** Refresh a stale opened role for next time; never replace the visible chapter or selection. */
@@ -173,6 +190,6 @@ export async function refreshStaleVoiceSections(title: string, signal: AbortSign
   refreshAttempts.delete(title);
   if (refreshAttempts.size >= DETAIL_MEMORY_LIMIT) refreshAttempts.delete(refreshAttempts.keys().next().value!);
   refreshAttempts.set(title, now);
-  try { await loadVoiceSections(title, signal, true); }
+  try { await loadVoiceSections(title, signal, { fresh: true }); }
   catch { /* The last good chapter is still available. */ }
 }

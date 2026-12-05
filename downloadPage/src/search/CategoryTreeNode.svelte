@@ -15,7 +15,7 @@
   let error = $derived(tree.error(title));
   let children = $derived(tree.children(title));
   let childCount = $derived(children?.length);
-  let canExpand = $derived(!seen && (expanded || childCount !== 0));
+  let canExpand = $derived(!seen && (expanded || childCount !== 0 || !!error));
 
   function handleExpand(e: MouseEvent): void {
     e.preventDefault();
@@ -118,11 +118,12 @@
           <span>{error}</span>
           <button class="tree-retry" type="button" onclick={handleRetry}>重试</button>
         </div>
-      {:else if children && children.length > 0}
+      {/if}
+      {#if children && children.length > 0}
         {#each children as child (child)}
           <CategoryTreeNode title={child} ancestors={path} depth={depth + 1} {tree} />
         {/each}
-      {:else if children}
+      {:else if children && !loading && !error}
         <div class="tree-note">没有子分类</div>
       {/if}
     </div>

@@ -14,8 +14,19 @@ export function formatFileSize(bytes: number, fallback = ''): string {
   return `${size.toFixed(unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
 }
 
+const WIKI_FILE_NAMESPACE = /^(?:File|文件|檔案|档案|Image|图像|圖像): */i;
+
+export function stripFileNamespace(title: string): string {
+  return title.replace(WIKI_FILE_NAMESPACE, '');
+}
+
+export function safeFileName(name: string): string {
+  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_');
+  return !clean || clean === '.' || clean === '..' ? 'file' : clean;
+}
+
 export function fileNameFromTitle(title: string): string {
-  return title.replace(/^文件:/, '').replace(/[\\/:*?"<>|]/g, '_') || 'file';
+  return safeFileName(stripFileNamespace(title));
 }
 
 export function esc(value: unknown): string {

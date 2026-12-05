@@ -80,7 +80,7 @@ export async function saveVoiceIndexCache(input: {
   index: Map<string, VoiceIndexSections>;
   failed: VoiceIndexFailure[];
   builtAt?: number;
-}): Promise<void> {
+}, isCurrent?: () => boolean): Promise<void> {
   const record: VoiceIndexCacheRecord = {
     schemaVersion: VOICE_INDEX_SCHEMA_VERSION,
     builtAt: input.builtAt ?? Date.now(),
@@ -88,13 +88,14 @@ export async function saveVoiceIndexCache(input: {
     index: [...input.index.entries()],
     failed: input.failed.map(item => ({ ...item })),
   };
-  await writeVoiceCache(RECORD_KEY, record);
+  await writeVoiceCache(RECORD_KEY, record, isCurrent);
 }
 
-export async function writeVoiceCache(key: string, value: unknown): Promise<void> {
+export async function writeVoiceCache(key: string, value: unknown, isCurrent = () => true): Promise<void> {
   try {
     const db = await openDb();
     try {
+      if (!isCurrent()) return;
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       await idbRequest(store.put(value, CACHE_KEY_PREFIX + key));

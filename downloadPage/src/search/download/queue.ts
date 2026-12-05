@@ -3,6 +3,7 @@ import { abortError } from '../wikiRequestScheduler';
 
 export type DownloadProgress = { finished: number; total: number; failed: number; currentName?: string };
 export type DownloadedFile = { ok: true; index: number; name: string; blob: Blob } | { ok: false; index: number; name: string; error: string };
+export type DownloadFailure = { name: string; error: string; category?: string };
 export type DownloadRetryOptions = { retries?: number; signal?: AbortSignal };
 export type FileQueueOptions = DownloadRetryOptions & { preferDirect?: boolean };
 
@@ -117,7 +118,14 @@ async function downloadWithRetry(
     if (job?.blocked) throw job.blocked;
     try {
       const response = await fetch(url, { signal });
+      if (signal?.aborted) throw abortError();
       if (!response.ok) throw await downloadHttpError(response, job);
+      if (response.headers.get('content-type')?.toLowerCase().includes('text/html')) {
+        void response.body?.cancel().catch(() => {});
+        const error = new DownloadHttpError(567, response.headers.get('retry-after'));
+        if (job) job.blocked ??= error;
+        throw error;
+      }
       const blob = await response.blob();
       if (signal?.aborted) throw abortError();
       if (blob.size === 0) throw new Error('空文件');
@@ -172,7 +180,7 @@ async function downloadFile(file: CategoryFile, options: FileQueueOptions, job: 
       options.signal?.removeEventListener('abort', abort);
     }
   }
-  return downloadWithRetry(ensureProxyDownloadUrl(file.url), options, options.preferDirect ? file.size : undefined, transfer);
+  return downloadWithRetry(ensureProxyDownloadUrl(file.url), options, file.size, transfer);
 }
 
 async function downloadOneFile(file: CategoryFile, index: number, options: FileQueueOptions, job: DownloadJob): Promise<DownloadedFile> {
@@ -205,7 +213,7 @@ export async function downloadFilesInParallel(
     output[result.index] = result;
     finished += 1;
     if (!result.ok) failed += 1;
-    onProgress({ finished, total: files.length, failed, currentName: result.name });
+    if (!signal?.aborted) onProgress({ finished, total: files.length, failed, currentName: result.name });
   }
 
   async function worker(): Promise<void> {
@@ -226,11 +234,15 @@ export async function downloadFilesInParallel(
   return output.filter(Boolean);
 }
 
-export function downloadFailuresText(failures: Array<{ name: string; error: string; category?: string }>): string {
+export function downloadFailuresText(failures: DownloadFailure[]): string {
   return [
-    '以下文件下载失败：',
+    '以下项目未能打包：',
     '',
     ...failures.map(file => `- ${file.category ? `[${file.category}] ` : ''}${file.name}: ${file.error}`),
     ''
   ].join('\n');
+}
+
+export function downloadCancelledText(downloaded: number): string {
+  return downloaded ? `已取消下载（已下载 ${downloaded} 项，未保存 ZIP）` : '已取消下载';
 }

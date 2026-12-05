@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { downloadFilesZip } from '../download';
-  import { lookupExactFiles, parseFileNames, type ExactFileMatch } from '../exactFileLookup';
+  import { downloadCancelledText, downloadFilesZip } from '../download';
+  import { lookupExactFiles, parseFileNames, retainExactFileMatches, type ExactFileMatch } from '../exactFileLookup';
   import { formatFileSize, toError } from '../utils';
 
   let { concurrency, text = $bindable(), downloading = $bindable() }: {
@@ -16,13 +16,18 @@
   let error = $state('');
   let status = $state('');
   let request: AbortController | undefined;
+  let submittedText: string | undefined;
 
-  onDestroy(() => request?.abort());
+  onDestroy(() => {
+    request?.abort();
+    request = undefined;
+  });
 
   function clearResult(): void {
     matches = [];
     error = '';
     status = '';
+    submittedText = undefined;
   }
 
   function lookupError(failure: Error): string {
@@ -42,24 +47,32 @@
   async function lookup(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (request || names.length === 0) return;
-    clearResult();
+    const fresh = submittedText === text;
+    const previous = fresh ? matches : [];
+    const requested = names;
+    submittedText = text;
+    error = '';
     const controller = new AbortController();
     request = controller;
     lookingUp = true;
-    status = `正在查找 ${names.length} 个文件…`;
+    status = `正在查找 ${requested.length} 个文件…`;
     try {
-      const result = await lookupExactFiles(names, controller.signal);
+      const result = await lookupExactFiles(requested, controller.signal, fresh);
+      if (request !== controller) return;
       if (!controller.signal.aborted) {
-        matches = result.matches;
+        matches = retainExactFileMatches(result.matches, previous);
         if (result.error) error = lookupError(result.error);
       }
       status = controller.signal.aborted ? '已取消查找' : '';
     } catch (failure) {
+      if (request !== controller) return;
       status = controller.signal.aborted ? '已取消查找' : '';
       if (!controller.signal.aborted) error = lookupError(toError(failure));
     } finally {
-      request = undefined;
-      lookingUp = false;
+      if (request === controller) {
+        request = undefined;
+        lookingUp = false;
+      }
     }
   }
 
@@ -68,23 +81,31 @@
     const controller = new AbortController();
     request = controller;
     downloading = true;
-    error = '';
     status = `正在下载 0/${files.length}`;
+    let downloaded = 0;
+    const missing = matches.flatMap(match => match.status === 'found' ? [] : [{
+      name: match.name,
+      error: match.status === 'missing' ? '未找到文件' : match.status === 'invalid' ? '文件名无效' : '未完成查询',
+    }]);
     try {
       const result = await downloadFilesZip(files, {
-        fileName: '卡丘Wiki素材.zip', concurrency, signal: controller.signal, preferDirect: true,
+        fileName: '卡丘Wiki素材.zip', concurrency, signal: controller.signal, preferDirect: true, missing,
         onProgress: ({ finished, total, failed }) => {
+          if (request !== controller || controller.signal.aborted) return;
+          downloaded = finished - failed;
           status = `正在下载 ${finished}/${total}${failed ? ` · ${failed} 个失败` : ''}`;
         },
-        onPacking: () => status = '正在生成 ZIP…',
+        onPacking: () => { if (request === controller && !controller.signal.aborted) status = '正在生成 ZIP…'; },
       });
-      status = `已打包 ${result.downloaded} 个文件${result.failed ? ` · ${result.failed} 个下载失败` : ''}`;
+      if (request !== controller) return;
+      status = `已打包 ${result.downloaded} 个文件${result.failed ? ` · ${result.failed} 项未能打包` : ''}`;
     } catch (failure) {
-      status = controller.signal.aborted ? '已取消下载' : '';
-      if (!controller.signal.aborted) error = toError(failure).message;
+      if (request === controller) status = controller.signal.aborted ? downloadCancelledText(downloaded) : toError(failure).message;
     } finally {
-      request = undefined;
-      downloading = false;
+      if (request === controller) {
+        request = undefined;
+        downloading = false;
+      }
     }
   }
 </script>
@@ -117,7 +138,7 @@
         {#if downloading}
           <button class="btn outline search-action" type="button" onclick={() => request?.abort()}>取消下载</button>
         {:else}
-          <button class="btn primary search-action" type="button" disabled={files.length === 0} onclick={download}>
+          <button class="btn primary search-action" type="button" disabled={files.length === 0 || lookingUp} onclick={download}>
             <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>下载 ZIP
           </button>
         {/if}
@@ -128,7 +149,7 @@
             <iconify-icon class="file-icon" icon={fileIcon(match)} aria-hidden="true"></iconify-icon>
             <span class="file-name">{match.name}</span>
             {#if match.status === 'found'}
-              <span class="file-meta" aria-label="已找到">{formatFileSize(match.file.size ?? 0, '已找到')}</span>
+              <span class="file-meta" aria-label={match.stale ? '沿用缓存' : '已找到'}>{match.stale ? '沿用缓存' : formatFileSize(match.file.size ?? 0, '已找到')}</span>
             {:else}
               <span class="file-meta missing">{match.status === 'invalid' ? '文件名无效' : match.status === 'unresolved' ? '未完成查询' : '未找到'}</span>
             {/if}

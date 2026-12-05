@@ -49,6 +49,9 @@
 .bd-icon-button { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: transparent; flex: 0 0 auto; transition: background 140ms ease; }
 .bd-icon-button:hover { background: var(--accent); }
 .bd-controls { padding: 0 28px 20px; flex: 0 0 auto; border-bottom: 1px solid var(--border); }
+.bd-settings-note, .bd-result-note { color: var(--bd-ink-muted); font-size: 0.75rem; }
+.bd-settings-note { margin: 10px 0 0; }
+.bd-result-note { margin: 0 28px 10px; }
 .bd-primary-filters { display: grid; grid-template-columns: minmax(130px, 0.8fr) repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
 .bd-field { display: flex; flex-direction: column; min-width: 0; gap: 7px; }
 .bd-field > span:first-child { font-size: 12px; color: var(--bd-ink-muted); font-weight: 500; }
@@ -226,6 +229,7 @@
     .bd-position { width: 112px; }
     .bd-position select { height: 38px; }
     .bd-context { padding: 0 16px 10px; font-size: 10px; gap: 6px; }
+    .bd-result-note { margin-inline: 16px; }
     .bd-context-dot { margin-inline: 4px; }
     .bd-compare-legend { margin: 0 16px 8px; padding: 7px 10px; font-size: 10px; }
     .bd-legend-note { display: none; }

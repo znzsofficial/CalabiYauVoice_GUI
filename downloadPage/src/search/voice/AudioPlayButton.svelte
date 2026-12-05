@@ -1,70 +1,21 @@
 <script lang="ts">
-  let { src = '', onToggle = (playing: boolean) => {} }: {
-    src?: string;
-    onToggle?: (playing: boolean) => void;
-  } = $props();
+  import { createAudioPreview, idleAudioPreview } from '../preview';
 
-  let activeSrc = $state('');
-  let playing = $state(false);
-  let currentTime = $state(0);
-  let duration = $state(0);
-  let audioPlayer: HTMLAudioElement | null = null;
-
-  const handlers = {
-    timeupdate: () => { currentTime = audioPlayer?.currentTime || 0; },
-    durationchange: () => { duration = Number.isFinite(audioPlayer?.duration || 0) ? audioPlayer!.duration : 0; },
-    ended: () => { playing = false; onToggle(false); },
-    pause: () => { playing = false; },
-    play: () => { playing = true; },
-  };
+  let { src = '' }: { src?: string } = $props();
+  let playback = $state(idleAudioPreview);
+  const preview = createAudioPreview(next => playback = next);
 
   $effect(() => {
-    return () => {
-      if (audioPlayer) {
-        for (const [event, handler] of Object.entries(handlers)) audioPlayer.removeEventListener(event, handler as EventListener);
-        audioPlayer.pause();
-        audioPlayer.src = '';
-        audioPlayer = null;
-      }
-    };
+    void src;
+    return preview.stop;
   });
 
-  function ensurePlayer(): HTMLAudioElement {
-    if (audioPlayer) return audioPlayer;
-    audioPlayer = new Audio();
-    audioPlayer.preload = 'metadata';
-    for (const [event, handler] of Object.entries(handlers)) audioPlayer.addEventListener(event, handler as EventListener);
-    return audioPlayer;
-  }
-
-  async function toggle(): Promise<void> {
-    if (!src) return;
-    const player = ensurePlayer();
-    if (activeSrc === src && !player.paused) {
-      player.pause();
-      return;
-    }
-    if (activeSrc !== src) {
-      activeSrc = src;
-      currentTime = 0;
-      duration = 0;
-      player.src = src;
-      player.load();
-    }
-    try {
-      await player.play();
-      onToggle(true);
-    } catch {
-      // autoplay blocked
-    }
-  }
-
-  const pct = $derived(activeSrc === src && duration > 0 ? Math.max(0, Math.min(100, (currentTime / duration) * 100)) : 0);
-  const isActive = $derived(activeSrc === src && playing);
+  const pct = $derived(playback.url === src && playback.duration > 0 ? Math.max(0, Math.min(100, (playback.currentTime / playback.duration) * 100)) : 0);
+  const isActive = $derived(playback.url === src && playback.playing);
   const C = 2 * Math.PI * 11;
 </script>
 
-<button class="audio-ring" class:playing={isActive} type="button" aria-label={isActive ? '暂停' : '播放'} onclick={toggle} disabled={!src}>
+<button class="audio-ring" class:playing={isActive} type="button" aria-label={isActive ? '暂停' : '播放'} onclick={() => preview.toggle(src)} disabled={!src}>
   <svg class="audio-ring-svg" viewBox="0 0 26 26" fill="none">
     <circle cx="13" cy="13" r="11" stroke="var(--border)" stroke-width="2" fill="none" />
     <circle cx="13" cy="13" r="11" stroke="var(--muted-foreground)" stroke-width="2" fill="none" stroke-linecap="round" stroke-dasharray={C} stroke-dashoffset={C * (1 - pct / 100)} />

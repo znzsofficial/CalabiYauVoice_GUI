@@ -228,3 +228,20 @@ test('cancellation during backoff stops retries and leaves untouched files unreq
     });
   }
 });
+
+test('cancellation keeps completed transfers and suppresses later progress callbacks', async t => {
+  const controller = new AbortController();
+  const second = Promise.withResolvers();
+  const fetchMock = t.mock.method(globalThis, 'fetch', async url => url.includes('done.mp3') ? new Response('mp3') : second.promise);
+  const progress = [];
+  const work = downloadFilesInParallel(['done.mp3', 'late.mp3', 'skip.mp3'].map(file), 1, update => progress.push(update), { signal: controller.signal });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fetchMock.mock.callCount(), 2);
+  controller.abort();
+  second.resolve(new Response('old response'));
+  const results = await work;
+  assert.equal(results[0].ok, true);
+  assert.equal(results[1].ok, false);
+  assert.equal(progress.length, 1);
+  assert.equal(progress[0].finished, 1);
+});

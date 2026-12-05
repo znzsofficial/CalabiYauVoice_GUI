@@ -2,20 +2,17 @@
   import { onMount } from 'svelte';
   import { toError, formatFileSize as _formatFileSize } from './search/utils';
   import BalanceDialog from './BalanceDialog.svelte';
-  import { createBalanceDataLoader } from './balanceRequests';
-  import { mergeBalanceSeasons, supportsBalanceScore } from './balanceSeasons';
+  import { createBalanceDataLoader, createBalanceSettingsLoader, reconcileBalanceFilters } from './balanceRequests';
+  import { supportsBalanceScore } from './balanceSeasons';
   import type {
     BalanceOption, BalanceStatus, SortField, BalanceSettings, BalanceResult, CompareData
   } from './balanceView';
 
   const formatFileSize = (bytes: number) => _formatFileSize(bytes, '未知');
 
-  type RawContentItem = { content: string };
   type ReleaseInfo = { versionName?: string; version?: string; versionCode?: number; apkUrl?: string; apkSize?: number | string; publishedAt?: string; changelog?: string[] };
   type LatestInfo = ReleaseInfo & { changelog?: string[]; body?: string; releases?: ReleaseInfo[] };
   type HistoryRelease = { versionName: string; apkUrl: string; apkSize: string; publishedAt: string };
-  type BalanceSettingsPayload = { setting: Record<'mode' | 'map' | 'rank' | 'season', RawContentItem[]>; role_list: { position: RawContentItem[]; role_list: RawContentItem[] } };
-  type BalanceSettingsResponse = { code: number; msg?: string; data: { value: BalanceSettingsPayload } };
   const fallbackApk = '/downloads/CalabiYauVoice-2.1.6.apk';
   const qqGroupId = '1037289201';
   const qqGroupName = 'Kanami开发计划';
@@ -37,6 +34,8 @@
   let balanceStatus: BalanceStatus = $state('idle');
   let balanceError = $state('');
   let settings = $state(null) as BalanceSettings | null;
+  let settingsLoading = $state(false);
+  let settingsStale = $state(false);
   let characterMap = $state({}) as Record<number, BalanceOption>;
   let positionMap = $state({}) as Record<string, BalanceOption>;
   let selectedModeCode = $state('');
@@ -46,17 +45,16 @@
   let selectedRankCodes = $state([]) as string[];
   let balanceResult = $state(null) as BalanceResult | null;
   let compareData = $state(null) as CompareData | null;
+  let comparisonMalformed = $state(false);
   let showAttackers = $state(false);
   let sortField: SortField = $state('winRate');
   let sortDesc = $state(true);
-  let balanceSettingsRequest: AbortController | undefined;
   let activeNoticeTab = $state('notice');
 
   const balanceDataLoader = createBalanceDataLoader(fetchBalanceJson, update => {
-    if (update.status === 'ready') {
-      balanceResult = update.snapshot.result;
-      compareData = update.snapshot.compare;
-    }
+    balanceResult = update.snapshot?.result ?? null;
+    compareData = update.snapshot?.compare ?? null;
+    comparisonMalformed = update.snapshot?.comparisonMalformed ?? false;
     if (update.status === 'error') {
       const error = toError(update.error);
       balanceError = error.name === 'AbortError' ? '查询官网接口超时，请检查网络或使用客户端查看。' : error.message || '查询失败，请稍后重试';
@@ -64,6 +62,36 @@
       balanceError = '';
     }
     balanceStatus = update.status;
+  });
+
+  const balanceSettingsLoader = createBalanceSettingsLoader(fetchBalanceJson, update => {
+    settingsLoading = update.status === 'loading';
+    if (!balanceDialogRef?.open) return;
+    if (update.status === 'loading') {
+      if (!settings) {
+        balanceStatus = 'loading';
+        balanceError = '';
+      }
+      return;
+    }
+    if (update.status === 'error') {
+      const error = toError(update.error);
+      balanceStatus = 'error';
+      balanceError = error.name === 'AbortError' ? '连接官网接口超时，请检查网络或使用客户端查看。' : error.message || '加载失败，请稍后重试';
+      return;
+    }
+    settingsStale = update.status === 'stale';
+    const nextSettings = update.settings;
+    const selection = reconcileBalanceFilters(nextSettings, currentBalanceFilters());
+    selectedModeCode = selection.mode;
+    selectedMapCode = selection.map;
+    selectedSeasonCode = selection.season1;
+    selectedSeason2Code = selection.season2;
+    selectedRankCodes = selection.rank;
+    characterMap = Object.fromEntries(nextSettings.characters.map(item => [Number(item.code), item] as const)
+      .filter(([id]) => Number.isSafeInteger(id) && id > 0));
+    positionMap = Object.fromEntries(nextSettings.positions.map(item => [item.code, item] as const));
+    settings = nextSettings;
   });
 
   $effect(() => {
@@ -188,72 +216,28 @@
     }
   }
 
-  function parseBalanceOption(item: RawContentItem): BalanceOption {
-    return JSON.parse(item.content) as BalanceOption;
-  }
-
-  function parseSettings(value: BalanceSettingsPayload): BalanceSettings {
-    const setting = value.setting;
-    const roleList = value.role_list;
-    const parseOptions = (arr: RawContentItem[]) => arr.map(parseBalanceOption);
+  function currentBalanceFilters() {
     return {
-      modes: parseOptions(setting.mode), maps: parseOptions(setting.map), ranks: parseOptions(setting.rank),
-      seasons: mergeBalanceSeasons(parseOptions(setting.season)), positions: roleList.position.map(parseBalanceOption), characters: roleList.role_list.map(parseBalanceOption)
+      mode: selectedModeCode, map: selectedMapCode, rank: selectedRankCodes,
+      season1: selectedSeasonCode, season2: selectedSeason2Code,
     };
   }
 
-  function applyBalanceDefaults(nextSettings: BalanceSettings): void {
-    selectedModeCode = (nextSettings.modes.find(item => item.name === '排位爆破') || nextSettings.modes[0])?.code || '';
-    selectedMapCode = '';
-    selectedSeasonCode = nextSettings.seasons[0]?.code || '';
-    selectedSeason2Code = '';
-    selectedRankCodes = [];
-    showAttackers = false;
-    sortField = 'winRate';
-    sortDesc = true;
-  }
-
   async function openBalance(): Promise<void> {
-    if (!balanceDialogRef) return;
+    if (!balanceDialogRef || balanceDialogRef.open) return;
+    cancelBalanceRequests();
     balanceDialogRef.showModal();
-    if (!settings) await loadBalanceSettings();
-    else if (balanceStatus === 'idle') await loadBalanceData();
+    await loadBalanceSettings();
   }
 
   function cancelBalanceRequests(): void {
-    const request = balanceSettingsRequest;
-    balanceSettingsRequest = undefined;
-    request?.abort();
+    balanceSettingsLoader.cancel();
+    settingsLoading = false;
     balanceDataLoader.cancel();
   }
 
-  async function loadBalanceSettings(): Promise<void> {
-    if (settings || balanceSettingsRequest) return;
-    const request = new AbortController();
-    balanceSettingsRequest = request;
-    balanceStatus = 'loading';
-    balanceError = '';
-    try {
-      const json = await fetchBalanceJson<BalanceSettingsResponse>('/api/balance/settings', { cache: 'no-store', signal: request.signal });
-      if (balanceSettingsRequest !== request) return;
-      if (json.code !== 0) throw new Error(json.msg || '接口返回异常');
-      const nextSettings = parseSettings(json.data.value);
-      characterMap = Object.fromEntries(nextSettings.characters.map(item => [parseInt(item.character_code || item.code, 10), item] as const).filter(([id]) => !Number.isNaN(id)));
-      positionMap = Object.fromEntries(nextSettings.positions.map(item => [item.position_code || item.code, item] as const));
-      applyBalanceDefaults(nextSettings);
-      settings = nextSettings;
-    } catch (err) {
-      if (balanceSettingsRequest !== request) return;
-      const error = toError(err);
-      balanceStatus = 'error';
-      balanceError = error.name === 'AbortError' ? '连接官网接口超时，请检查网络或使用客户端查看。' : error.message || '加载失败，请稍后重试';
-      return;
-    } finally {
-      if (balanceSettingsRequest === request) balanceSettingsRequest = undefined;
-    }
-
-    if (balanceDialogRef?.open) await loadBalanceData();
-    else balanceStatus = 'idle';
+  async function loadBalanceSettings(refresh = false): Promise<void> {
+    if (await balanceSettingsLoader.load(refresh)) await loadBalanceData(refresh);
   }
 
   async function loadBalanceData(refresh = false): Promise<void> {
@@ -262,10 +246,7 @@
       sortField = 'winRate';
       sortDesc = true;
     }
-    await balanceDataLoader.load({
-      mode: selectedModeCode, map: selectedMapCode, rank: selectedRankCodes,
-      season1: selectedSeasonCode, season2: selectedSeason2Code,
-    }, refresh);
+    await balanceDataLoader.load(currentBalanceFilters(), refresh);
   }
 
   function handleSetBalanceSelect(kind: 'mode' | 'season' | 'season2', code: string): void {
@@ -603,9 +584,9 @@
 
 <BalanceDialog
   bind:dialogRef={balanceDialogRef}
-  {settings} {characterMap} {positionMap}
+  {settings} {characterMap} {positionMap} {settingsLoading} {settingsStale}
   {selectedModeCode} {selectedMapCode} {selectedSeasonCode} {selectedSeason2Code} {selectedRankCodes}
-  {balanceResult} {compareData} {showAttackers} {sortField} {sortDesc}
+  {balanceResult} {compareData} {comparisonMalformed} {showAttackers} {sortField} {sortDesc}
   {balanceStatus} {balanceError}
   onSelectMode={(code) => handleSetBalanceSelect('mode', code)}
   onSelectSeason={(code) => handleSetBalanceSelect('season', code)}
@@ -618,4 +599,5 @@
   onSetSort={handleSetSort}
   onToggleSide={(v) => showAttackers = v}
   onRetry={handleRetry}
+  onRefresh={() => void loadBalanceSettings(true)}
 />

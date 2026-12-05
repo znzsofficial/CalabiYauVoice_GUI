@@ -25,12 +25,14 @@
   let voiceIndexDone = $state(0);
   let voiceIndexTotal = $state(0);
   let voiceSearchIndex = $state(new Map<string, VoiceIndexSections>());
+  let voiceStaleTitles = $state(new Set<string>());
   let voiceIndexFailures = $state([]) as VoiceIndexFailure[];
   let voiceFailedListOpen = $state(false);
   let voiceSearchQuery = $state('');
   let voiceDialogOpen = $state(false);
   let voiceDialogCharacter = $state(null) as CategoryPage | null;
   let voiceDialogHit = $state<VoiceIndexHit | undefined>(undefined);
+  let voiceDialogRequest = $state(0);
   let indexAbortController: AbortController | null = null;
   let catalogRefresh: AbortController | undefined;
   let catalogRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -53,7 +55,7 @@
     if (voiceCharacters.length === 0) return 0;
     let count = 0;
     for (const c of voiceCharacters) {
-      if (!voiceSearchIndex.has(c.title) && !voiceFailedTitles.has(c.title)) count += 1;
+      if ((!voiceSearchIndex.has(c.title) || voiceStaleTitles.has(c.title)) && !voiceFailedTitles.has(c.title)) count += 1;
     }
     return count;
   });
@@ -63,6 +65,10 @@
   $effect(() => {
     const q = query.trim();
     clearTimeout(voiceDebounceTimer);
+    if (!q) {
+      voiceSearchQuery = '';
+      return;
+    }
     voiceDebounceTimer = setTimeout(() => { voiceSearchQuery = q; }, 150);
     return () => clearTimeout(voiceDebounceTimer);
   });
@@ -124,24 +130,27 @@
   function publishIndex(
     idx: Map<string, VoiceIndexSections>,
     failures: VoiceIndexFailure[],
+    staleTitles = new Set<string>(),
   ): void {
     voiceSearchIndex = new Map(idx);
     voiceIndexFailures = failures.map(item => ({ ...item }));
+    voiceStaleTitles = staleTitles;
   }
 
-  async function persistIndex(idx: Map<string, VoiceIndexSections>, failures: VoiceIndexFailure[], builtAt = Date.now()): Promise<void> {
+  async function persistIndex(idx: Map<string, VoiceIndexSections>, failures: VoiceIndexFailure[], controller: AbortController): Promise<void> {
+    const builtAt = Date.now();
     voiceIndexBuiltAt = builtAt;
     await saveVoiceIndexCache({
       characterTitles: voiceCharacters.map(c => c.title),
       index: idx,
       failed: failures,
       builtAt,
-    });
+    }, () => indexAbortController === controller && !controller.signal.aborted);
   }
 
   function missingTitles(chars: CategoryPage[], idx: Map<string, VoiceIndexSections>, failures: VoiceIndexFailure[]): string[] {
     const failed = new Set(failures.map(item => item.title));
-    return chars.filter(c => !idx.has(c.title) && !failed.has(c.title)).map(c => c.title);
+    return chars.filter(c => (!idx.has(c.title) || voiceStaleTitles.has(c.title)) && !failed.has(c.title)).map(c => c.title);
   }
 
   function applyCachedIndex(chars: CategoryPage[], record: NonNullable<Awaited<ReturnType<typeof loadVoiceIndexCache>>>): boolean {
@@ -199,6 +208,7 @@
     options: {
       keepExisting?: boolean;
       revalidateAll?: boolean;
+      fresh?: boolean;
       onlyTitles?: string[];
     },
   ): Promise<void> {
@@ -211,43 +221,45 @@
     voiceIndexLoading = true;
     voiceIndexAttempted = true;
     voiceIndexError = '';
-    voiceIndexFromCache = false;
     voiceIndexDone = 0;
     voiceIndexTotal = 0;
     try {
       const result = await buildVoiceSearchIndexMap(chars, {
         baseIndex: options.keepExisting ? voiceSearchIndex : undefined,
+        baseStaleTitles: options.keepExisting ? voiceStaleTitles : undefined,
         baseFailures: options.keepExisting ? voiceIndexFailures : undefined,
         onlyTitles: options.onlyTitles,
         revalidateAll: options.revalidateAll,
+        fresh: options.fresh,
         readEdgeCache: true,
         signal: controller.signal,
         onProgress: progress => {
           if (controller.signal.aborted || indexAbortController !== controller) return;
           voiceIndexDone = progress.done;
           voiceIndexTotal = progress.total;
-          publishIndex(progress.index, progress.failures);
+          publishIndex(progress.index, progress.failures, progress.staleTitles);
         },
       });
       if (controller.signal.aborted || indexAbortController !== controller) return;
       // The builder's last progress event already published this exact result.
       if (result.failures.length > 0 && result.failures.length <= 8) voiceFailedListOpen = true;
-      voiceIndexReady = true;
-      await persistIndex(result.index, result.failures);
-      if (indexAbortController !== controller) return;
-      voiceIndexFromCache = false;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (indexAbortController !== controller) return;
-      if (!voiceIndexReady) {
-        voiceIndexError = toError(err).message || '建立索引失败';
+      voiceIndexReady = result.index.size > 0;
+      voiceIndexError = result.stopped ?? (!voiceIndexReady ? result.failures[0]?.error ?? '' : '');
+      if (result.updated > 0) {
+        const confirmed = new Map([...result.index].filter(([title]) => !result.staleTitles.has(title)));
+        voiceIndexFromCache = false;
+        await persistIndex(confirmed, result.failures, controller);
       }
+    } catch (err) {
+      if (controller.signal.aborted || indexAbortController !== controller) return;
+      const error = toError(err);
+      voiceIndexError = error.name === 'AbortError' ? '建立索引超时' : error.message || '建立索引失败';
     } finally {
       // Only the active controller may clear loading (avoids racing a newer build).
       if (indexAbortController === controller) {
         indexAbortController = null;
         voiceIndexLoading = false;
-        scheduleCatalogRefresh();
+        if (!voiceIndexError) scheduleCatalogRefresh();
       }
     }
   }
@@ -265,20 +277,21 @@
     runIndexBuild(voiceCharacters, {
       keepExisting: true,
       onlyTitles: voiceIndexFailures.map(item => item.title),
+      fresh: true,
     });
   }
 
   function retryOneFailedVoiceIndex(title: string): void {
     if (voiceCharacters.length === 0) return;
     if (!voiceFailedTitles.has(title)) return;
-    runIndexBuild(voiceCharacters, { keepExisting: true, onlyTitles: [title] });
+    runIndexBuild(voiceCharacters, { keepExisting: true, onlyTitles: [title], fresh: true });
   }
 
   function indexMissingCharacters(): void {
     if (voiceCharacters.length === 0 || voiceIndexPending === 0) return;
     const titles = missingTitles(voiceCharacters, voiceSearchIndex, voiceIndexFailures);
     if (titles.length === 0) return;
-    runIndexBuild(voiceCharacters, { keepExisting: true, onlyTitles: titles });
+    runIndexBuild(voiceCharacters, { keepExisting: true, onlyTitles: titles, fresh: !!voiceIndexError });
   }
 
   /** 索引未完成时的续跑入口：优先补缺失，其次重试失败项 */
@@ -300,16 +313,19 @@
     pauseCatalogRefresh();
     voiceDialogCharacter = character;
     voiceDialogHit = hit;
+    voiceDialogRequest++;
     voiceDialogOpen = true;
   }
 
-  function closeVoiceDialog(): void {
+  function closeVoiceDialog(request: number): void {
+    if (request !== voiceDialogRequest) return;
     voiceDialogOpen = false;
     scheduleCatalogRefresh();
   }
 
   function characterIndexState(title: string): 'failed' | 'no-voice' | 'ready' | 'pending' {
     if (voiceFailedTitles.has(title)) return 'failed';
+    if (voiceStaleTitles.has(title)) return 'pending';
     const sections = voiceSearchIndex.get(title);
     if (sections === undefined) return 'pending';
     if (sections.length === 0) return 'no-voice';
@@ -356,10 +372,10 @@
         {/if}
       </section>
 
-      <aside class={`voice-hit-pane ${query.trim() && (voiceFilterResult.hits?.length || 0) > 0 ? 'has-query' : ''}`}>
+      <aside class={`voice-hit-pane ${voiceSearchQuery === query.trim() && (voiceFilterResult.hits?.length || 0) > 0 ? 'has-query' : ''}`}>
         <div class="voice-pane-header">
           <strong>台词检索</strong>
-          {#if query.trim() && voiceFilterResult.hits}
+          {#if voiceSearchQuery && voiceSearchQuery === query.trim() && voiceFilterResult.hits}
             <span>
               {voiceFilterResult.hitTotal > VOICE_HIT_LIMIT
                 ? `前 ${voiceFilterResult.hits.length} / ${voiceFilterResult.hitTotal}`
@@ -367,7 +383,7 @@
             </span>
           {/if}
         </div>
-        {#if voiceFilterResult.hits && voiceFilterResult.hits.length > 0}
+        {#if voiceSearchQuery === query.trim() && voiceFilterResult.hits && voiceFilterResult.hits.length > 0}
           <div class="voice-search-hits">
             {#each voiceFilterResult.hits as hit (hit.character.pageid + '-' + hit.sectionIndex + '-' + hit.lineIndex)}
               <button class="voice-hit-item" onclick={() => openVoiceDialog(hit.character, hit)}>
@@ -392,10 +408,10 @@
           {#if voiceFilterResult.hitTotal > VOICE_HIT_LIMIT}
             <NoticeCard icon="lucide:list-filter" tone="muted" title={`显示前 ${VOICE_HIT_LIMIT} 条`} desc={`共 ${voiceFilterResult.hitTotal} 条匹配台词`} />
           {/if}
-        {:else if query.trim() && voiceIndexReady}
+        {:else if voiceSearchQuery && voiceSearchQuery === query.trim() && voiceIndexReady}
           <div class="voice-pane-empty">
             <iconify-icon icon="lucide:search-x"></iconify-icon>
-            <span>无匹配台词</span>
+            <span>{voiceIndexPending || voiceIndexFailed || voiceIndexError ? '已索引的台词中无匹配' : '无匹配台词'}</span>
           </div>
         {/if}
 
@@ -411,7 +427,7 @@
             <div class="notice-card-head notice-card-head-default">
               <span class="notice-card-icon success"><iconify-icon icon={voiceIndexFromCache ? 'lucide:database' : 'lucide:check-circle-2'}></iconify-icon></span>
               <span>
-                <strong class="notice-card-title">{voiceIndexFromCache ? '已载入本地索引' : '台词索引已就绪'}</strong>
+                <strong class="notice-card-title">{voiceIndexPending || voiceIndexFailed || voiceIndexError ? '台词索引未完成' : voiceIndexFromCache ? '已载入本地索引' : '台词索引已就绪'}</strong>
                 <small class="notice-card-desc">
                   已读取 {voiceSearchIndex.size} 个角色
                   {#if voiceIndexBuiltLabel} · {voiceIndexBuiltLabel}{/if}
@@ -427,6 +443,10 @@
               </span>
             </div>
           </button>
+
+          {#if voiceIndexError}
+            <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title="索引未完成" desc={voiceIndexError} />
+          {/if}
 
           {#if voiceIndexPending > 0}
             <button class="btn outline search-action" type="button" onclick={indexMissingCharacters}>补齐待查台词</button>
@@ -490,5 +510,8 @@
 </div>
 
 {#if voiceDialogOpen && voiceDialogCharacter}
-  <VoiceCharacterDialog character={voiceDialogCharacter} initialHit={voiceDialogHit} onClose={closeVoiceDialog} />
+  {@const request = voiceDialogRequest}
+  {#key request}
+    <VoiceCharacterDialog character={voiceDialogCharacter} initialHit={voiceDialogHit} onClose={() => closeVoiceDialog(request)} />
+  {/key}
 {/if}

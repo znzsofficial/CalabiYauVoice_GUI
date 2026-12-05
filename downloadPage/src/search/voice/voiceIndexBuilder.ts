@@ -1,4 +1,4 @@
-import type { CategoryPage } from '../searchApi';
+import { WikiUpstreamError, type CategoryPage } from '../searchApi';
 import { toError } from '../utils';
 import { WikiBackoffError } from '../wikiRequestScheduler';
 import { loadVoiceSections, primeVoiceIndexFromCache } from './voiceData';
@@ -10,17 +10,20 @@ export type VoiceIndexBuildProgress = {
   total: number;
   index: Map<string, VoiceIndexSections>;
   failures: VoiceIndexFailure[];
+  staleTitles: Set<string>;
 };
 
 export type VoiceIndexBuildOptions = {
   /** Start from this map (retry/revalidate) instead of empty. */
   baseIndex?: Map<string, VoiceIndexSections>;
+  baseStaleTitles?: ReadonlySet<string>;
   /** Carry prior failure metadata (attempt counts). */
   baseFailures?: VoiceIndexFailure[];
   /** Limit work to these titles. */
   onlyTitles?: string[];
   /** When true with baseIndex, re-fetch every character in `chars`. */
   revalidateAll?: boolean;
+  fresh?: boolean;
   /** The website can source multiple already-cached pages without touching Wiki. */
   readEdgeCache?: boolean;
   /** Retained for callers; Wiki metadata work is always sequential. */
@@ -63,13 +66,14 @@ export function resolveIndexTargets(
 export async function buildVoiceSearchIndexMap(
   chars: CategoryPage[],
   options: VoiceIndexBuildOptions = {},
-): Promise<{ index: Map<string, VoiceIndexSections>; failures: VoiceIndexFailure[] }> {
+): Promise<Pick<VoiceIndexBuildProgress, 'index' | 'failures' | 'staleTitles'> & { stopped?: string; updated: number }> {
   const signal = options.signal;
   if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
 
   const idx = options.baseIndex
     ? new Map(options.baseIndex)
     : new Map<string, VoiceIndexSections>();
+  const staleTitles = new Set(options.baseStaleTitles);
   const failureMap = new Map<string, VoiceIndexFailure>(
     (options.baseFailures || []).map(item => [item.title, { ...item }]),
   );
@@ -83,53 +87,77 @@ export async function buildVoiceSearchIndexMap(
 
   if (targets.length === 0) {
     const failures = sortFailures([...failureMap.values()]);
-    options.onProgress?.({ done: 0, total: 0, index: idx, failures });
-    return { index: idx, failures };
+    options.onProgress?.({ done: 0, total: 0, index: idx, failures, staleTitles });
+    return { index: idx, failures, staleTitles, updated: 0 };
   }
 
   const total = targets.length;
-  const fresh = options.revalidateAll;
+  const fresh = options.fresh || options.revalidateAll;
   const cached = !fresh && options.readEdgeCache && total > 1
     ? await primeVoiceIndexFromCache(targets.map(target => target.title), signal) : null;
-  for (const [title, sections] of cached ?? []) {
-    idx.set(title, searchableSections(sections));
-    failureMap.delete(title);
+  signal?.throwIfAborted();
+  let done = 0;
+  let updated = 0;
+  for (const [title, read] of cached ?? []) {
+    if (read.stale) {
+      if (!idx.has(title)) {
+        idx.set(title, searchableSections(read.sections));
+        staleTitles.add(title);
+      }
+    } else {
+      idx.set(title, searchableSections(read.sections));
+      failureMap.delete(title);
+      staleTitles.delete(title);
+      done += 1;
+      updated += 1;
+    }
   }
-  let done = cached?.size ?? 0;
   const publishProgress = () => options.onProgress?.({
-    done, total, index: new Map(idx), failures: sortFailures([...failureMap.values()]),
+    done, total, index: new Map(idx), failures: sortFailures([...failureMap.values()]), staleTitles: new Set(staleTitles),
   });
-  if (done > 0) publishProgress();
+  if (cached?.size) publishProgress();
 
+  let upstreamFailures = 0;
+  let stopped: string | undefined;
   for (const c of targets) {
-    if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
-    if (cached?.has(c.title)) continue;
-    let blocked = false;
+    signal?.throwIfAborted();
+    const cachedChapter = cached?.get(c.title);
+    if (cachedChapter && !cachedChapter.stale) continue;
     try {
-      const groups = await loadVoiceSections(c.title, signal, fresh);
-      idx.set(c.title, searchableSections(groups));
+      const read = await loadVoiceSections(c.title, signal, { fresh, revalidate: true });
+      if (read.stale) {
+        if (!idx.has(c.title)) {
+          idx.set(c.title, searchableSections(read.sections));
+          staleTitles.add(c.title);
+        }
+        throw new WikiUpstreamError('Wiki 暂只返回缓存，台词未更新');
+      }
+      idx.set(c.title, searchableSections(read.sections));
       failureMap.delete(c.title);
+      staleTitles.delete(c.title);
+      upstreamFailures = 0;
+      updated += 1;
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      signal?.throwIfAborted();
+      const error = toError(err);
+      const message = error.name === 'AbortError' ? '查询语音超时' : error.message || '索引失败';
       const prev = failureMap.get(c.title);
       failureMap.set(c.title, {
         title: c.title,
-        error: toError(err).message || '索引失败',
+        error: message,
         at: Date.now(),
         attempts: (prev?.attempts || 0) + 1,
       });
-      // A failed refresh must not erase the last successful local index.
-      blocked = err instanceof WikiBackoffError;
-    } finally {
-      done += 1;
+      upstreamFailures = err instanceof WikiUpstreamError || error.name === 'AbortError' ? upstreamFailures + 1 : 0;
+      if (err instanceof WikiBackoffError) stopped = message;
+      else if (upstreamFailures >= 2) stopped = `Wiki 连续请求失败，已暂停索引：${message}`;
     }
+    done += 1;
     // Avoid cloning/publishing the entire growing map once per character.
-    if (done % 4 === 0 || done === total || blocked) publishProgress();
-    // Leave untouched characters pending rather than publishing a wall of
-    // synthetic failures while the shared metadata lane is cooling down.
-    if (blocked) break;
+    if (done % 4 === 0 || done === total || stopped) publishProgress();
+    if (stopped) break;
   }
 
   const failures = sortFailures([...failureMap.values()]);
-  return { index: idx, failures };
+  return { index: idx, failures, staleTitles, stopped, updated };
 }

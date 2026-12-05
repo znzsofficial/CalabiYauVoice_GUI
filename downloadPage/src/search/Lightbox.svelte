@@ -178,7 +178,10 @@
 </script>
 
 <svelte:window onkeydown={(event) => {
-  if (event.key === 'Escape') onClose();
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    onClose();
+  }
   else if (event.key === 'ArrowLeft' && hasPrev) onPrev();
   else if (event.key === 'ArrowRight' && hasNext) onNext();
 }} />

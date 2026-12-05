@@ -36,14 +36,14 @@
   let modeOpen = $state(false);
   let modeLabel = $derived(modes.find(([prefix]) => prefix === modePrefix)?.[1] ?? '全文');
   let suggestions: Suggestion[] = $state([]);
-  let suggestionStatus = $state<'closed' | 'waiting' | 'loading' | 'ready'>('closed');
+  let suggestionStatus = $state<'closed' | 'waiting' | 'loading' | 'ready' | 'error'>('closed');
   let suggestIdx = $state(-1);
   let savedValue: string | undefined;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let suggestionController: AbortController | null = null;
 
   let showSuggestDropdown = $derived(
-    !voiceSubtitleActive && value.trim() !== '' && (suggestionStatus === 'loading' || suggestionStatus === 'ready')
+    !voiceSubtitleActive && value.trim() !== '' && suggestionStatus !== 'closed' && suggestionStatus !== 'waiting'
   );
 
   onMount(() => {
@@ -162,25 +162,28 @@
   }
 
   async function loadSuggestions(): Promise<void> {
+    if (disabled || voiceSubtitleActive || !value.trim()) return;
     const controller = new AbortController();
     suggestionController = controller;
     const requestValue = value;
     const requestModePrefix = modePrefix;
+    const requestScope = suggestionScope;
     suggestionStatus = 'loading';
     let nextSuggestions: Suggestion[] = [];
+    let failed = false;
     try {
       nextSuggestions = await fetchSuggestions(requestValue, requestModePrefix, controller.signal);
     } catch {
-      // Search can still be submitted when suggestions are unavailable.
+      failed = true;
     }
-    if (suggestionController !== controller) return;
-    if (requestValue !== value || requestModePrefix !== modePrefix) {
+    if (suggestionController !== controller || controller.signal.aborted) return;
+    if (disabled || voiceSubtitleActive || requestScope !== suggestionScope || requestValue !== value || requestModePrefix !== modePrefix) {
       closeSuggestions();
       return;
     }
     suggestionController = null;
     suggestions = nextSuggestions;
-    suggestionStatus = 'ready';
+    suggestionStatus = failed ? 'error' : 'ready';
   }
 
   function submit(): void {
@@ -271,7 +274,7 @@
           </button>
         {/each}
       {:else}
-        <div class="suggest-state">暂无实时建议</div>
+        <div class="suggest-state">{suggestionStatus === 'error' ? '实时建议暂不可用' : '暂无实时建议'}</div>
       {/if}
     </div>
   {/if}

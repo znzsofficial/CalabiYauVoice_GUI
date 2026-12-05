@@ -5,7 +5,8 @@ export class WikiBackoffError extends Error {
   constructor(
     public status: number,
     public retryAt: number,
-    message = status === 429 ? 'Wiki 请求过于频繁，请稍后再试' : 'Wiki 暂时限制本站访问，请稍后再试',
+    message = status === 429 ? 'Wiki 请求过于频繁，请稍后再试'
+      : status === 503 ? 'Wiki 上游暂时不可用，请稍后再试' : 'Wiki 暂时限制本站访问，请稍后再试',
   ) {
     super(message);
     this.name = 'WikiBackoffError';

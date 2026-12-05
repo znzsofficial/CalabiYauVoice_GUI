@@ -12,8 +12,10 @@ export type WikiSearchItem = {
   sectiontitle?: string;
 };
 export type Suggestion = { title: string; desc: string; url: string; ns: number; pageid?: number };
+export type SearchCursor = { offset: number; token?: string };
 
-import { formatFileSize, fileNameFromTitle } from './utils';
+import { formatFileSize, fileNameFromTitle, stripFileNamespace, toError } from './utils';
+import { readWikiContinuation, trackWikiContinuation } from './wikiContinuation';
 import { abortError, createWikiRequestScheduler, WikiBackoffError } from './wikiRequestScheduler';
 export type CategoryPage = { title: string; pageid: number; thumbnail?: string; url: string };
 export type VoiceLine = {
@@ -29,6 +31,10 @@ export { formatFileSize, fileNameFromTitle };
 
 type WikiPage = {
   title: string;
+  pageid?: number;
+  ns?: number;
+  missing?: string;
+  invalid?: string;
   imageinfo?: Array<{ mime?: string; thumburl?: string; url: string; size?: number }>;
   revisions?: Array<{ slots?: { main?: { '*': string } } }>;
   categories?: Array<{ title: string }>;
@@ -41,12 +47,16 @@ export type SearchResponse = {
     searchinfo?: { totalhits?: number; suggestion?: string };
   };
 };
-type CategoryMembersResponse = { continue?: { cmcontinue?: string }; query?: { categorymembers?: Array<{ ns: number; title: string }> } };
+type PaginationResponse = { continue?: unknown; 'query-continue'?: unknown };
+type CategoryMember = { ns: number; title: string; pageid: number };
+type CategoryMembersResponse = PaginationResponse & { query?: { categorymembers?: CategoryMember[] } };
 type PagesResponse = {
-  continue?: { gcmcontinue?: string };
+  batchcomplete?: unknown;
   query?: { pages?: Record<string, WikiPage>; normalized?: Array<{ from: string; to: string }> };
-};
+} & PaginationResponse;
 type SearchResultMetadata = { image?: ResultImage; file?: FileAsset; categories?: string[] };
+type WikiListing<T> = { items: T[]; error?: Error };
+export type CategoryFileListing = WikiListing<CategoryFile> & { missing: string[] };
 
 export const WIKI_BASE = 'https://wiki.biligame.com/klbq/';
 // Same-origin proxy avoids browser CORS/WAF issues on direct wiki.biligame.com requests.
@@ -57,11 +67,12 @@ const requestCache = new Map<string, { response: Response; time: number }>();
 const wikiRequests = createWikiRequestScheduler();
 
 type WikiApiError = { code?: string; info?: string };
-type WikiResponseBody = {
+type WikiResponseBody = PaginationResponse & {
   upstreamStatus?: number;
   errorCode?: string;
   error?: WikiApiError | string;
   errors?: WikiApiError[];
+  query?: Record<string, unknown>;
 };
 
 // Callers already stop fallback chains on WikiBackoffError. A busy slot should
@@ -71,6 +82,12 @@ class WikiBusyError extends WikiBackoffError {
     super(503, retryAt, message);
     this.name = 'WikiBusyError';
   }
+}
+
+export class WikiUpstreamError extends Error {}
+
+export function isStaleWikiResponse(response: Response): boolean {
+  return response.headers.get('x-wiki-cache') === 'stale';
 }
 
 function parseRetryAfter(value: string | null): number | undefined {
@@ -83,7 +100,7 @@ function parseRetryAfter(value: string | null): number | undefined {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
 }
 
-async function checkWikiAdmission(response: Response, signal?: AbortSignal | null): Promise<WikiApiError | undefined> {
+async function checkWikiAdmission(response: Response, signal?: AbortSignal | null) {
   const contentType = response.headers.get('content-type') || '';
   const body = contentType.includes('application/json')
     ? await response.clone().json().catch(() => null) as WikiResponseBody | null
@@ -107,7 +124,7 @@ async function checkWikiAdmission(response: Response, signal?: AbortSignal | nul
     const defaultMs = status === 429 ? 60_000 : 300_000;
     throw wikiRequests.backoff(status, explicitCooldown ? retryMs ?? defaultMs : Math.max(defaultMs, retryMs ?? 0));
   }
-  return apiError;
+  return { apiError, body };
 }
 
 /** Use the shared cooldown without putting navigation reads behind the search queue. */
@@ -204,6 +221,7 @@ async function responseErrorMessage(response: Response): Promise<string> {
 
 export async function fetchWithTimeout(url: string, timeoutMs: number, signal?: AbortSignal, fresh = false): Promise<Response> {
   if (signal?.aborted) throw abortError();
+  if (fresh) requestCache.delete(url);
   const readCache = () => {
     if (fresh) return undefined;
     const cached = requestCache.get(url);
@@ -219,7 +237,42 @@ export async function fetchWithTimeout(url: string, timeoutMs: number, signal?: 
   return isWiki ? wikiRequests.schedule(request, signal, readCache) : request();
 }
 
+// The browser's short cache must not replay an error that only the result reader can see.
+function canCacheWikiRead(url: string, body: WikiResponseBody | null): boolean {
+  const params = new URL(url, WIKI_BASE).searchParams;
+  const action = params.get('action');
+  if (!action) return true;
+  // Parsed articles have their own validated cache and can fail after successful JSON decoding.
+  if (action !== 'query' || !body?.query || typeof body.query !== 'object' || Array.isArray(body.query) ||
+      body.error || body.errorCode || body.errors?.length) return false;
+  const list = params.get('list');
+  const rows = list ? body.query[list] : body.query.pages;
+  if (!rows || typeof rows !== 'object' || (list && !Array.isArray(rows))) return false;
+  for (const value of Object.values(rows)) {
+    const row = value as WikiPage | null;
+    if (!row || typeof row.title !== 'string' || !row.title.trim()) return false;
+    if (list === 'search' && !Number.isSafeInteger(row.ns)) return false;
+    if (row.imageinfo !== undefined && (!Array.isArray(row.imageinfo) ||
+      (row.imageinfo.length > 0 && (typeof row.imageinfo[0]?.url !== 'string' || !row.imageinfo[0].url.trim())))) return false;
+  }
+  try {
+    const modules = params.get('prop')?.split('|') ?? [];
+    const keys: Parameters<typeof readWikiContinuation>[1] = [];
+    if (list === 'search') keys.push('sroffset');
+    if (list === 'categorymembers') keys.push('cmcontinue');
+    if (params.get('generator') === 'categorymembers') keys.push('gcmcontinue');
+    if (modules.includes('imageinfo')) keys.push('iicontinue');
+    if (modules.includes('categories')) keys.push('clcontinue');
+    const cursor = readWikiContinuation(body, keys);
+    if (cursor?.sroffset !== undefined) return Number(cursor.sroffset) > Number(params.get('sroffset') ?? 0);
+    return !cursor || keys.some(key => cursor[key] !== undefined && cursor[key] !== params.get(key));
+  } catch {
+    return false;
+  }
+}
+
 async function fetchNow(url: string, timeoutMs: number, signal: AbortSignal | undefined, isWiki: boolean, fresh: boolean): Promise<Response> {
+  if (fresh) requestCache.delete(url); // A previous queued read could have filled it while waiting.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const abort = () => controller.abort();
@@ -228,15 +281,24 @@ async function fetchNow(url: string, timeoutMs: number, signal: AbortSignal | un
     const response = await fetch(url, {
       signal: controller.signal, headers: { Accept: 'application/json', ...(fresh ? { 'Cache-Control': 'no-cache' } : {}) },
       cache: fresh ? 'no-store' : undefined,
+    }).catch(error => {
+      if (controller.signal.aborted) throw abortError();
+      if (isWiki) throw new WikiUpstreamError(toError(error).message || 'Wiki 网络请求失败');
+      throw error;
     });
     if (controller.signal.aborted) throw abortError();
-    if (isWiki) {
-      const apiError = await checkWikiAdmission(response, controller.signal);
-      if (apiError && apiError.code !== 'missingtitle') throw new Error(apiError.info || apiError.code || 'Wiki 接口返回错误');
+    const wiki = isWiki ? await checkWikiAdmission(response, controller.signal) : null;
+    if (wiki?.apiError && wiki.apiError.code !== 'missingtitle') {
+      throw new Error(wiki.apiError.info || wiki.apiError.code || 'Wiki 接口返回错误');
     }
-    if (!response.ok) throw new Error(await responseErrorMessage(response));
+    if (!response.ok) {
+      const message = await responseErrorMessage(response);
+      if (controller.signal.aborted) throw abortError();
+      if (isWiki && response.status >= 500) throw new WikiUpstreamError(message);
+      throw new Error(message);
+    }
     if (controller.signal.aborted) throw abortError();
-    if (response.headers.get('x-wiki-cache') !== 'stale') setCache(url, response);
+    if (!isStaleWikiResponse(response) && (!wiki || canCacheWikiRead(url, wiki.body))) setCache(url, response);
     return response;
   } finally {
     clearTimeout(timer);
@@ -249,15 +311,62 @@ export async function searchWiki(params: {
   namespace: string;
   limit: number;
   offset: number;
+  continueToken?: string;
   sort: string;
   signal?: AbortSignal;
-}): Promise<SearchResponse> {
+  fresh?: boolean;
+}): Promise<{
+  query: { search: WikiSearchItem[]; searchinfo: { totalhits: number; suggestion?: string } };
+  next?: SearchCursor;
+  pagingError?: string;
+}> {
   const query = new URLSearchParams({
     action: 'query', list: 'search', srsearch: params.search, srlimit: String(params.limit),
     sroffset: String(params.offset), srnamespace: params.namespace, srinfo: 'totalhits|suggestion',
     srprop: 'snippet|timestamp|wordcount|sectiontitle|redirecttitle|size', srsort: params.sort, format: 'json'
   });
-  return await (await fetchWithTimeout(`${API}?${query}`, 10000, params.signal)).json() as SearchResponse;
+  if (params.continueToken !== undefined) query.set('continue', params.continueToken);
+  const response = await fetchWithTimeout(`${API}?${query}`, 10_000, params.signal, params.fresh);
+  const data = await response.json() as SearchResponse & PaginationResponse;
+  params.signal?.throwIfAborted();
+  const apiError = apiErrorMessage(data);
+  if (apiError) throw new Error(apiError);
+  const rows = data?.query?.search;
+  if (!Array.isArray(rows)) throw new Error('Wiki 未返回有效的搜索结果');
+  const search = new Map<string, WikiSearchItem>();
+  let pagingError: string | undefined;
+  for (const row of rows) {
+    if (!row || typeof row.title !== 'string' || !row.title.trim() || !Number.isSafeInteger(row.ns)) {
+      pagingError = 'Wiki 返回了无效的搜索条目';
+      continue;
+    }
+    if (!search.has(row.title)) search.set(row.title, row);
+  }
+  const info = data.query?.searchinfo;
+  let totalhits = info?.totalhits;
+  if (typeof totalhits !== 'number' || !Number.isSafeInteger(totalhits) || totalhits < 0 ||
+    (rows.length > 0 && totalhits < params.offset + rows.length)) {
+    pagingError ??= 'Wiki 未返回有效的搜索总数';
+    totalhits = params.offset + search.size;
+  }
+  let next: SearchCursor | undefined;
+  try {
+    const cursor = readWikiContinuation(data, ['sroffset']);
+    if (cursor) {
+      const offset = Number(cursor.sroffset);
+      if (!search.size || rows.length > params.limit || offset !== params.offset + rows.length) {
+        throw new Error('Wiki 搜索分页未推进到下一页');
+      }
+      next = { offset, token: cursor.continue };
+    } else if (totalhits > params.offset + rows.length) {
+      throw new Error('Wiki 搜索未返回下一页');
+    }
+  } catch (error) {
+    pagingError ??= toError(error).message;
+  }
+  if (isStaleWikiResponse(response)) pagingError ??= 'Wiki 暂只返回缓存，搜索结果未更新';
+  if (!search.size && pagingError) throw new Error(pagingError);
+  return { query: { search: [...search.values()], searchinfo: { totalhits, suggestion: info?.suggestion } }, next, pagingError };
 }
 
 export async function fetchPrefixSuggestions(params: {
@@ -269,7 +378,10 @@ export async function fetchPrefixSuggestions(params: {
 }): Promise<Suggestion[]> {
   const query = new URLSearchParams({ action: 'query', list: 'prefixsearch', pssearch: params.search, pslimit: String(params.limit), psnamespace: params.namespace || '0', format: 'json' });
   const data = await (await fetchWithTimeout(`${API}?${query}`, 5000, params.signal)).json() as PrefixSearchResponse;
-  return (data.query?.prefixsearch || []).map(item => ({
+  params.signal?.throwIfAborted();
+  const rows = data?.query?.prefixsearch;
+  if (!Array.isArray(rows)) throw new Error('Wiki 未返回有效的搜索建议');
+  return [...new Map(rows.map(item => [item.title, item])).values()].map(item => ({
     title: item.title,
     desc: params.nsNameMap[item.ns] || '页面',
     url: WIKI_BASE + encodeURIComponent(item.title.replace(/ /g, '_')),
@@ -279,7 +391,9 @@ export async function fetchPrefixSuggestions(params: {
 }
 
 function pagesByRequestedTitle(data: PagesResponse, titles: string[]): Map<string, WikiPage> {
-  const pages = new Map(Object.values(data.query?.pages || {}).map(page => [page.title, page]));
+  const rows = data?.query?.pages;
+  if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('Wiki 未返回有效的页面列表');
+  const pages = new Map(Object.values(rows).map(page => [page.title, page]));
   const normalized = new Map(data.query?.normalized?.map(({ from, to }) => [from, to]));
   const matched = new Map<string, WikiPage>();
   for (const title of titles) {
@@ -293,6 +407,7 @@ export async function hydrateSearchResultMetadata(
   items: Array<Pick<WikiSearchItem, 'title' | 'ns'>>,
   publish: (metadata: ReadonlyMap<string, SearchResultMetadata>) => void,
   signal?: AbortSignal,
+  fresh = false,
 ): Promise<void> {
   if (items.length === 0) return;
   const titles = items.map(item => item.title);
@@ -306,21 +421,30 @@ export async function hydrateSearchResultMetadata(
     params.set('iiprop', 'url|size|mime');
     params.set('iiurlwidth', '120');
   }
-  const data = await (await fetchWithTimeout(`${API}?${params}`, 8000, signal)).json() as PagesResponse;
-  if (signal?.aborted) throw abortError();
+  const response = await fetchWithTimeout(`${API}?${params}`, 8000, signal, fresh);
+  const data = await response.json() as PagesResponse;
+  signal?.throwIfAborted();
+  const stale = isStaleWikiResponse(response);
 
   const metadata = new Map<string, SearchResultMetadata>();
-  for (const [title, page] of pagesByRequestedTitle(data, titles)) {
+  const matches = pagesByRequestedTitle(data, titles);
+  const fileTitles = new Set(items.filter(item => item.ns === 6).map(item => item.title));
+  for (const [title, page] of matches) {
     const categories = (page.categories || []).map(category => category.title.replace(/^(分类|Category):/, ''));
     const extra: SearchResultMetadata = { categories };
     const info = page.imageinfo?.[0];
     if (info?.url) extra.file = { mime: info.mime, size: info.size, url: info.url };
+    else if (fileTitles.has(title) && !stale && !data.continue) extra.file = undefined;
     if (info?.url && info.mime?.startsWith('image/')) {
       extra.image = { thumb: proxyMediaUrl(info.thumburl || info.url), full: proxyMediaUrl(info.url), size: info.size };
     }
     metadata.set(title, extra);
   }
   publish(metadata);
+  const cursor = readWikiContinuation(data, ['clcontinue', 'iicontinue']);
+  if (fileTitles.size && (stale || cursor?.iicontinue || [...fileTitles].some(title => !matches.has(title)))) {
+    throw new Error('Wiki 未返回完整的文件地址');
+  }
 
   // This BWiki does not expose PageImages. Keep the bounded source fallback for page previews.
   const previewTitles = items.filter(item => item.ns === 0 || item.ns === 14)
@@ -328,8 +452,8 @@ export async function hydrateSearchResultMetadata(
   if (previewTitles.length === 0) return;
 
   const revisions = new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: previewTitles.join('|'), format: 'json' });
-  const revisionData = await (await fetchWithTimeout(`${API}?${revisions}`, 8000, signal)).json() as PagesResponse;
-  if (signal?.aborted) throw abortError();
+  const revisionData = await (await fetchWithTimeout(`${API}?${revisions}`, 8000, signal, fresh)).json() as PagesResponse;
+  signal?.throwIfAborted();
 
   const fallback = new Map<string, SearchResultMetadata>();
   for (const [title, page] of pagesByRequestedTitle(revisionData, previewTitles)) {
@@ -343,38 +467,112 @@ export async function hydrateSearchResultMetadata(
   if (fallback.size > 0) publish(fallback);
 }
 
-export async function fetchCategoryMembers(category: string, namespace: number, type: 'subcat' | 'file' | 'page', signal?: AbortSignal): Promise<string[]> {
-  const output: string[] = [];
-  let cmcontinue = '';
-  do {
-    if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
-    const params = new URLSearchParams({ action: 'query', list: 'categorymembers', cmtitle: category, cmnamespace: String(namespace), cmtype: type, cmlimit: '500', format: 'json' });
-    if (cmcontinue) params.set('cmcontinue', cmcontinue);
-    const data = await (await fetchWithTimeout(`${API}?${params}`, 10000, signal)).json() as CategoryMembersResponse;
-    output.push(...(data.query?.categorymembers || []).map(item => item.title));
-    cmcontinue = data.continue?.cmcontinue || '';
-  } while (cmcontinue);
-  return output;
+export async function fetchCategoryMembers(
+  category: string, namespace: number, type: 'subcat' | 'file' | 'page', signal?: AbortSignal, fresh = false,
+): Promise<WikiListing<CategoryMember>> {
+  const items: CategoryMember[] = [];
+  const seenIds = new Set<number>();
+  const seenTitles = new Set<string>();
+  const nextCursor = trackWikiContinuation('cmcontinue');
+  let cursor: Record<string, string> | undefined;
+  try {
+    do {
+      const params = new URLSearchParams({ action: 'query', list: 'categorymembers', cmtitle: category, cmnamespace: String(namespace), cmtype: type, cmlimit: '500', format: 'json', ...cursor });
+      const response = await fetchWithTimeout(`${API}?${params}`, 10000, signal, fresh);
+      const stale = isStaleWikiResponse(response);
+      if (stale && (fresh || cursor)) throw new WikiUpstreamError('Wiki 暂只返回缓存，分类成员未更新');
+      const data = await response.json() as CategoryMembersResponse;
+      signal?.throwIfAborted();
+      const rows = data?.query?.categorymembers;
+      if (!Array.isArray(rows)) throw new Error('Wiki 未返回有效的分类成员');
+      const before = items.length;
+      let malformed = false;
+      for (const row of rows) {
+        if (!row || row.ns !== namespace || typeof row.title !== 'string' || !row.title.trim() ||
+          !Number.isSafeInteger(row.pageid) || row.pageid <= 0) {
+          malformed = true;
+          continue;
+        }
+        if (seenTitles.has(row.title) || seenIds.has(row.pageid)) continue;
+        seenTitles.add(row.title);
+        seenIds.add(row.pageid);
+        items.push(row);
+      }
+      if (malformed) throw new Error('Wiki 返回了无效的分类成员');
+      if (stale) throw new WikiUpstreamError('Wiki 暂只返回缓存，分类成员未更新');
+      cursor = nextCursor(data, items.length - before, rows.length);
+    } while (cursor);
+    return { items };
+  } catch (error) {
+    signal?.throwIfAborted();
+    return { items, error: toError(error) };
+  }
 }
 
-export async function fetchCategoryFiles(category: string, audioOnly: boolean, signal?: AbortSignal): Promise<CategoryFile[]> {
-  const files: CategoryFile[] = [];
-  const seenUrls = new Set<string>();
-  let gcmcontinue = '';
-  do {
-    const params = new URLSearchParams({ action: 'query', generator: 'categorymembers', gcmtitle: category, gcmnamespace: '6', gcmlimit: '500', prop: 'imageinfo', iiprop: 'url|mime|size', format: 'json' });
-    if (gcmcontinue) params.set('gcmcontinue', gcmcontinue);
-    const data = await (await fetchWithTimeout(`${API}?${params}`, 10000, signal)).json() as PagesResponse;
-    for (const page of Object.values(data.query?.pages || {})) {
-      const info = page.imageinfo?.[0];
-      if (!info?.url || seenUrls.has(info.url)) continue;
-      if (audioOnly && !isAudioFile(info.url, info.mime)) continue;
-      seenUrls.add(info.url);
-      files.push({ name: fileNameFromTitle(page.title), url: info.url, mime: info.mime, size: info.size });
-    }
-    gcmcontinue = data.continue?.gcmcontinue || '';
-  } while (gcmcontinue);
-  return files;
+export async function fetchCategoryFiles(category: string, audioOnly: boolean, signal?: AbortSignal, fresh = false): Promise<CategoryFileListing> {
+  const files = new Map<string, CategoryFile>();
+  const titles = new Set<string>();
+  const missing = new Set<string>();
+  const nextCursor = trackWikiContinuation('gcmcontinue', 'iicontinue');
+  let cursor: Record<string, string> | undefined;
+  let error: Error | undefined;
+  try {
+    do {
+      const params = new URLSearchParams({ action: 'query', generator: 'categorymembers', gcmtitle: category, gcmnamespace: '6', gcmlimit: '500', prop: 'imageinfo', iiprop: 'url|mime|size', format: 'json', ...cursor });
+      const response = await fetchWithTimeout(`${API}?${params}`, 10000, signal, fresh);
+      const stale = isStaleWikiResponse(response);
+      if (stale && (fresh || cursor)) throw new WikiUpstreamError('Wiki 暂只返回缓存，分类文件未更新');
+      const data = await response.json() as PagesResponse;
+      signal?.throwIfAborted();
+      const pages = data?.query?.pages;
+      // An empty generator can return only `batchcomplete`; arbitrary empty JSON is not equivalent.
+      const empty = pages === undefined && data?.batchcomplete === '';
+      if (!empty && (!pages || typeof pages !== 'object' || Array.isArray(pages))) {
+        throw new Error('Wiki 未返回有效的分类文件列表');
+      }
+      const rows = Object.values(pages ?? {});
+      let newRows = 0;
+      let malformed = false;
+      for (const page of rows) {
+        if (!page || typeof page.title !== 'string' || !page.title.trim() ||
+          (page.ns !== undefined && page.ns !== 6) || (page.imageinfo !== undefined && !Array.isArray(page.imageinfo))) {
+          malformed = true;
+          continue;
+        }
+        const { title } = page;
+        const name = fileNameFromTitle(title);
+        const info = page.imageinfo?.[0];
+        if (!titles.has(title)) newRows++;
+        titles.add(title);
+        if (!info) {
+          if (!stale && page.missing !== undefined && !files.has(title)) missing.add(title);
+          continue;
+        }
+        if (typeof info.url !== 'string' || !info.url.trim()) {
+          malformed = true;
+          continue;
+        }
+        if (!files.has(title)) {
+          files.set(title, { name, url: info.url, mime: info.mime, size: info.size });
+          missing.delete(title);
+          newRows++;
+        }
+      }
+      if (malformed) throw new Error('Wiki 返回了无效的分类文件条目');
+      if (stale) throw new WikiUpstreamError('Wiki 暂只返回缓存，分类文件未更新');
+      cursor = nextCursor(data, newRows, rows.length);
+    } while (cursor);
+    for (const title of titles) if (!files.has(title)) missing.add(title);
+  } catch (failure) {
+    signal?.throwIfAborted();
+    error = toError(failure);
+  }
+  const unique = new Map<string, CategoryFile>();
+  for (const file of files.values()) {
+    if ((!audioOnly || isAudioFile(file.url, file.mime)) && !unique.has(file.url)) unique.set(file.url, file);
+  }
+  const missingNames = [...missing].map(fileNameFromTitle).filter(name => !audioOnly || isAudioFile(name));
+  return { items: [...unique.values()], missing: missingNames, error };
 }
 
 function isAudioFile(url: string, mime?: string): boolean {
@@ -383,23 +581,11 @@ function isAudioFile(url: string, mime?: string): boolean {
 }
 
 export async function fetchCategoryPages(category: string, signal?: AbortSignal, fresh = false): Promise<CategoryPage[]> {
-  const pages: CategoryPage[] = [];
-  let cmcontinue = '';
-
-  do {
-    const params = new URLSearchParams({ action: 'query', list: 'categorymembers', cmtitle: category, cmnamespace: '0', cmtype: 'page', cmlimit: '500', format: 'json' });
-    if (cmcontinue) params.set('cmcontinue', cmcontinue);
-    const data = await (await fetchWithTimeout(`${API}?${params}`, 10000, signal, fresh)).json() as { continue?: { cmcontinue?: string }; query?: { categorymembers?: Array<{ ns: number; title: string; pageid: number }> } };
-    const members = data.query?.categorymembers;
-    if (!Array.isArray(members)) throw new Error('Wiki 未返回有效的角色目录');
-    for (const member of members) {
-      if (member.ns !== 0 || typeof member.title !== 'string' || !Number.isSafeInteger(member.pageid) || member.pageid <= 0) continue;
-      pages.push({ title: member.title, pageid: member.pageid, url: WIKI_BASE + encodeURIComponent(member.title.replace(/ /g, '_')) });
-    }
-    cmcontinue = data.continue?.cmcontinue || '';
-  } while (cmcontinue);
-
-  return pages.filter(p => !p.title.startsWith('文件:') && !p.title.startsWith('File:'));
+  const { items, error } = await fetchCategoryMembers(category, 0, 'page', signal, fresh);
+  if (error) throw error;
+  return items.filter(({ title }) => title === stripFileNamespace(title)).map(({ title, pageid }) => ({
+    title, pageid, url: WIKI_BASE + encodeURIComponent(title.replace(/ /g, '_')),
+  }));
 }
 
 async function fillPageThumbnails(pages: CategoryPage[]): Promise<void> {
@@ -413,9 +599,14 @@ const CHARACTER_CATEGORIES = ['超弦体', '晶源体'];
 
 export async function fetchAllCharacters(signal?: AbortSignal, fresh = false): Promise<CategoryPage[]> {
   const unique = new Map<number, CategoryPage>();
+  const titles = new Set<string>();
   for (const cat of CHARACTER_CATEGORIES) {
     const categoryPages = await fetchCategoryPages(`Category:${cat}`, signal, fresh);
-    for (const page of categoryPages) unique.set(page.pageid, page);
+    for (const page of categoryPages) {
+      if (unique.has(page.pageid) || titles.has(page.title)) continue;
+      unique.set(page.pageid, page);
+      titles.add(page.title);
+    }
   }
   const pages = [...unique.values()];
   if (pages.length > 0) await fillPageThumbnails(pages);
@@ -423,93 +614,57 @@ export async function fetchAllCharacters(signal?: AbortSignal, fresh = false): P
 }
 
 export async function fetchVoicePageParsetree(pageTitle: string, signal?: AbortSignal, fresh = false): Promise<{ tree: string; stale: boolean }> {
-  if (signal?.aborted) throw abortError();
-
   const pageUrl = `${API}?action=parse&page=${encodeURIComponent(pageTitle)}&prop=parsetree&format=json`;
-  let pageError: unknown;
-  try {
-    const response = await fetchWithTimeout(pageUrl, 15000, signal, fresh);
-    const data = await response.json() as { parse?: { parsetree?: { '*': string } }; error?: { code?: string } };
-    const parsetree = data.parse?.parsetree?.['*'] || '';
-    if (parsetree) return { tree: parsetree, stale: response.headers.get('x-wiki-cache') === 'stale' };
-    if (data.error?.code !== 'missingtitle') throw new Error('语音页未包含有效台词结构');
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    if (err instanceof WikiBackoffError) throw err;
-    pageError = err;
-  }
+  const page = await readVoicePage(pageUrl, signal, fresh);
+  if (page.tree) return page;
 
-  if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
-  const pageid = await resolveVoicePageId(pageTitle, signal);
-  if (!pageid) {
-    if (pageError) throw pageError;
-    return { tree: '', stale: false };
-  }
+  // Only a confirmed missing title justifies another Wiki request. An unavailable
+  // server or a malformed parse response is not evidence that an alias exists.
+  const pageid = await resolveVoicePageId(pageTitle, signal, fresh);
+  if (!pageid) return { tree: '', stale: false };
   const pageIdUrl = `${API}?action=parse&pageid=${pageid}&prop=parsetree&format=json`;
-  const data = await (await fetchWithTimeout(pageIdUrl, 15000, signal, fresh)).json() as { parse?: { parsetree?: { '*': string } } };
-  const parsetree = data.parse?.parsetree?.['*'] || '';
-  if (parsetree) return { tree: parsetree, stale: false };
-  // 页面存在但解析不到结构：按失败处理，而不是伪装成「暂无语音」
-  throw new Error('语音页存在但未包含台词结构');
+  return await readVoicePage(pageIdUrl, signal, fresh);
 }
 
-const voicePageIdCache = new Map<string, number | null>();
-
-function rememberVoicePageId(title: string, pageid: number | null): void {
-  voicePageIdCache.set(title, pageid);
-  const charName = title.replace(/\/语音台词$/, '');
-  if (charName !== title) voicePageIdCache.set(charName, pageid);
-  if (!title.endsWith('/语音台词') && pageid != null) {
-    voicePageIdCache.set(`${title}/语音台词`, pageid);
-  }
+async function readVoicePage(url: string, signal?: AbortSignal, fresh = false): Promise<{ tree: string; stale: boolean }> {
+  const response = await fetchWithTimeout(url, 15000, signal, fresh);
+  const data = await response.json().catch(() => null) as
+    (WikiResponseBody & { parse?: { parsetree?: { '*': string } } }) | null;
+  signal?.throwIfAborted();
+  const stale = isStaleWikiResponse(response);
+  const tree = data?.parse?.parsetree?.['*'];
+  if (typeof tree === 'string' && tree.trim()) return { tree, stale };
+  if (stale) throw new WikiUpstreamError('Wiki 暂只返回缓存，无法确认语音页是否存在');
+  const apiError = typeof data?.error === 'object' ? data.error : data?.errors?.[0];
+  if (apiError?.code === 'missingtitle') return { tree: '', stale: false };
+  throw new WikiUpstreamError('语音页未包含有效台词结构');
 }
 
-async function resolveVoicePageId(pageTitle: string, signal?: AbortSignal): Promise<number | null> {
-  if (signal?.aborted) throw abortError();
-  if (voicePageIdCache.has(pageTitle)) return voicePageIdCache.get(pageTitle)!;
+async function resolveVoicePageId(pageTitle: string, signal?: AbortSignal, fresh = false): Promise<number | null> {
+  signal?.throwIfAborted();
   const charName = pageTitle.replace(/\/语音台词$/, '');
-  if (voicePageIdCache.has(charName)) return voicePageIdCache.get(charName)!;
 
   // Prefer a direct title lookup before scanning the whole voice category.
-  const titles = Array.from(new Set([pageTitle, `${charName}/语音台词`, charName]));
+  const titles = [...new Set([pageTitle, charName])];
   const params = new URLSearchParams({ action: 'query', titles: titles.join('|'), format: 'json' });
-  const data = await (await fetchWithTimeout(`${API}?${params}`, 8000, signal)).json() as {
-    query?: { pages?: Record<string, { pageid?: number; title?: string; missing?: string }> };
-  };
-  if (!data.query?.pages) throw new Error('语音页面查询响应无效');
-  for (const page of Object.values(data.query.pages)) {
-    if (!page.title) continue;
-    if (page.missing != null || !page.pageid || page.pageid < 0) {
-      rememberVoicePageId(page.title, null);
-      continue;
+  const response = await fetchWithTimeout(`${API}?${params}`, 8000, signal, fresh);
+  const data = await response.json() as PagesResponse;
+  signal?.throwIfAborted();
+  if (isStaleWikiResponse(response)) throw new WikiUpstreamError('Wiki 暂只返回缓存，无法确认语音页是否存在');
+  const matches = pagesByRequestedTitle(data, titles);
+  if (matches.get(pageTitle)?.missing !== undefined) return null;
+  for (const page of matches.values()) {
+    if (page.missing !== undefined) continue;
+    if (!page.pageid || !Number.isSafeInteger(page.pageid) || page.pageid < 0 || page.invalid !== undefined) {
+      throw new Error('语音页面查询响应无效');
     }
-    rememberVoicePageId(page.title, page.pageid);
+    return page.pageid;
   }
-  if (voicePageIdCache.has(pageTitle)) return voicePageIdCache.get(pageTitle)!;
-  if (voicePageIdCache.has(charName)) return voicePageIdCache.get(charName)!;
 
-  // Keep the catalog in this caller's cancellation scope. Successful responses are
-  // already shared by the request cache, without a detached global promise.
-  let cmcontinue = '';
-  do {
-    const params = new URLSearchParams({
-      action: 'query', list: 'categorymembers', cmtitle: 'Category:语音台词',
-      cmnamespace: '0', cmtype: 'page', cmlimit: '500', format: 'json',
-    });
-    if (cmcontinue) params.set('cmcontinue', cmcontinue);
-    const data = await (await fetchWithTimeout(`${API}?${params}`, 10000, signal)).json() as {
-      continue?: { cmcontinue?: string };
-      query?: { categorymembers?: Array<{ pageid: number; title: string }> };
-    };
-    if (!data.query?.categorymembers) throw new Error('语音分类查询响应无效');
-    for (const m of data.query.categorymembers) rememberVoicePageId(m.title, m.pageid);
-    cmcontinue = data.continue?.cmcontinue || '';
-  } while (cmcontinue);
-
-  if (voicePageIdCache.has(pageTitle)) return voicePageIdCache.get(pageTitle)!;
-  if (voicePageIdCache.has(charName)) return voicePageIdCache.get(charName)!;
-  rememberVoicePageId(pageTitle, null);
-  return null;
+  const { items, error } = await fetchCategoryMembers('Category:语音台词', 0, 'page', signal, fresh);
+  const matchingPage = items.find(page => page.title === pageTitle) ?? items.find(page => page.title === charName);
+  if (error) throw error;
+  return matchingPage?.pageid ?? null;
 }
 
 function isProxyDownloadPath(url: string): boolean {
@@ -561,6 +716,5 @@ export function mediaFileNameFromUrl(url: string, fallback = 'wiki-file'): strin
 
 export function resolveAudioUrl(filename: string): string {
   if (!filename) return '';
-  const clean = filename.trim().replace(/^文件:|^File:/, '');
-  return proxyMediaUrl(WIKI_BASE + 'Special:Redirect/file/' + encodeURIComponent(clean));
+  return proxyMediaUrl(WIKI_BASE + 'Special:Redirect/file/' + encodeURIComponent(filename));
 }

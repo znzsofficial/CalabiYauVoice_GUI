@@ -1,7 +1,7 @@
 <script lang="ts">
   import CategoryTreeNode from './CategoryTreeNode.svelte';
   import NoticeCard from './NoticeCard.svelte';
-  import { highlightMatch, categoryDisplayName } from './utils';
+  import { highlightMatch, categoryDisplayName, stripFileNamespace } from './utils';
   import type { CategoryTree, ResultSelection, SearchResult, Status } from './searchTypes';
 
   type Props = {
@@ -97,10 +97,15 @@
       {/snippet}
     </NoticeCard>
   {:else}
+    {#if errorMessage}
+      <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title="搜索结果未更新完整" desc={errorMessage}>
+        {#snippet actions()}<button class="btn outline" type="button" onclick={onRetry}>重试</button>{/snippet}
+      </NoticeCard>
+    {/if}
     {#each results as result (result.title)}
       {@const tree = result.ns === 14 ? categoryTree : undefined}
       {@const openLightbox = onOpenLightbox}
-      {@const displayTitle = result.ns === 6 ? result.title.replace(/^(?:文件|File):/i, '') : result.title}
+      {@const displayTitle = result.ns === 6 ? stripFileNamespace(result.title) : result.title}
       <article class:category-tree-card={!!tree} class="result-card" style:animation-delay={result.delay}>
         {#if fileSelection && result.file}
           {@render selectionBox(result.title, `选择 ${displayTitle}`, fileSelection, 'file-select')}
@@ -186,13 +191,14 @@
                       onclick={(event) => runResultAction(event, tree.onRetrySubcats, result.title)}
                     >重试</button>
                   </div>
-                {:else if children?.length}
+                {/if}
+                {#if children?.length}
                   <div class="subcategory-tree-list" role="tree" aria-label={`${categoryDisplayName(result.title)} 子分类`}>
                     {#each children as subcat (subcat)}
                       <CategoryTreeNode title={subcat} ancestors={[tree.keyForTitle(result.title)]} depth={0} {tree} />
                     {/each}
                   </div>
-                {:else if children}
+                {:else if children && !loading && !error}
                   <span class="subcategory-empty">没有子分类</span>
                 {/if}
               {/if}

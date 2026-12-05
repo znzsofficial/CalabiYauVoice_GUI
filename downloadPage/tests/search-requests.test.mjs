@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import JSZip from 'jszip';
 
 // In-memory bundles resolve the application's extensionless TS imports without
 // writing shared build output. Every test gets fresh module-level caches/queue.
@@ -105,6 +106,49 @@ test('exact file lists share one lookup and retain the requested names and order
   assert.equal(params.get('prop'), 'imageinfo');
 });
 
+test('a broken imageinfo page does not become a fresh browser cache entry', async t => {
+  const clock = setup(t, async (_url, _options, call) => json(call === 1 ? {
+    continue: { continue: '||' },
+    query: { pages: [
+      { ns: 6, title: 'File:Demo A.png', imageinfo: [{ url: 'https://example.test/a.png' }] },
+    ] },
+  } : { query: { pages: [
+    { ns: 6, title: 'File:Demo A.png', imageinfo: [{ url: 'https://example.test/a.png' }] },
+    { ns: 6, title: 'File:Demo B.png', imageinfo: [{ url: 'https://example.test/b.png' }] },
+  ] } }));
+  const { lookupExactFiles } = await load(3);
+  const names = ['Demo A.png', 'Demo B.png'];
+  const incomplete = await lookupExactFiles(names);
+  assert.deepEqual(incomplete.matches.map(row => row.status), ['found', 'unresolved']);
+  assert.ok(incomplete.error);
+
+  const retry = lookupExactFiles(names);
+  await clock.advance(6_500);
+  const resolved = await retry;
+  assert.equal(clock.calls.length, 2);
+  assert.deepEqual(resolved.matches.map(row => row.status), ['found', 'found']);
+});
+
+test('a refresh blocked by a short cooldown invalidates the old browser cache hit', async t => {
+  const clock = setup(t, async (url, _options, call) => url.includes('gate') ? json({
+    errorCode: 'wiki_upstream_cooldown', upstreamStatus: 429,
+  }, 429, { 'Retry-After': '3' }) : json({ call }));
+  const { fetchWithTimeout } = await load();
+  const url = '/api/wiki?demo=old';
+  assert.deepEqual(await (await fetchWithTimeout(url, 10_000)).json(), { call: 1 });
+  const blocked = assert.rejects(fetchWithTimeout('/api/wiki?gate', 10_000), { name: 'WikiBackoffError' });
+  await clock.advance(6_500);
+  await blocked;
+  await assert.rejects(fetchWithTimeout(url, 10_000, undefined, true), { name: 'WikiBackoffError' });
+
+  const retry = fetchWithTimeout(url, 10_000);
+  // Cooldown is still active at first, so the next normal read must also reject instead of hitting cache.
+  await assert.rejects(retry, { name: 'WikiBackoffError' });
+  await clock.advance(6_500);
+  assert.deepEqual(await (await fetchWithTimeout(url, 10_000)).json(), { call: 3 });
+  assert.equal(clock.calls.length, 3);
+});
+
 test('file lookup follows Wiki continuation and serializes batches above the Wiki title limit', async t => {
   const clock = setup(t, async (url, _options, request) => {
     const params = new URL(url, 'https://example.test').searchParams;
@@ -150,6 +194,74 @@ test('a failed file lookup continuation preserves hits already returned in the s
   const { matches, error } = await pending;
   assert.equal(error.status, 429);
   assert.deepEqual(matches.map(match => match.status), ['found', 'unresolved']);
+});
+
+test('exact file validation keeps valid equivalents and strips only the outer Wiki namespace', async t => {
+  const api = await load(3);
+  const tooLong = `A${'_'.repeat(260)}B.mp3`;
+  const names = api.parseFileNames(`${tooLong}, A_B.mp3; 文件：文件:冒号.mp3; File:文件：全角.mp3; Alias.mp3`);
+  assert.deepEqual(names, [tooLong, 'A_B.mp3', '文件:冒号.mp3', '文件：全角.mp3', 'Alias.mp3']);
+  const url = 'https://patchwiki.biligame.com/original.mp3';
+  const clock = setup(t, async (_url, _options) => json({ query: {
+    redirects: [{ from: 'File:Alias.mp3', to: '文件:文件：全角.mp3' }],
+    pages: [
+      { ns: 6, title: '文件:A B.mp3', imageinfo: [{ url }] },
+      { ns: 6, title: 'File:文件:冒号.mp3', imageinfo: [{ url }] },
+      { ns: 6, title: '文件:文件：全角.mp3', imageinfo: [{ url }] },
+    ],
+  } }));
+  const { matches, error } = await api.lookupExactFiles(names);
+  assert.equal(error, undefined);
+  assert.deepEqual(matches.map(row => [row.status, row.file?.name]), [
+    ['invalid', undefined], ['found', 'A_B.mp3'], ['found', '文件_冒号.mp3'], ['found', '文件：全角.mp3'], ['found', 'Alias.mp3'],
+  ]);
+  assert.equal(new URL(clock.calls[0].url, 'https://local.test').searchParams.get('titles'),
+    'File:A_B.mp3|File:文件:冒号.mp3|File:文件：全角.mp3|File:Alias.mp3');
+});
+
+test('stale exact file continuation cannot override fresh missing or supply an unverified address', async t => {
+  const url = 'https://patchwiki.biligame.com/old.mp3';
+  const clock = setup(t, async (_url, _options, n) => n === 1 ? json({
+    continue: { iicontinue: 'next', continue: '||' },
+    query: { pages: [{ title: 'File:Removed.mp3', ns: 6, missing: true }] },
+  }) : json({ query: { pages: [
+    { title: 'File:Removed.mp3', ns: 6, imageinfo: [{ url }] },
+    { title: 'File:Unchecked.mp3', ns: 6, imageinfo: [{ url }] },
+  ] } }, 200, { 'x-wiki-cache': 'stale', 'cache-control': 'no-store' }));
+  const api = await load(3);
+  const pending = api.lookupExactFiles(['Removed.mp3', 'Unchecked.mp3']);
+  await flush();
+  await clock.advance(6_500);
+  const { matches, error } = await pending;
+  assert.match(error.message, /新旧状态不一致/);
+  assert.deepEqual(matches.map(row => row.status), ['missing', 'unresolved']);
+  assert.equal(clock.calls.length, 2);
+});
+
+test('manual exact retry bypasses cached rows and keeps prior hits only for unresolved names', async t => {
+  const url = 'https://patchwiki.biligame.com/file.mp3';
+  const headers = [];
+  const clock = setup(t, async (_url, options, n) => {
+    headers.push(options.headers['Cache-Control']);
+    return n === 1 ? json({ query: { pages: ['Removed.mp3', 'Unchecked.mp3'].map(name => ({
+      title: `File:${name}`, ns: 6, imageinfo: [{ url }],
+    })) } }) : json({
+      continue: { titles: 'not-a-cursor', iicontinue: 'next' },
+      query: { pages: [{ title: 'File:Removed.mp3', ns: 6, missing: true }] },
+    });
+  });
+  const api = await load(3);
+  const names = ['Removed.mp3', 'Unchecked.mp3'];
+  const first = await api.lookupExactFiles(names);
+  const retry = api.lookupExactFiles(names, undefined, true);
+  await clock.advance(6_500);
+  const result = await retry;
+  assert.match(result.error.message, /无效的分页标记/);
+  assert.deepEqual(api.retainExactFileMatches(result.matches, first.matches).map(row => [row.status, row.stale]), [
+    ['missing', undefined], ['found', true],
+  ]);
+  assert.deepEqual(headers, [undefined, 'no-cache']);
+  assert.equal(clock.calls.length, 2);
 });
 
 test('ZIP filenames are safe to extract on case-insensitive file systems', async () => {
@@ -557,6 +669,100 @@ test('ordinary metadata stops on rate limits without issuing a thumbnail fallbac
   assert.equal(clock.timers.size, 0);
 });
 
+test('ordinary search rejects a missing result payload and keeps rows when the next offset cannot advance', async t => {
+  const clock = setup(t, async (_url, _options, n) => n === 1 ? json({}) : json({
+    continue: { continue: '-||', sroffset: 0 },
+    query: { search: [{ title: 'A', ns: 0 }, { title: 'A', ns: 0 }], searchinfo: { totalhits: 3 } },
+  }));
+  const api = await load();
+  const params = { search: 'A', namespace: '0', offset: 0, limit: 2, sort: 'relevance' };
+  await assert.rejects(api.searchWiki(params), /未返回有效的搜索结果/);
+  const retry = api.searchWiki({ ...params, fresh: true });
+  await clock.advance(6_500);
+  const result = await retry;
+  assert.deepEqual(result.query.search.map(row => row.title), ['A']);
+  assert.equal(result.next, undefined);
+  assert.match(result.pagingError, /分页未推进/);
+});
+
+test('an advancing search offset is usable after a short page', async t => {
+  const clock = setup(t, async (url, _options, n) => {
+    if (n === 1) return json({
+      continue: { continue: '-||', sroffset: 1 },
+      query: { search: [{ title: 'A', ns: 0 }], searchinfo: { totalhits: 2 } },
+    });
+    const params = new URL(url, 'https://local.test').searchParams;
+    assert.equal(params.get('sroffset'), '1');
+    assert.equal(params.get('continue'), '-||');
+    return json({ query: { search: [{ title: 'B', ns: 0 }], searchinfo: { totalhits: 2 } } });
+  });
+  const api = await load();
+  const params = { search: 'A', namespace: '0', offset: 0, limit: 20, sort: 'relevance' };
+  const first = await api.searchWiki(params);
+  assert.deepEqual(first.next, { offset: 1, token: '-||' });
+  const next = api.searchWiki({ ...params, offset: first.next.offset, continueToken: first.next.token });
+  await clock.advance(6_500);
+  assert.deepEqual((await next).query.search.map(row => row.title), ['B']);
+});
+
+test('category pagination applies only the validated cursor and preserves first occurrences on no progress', async t => {
+  const alpha = { title: '分类:甲', pageid: 1, ns: 14 };
+  const beta = { title: '分类:乙', pageid: 2, ns: 14 };
+  const clock = setup(t, async (url, _options, n) => {
+    const params = new URL(url, 'https://local.test').searchParams;
+    if (n === 2) {
+      assert.equal(params.get('continue'), '-||');
+      assert.equal(params.get('cmcontinue'), 'one');
+    }
+    return json({
+      continue: { cmcontinue: ['one', 'two', 'three'][n - 1], continue: '-||' },
+      query: { categorymembers: n === 1 ? [alpha] : [alpha, beta] },
+    });
+  });
+  const api = await load();
+  const pending = api.fetchCategoryMembers('Category:Test', 14, 'subcat');
+  await flush();
+  await clock.advance(13_000);
+  const { items, error } = await pending;
+  assert.deepEqual(items, [alpha, beta]);
+  assert.match(error.message, /没有返回新结果/);
+  assert.equal(clock.calls.length, 3);
+});
+
+test('category files retain early assets and confirmed missing rows when the combined cursor repeats', async t => {
+  const cdn = 'https://patchwiki.biligame.com/a.png';
+  const clock = setup(t, async (url, _options, n) => {
+    const params = new URL(url, 'https://local.test').searchParams;
+    if (n === 2) {
+      assert.equal(params.get('gcmcontinue'), 'more');
+      assert.equal(params.get('iicontinue'), 'image');
+    }
+    return json({
+      continue: { gcmcontinue: 'more', iicontinue: 'image', continue: String(n) },
+      query: { pages: n === 1 ? { 1: { title: 'File:A.png', ns: 6, imageinfo: [{ url: cdn }] } }
+        : { '-1': { title: '文件:已移除.png', ns: 6, missing: '' } } },
+    });
+  });
+  const api = await load();
+  const pending = api.fetchCategoryFiles('Category:Test', false);
+  await flush();
+  await clock.advance(6_500);
+  const result = await pending;
+  assert.deepEqual(result.items.map(file => [file.name, file.url]), [['A.png', cdn]]);
+  assert.deepEqual(result.missing, ['已移除.png']);
+  assert.match(result.error.message, /重复返回分页标记/);
+  assert.equal(clock.calls.length, 2);
+});
+
+test('voice catalog rejects stale avatar listings instead of replacing the bundled catalog', async t => {
+  const clock = setup(t, async () => json({
+    query: { categorymembers: [{ title: '旧角色', pageid: 1, ns: 0 }] },
+  }, 200, { 'x-wiki-cache': 'stale', 'cache-control': 'no-store' }));
+  const api = await load();
+  await assert.rejects(api.fetchAllCharacters(), /分类成员未更新/);
+  assert.equal(clock.calls.length, 1);
+});
+
 test('ZIP export skips compression for a cancelled job and never saves if cancelled during compression', async t => {
   const { saveZip } = await load(2);
   const blobUrl = t.mock.method(URL, 'createObjectURL', () => 'blob:test');
@@ -575,6 +781,33 @@ test('ZIP export skips compression for a cancelled job and never saves if cancel
   assert.equal(blobUrl.mock.callCount(), 0);
 });
 
+test('ZIP output keeps alias entry names and reports both missing and failed files', async t => {
+  const { downloadFilesZip } = await load(2);
+  const url = 'https://patchwiki.biligame.com/clip.mp3';
+  t.mock.method(globalThis, 'fetch', async target => target.includes('gone.mp3') ? new Response(null, { status: 404 }) : new Response('mp3'));
+  let saved;
+  t.mock.method(URL, 'createObjectURL', blob => { saved = blob; return 'blob:test'; });
+  globalThis.document = { body: { append() {} }, createElement: () => ({ click() {}, remove() {} }) };
+  t.after(() => { delete globalThis.document; });
+  const progress = [];
+  const result = await downloadFilesZip([
+    { name: '请求名一.mp3', url }, { name: '请求名二.mp3', url }, { name: 'gone.mp3', url: url.replace('clip', 'gone') },
+  ], {
+    missing: [{ name: '从未找到.mp3', error: '未找到文件' }],
+    fileName: 'test.zip', concurrency: 2, signal: new AbortController().signal,
+    onProgress: update => progress.push(update), onPacking: () => {},
+  });
+  assert.deepEqual(result, { downloaded: 2, failed: 2 });
+  assert.equal(progress.at(-1).finished, 3);
+  assert.equal(progress.at(-1).failed, 1);
+  const archive = await JSZip.loadAsync(await saved.arrayBuffer());
+  assert.equal(await archive.file('请求名一.mp3').async('string'), 'mp3');
+  assert.equal(await archive.file('请求名二.mp3').async('string'), 'mp3');
+  const report = await archive.file('_download_failed.txt').async('string');
+  assert.match(report, /从未找到\.mp3.*未找到文件/);
+  assert.match(report, /gone\.mp3/);
+});
+
 test('voice index stops on WAF, preserves last good data, and leaves later titles pending', async t => {
   const clock = setup(t, async () => json({ upstreamStatus: 567 }, 502));
   const builder = await load(1);
@@ -590,6 +823,61 @@ test('voice index stops on WAF, preserves last good data, and leaves later title
   assert.equal(updates.length, 1);
   assert.equal(updates[0].done, 1);
   assert.equal(updates[0].total, 3);
+});
+
+test('a cold voice index stops after consecutive ordinary upstream failures, keeping verified rows', async t => {
+  const clock = setup(t, async (_url, _options, n) => n === 1
+    ? json({ error: { code: 'missingtitle' } })
+    : n === 2 ? json({ query: { pages: { '-1': { title: 'A/语音台词', missing: '' } } } })
+      : n === 3 ? json({}, 502) : Promise.reject(new TypeError('offline')));
+  const builder = await load(1);
+  const updates = [];
+  const pending = builder.buildVoiceSearchIndexMap(['A', 'B', 'C', 'D'].map(title => ({ title })), {
+    onProgress: value => updates.push(value),
+  });
+  await flush();
+  await clock.advance(19_500);
+  const result = await pending;
+  assert.deepEqual([...result.index], [['A', []]]);
+  assert.deepEqual(result.failures.map(row => row.title), ['B', 'C']);
+  assert.match(result.stopped, /连续请求失败/);
+  assert.deepEqual(updates.map(update => [update.done, update.total]), [[3, 4]]);
+  assert.equal(clock.calls.length, 4);
+});
+
+test('voice index transport timeouts are reported as failures, not as caller cancellation', async t => {
+  const clock = setup(t, (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const builder = await load(1);
+  const pending = builder.buildVoiceSearchIndexMap(['A', 'B', 'C'].map(title => ({ title })), {
+    signal: new AbortController().signal,
+  });
+  await flush();
+  await clock.advance(36_500);
+  const result = await pending;
+  assert.deepEqual(result.failures.map(row => [row.title, row.error]), [['A', '查询语音超时'], ['B', '查询语音超时']]);
+  assert.match(result.stopped, /连续请求失败/);
+  assert.deepEqual(clock.calls.map(call => call.at), [0, 21_500]);
+});
+
+test('voice fallback propagates stale parse-by-id and cannot construct absence from a stale title reply', async t => {
+  const stale = { 'x-wiki-cache': 'stale', 'cache-control': 'no-store' };
+  const clock = setup(t, async (_url, _options, n) => {
+    if (n === 1) return json({ error: { code: 'missingtitle' } });
+    if (n === 2) return json({ query: { pages: { 10: { title: 'Test', pageid: 10 } } } });
+    if (n === 3) return json({ parse: { parsetree: { '*': '<cached/>' } } }, 200, stale);
+    return json({ error: { code: 'missingtitle' } }, 200, stale);
+  });
+  const api = await load();
+  const pending = api.fetchVoicePageParsetree('Test/语音台词');
+  await flush();
+  await clock.advance(13_000);
+  assert.deepEqual(await pending, { tree: '<cached/>', stale: true });
+  const missing = assert.rejects(api.fetchVoicePageParsetree('ActuallyStale/语音台词'), /无法确认语音页是否存在/);
+  await clock.advance(6_500);
+  await missing;
+  assert.equal(clock.calls.length, 4);
 });
 
 test('unparseable voice data is a failure, not a successful empty index', async t => {

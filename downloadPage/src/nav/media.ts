@@ -1,4 +1,6 @@
-import { fetchNavWiki } from '../search/searchApi';
+import { fetchNavWiki, isStaleWikiResponse } from '../search/searchApi';
+import { stripFileNamespace } from '../search/utils';
+import { trackWikiContinuation } from '../search/wikiContinuation';
 import { WikiBackoffError } from '../search/wikiRequestScheduler';
 
 const CACHE_KEY = 'calabiyau.nav.media.v1';
@@ -45,35 +47,87 @@ function seedCache(): MediaCache {
 
 type ImageInfoResponse = {
   error?: unknown;
+  continue?: unknown;
+  'query-continue'?: unknown;
   query?: {
     normalized?: Array<{ from: string; to: string }>;
-    pages?: Record<string, { title: string; missing?: unknown; imageinfo?: Array<{ url?: string }> }>;
+    redirects?: Array<{ from: string; to: string }>;
+    pages?: Record<string, { title: string; ns?: number; missing?: unknown; imageinfo?: Array<{ url?: string }> }>;
   };
 };
 
 function normalizeFile(name: string): string {
-  return name.replace(/^(文件:|File:)/i, '').replaceAll('_', ' ');
+  return name.normalize('NFC').replace(/[_\s]+/g, ' ').trim();
 }
 
-async function queryImages(files: Set<string>, signal: AbortSignal): Promise<Map<string, string | null>> {
-  const titles = [...files].map(file => `文件:${file}`).join('|');
-  const response = await fetchNavWiki(`/api/wiki?action=query&titles=${encodeURIComponent(titles)}&prop=imageinfo&iiprop=url&format=json`, { signal });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const data = await response.json() as ImageInfoResponse;
-  signal.throwIfAborted();
-  if (data?.error || !data?.query?.pages) throw new Error('Wiki 图片数据异常');
+function wikiFileKey(raw: string): string {
+  const title = normalizeFile(raw);
+  const name = stripFileNamespace(title);
+  return title === name ? title : `File:${name}`;
+}
+
+async function queryImages(files: Set<string>, signal: AbortSignal, stillVisible: () => boolean): Promise<Map<string, string | null>> {
+  const params = new URLSearchParams({ action: 'query', titles: [...files].map(file => `文件:${file}`).join('|'),
+    prop: 'imageinfo', iiprop: 'url', redirects: '1', format: 'json' });
+  const pages = new Map<string, string | null>();
+  const aliases = new Map<string, string>();
+  const seen = new Set<string>();
+  const next = trackWikiContinuation('iicontinue');
+  let cursor: Record<string, string> | undefined;
+  let pageCount = 0;
+  do {
+    if (!stillVisible()) return new Map();
+    const request = new URLSearchParams(params);
+    for (const [name, value] of Object.entries(cursor ?? {})) request.set(name, value);
+    const response = await fetchNavWiki(`/api/wiki?${request}`, { signal });
+    if (!response.ok || isStaleWikiResponse(response)) throw new Error('Wiki 图片暂时无法确认');
+    const data = await response.json() as ImageInfoResponse;
+    signal.throwIfAborted();
+    const rows = data?.query?.pages;
+    if (data?.error || !rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('Wiki 图片数据异常');
+
+    let newRows = 0;
+    for (const row of Object.values(rows)) {
+      if (typeof row?.title !== 'string' || !row.title.trim() ||
+        (row.imageinfo !== undefined && !Array.isArray(row.imageinfo))) throw new Error('Wiki 图片数据异常');
+      const key = wikiFileKey(row.title);
+      const rawUrl = row.imageinfo?.[0]?.url;
+      const link = typeof rawUrl === 'string' ? rawUrl.trim().replace(/^\/\//, 'https://') : '';
+      const url = /^https?:\/\//i.test(link) && (row.ns === undefined || row.ns === 6) ? link : null;
+      if (!seen.has(key) || (url && typeof pages.get(key) !== 'string')) newRows++;
+      seen.add(key);
+      if (url) pages.set(key, url);
+      else if ((row.missing === '' || row.missing === true || (row.ns !== undefined && row.ns !== 6)) && !pages.has(key)) {
+        pages.set(key, null);
+      }
+    }
+    for (const mappings of [data.query?.normalized, data.query?.redirects]) {
+      if (mappings !== undefined && !Array.isArray(mappings)) throw new Error('Wiki 图片别名异常');
+      for (const mapping of mappings ?? []) {
+        if (typeof mapping?.from !== 'string' || typeof mapping.to !== 'string') throw new Error('Wiki 图片别名异常');
+        const from = wikiFileKey(mapping.from);
+        const to = wikiFileKey(mapping.to);
+        if (from === to || aliases.get(from) === to) continue;
+        if (aliases.has(from)) throw new Error('Wiki 图片别名冲突');
+        aliases.set(from, to);
+        newRows++;
+      }
+    }
+    cursor = next(data, newRows, Object.keys(rows).length);
+    if (cursor && ++pageCount >= BATCH_SIZE) throw new Error('Wiki 图片分页过多');
+  } while (cursor);
 
   const result = new Map<string, string | null>();
-  for (const page of Object.values(data.query.pages)) {
-    if (typeof page?.title !== 'string') continue;
-    const file = normalizeFile(page.title);
-    const url = page.imageinfo?.[0]?.url;
-    if (typeof url === 'string' && url) result.set(file, url);
-    else if (page.missing === '' || page.missing === true) result.set(file, null);
-  }
-  for (const { from, to } of data.query.normalized || []) {
-    const found = result.get(normalizeFile(to));
-    if (found !== undefined) result.set(normalizeFile(from), found);
+  for (const file of files) {
+    let key = `File:${normalizeFile(file)}`;
+    const visited = new Set<string>();
+    while (aliases.has(key)) {
+      if (visited.has(key)) throw new Error('Wiki 图片别名循环');
+      visited.add(key);
+      key = aliases.get(key)!;
+    }
+    const found = pages.get(key);
+    if (found !== undefined) result.set(normalizeFile(file), found);
   }
   return result;
 }
@@ -130,7 +184,7 @@ export function createNavMediaLoader(signal: AbortSignal, publish: (kind: AssetK
       }
 
       try {
-        const result = await queryImages(files, signal);
+        const result = await queryImages(files, signal, () => [...batch].some(([key, work]) => pending.get(key) === work));
         const saved = readStorage<MediaCache>(CACHE_KEY) || { avatars: {}, weapons: {}, maps: {} };
         let changed = false;
         for (const [key, work] of batch) {
