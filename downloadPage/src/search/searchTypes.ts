@@ -29,12 +29,13 @@ export type ResultSelection = {
 export type CategoryTree = {
   selection: ResultSelection;
   expanded: ReadonlySet<string>;
-  collapsedRoots: ReadonlySet<string>;
-  subcategories: Readonly<Partial<Record<string, string[]>>>;
-  loading: ReadonlySet<string>;
-  errors: Readonly<Partial<Record<string, string>>>;
+  expandedRoots: ReadonlySet<string>;
+  keyForTitle: (title: string) => string;
+  children: (title: string) => string[] | undefined;
+  loading: (title: string) => boolean;
+  error: (title: string) => string | undefined;
   onToggleExpanded: (title: string) => void;
-  onToggleRootCollapsed: (title: string) => void;
+  onToggleRootExpanded: (title: string) => void;
   onOpenFiles: (title: string) => void;
   onRetrySubcats: (title: string) => void;
 };

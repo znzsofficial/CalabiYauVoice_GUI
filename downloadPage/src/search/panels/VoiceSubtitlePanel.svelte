@@ -1,18 +1,18 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { fetchAllCharacters, type CategoryPage } from '../searchApi';
+  import type { CategoryPage } from '../searchApi';
   import NoticeCard from '../NoticeCard.svelte';
   import { buildVoiceSearchIndexMap } from '../voice/voiceIndexBuilder';
-  import { isVoiceIndexFresh, loadVoiceIndexCache, saveVoiceIndexCache } from '../voice/voiceIndexStore';
-  import type { VoiceIndexFailure, VoiceIndexSections } from '../voice/voiceIndexTypes';
+  import { loadVoiceIndexCache, saveVoiceIndexCache } from '../voice/voiceIndexStore';
+  import { VOICE_INDEX_TTL_MS, type VoiceIndexFailure, type VoiceIndexSections } from '../voice/voiceIndexTypes';
+  import { readVoiceCatalog, refreshVoiceCatalog } from '../voice/voiceData';
   import { toError } from '../utils';
   import VoiceCharacterDialog from '../voice/VoiceCharacterDialog.svelte';
 
   let { query = '' }: { query?: string } = $props();
 
-  let voiceCharacters = $state([]) as CategoryPage[];
-  let voiceCharsLoading = $state(false);
-  let voiceCharsError = $state('');
+  const initialCatalog = readVoiceCatalog();
+  let voiceCharacters = $state(initialCatalog.characters);
   let voiceIndexReady = $state(false);
   let voiceIndexLoading = $state(false);
   let voiceIndexError = $state('');
@@ -30,7 +30,9 @@
   let voiceDialogNavLine = $state(undefined) as number | undefined;
   let voiceDialogNavQuery = $state('');
   let indexAbortController: AbortController | null = null;
-  const charactersAbortController = new AbortController();
+  let catalogRefresh: AbortController | undefined;
+  let catalogRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let catalogUpdatedAt = initialCatalog.updatedAt;
   let disposed = false;
   /** 首次构建是否已启动：用于区分「还没轮到」与「已取消/失败」 */
   let voiceIndexAttempted = $state(false);
@@ -97,12 +99,13 @@
   });
 
   onMount(() => {
-    loadVoiceCharactersAndIndex();
+    void restoreVoiceIndex();
+    scheduleCatalogRefresh();
   });
 
   onDestroy(() => {
     disposed = true;
-    charactersAbortController.abort();
+    pauseCatalogRefresh();
     indexAbortController?.abort();
     indexAbortController = null;
   });
@@ -157,40 +160,36 @@
     return true;
   }
 
-  async function loadVoiceCharactersAndIndex(): Promise<void> {
-    if (voiceCharsLoading) return;
-    voiceCharsLoading = true;
-    voiceCharsError = '';
-    let chars: CategoryPage[];
-    try {
-      chars = await fetchAllCharacters(charactersAbortController.signal);
-      if (disposed) return;
-      voiceCharacters = chars;
-    } catch (err) {
-      if (disposed || charactersAbortController.signal.aborted) return;
-      voiceCharsError = toError(err).message || '加载角色列表失败';
-      return;
-    } finally {
-      if (!disposed) voiceCharsLoading = false;
-    }
-
-    if (chars.length === 0) return;
-    // First-time visitors can open any character immediately. Full-text search is
-    // opt-in rather than fetching every voice page just by opening this default tab.
+  async function restoreVoiceIndex(): Promise<void> {
     const cached = await loadVoiceIndexCache();
-    if (disposed || !cached || !applyCachedIndex(chars, cached)) return;
+    if (!disposed && cached && !voiceIndexAttempted) applyCachedIndex(voiceCharacters, cached);
+  }
 
-    const missing = missingTitles(chars, voiceSearchIndex, voiceIndexFailures);
-    const failedTitles = voiceIndexFailures.map(item => item.title);
-    if (failedTitles.length > 0 || missing.length > 0) {
-      void runIndexBuild(chars, {
-        keepExisting: true,
-        onlyTitles: [...new Set([...failedTitles, ...missing])],
-        background: true,
-      });
-    } else if (!isVoiceIndexFresh(cached.builtAt)) {
-      void runIndexBuild(chars, { keepExisting: true, revalidateAll: true, background: true });
-    }
+  function pauseCatalogRefresh(): void {
+    clearTimeout(catalogRefreshTimer);
+    catalogRefreshTimer = undefined;
+    catalogRefresh?.abort();
+    catalogRefresh = undefined;
+  }
+
+  function scheduleCatalogRefresh(): void {
+    if (disposed || catalogRefresh || catalogRefreshTimer !== undefined || voiceDialogOpen || voiceIndexLoading ||
+      Date.now() - catalogUpdatedAt < VOICE_INDEX_TTL_MS) return;
+    catalogRefreshTimer = setTimeout(async () => {
+      catalogRefreshTimer = undefined;
+      const controller = new AbortController();
+      catalogRefresh = controller;
+      try {
+        const next = await refreshVoiceCatalog(controller.signal);
+        if (controller.signal.aborted) return;
+        catalogUpdatedAt = next.updatedAt;
+        voiceCharacters = next.characters;
+      } catch {
+        // Keep the shipped or last successful catalog when Wiki cannot refresh it.
+      } finally {
+        if (catalogRefresh === controller) catalogRefresh = undefined;
+      }
+    }, 30_000);
   }
 
   async function runIndexBuild(
@@ -199,10 +198,10 @@
       keepExisting?: boolean;
       revalidateAll?: boolean;
       onlyTitles?: string[];
-      background?: boolean;
     },
   ): Promise<void> {
     if (disposed) return;
+    pauseCatalogRefresh();
     // Supersede any in-flight build instead of rejecting while loading.
     indexAbortController?.abort();
     const controller = new AbortController();
@@ -210,7 +209,7 @@
     voiceIndexLoading = true;
     voiceIndexAttempted = true;
     voiceIndexError = '';
-    if (!options.background) voiceIndexFromCache = false;
+    voiceIndexFromCache = false;
     voiceIndexDone = 0;
     voiceIndexTotal = 0;
     try {
@@ -219,6 +218,7 @@
         baseFailures: options.keepExisting ? voiceIndexFailures : undefined,
         onlyTitles: options.onlyTitles,
         revalidateAll: options.revalidateAll,
+        readEdgeCache: true,
         signal: controller.signal,
         onProgress: progress => {
           if (controller.signal.aborted || indexAbortController !== controller) return;
@@ -245,6 +245,7 @@
       if (indexAbortController === controller) {
         indexAbortController = null;
         voiceIndexLoading = false;
+        scheduleCatalogRefresh();
       }
     }
   }
@@ -254,6 +255,7 @@
     indexAbortController = null;
     controller?.abort();
     voiceIndexLoading = false;
+    scheduleCatalogRefresh();
   }
 
   function retryFailedVoiceIndex(): void {
@@ -289,16 +291,21 @@
 
   function rebuildVoiceIndex(): void {
     if (voiceCharacters.length === 0) return;
-    voiceIndexReady = false;
-    runIndexBuild(voiceCharacters, { keepExisting: false });
+    runIndexBuild(voiceCharacters, { keepExisting: true, revalidateAll: true });
   }
 
   function openVoiceDialog(character: CategoryPage, sectionIdx?: number, query?: string, lineIdx?: number): void {
+    pauseCatalogRefresh();
     voiceDialogCharacter = character;
     voiceDialogNavSection = sectionIdx ?? 0;
     voiceDialogNavLine = lineIdx;
     voiceDialogNavQuery = query ?? '';
     voiceDialogOpen = true;
+  }
+
+  function closeVoiceDialog(): void {
+    voiceDialogOpen = false;
+    scheduleCatalogRefresh();
   }
 
   function characterIndexState(title: string): 'failed' | 'no-voice' | 'ready' | 'pending' {
@@ -310,20 +317,8 @@
   }
 </script>
 
-<div class="voice-char-section" data-search-tour="character-list-region" data-search-tour-error={voiceCharsError || undefined} aria-busy={voiceCharsLoading}>
-  {#if voiceCharsLoading}
-    <div class="voice-char-skeleton">
-      {#each Array(18) as _, i (i)}
-        <div class="voice-char-item" data-search-tour={i === 0 ? 'character-list' : undefined}><span class="skeleton-line" style="width:48px;height:48px;border-radius:50%;margin:0 auto;"></span><span class="skeleton-line" style="width:56px;"></span></div>
-      {/each}
-    </div>
-  {:else if voiceCharsError}
-    <div class="balance-placeholder text-muted">
-      <iconify-icon icon="lucide:alert-circle"></iconify-icon>
-      <p>{voiceCharsError}</p>
-      <button class="btn outline" style="margin-top:8px;" onclick={loadVoiceCharactersAndIndex}>重试</button>
-    </div>
-  {:else if voiceCharacters.length > 0}
+<div class="voice-char-section" data-search-tour="character-list-region">
+  {#if voiceCharacters.length > 0}
     <div class="voice-workbench">
       <section class="voice-character-pane">
         <div class="voice-pane-header">
@@ -433,6 +428,10 @@
             </div>
           </button>
 
+          {#if voiceIndexPending > 0}
+            <button class="btn outline search-action" type="button" onclick={indexMissingCharacters}>补齐待查台词</button>
+          {/if}
+
           {#if voiceIndexFailed > 0}
             <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title={`${voiceIndexFailed} 个角色索引失败`} desc="网络异常或上游限制，可逐个或批量重试">
               {#snippet actions()}
@@ -491,5 +490,5 @@
 </div>
 
 {#if voiceDialogOpen && voiceDialogCharacter}
-  <VoiceCharacterDialog character={voiceDialogCharacter} initialSection={voiceDialogNavSection} initialLineIndex={voiceDialogNavLine} highlightQuery={voiceDialogNavQuery} onClose={() => voiceDialogOpen = false} />
+  <VoiceCharacterDialog character={voiceDialogCharacter} initialSection={voiceDialogNavSection} initialLineIndex={voiceDialogNavLine} highlightQuery={voiceDialogNavQuery} onClose={closeVoiceDialog} />
 {/if}

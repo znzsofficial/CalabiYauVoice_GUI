@@ -2,10 +2,10 @@
   import { onMount } from 'svelte';
   import { toError, formatFileSize as _formatFileSize } from './search/utils';
   import BalanceDialog from './BalanceDialog.svelte';
+  import { createBalanceDataLoader } from './balanceRequests';
   import { mergeBalanceSeasons, supportsBalanceScore } from './balanceSeasons';
-  import { parseBalanceHero, parseCompareSide } from './balanceView';
   import type {
-    BalanceOption, BalanceStatus, SortField, BalanceSettings, BalanceResult, CompareData, RawBalanceHero, RawCompareSide
+    BalanceOption, BalanceStatus, SortField, BalanceSettings, BalanceResult, CompareData
   } from './balanceView';
 
   const formatFileSize = (bytes: number) => _formatFileSize(bytes, '未知');
@@ -16,17 +16,7 @@
   type HistoryRelease = { versionName: string; apkUrl: string; apkSize: string; publishedAt: string };
   type BalanceSettingsPayload = { setting: Record<'mode' | 'map' | 'rank' | 'season', RawContentItem[]>; role_list: { position: RawContentItem[]; role_list: RawContentItem[] } };
   type BalanceSettingsResponse = { code: number; msg?: string; data: { value: BalanceSettingsPayload } };
-  type BalanceDataResponse = {
-    jData?: {
-      iRet?: number | string;
-      sMsg?: string;
-      data1?: { side1?: RawBalanceHero[]; side2?: RawBalanceHero[] };
-      data2?: { side1?: RawCompareSide | null; side2?: RawCompareSide | null };
-    };
-  };
   const fallbackApk = '/downloads/CalabiYauVoice-2.1.6.apk';
-  const chartId = '338985';
-  const ideToken = 'b7FM3m';
   const qqGroupId = '1037289201';
   const qqGroupName = 'Kanami开发计划';
   const qqGroupAvatar = `https://p.qlogo.cn/gh/${qqGroupId}/${qqGroupId}/100`;
@@ -59,8 +49,37 @@
   let showAttackers = $state(false);
   let sortField: SortField = $state('winRate');
   let sortDesc = $state(true);
-  let balanceQueryGeneration = 0;
+  let balanceSettingsRequest: AbortController | undefined;
   let activeNoticeTab = $state('notice');
+
+  const balanceDataLoader = createBalanceDataLoader(fetchBalanceJson, update => {
+    if (update.status === 'ready') {
+      balanceResult = update.snapshot.result;
+      compareData = update.snapshot.compare;
+    }
+    if (update.status === 'error') {
+      const error = toError(update.error);
+      balanceError = error.name === 'AbortError' ? '查询官网接口超时，请检查网络或使用客户端查看。' : error.message || '查询失败，请稍后重试';
+    } else {
+      balanceError = '';
+    }
+    balanceStatus = update.status;
+  });
+
+  $effect(() => {
+    const dialog = balanceDialogRef;
+    if (!dialog) return;
+    const onClose = () => {
+      if (dialog.open) return;
+      cancelBalanceRequests();
+      if (balanceStatus === 'loading') balanceStatus = 'idle';
+    };
+    dialog.addEventListener('close', onClose);
+    return () => {
+      dialog.removeEventListener('close', onClose);
+      cancelBalanceRequests();
+    };
+  });
 
   function resolveUrl(url: string | null | undefined): string {
     if (!url) return fallbackApk;
@@ -69,13 +88,26 @@
     return `/${url}`;
   }
 
-  async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 10000): Promise<Response> {
+  function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 10000): Promise<Response> {
+    return requestWithTimeout(url, options, timeoutMs, response => response);
+  }
+
+  function fetchBalanceJson<T>(url: string, options: RequestInit): Promise<T> {
+    return requestWithTimeout(url, options, 10000, response => response.json() as Promise<T>);
+  }
+
+  async function requestWithTimeout<T>(
+    url: string, options: RequestInit, timeoutMs: number, read: (response: Response) => T | Promise<T>,
+  ): Promise<T> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const abort = () => controller.abort();
+    if (options.signal?.aborted) abort();
+    options.signal?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, timeoutMs);
     try {
       const resp = await fetch(url, { ...options, signal: controller.signal });
       if (!resp.ok) throw new Error(`服务器返回 ${resp.status} (${resp.statusText || '错误'})`);
-      return resp;
+      return await read(resp);
     } catch (err) {
       const error = toError(err);
       if (error.name === 'AbortError') throw error;
@@ -86,6 +118,7 @@
       throw error;
     } finally {
       clearTimeout(timer);
+      options.signal?.removeEventListener('abort', abort);
     }
   }
 
@@ -181,62 +214,58 @@
   }
 
   async function openBalance(): Promise<void> {
-    balanceDialogRef?.showModal();
-    if (!settings && balanceStatus !== 'loading') await loadBalanceSettings();
+    if (!balanceDialogRef) return;
+    balanceDialogRef.showModal();
+    if (!settings) await loadBalanceSettings();
+    else if (balanceStatus === 'idle') await loadBalanceData();
+  }
+
+  function cancelBalanceRequests(): void {
+    const request = balanceSettingsRequest;
+    balanceSettingsRequest = undefined;
+    request?.abort();
+    balanceDataLoader.cancel();
   }
 
   async function loadBalanceSettings(): Promise<void> {
+    if (settings || balanceSettingsRequest) return;
+    const request = new AbortController();
+    balanceSettingsRequest = request;
     balanceStatus = 'loading';
     balanceError = '';
     try {
-      const resp = await fetchWithTimeout('/api/balance/settings', { cache: 'no-store' }, 10000);
-      const json = await resp.json() as BalanceSettingsResponse;
+      const json = await fetchBalanceJson<BalanceSettingsResponse>('/api/balance/settings', { cache: 'no-store', signal: request.signal });
+      if (balanceSettingsRequest !== request) return;
       if (json.code !== 0) throw new Error(json.msg || '接口返回异常');
       const nextSettings = parseSettings(json.data.value);
-      settings = nextSettings;
       characterMap = Object.fromEntries(nextSettings.characters.map(item => [parseInt(item.character_code || item.code, 10), item] as const).filter(([id]) => !Number.isNaN(id)));
       positionMap = Object.fromEntries(nextSettings.positions.map(item => [item.position_code || item.code, item] as const));
       applyBalanceDefaults(nextSettings);
-      await loadBalanceData();
+      settings = nextSettings;
     } catch (err) {
+      if (balanceSettingsRequest !== request) return;
       const error = toError(err);
       balanceStatus = 'error';
       balanceError = error.name === 'AbortError' ? '连接官网接口超时，请检查网络或使用客户端查看。' : error.message || '加载失败，请稍后重试';
+      return;
+    } finally {
+      if (balanceSettingsRequest === request) balanceSettingsRequest = undefined;
     }
+
+    if (balanceDialogRef?.open) await loadBalanceData();
+    else balanceStatus = 'idle';
   }
 
-  async function loadBalanceData(): Promise<void> {
-    if (!settings || !selectedModeCode || !selectedSeasonCode) return;
+  async function loadBalanceData(refresh = false): Promise<void> {
+    if (!balanceDialogRef?.open || !settings || !selectedModeCode || !selectedSeasonCode) return;
     if (sortField === 'score' && !supportsBalanceScore(selectedSeasonCode)) {
       sortField = 'winRate';
       sortDesc = true;
     }
-    const generation = ++balanceQueryGeneration;
-    balanceStatus = 'loading';
-    balanceError = '';
-    const payload = {
-      iChartId: chartId, iSubChartId: chartId, sIdeToken: ideToken,
-      mode: selectedModeCode, map: selectedMapCode || '-255',
-      rank: selectedRankCodes.length > 0 ? selectedRankCodes : ['-255'],
-      season1: selectedSeasonCode, season2: selectedSeason2Code || '0'
-    };
-    try {
-      const resp = await fetchWithTimeout('/api/balance/data', { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) }, 10000);
-      const json = await resp.json() as BalanceDataResponse;
-      if (generation !== balanceQueryGeneration) return;
-      const jData = json.jData;
-      if (!jData || String(jData.iRet) !== '0') throw new Error(jData?.sMsg || '查询失败');
-      balanceResult = { attackers: (jData.data1?.side1 || []).map(parseBalanceHero), defenders: (jData.data1?.side2 || []).map(parseBalanceHero) };
-      compareData = jData.data2 && selectedSeason2Code
-        ? { attackers: parseCompareSide(jData.data2.side1), defenders: parseCompareSide(jData.data2.side2) }
-        : null;
-      balanceStatus = 'ready';
-    } catch (err) {
-      if (generation !== balanceQueryGeneration) return;
-      const error = toError(err);
-      balanceStatus = 'error';
-      balanceError = error.name === 'AbortError' ? '查询官网接口超时，请检查网络或使用客户端查看。' : error.message || '查询失败，请稍后重试';
-    }
+    await balanceDataLoader.load({
+      mode: selectedModeCode, map: selectedMapCode, rank: selectedRankCodes,
+      season1: selectedSeasonCode, season2: selectedSeason2Code,
+    }, refresh);
   }
 
   function handleSetBalanceSelect(kind: 'mode' | 'season' | 'season2', code: string): void {
@@ -276,7 +305,8 @@
   }
 
   function handleRetry(): void {
-    (settings ? loadBalanceData : loadBalanceSettings)();
+    if (settings) void loadBalanceData(true);
+    else void loadBalanceSettings();
   }
 
   async function loadGithubStars(): Promise<void> {

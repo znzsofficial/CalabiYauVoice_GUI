@@ -1,3 +1,5 @@
+import { fetchNavWiki } from '../search/searchApi';
+
 export type NavItem = { title: string; url: string | null; children: NavItem[] };
 export type NavSection = { title: string; items: NavItem[] };
 
@@ -78,45 +80,61 @@ function toImmutable(node: MutableNode): NavItem {
   return { title: node.title, url: node.url, children: node.children.map(toImmutable) };
 }
 
-interface CachedSidebar { time: number; sections: NavSection[] }
+function isNavItem(item: NavItem): boolean {
+  return typeof item?.title === 'string' && (item.url === null || typeof item.url === 'string') &&
+    Array.isArray(item.children) && item.children.every(isNavItem);
+}
 
-export async function fetchNavSections(signal?: AbortSignal, forceRefresh = false): Promise<NavSection[]> {
-  if (!forceRefresh) {
+type CachedSidebar = { time: number; sections: NavSection[] };
+
+export function readCachedNavSections(): { sections: NavSection[]; stale: boolean } | null {
+  let cached: CachedSidebar | null = null;
+  for (const storage of [() => localStorage, () => sessionStorage]) {
     try {
-      const raw = sessionStorage.getItem(CACHE_KEY);
-      if (raw) {
-        const cached = JSON.parse(raw) as CachedSidebar;
-        if (Array.isArray(cached.sections) && cached.sections.some(section => section?.items?.length > 0) &&
-          Date.now() - cached.time < CACHE_TTL) {
-          return cached.sections;
-        }
+      const raw = storage().getItem(CACHE_KEY);
+      if (!raw) continue;
+      const { time, sections } = JSON.parse(raw) as CachedSidebar;
+      if ((!cached || time > cached.time) && Number.isFinite(time) && Array.isArray(sections) &&
+        sections.every(section => typeof section?.title === 'string' && Array.isArray(section.items) && section.items.every(isNavItem)) &&
+        sections.some(section => section.items.length > 0)) {
+        cached = { time, sections };
       }
     } catch {
-      // Ignore unavailable storage or malformed cache entries.
+      // Storage may be unavailable, or the old entry may be malformed.
     }
   }
+  return cached && { sections: cached.sections, stale: Date.now() - cached.time >= CACHE_TTL };
+}
 
-  const response = await fetch(SIDEBAR_API, {
+export async function fetchNavSections(signal?: AbortSignal, forceRefresh = false): Promise<NavSection[]> {
+  signal?.throwIfAborted();
+  const response = await fetchNavWiki(SIDEBAR_API, {
     signal, cache: forceRefresh ? 'no-store' : 'default', headers: { Accept: 'application/json' }
-  });
+  }, true);
   const data = await response.json().catch(() => null) as SidebarResponse | null;
+  signal?.throwIfAborted();
   const error = typeof data?.error === 'string' ? data.error : data?.error?.info;
   const message = typeof error === 'string' && error.trim();
   if (!response.ok) {
     throw new Error(message || `导航数据请求失败（HTTP ${response.status}）`);
   }
-  if (message) throw new Error(message);
+  if (data?.error) throw new Error(message || '导航数据请求失败');
   if (!data) throw new Error('导航数据格式异常');
   const rawSidebar = data.query?.allmessages?.[0]?.['*'];
   if (typeof rawSidebar !== 'string' || !rawSidebar.trim()) throw new Error('导航数据为空');
 
   const sections = parseSidebar(rawSidebar);
   if (!sections.some(section => section.items.length > 0)) throw new Error('导航数据解析失败');
+  if (response.headers.get('x-wiki-cache') === 'stale') return sections;
 
-  try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ time: Date.now(), sections } satisfies CachedSidebar));
-  } catch {
-    // Storage may be unavailable (quota/private mode).
+  const cached = JSON.stringify({ time: Date.now(), sections });
+  for (const storage of [() => localStorage, () => sessionStorage]) {
+    try {
+      storage().setItem(CACHE_KEY, cached);
+      break;
+    } catch {
+      // Fall back to session storage if persistent storage is unavailable.
+    }
   }
   return sections;
 }

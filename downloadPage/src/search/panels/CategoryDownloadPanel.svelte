@@ -10,6 +10,8 @@
     categoryCount,
     allCategoryCount,
     categoryShowAllResults,
+    categoryGroupingLoading,
+    categoryGroupingError,
     categoryIncludeSubcats,
     categorySelectionEnabled,
     selectedCategoriesOnPage,
@@ -33,6 +35,8 @@
     categoryCount: number;
     allCategoryCount: number;
     categoryShowAllResults: boolean;
+    categoryGroupingLoading: boolean;
+    categoryGroupingError: string;
     categoryIncludeSubcats: boolean;
     categorySelectionEnabled: boolean;
     selectedCategoriesOnPage: number;
@@ -82,16 +86,26 @@
     {#if status === 'ready'}
       <div class="category-result-toolbar">
         <div class="result-meta">
-          找到 <strong>{categoryCount.toLocaleString()}</strong> 个分类
+          本页显示 <strong>{categoryCount.toLocaleString()}</strong> 个分类
           {#if !categoryShowAllResults && allCategoryCount !== categoryCount}
             <span class="category-meta-muted">全部 {allCategoryCount.toLocaleString()}</span>
           {/if}
         </div>
-        <div class="category-view-toggle" role="group" aria-label="分类显示范围">
-          <button class:active={!categoryShowAllResults} type="button" onclick={() => onSetCategoryShowAllResults(false)}>仅主分类</button>
-          <button class:active={categoryShowAllResults} type="button" onclick={() => onSetCategoryShowAllResults(true)}>全部显示</button>
-        </div>
+        {#if allCategoryCount > 1}
+          <div class="category-view-toggle" role="group" aria-label="本页分类显示范围">
+            <button class:active={categoryShowAllResults && !categoryGroupingLoading} aria-pressed={categoryShowAllResults && !categoryGroupingLoading} type="button" disabled={categoryDownloading} onclick={() => onSetCategoryShowAllResults(true)}>{categoryGroupingLoading ? '取消筛选' : '全部显示'}</button>
+            <button class:active={!categoryShowAllResults} aria-pressed={!categoryShowAllResults} type="button" disabled={categoryGroupingLoading || categoryDownloading} onclick={() => onSetCategoryShowAllResults(false)}>{categoryGroupingLoading ? '正在核对层级…' : '按层级筛选'}</button>
+          </div>
+        {/if}
       </div>
+      {#if categoryGroupingLoading}
+        <p class="category-grouping-note" role="status">正在核对本页分类关系，结果仍可使用。</p>
+      {:else if categoryGroupingError}
+        <div class="category-grouping-note" role="status">
+          {categoryGroupingError} · 当前显示全部结果
+          <button class="search-tool" type="button" disabled={categoryDownloading} onclick={() => onSetCategoryShowAllResults(false)}>重试</button>
+        </div>
+      {/if}
     {/if}
 
     {#if status !== 'idle'}
@@ -131,8 +145,10 @@
   .category-meta-muted { color: var(--muted-foreground); font-weight: 400; margin-left: 6px; }
   .category-view-toggle { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); flex-shrink: 0; }
   .category-view-toggle button { border: 0; border-radius: 6px; padding: 5px 10px; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; cursor: pointer; transition: background-color 0.15s, color 0.15s, box-shadow 0.15s; }
-  .category-view-toggle button:hover { color: var(--foreground); }
+  .category-view-toggle button:hover:not(:disabled) { color: var(--foreground); }
   .category-view-toggle button.active { background: var(--card); color: var(--foreground); box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 8%, transparent); }
+  .category-view-toggle button:disabled { cursor: default; }
+  .category-grouping-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; font-size: 12px; }
 
   @media (max-width: 640px) {
     .category-result-toolbar { align-items: flex-start; flex-direction: column; }

@@ -56,6 +56,93 @@ const MAX_CACHE = 100;
 const requestCache = new Map<string, { response: Response; time: number }>();
 const wikiRequests = createWikiRequestScheduler();
 
+type WikiApiError = { code?: string; info?: string };
+type WikiResponseBody = {
+  upstreamStatus?: number;
+  errorCode?: string;
+  error?: WikiApiError | string;
+  errors?: WikiApiError[];
+};
+
+// Callers already stop fallback chains on WikiBackoffError. A busy slot should
+// stop those chains too, without putting unrelated work into a cooldown.
+class WikiBusyError extends WikiBackoffError {
+  constructor(retryAt: number) {
+    super(503, retryAt, '本站正在处理其他 Wiki 请求，请稍后重试');
+    this.name = 'WikiBusyError';
+  }
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  const text = value?.trim() || '';
+  if (/^\d+$/.test(text)) {
+    const ms = Number(text) * 1000;
+    return Number.isSafeInteger(ms) ? ms : undefined;
+  }
+  const date = /^[a-z]/i.test(text) ? Date.parse(text) : NaN;
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
+}
+
+async function checkWikiAdmission(response: Response, signal?: AbortSignal | null): Promise<WikiApiError | undefined> {
+  const contentType = response.headers.get('content-type') || '';
+  const body = contentType.includes('application/json')
+    ? await response.clone().json().catch(() => null) as WikiResponseBody | null
+    : null;
+  signal?.throwIfAborted();
+  if (body?.errorCode === 'wiki_upstream_busy') {
+    const retryMs = parseRetryAfter(response.headers.get('retry-after'));
+    throw new WikiBusyError(Date.now() + (retryMs ?? 0));
+  }
+
+  const apiError = typeof body?.error === 'object' ? body.error : body?.errors?.[0];
+  const explicitCooldown = body?.errorCode === 'wiki_upstream_cooldown';
+  let status = body?.upstreamStatus ?? response.status;
+  if (apiError?.code === 'ratelimited' || apiError?.code === 'toomanyconcurrent') status = 429;
+  else if ((response.status === 502 && status === 200) || (response.ok && contentType.includes('text/html'))) {
+    // The older proxy used a wrapped 200 for the same HTML interstitial as EdgeOne 567.
+    status = 567;
+  }
+  if (explicitCooldown || status === 429 || status === 403 || status === 567) {
+    const retryMs = parseRetryAfter(response.headers.get('retry-after'));
+    const defaultMs = status === 429 ? 60_000 : 300_000;
+    throw wikiRequests.backoff(status, explicitCooldown ? retryMs ?? defaultMs : Math.max(defaultMs, retryMs ?? 0));
+  }
+  return apiError;
+}
+
+/** Use the shared cooldown without putting navigation reads behind the search queue. */
+export async function fetchNavWiki(url: string, options: RequestInit, retryBusy = false): Promise<Response> {
+  const { signal } = options;
+  const request = async () => {
+    signal?.throwIfAborted();
+    const cooldown = wikiRequests.currentBackoff();
+    if (cooldown) throw cooldown;
+    const response = await fetch(url, options);
+    await checkWikiAdmission(response, signal);
+    return response;
+  };
+  try {
+    return await request();
+  } catch (error) {
+    if (!retryBusy || !(error instanceof WikiBusyError)) throw error;
+    const retryMs = error.retryAt - Date.now();
+    if (retryMs <= 0 || retryMs > 2_000) throw error;
+    await new Promise<void>((resolve, reject) => {
+      signal?.throwIfAborted();
+      const cancel = () => {
+        clearTimeout(timer);
+        reject(signal?.reason);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', cancel);
+        resolve();
+      }, retryMs);
+      signal?.addEventListener('abort', cancel, { once: true });
+    });
+    return await request();
+  }
+}
+
 function setCache(url: string, response: Response): void {
   if (requestCache.size >= MAX_CACHE) {
     let oldestKey = '';
@@ -91,7 +178,7 @@ export function httpErrorMessage(statusCode: number): string {
     523: 'Wiki 源站不可达，请稍后重试',
     524: 'Wiki 连接超时，请稍后重试',
     525: 'Wiki SSL 握手失败，请稍后重试',
-    567: 'Wiki 访问被风控拦截，请更换网络/VPN 节点后重试',
+    567: 'Wiki 暂时限制本站访问，请稍后再试',
   };
   return map[statusCode] || `请求失败（HTTP ${statusCode}）`;
 }
@@ -115,9 +202,10 @@ async function responseErrorMessage(response: Response): Promise<string> {
   return fallback;
 }
 
-export async function fetchWithTimeout(url: string, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
+export async function fetchWithTimeout(url: string, timeoutMs: number, signal?: AbortSignal, fresh = false): Promise<Response> {
   if (signal?.aborted) throw abortError();
   const readCache = () => {
+    if (fresh) return undefined;
     const cached = requestCache.get(url);
     return cached && Date.now() - cached.time < CACHE_TTL ? cached.response.clone() : undefined;
   };
@@ -126,43 +214,29 @@ export async function fetchWithTimeout(url: string, timeoutMs: number, signal?: 
   const isWiki = new URL(url, WIKI_BASE).pathname === '/api/wiki';
   const request = async () => {
     if (signal?.aborted) throw abortError();
-    return await fetchNow(url, timeoutMs, signal, isWiki);
+    return await fetchNow(url, timeoutMs, signal, isWiki, fresh);
   };
   return isWiki ? wikiRequests.schedule(request, signal, readCache) : request();
 }
 
-async function fetchNow(url: string, timeoutMs: number, signal: AbortSignal | undefined, isWiki: boolean): Promise<Response> {
+async function fetchNow(url: string, timeoutMs: number, signal: AbortSignal | undefined, isWiki: boolean, fresh: boolean): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    const response = await fetch(url, {
+      signal: controller.signal, headers: { Accept: 'application/json', ...(fresh ? { 'Cache-Control': 'no-cache' } : {}) },
+      cache: fresh ? 'no-store' : undefined,
+    });
     if (controller.signal.aborted) throw abortError();
     if (isWiki) {
-      let upstreamStatus = response.status;
-      const contentType = response.headers.get('content-type') || '';
-      let body: { upstreamStatus?: number; error?: { code?: string; info?: string } | string; errors?: Array<{ code?: string; info?: string }> } | null = null;
-      if (contentType.includes('application/json')) {
-        // Production proxy wraps EdgeOne 567 as 502 + upstreamStatus.
-        body = await response.clone().json().catch(() => null);
-        upstreamStatus = body?.upstreamStatus || response.status;
-        // A successful upstream wrapped as 502 is the proxy's HTML/WAF branch.
-        if (response.status === 502 && body?.upstreamStatus === 200) upstreamStatus = 567;
-      }
-      const apiError = typeof body?.error === 'object' ? body.error : body?.errors?.[0];
-      if (apiError?.code === 'ratelimited' || apiError?.code === 'toomanyconcurrent') upstreamStatus = 429;
-      if (upstreamStatus === 429 || upstreamStatus === 567 || contentType.includes('text/html')) {
-        const retryAfter = response.headers.get('retry-after');
-        const seconds = retryAfter == null ? NaN : Number(retryAfter);
-        const retryMs = Number.isFinite(seconds) ? seconds * 1000 : Math.max(0, Date.parse(retryAfter || '') - Date.now());
-        throw wikiRequests.backoff(upstreamStatus === 429 ? 429 : 567, Number.isFinite(retryMs) ? retryMs : 0);
-      }
+      const apiError = await checkWikiAdmission(response, controller.signal);
       if (apiError && apiError.code !== 'missingtitle') throw new Error(apiError.info || apiError.code || 'Wiki 接口返回错误');
     }
     if (!response.ok) throw new Error(await responseErrorMessage(response));
     if (controller.signal.aborted) throw abortError();
-    setCache(url, response);
+    if (response.headers.get('x-wiki-cache') !== 'stale') setCache(url, response);
     return response;
   } finally {
     clearTimeout(timer);
@@ -308,16 +382,18 @@ function isAudioFile(url: string, mime?: string): boolean {
   return mime?.startsWith('audio/') === true || /\.(wav|mp3|ogg)$/i.test(clean);
 }
 
-export async function fetchCategoryPages(category: string, signal?: AbortSignal): Promise<CategoryPage[]> {
+export async function fetchCategoryPages(category: string, signal?: AbortSignal, fresh = false): Promise<CategoryPage[]> {
   const pages: CategoryPage[] = [];
   let cmcontinue = '';
 
   do {
     const params = new URLSearchParams({ action: 'query', list: 'categorymembers', cmtitle: category, cmnamespace: '0', cmtype: 'page', cmlimit: '500', format: 'json' });
     if (cmcontinue) params.set('cmcontinue', cmcontinue);
-    const data = await (await fetchWithTimeout(`${API}?${params}`, 10000, signal)).json() as { continue?: { cmcontinue?: string }; query?: { categorymembers?: Array<{ ns: number; title: string; pageid: number }> } };
-    const members = data.query?.categorymembers || [];
+    const data = await (await fetchWithTimeout(`${API}?${params}`, 10000, signal, fresh)).json() as { continue?: { cmcontinue?: string }; query?: { categorymembers?: Array<{ ns: number; title: string; pageid: number }> } };
+    const members = data.query?.categorymembers;
+    if (!Array.isArray(members)) throw new Error('Wiki 未返回有效的角色目录');
     for (const member of members) {
+      if (member.ns !== 0 || typeof member.title !== 'string' || !Number.isSafeInteger(member.pageid) || member.pageid <= 0) continue;
       pages.push({ title: member.title, pageid: member.pageid, url: WIKI_BASE + encodeURIComponent(member.title.replace(/ /g, '_')) });
     }
     cmcontinue = data.continue?.cmcontinue || '';
@@ -335,37 +411,27 @@ async function fillPageThumbnails(pages: CategoryPage[]): Promise<void> {
 
 const CHARACTER_CATEGORIES = ['超弦体', '晶源体'];
 
-export async function fetchAllCharacters(signal?: AbortSignal): Promise<CategoryPage[]> {
-  const pages: CategoryPage[] = [];
+export async function fetchAllCharacters(signal?: AbortSignal, fresh = false): Promise<CategoryPage[]> {
+  const unique = new Map<number, CategoryPage>();
   for (const cat of CHARACTER_CATEGORIES) {
-    const categoryPages = await fetchCategoryPages(`Category:${cat}`, signal);
-    for (const page of categoryPages) pages.push(page);
+    const categoryPages = await fetchCategoryPages(`Category:${cat}`, signal, fresh);
+    for (const page of categoryPages) unique.set(page.pageid, page);
   }
+  const pages = [...unique.values()];
   if (pages.length > 0) await fillPageThumbnails(pages);
   return pages;
 }
 
-const voiceParsetreeCache = new Map<string, string>();
-
-export function getCachedVoiceParsetree(pageTitle: string): string | undefined {
-  return voiceParsetreeCache.get(pageTitle);
-}
-
-export async function fetchVoicePageParsetree(pageTitle: string, signal?: AbortSignal): Promise<string> {
+export async function fetchVoicePageParsetree(pageTitle: string, signal?: AbortSignal, fresh = false): Promise<{ tree: string; stale: boolean }> {
   if (signal?.aborted) throw abortError();
-  const cached = voiceParsetreeCache.get(pageTitle);
-  if (cached) return cached;
-  if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
 
   const pageUrl = `${API}?action=parse&page=${encodeURIComponent(pageTitle)}&prop=parsetree&format=json`;
   let pageError: unknown;
   try {
-    const data = await (await fetchWithTimeout(pageUrl, 15000, signal)).json() as { parse?: { parsetree?: { '*': string } }; error?: { code?: string } };
+    const response = await fetchWithTimeout(pageUrl, 15000, signal, fresh);
+    const data = await response.json() as { parse?: { parsetree?: { '*': string } }; error?: { code?: string } };
     const parsetree = data.parse?.parsetree?.['*'] || '';
-    if (parsetree) {
-      voiceParsetreeCache.set(pageTitle, parsetree);
-      return parsetree;
-    }
+    if (parsetree) return { tree: parsetree, stale: response.headers.get('x-wiki-cache') === 'stale' };
     if (data.error?.code !== 'missingtitle') throw new Error('语音页未包含有效台词结构');
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
@@ -377,15 +443,12 @@ export async function fetchVoicePageParsetree(pageTitle: string, signal?: AbortS
   const pageid = await resolveVoicePageId(pageTitle, signal);
   if (!pageid) {
     if (pageError) throw pageError;
-    return '';
+    return { tree: '', stale: false };
   }
   const pageIdUrl = `${API}?action=parse&pageid=${pageid}&prop=parsetree&format=json`;
-  const data = await (await fetchWithTimeout(pageIdUrl, 15000, signal)).json() as { parse?: { parsetree?: { '*': string } } };
+  const data = await (await fetchWithTimeout(pageIdUrl, 15000, signal, fresh)).json() as { parse?: { parsetree?: { '*': string } } };
   const parsetree = data.parse?.parsetree?.['*'] || '';
-  if (parsetree) {
-    voiceParsetreeCache.set(pageTitle, parsetree);
-    return parsetree;
-  }
+  if (parsetree) return { tree: parsetree, stale: false };
   // 页面存在但解析不到结构：按失败处理，而不是伪装成「暂无语音」
   throw new Error('语音页存在但未包含台词结构');
 }

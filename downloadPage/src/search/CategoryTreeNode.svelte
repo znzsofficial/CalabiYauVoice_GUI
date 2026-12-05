@@ -3,16 +3,19 @@
   import CategoryTreeNode from './CategoryTreeNode.svelte';
   import type { CategoryTree } from './searchTypes';
 
-  let { title, depth, tree }: { title: string; depth: number; tree: CategoryTree } = $props();
+  let { title, ancestors, depth, tree }: { title: string; ancestors: string[]; depth: number; tree: CategoryTree } = $props();
 
   let displayName = $derived(categoryDisplayName(title));
   let selected = $derived(tree.selection.selected.has(title));
-  let expanded = $derived(tree.expanded.has(title));
-  let loading = $derived(tree.loading.has(title));
-  let error = $derived(tree.errors[title]);
-  let children = $derived(tree.subcategories[title]);
+  let key = $derived(tree.keyForTitle(title));
+  let seen = $derived(ancestors.includes(key));
+  let path = $derived([...ancestors, key]);
+  let expanded = $derived(!seen && tree.expanded.has(title));
+  let loading = $derived(tree.loading(title));
+  let error = $derived(tree.error(title));
+  let children = $derived(tree.children(title));
   let childCount = $derived(children?.length);
-  let canExpand = $derived(childCount !== 0);
+  let canExpand = $derived(!seen && (expanded || childCount !== 0));
 
   function handleExpand(e: MouseEvent): void {
     e.preventDefault();
@@ -109,7 +112,7 @@
   {#if expanded}
     <div class="tree-children" role="group">
       {#if loading && !children}
-        <div class="tree-note"><span class="suggest-spinner"></span><span>加载子分类…</span></div>
+        <div class="tree-note" role="status"><span class="suggest-spinner"></span><span>加载子分类…</span></div>
       {:else if error}
         <div class="tree-note error">
           <span>{error}</span>
@@ -117,9 +120,9 @@
         </div>
       {:else if children && children.length > 0}
         {#each children as child (child)}
-          <CategoryTreeNode title={child} depth={depth + 1} {tree} />
+          <CategoryTreeNode title={child} ancestors={path} depth={depth + 1} {tree} />
         {/each}
-      {:else}
+      {:else if children}
         <div class="tree-note">没有子分类</div>
       {/if}
     </div>

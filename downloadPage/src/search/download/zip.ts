@@ -35,7 +35,7 @@ export async function downloadFilesZip(files: CategoryFile[], options: {
 
   const failures = downloaded.filter(file => !file.ok);
   const successCount = downloaded.length - failures.length;
-  if (successCount === 0) throw new Error(failures.length > 0 ? `下载失败：${failures.length} 个文件均无法获取` : '没有可下载文件');
+  if (successCount === 0) throw new Error(failures.length > 0 ? `下载失败：${failures.length} 个文件均无法获取。${failures[0].error}` : '没有可下载文件');
   const usedNames = new Set<string>();
   for (const file of downloaded) if (file.ok) zip.file(uniqueFileName(file.name, usedNames), file.blob);
   if (failures.length > 0) zip.file(uniqueFileName('_download_failed.txt', usedNames), downloadFailuresText(failures));

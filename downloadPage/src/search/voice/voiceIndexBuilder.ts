@@ -1,7 +1,8 @@
-import { fetchVoicePageParsetree, type CategoryPage } from '../searchApi';
+import type { CategoryPage } from '../searchApi';
 import { toError } from '../utils';
 import { WikiBackoffError } from '../wikiRequestScheduler';
-import { parseVoiceSections } from './voiceParser';
+import { loadVoiceSections, primeVoiceIndexFromCache } from './voiceData';
+import type { VoiceSectionGroup } from './voiceParser';
 import type { VoiceIndexFailure, VoiceIndexSections } from './voiceIndexTypes';
 
 export type VoiceIndexBuildProgress = {
@@ -20,6 +21,8 @@ export type VoiceIndexBuildOptions = {
   onlyTitles?: string[];
   /** When true with baseIndex, re-fetch every character in `chars`. */
   revalidateAll?: boolean;
+  /** The website can source multiple already-cached pages without touching Wiki. */
+  readEdgeCache?: boolean;
   /** Retained for callers; Wiki metadata work is always sequential. */
   concurrency?: number;
   signal?: AbortSignal;
@@ -28,6 +31,13 @@ export type VoiceIndexBuildOptions = {
 
 function sortFailures(failures: VoiceIndexFailure[]): VoiceIndexFailure[] {
   return [...failures].sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
+}
+
+function searchableSections(groups: VoiceSectionGroup[]): VoiceIndexSections {
+  return groups.map(({ title, lines }) => ({
+    title,
+    lines: lines.map(({ category, cnText, jpText, enText }) => ({ category, cnText, jpText, enText })),
+  }));
 }
 
 export function resolveIndexTargets(
@@ -77,31 +87,28 @@ export async function buildVoiceSearchIndexMap(
     return { index: idx, failures };
   }
 
-  let done = 0;
   const total = targets.length;
+  const fresh = options.revalidateAll;
+  const cached = !fresh && options.readEdgeCache && total > 1
+    ? await primeVoiceIndexFromCache(targets.map(target => target.title), signal) : null;
+  for (const [title, sections] of cached ?? []) {
+    idx.set(title, searchableSections(sections));
+    failureMap.delete(title);
+  }
+  let done = cached?.size ?? 0;
+  const publishProgress = () => options.onProgress?.({
+    done, total, index: new Map(idx), failures: sortFailures([...failureMap.values()]),
+  });
+  if (done > 0) publishProgress();
 
   for (const c of targets) {
     if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
+    if (cached?.has(c.title)) continue;
     let blocked = false;
     try {
-      const pt = await fetchVoicePageParsetree(`${c.title}/语音台词`, signal);
-      if (!pt) {
-        idx.set(c.title, []);
-        failureMap.delete(c.title);
-      } else {
-        const groups = parseVoiceSections(pt);
-        if (!groups.some(group => group.lines.length > 0)) throw new Error('语音页未解析到台词结构');
-        idx.set(c.title, groups.map(g => ({
-          title: g.title,
-          lines: g.lines.map(l => ({
-            category: l.category,
-            cnText: l.cnText,
-            jpText: l.jpText,
-            enText: l.enText,
-          })),
-        })));
-        failureMap.delete(c.title);
-      }
+      const groups = await loadVoiceSections(c.title, signal, fresh);
+      idx.set(c.title, searchableSections(groups));
+      failureMap.delete(c.title);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       const prev = failureMap.get(c.title);
@@ -117,12 +124,7 @@ export async function buildVoiceSearchIndexMap(
       done += 1;
     }
     // Avoid cloning/publishing the entire growing map once per character.
-    if (done % 4 === 0 || done === total || blocked) options.onProgress?.({
-      done,
-      total,
-      index: new Map(idx),
-      failures: sortFailures([...failureMap.values()]),
-    });
+    if (done % 4 === 0 || done === total || blocked) publishProgress();
     // Leave untouched characters pending rather than publishing a wall of
     // synthetic failures while the shared metadata lane is cooling down.
     if (blocked) break;

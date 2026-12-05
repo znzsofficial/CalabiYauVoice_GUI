@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 // In-memory bundles resolve the application's extensionless TS imports without
 // writing shared build output. Every test gets fresh module-level caches/queue.
-const bundles = await Promise.all(['searchApi.ts', 'voice/voiceIndexBuilder.ts', 'download/index.ts', 'exactFileLookup.ts'].map(async entry => {
+const bundles = await Promise.all(['searchApi.ts', 'voice/voiceIndexBuilder.ts', 'download/index.ts', 'exactFileLookup.ts', '../nav/media.ts'].map(async entry => {
   const result = await build({ entryPoints: [fileURLToPath(new URL(`../src/search/${entry}`, import.meta.url))], bundle: true, write: false, format: 'esm', platform: 'browser' });
   return result.outputFiles[0].text;
 }));
@@ -169,8 +169,8 @@ test('exact file downloads prefer CDN and fall back to the proxy on incomplete m
   assert.deepEqual(clock.calls.map(call => call.url), [cdnUrl, `/api/file-download?url=${encodeURIComponent(cdnUrl)}`]);
 });
 
-test('HTTP errors also delay the next actual request', async t => {
-  const clock = setup(t, (_url, _options, n) => Promise.resolve(n === 1 ? json({}, 500) : json()));
+test('a generic HTTP 503 observes the usual request gap without starting a cooldown', async t => {
+  const clock = setup(t, (_url, _options, n) => Promise.resolve(n === 1 ? json({}, 503) : json()));
   const api = await load();
   await assert.rejects(api.fetchWithTimeout('/api/wiki?bad', 1_000), /Wiki/);
   const next = api.fetchWithTimeout('/api/wiki?good', 1_000);
@@ -268,11 +268,16 @@ test('fresh cache bypasses a busy lane; media downloads do not enter the Wiki sc
 
 for (const scenario of [
   { name: '429 Retry-After', response: () => json({}, 429, { 'retry-after': '120' }), status: 429, cooldown: 120_000 },
+  { name: 'raw 403 with a short Retry-After', response: () => json({}, 403, { 'retry-after': '7' }), status: 403, cooldown: 300_000 },
+  { name: 'proxy-wrapped 403', response: () => json({ upstreamStatus: 403 }, 502), status: 403, cooldown: 300_000 },
   { name: 'raw EdgeOne 567', response: () => json({}, 567), status: 567, cooldown: 300_000 },
   { name: 'proxy-wrapped 567', response: () => json({ upstreamStatus: 567, error: 'blocked' }, 502), status: 567, cooldown: 300_000 },
   { name: 'proxy-wrapped HTML 200', response: () => json({ upstreamStatus: 200, error: 'blocked' }, 502), status: 567, cooldown: 300_000 },
   { name: 'HTML interstitial', response: () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }), status: 567, cooldown: 300_000 },
   { name: 'MediaWiki ratelimited payload', response: () => json({ error: { code: 'ratelimited' } }), status: 429, cooldown: 60_000 },
+  { name: 'explicit 429 cooldown', response: () => json({ errorCode: 'wiki_upstream_cooldown', upstreamStatus: 429 }, 429, { 'retry-after': '9' }), status: 429, cooldown: 9000 },
+  { name: 'explicit 567 cooldown', response: () => json({ errorCode: 'wiki_upstream_cooldown', upstreamStatus: 567 }, 503, { 'retry-after': '9' }), status: 567, cooldown: 9000 },
+  { name: 'explicit 503 cooldown without upstream status', response: () => json({ errorCode: 'wiki_upstream_cooldown' }, 503, { 'retry-after': '9' }), status: 503, cooldown: 9000 },
 ]) test(`${scenario.name} rejects queued/fallback requests and backs off without sleeping`, async t => {
   const clock = setup(t, (_url, _options, n) => Promise.resolve(n === 2 ? scenario.response() : json()));
   const api = await load();
@@ -290,6 +295,116 @@ for (const scenario of [
   await clock.advance(1);
   await api.fetchWithTimeout('/api/wiki?fallback', 1_000);
   assert.equal(clock.calls.length, 3);
+});
+
+test('an explicit navigation cooldown rejects queued searches and honours an HTTP-date Retry-After', async t => {
+  const active = deferred();
+  const clock = setup(t, (url, _options, n) => n === 1 ? active.promise : Promise.resolve(n === 2 ? json({
+    errorCode: 'wiki_upstream_cooldown', upstreamStatus: 403,
+  }, 503, { 'retry-after': new Date(2_000).toUTCString() }) : json({ url })));
+  const api = await load();
+  const first = api.fetchWithTimeout('/api/wiki?active', 10_000);
+  const blocked = { name: 'WikiBackoffError', status: 403, retryAt: 2_000, message: /限制本站访问/ };
+  const queued = assert.rejects(api.fetchWithTimeout('/api/wiki?queued', 10_000), blocked);
+  await assert.rejects(api.fetchNavWiki('/api/wiki?directory', {}, true), blocked);
+  await queued;
+  active.resolve(json());
+  await first;
+  await clock.advance(1_999);
+  await assert.rejects(api.fetchNavWiki('/api/wiki?directory', {}, true), blocked);
+  assert.equal(clock.calls.length, 2);
+  assert.equal(clock.timers.size, 0);
+  await clock.advance(1);
+  await api.fetchNavWiki('/api/wiki?directory', {}, true);
+  assert.equal(clock.calls.length, 3);
+});
+
+const busyResponse = (seconds = '2') => json({ errorCode: 'wiki_upstream_busy' }, 503, { 'retry-after': seconds });
+
+test('a busy recovery probe stops voice fallback without imposing cooldown on other work', async t => {
+  const clock = setup(t, async (_url, _options, n) => n === 1 ? busyResponse() : json());
+  const api = await load();
+  await assert.rejects(api.fetchVoicePageParsetree('Test/语音台词'), {
+    name: 'WikiBusyError', status: 503, retryAt: 2_000, message: /正在处理其他 Wiki 请求/,
+  });
+  await api.fetchNavWiki('/api/wiki?directory', {});
+  const search = api.fetchWithTimeout('/api/wiki?search', 1_000);
+  await clock.advance(6_500);
+  await search;
+  const title = new URL(clock.calls[0].url, 'https://example.test').searchParams.get('page');
+  assert.equal(title, 'Test/语音台词');
+  assert.deepEqual(clock.calls.slice(1).map(call => call.url), ['/api/wiki?directory', '/api/wiki?search']);
+});
+
+test('a directory retries a short busy response once without holding the search lane', async t => {
+  const clock = setup(t, async url => url.endsWith('directory') ? busyResponse() : json());
+  const api = await load();
+  const directory = assert.rejects(api.fetchNavWiki('/api/wiki?directory', {}, true), { name: 'WikiBusyError' });
+  await api.fetchWithTimeout('/api/wiki?search', 1_000);
+  await clock.advance(1_999);
+  assert.deepEqual(clock.calls.map(call => call.at), [0, 0]);
+  await clock.advance(1);
+  await directory;
+  assert.deepEqual(clock.calls.map(call => call.at), [0, 0, 2_000]);
+  assert.equal(clock.timers.size, 0);
+});
+
+test('directory busy retry is cancellable and ignores delays over two seconds', async t => {
+  const clock = setup(t, async (_url, _options, n) => busyResponse(n === 1 ? '3' : '2'));
+  const api = await load();
+  await assert.rejects(api.fetchNavWiki('/api/wiki?directory', {}, true), { name: 'WikiBusyError' });
+  const controller = new AbortController();
+  const directory = assert.rejects(api.fetchNavWiki('/api/wiki?directory', { signal: controller.signal }, true), { name: 'AbortError' });
+  await flush();
+  assert.equal(clock.timers.size, 1);
+  controller.abort();
+  await directory;
+  await clock.advance(5_000);
+  assert.equal(clock.calls.length, 2);
+  assert.equal(clock.timers.size, 0);
+});
+
+for (const [reason, response] of [
+  ['shared cooldown', () => json({ errorCode: 'wiki_upstream_cooldown', upstreamStatus: 567 }, 503, { 'retry-after': '2' })],
+  ['busy recovery probe', busyResponse],
+]) test(`navigation media drops queued batches after a ${reason}`, async t => {
+  const clock = setup(t, async (_url, _options, n) => n === 1 ? response() : json({ query: { pages: {} } }));
+  const { createNavMediaLoader } = await load(4);
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const setItem = t.mock.fn();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  });
+  const publish = t.mock.fn();
+  const loader = createNavMediaLoader(new AbortController().signal, publish);
+  const assets = Array.from({ length: 81 }, (_, i) => ({ kind: 'weapons', title: `w${i}`, files: [`w${i}.png`] }));
+  loader.request(assets);
+  await flush();
+  loader.request(assets);
+  await clock.advance(1_999);
+  assert.equal(clock.calls.length, 1);
+  assert.equal(publish.mock.callCount(), 0);
+  assert.equal(setItem.mock.callCount(), 0);
+  assert.equal(clock.timers.size, 0);
+  await clock.advance(1);
+  loader.request(assets.slice(-1));
+  await flush();
+  assert.equal(clock.calls.length, 2);
+  assert.equal(new URL(clock.calls[1].url, 'https://example.test').searchParams.get('titles'), '文件:w80.png');
+});
+
+test('stale Wiki data is usable without populating the search response cache', async t => {
+  const clock = setup(t, async (_url, _options, n) => n === 1
+    ? json({ from: 'stale' }, 200, { 'x-wiki-cache': 'stale', 'cache-control': 'no-store' }) : json({ from: 'fresh' }));
+  const api = await load();
+  const url = '/api/wiki?catalog';
+  assert.deepEqual(await (await api.fetchWithTimeout(url, 1_000)).json(), { from: 'stale' });
+  const next = api.fetchWithTimeout(url, 1_000);
+  await clock.advance(6_500);
+  assert.deepEqual(await (await next).json(), { from: 'fresh' });
+  assert.equal(clock.calls.length, 2);
 });
 
 test('voice title fallback carries cancellation into queued page-id lookup', async t => {
@@ -313,7 +428,6 @@ test('failed voice catalog lookup is never cached as a successful empty voice pa
   await flush();
   await clock.advance(6_500);
   await rejected;
-  assert.equal(api.getCachedVoiceParsetree('Broken/语音台词'), undefined);
   assert.equal(clock.calls.length, 2);
 });
 
@@ -483,6 +597,43 @@ test('unparseable voice data is a failure, not a successful empty index', async 
   const result = await builder.buildVoiceSearchIndexMap([{ title: 'Broken' }]);
   assert.equal(result.index.has('Broken'), false);
   assert.deepEqual(result.failures.map(item => item.title), ['Broken']);
+});
+
+test('voice index publishes cached chapters before the first slow upstream page', async t => {
+  const pending = deferred();
+  const clock = setup(t, async url => url.startsWith('/api/voice/cached?')
+    ? json({ schemaVersion: 1, pages: [['B', '<cached/>']] }) : pending.promise);
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'DOMParser');
+  const element = (tagName, textContent, childNodes = [], attributes = {}) => ({
+    tagName, textContent, childNodes, nodeType: 1, getAttribute: key => attributes[key], hasAttribute: key => key in attributes,
+  });
+  const part = (name, value) => element('part', '', [name, element('value', value)]);
+  const sections = {
+    querySelector: () => null,
+    childNodes: [element('template', '', [element('title', '语音台词'), part(element('name', 'ja'), '1'),
+      part(element('name', '', [], { index: '1' }), '登场'), part(element('name', '', [], { index: '5' }), '日本語のみ')])],
+  };
+  Object.defineProperty(globalThis, 'DOMParser', { configurable: true, value: class {
+    parseFromString() { return { documentElement: sections }; }
+  } });
+  t.after(() => {
+    if (saved) Object.defineProperty(globalThis, 'DOMParser', saved);
+    else delete globalThis.DOMParser;
+  });
+
+  const builder = await load(1);
+  const updates = [];
+  const work = builder.buildVoiceSearchIndexMap([{ title: 'A' }, { title: 'B' }], {
+    readEdgeCache: true, onProgress: update => updates.push(update),
+  });
+  await flush();
+  assert.equal(updates[0].done, 1);
+  assert.deepEqual([...updates[0].index.keys()], ['B']);
+  assert.equal(updates[0].index.get('B')[0].lines[0].jpText, '日本語のみ');
+  assert.equal(clock.calls.length, 2);
+  assert.equal(new URL(clock.calls[1].url, 'https://local.test').searchParams.get('page'), 'A/语音台词');
+  pending.resolve(json({ parse: { parsetree: { '*': '<fresh/>' } } }));
+  assert.equal((await work).index.size, 2);
 });
 
 test('voice index fills only old-cache gaps, serializes even requested concurrency, and batches publications', async t => {

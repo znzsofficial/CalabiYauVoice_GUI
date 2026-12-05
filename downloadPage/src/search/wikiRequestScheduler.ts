@@ -2,8 +2,12 @@
 export const WIKI_REQUEST_GAP_MS = 6_500;
 
 export class WikiBackoffError extends Error {
-  constructor(public status: number, public retryAt: number) {
-    super(status === 429 ? 'Wiki 请求过于频繁，请稍后再试' : 'Wiki 访问被风控拦截，请稍后再试');
+  constructor(
+    public status: number,
+    public retryAt: number,
+    message = status === 429 ? 'Wiki 请求过于频繁，请稍后再试' : 'Wiki 暂时限制本站访问，请稍后再试',
+  ) {
+    super(message);
     this.name = 'WikiBackoffError';
   }
 }
@@ -31,6 +35,11 @@ export function createWikiRequestScheduler(clock: Clock = {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let backoff: WikiBackoffError | undefined;
 
+  function currentBackoff(): WikiBackoffError | undefined {
+    if (backoff && clock.now() >= backoff.retryAt) backoff = undefined;
+    return backoff;
+  }
+
   function pump(): void {
     if (timer !== undefined) clock.clearTimeout(timer);
     timer = undefined;
@@ -52,10 +61,11 @@ export function createWikiRequestScheduler(clock: Clock = {
   }
 
   return {
+    currentBackoff,
     /** Fail fast during WAF cooldown, including queued work: never fan out fallbacks. */
-    backoff(status: number, retryAfterMs = 0): WikiBackoffError {
-      const retryAt = clock.now() + Math.max(status === 567 ? 300_000 : 60_000, retryAfterMs);
-      backoff = new WikiBackoffError(status, Math.max(backoff?.retryAt || 0, retryAt));
+    backoff(status: number, retryAfterMs: number): WikiBackoffError {
+      const retryAt = clock.now() + retryAfterMs;
+      if (!backoff || backoff.retryAt <= retryAt) backoff = new WikiBackoffError(status, retryAt);
       for (const job of queue.splice(0)) {
         job.cleanup();
         job.reject(backoff);
@@ -66,7 +76,8 @@ export function createWikiRequestScheduler(clock: Clock = {
     },
     schedule<T>(run: () => Promise<T>, signal?: AbortSignal, readCache?: () => T | undefined): Promise<T> {
       if (signal?.aborted) return Promise.reject(abortError());
-      if (backoff && clock.now() < backoff.retryAt) return Promise.reject(backoff);
+      const cooldown = currentBackoff();
+      if (cooldown) return Promise.reject(cooldown);
       return new Promise<T>((resolve, reject) => {
         const cancel = () => {
           const index = queue.indexOf(job);

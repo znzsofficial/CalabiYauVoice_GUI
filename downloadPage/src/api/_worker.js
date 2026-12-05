@@ -42,7 +42,7 @@ export default {
       }
       const release = await serveRelease(request, env, url);
       if (release) return release;
-      const proxy = await proxyApi(request, env, url);
+      const proxy = await proxyApi(request, env, url, ctx);
       if (proxy) return proxy;
       if (url.pathname.startsWith("/api/")) throw new HttpError(404, "接口不存在");
       return await env.ASSETS.fetch(request);

@@ -118,7 +118,7 @@ function extractTemplateVoiceLines(template: Element): VoiceLine[] {
       jpText = cleanText(values[i + 4] || '');
     }
 
-    if (cnAudio || cnText) {
+    if (cnAudio || cnText || jpAudio || jpText || enAudio || enText) {
       lines.push({ category, cnAudio, cnText, jpAudio, jpText, enAudio, enText });
     }
   }

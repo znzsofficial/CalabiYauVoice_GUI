@@ -1,6 +1,5 @@
 import {
   VOICE_INDEX_SCHEMA_VERSION,
-  VOICE_INDEX_TTL_MS,
   type VoiceIndexCacheRecord,
   type VoiceIndexFailure,
   type VoiceIndexSections,
@@ -19,7 +18,15 @@ function openDb(): Promise<IDBDatabase> {
     }
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onerror = () => reject(request.error || new Error('IndexedDB open failed'));
-    request.onsuccess = () => resolve(request.result);
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error('IndexedDB is blocked'));
+    };
+    request.onsuccess = () => {
+      if (blocked) request.result.close();
+      else resolve(request.result);
+    };
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -46,19 +53,18 @@ function isValidRecord(value: unknown): value is VoiceIndexCacheRecord {
     && Array.isArray(record.failed);
 }
 
-export function isVoiceIndexFresh(builtAt: number, now = Date.now()): boolean {
-  return now - builtAt < VOICE_INDEX_TTL_MS;
+export async function loadVoiceIndexCache(): Promise<VoiceIndexCacheRecord | null> {
+  const value = await readVoiceCache(RECORD_KEY);
+  return isValidRecord(value) ? value : null;
 }
 
-export async function loadVoiceIndexCache(): Promise<VoiceIndexCacheRecord | null> {
+export async function readVoiceCache(key: string): Promise<unknown> {
   try {
     const db = await openDb();
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
-      const value = await idbRequest(store.get(RECORD_KEY));
-      if (!isValidRecord(value)) return null;
-      return value;
+      return await idbRequest(store.get(key));
     } finally {
       db.close();
     }
@@ -80,12 +86,16 @@ export async function saveVoiceIndexCache(input: {
     index: [...input.index.entries()],
     failed: input.failed.map(item => ({ ...item })),
   };
+  await writeVoiceCache(RECORD_KEY, record);
+}
+
+export async function writeVoiceCache(key: string, value: unknown): Promise<void> {
   try {
     const db = await openDb();
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      await idbRequest(store.put(record, RECORD_KEY));
+      await idbRequest(store.put(value, key));
     } finally {
       db.close();
     }

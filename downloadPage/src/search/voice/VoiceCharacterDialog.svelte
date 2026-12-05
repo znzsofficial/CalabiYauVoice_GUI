@@ -1,14 +1,16 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { fetchVoicePageParsetree, resolveAudioUrl, type CategoryPage, type VoiceLine } from '../searchApi';
-  import { parseVoiceSections, type VoiceSectionGroup } from './voiceParser';
+  import { resolveAudioUrl, type CategoryPage, type VoiceLine } from '../searchApi';
+  import { loadVoiceSections, refreshStaleVoiceSections } from './voiceData';
+  import type { VoiceSectionGroup } from './voiceParser';
   import { toError } from '../utils';
-  import { downloadFailuresText, downloadUrlWithRetry, generateZip, saveZip } from '../download';
+  import { downloadFailuresText, generateZip, saveZip } from '../download';
   import {
-    buildVoiceZipEntries, getAudio, getText, langLabels, mergeMp3Buffers, mergeMp3BuffersToWav,
-    mp3BufferToWavBlob, voiceLanguages, type AudioExportFormat, type FolderMode, type LangKey,
-    type MergeMode, type NamingMode, type SubtitleFormat, type SubtitleMode, type WavBitDepth,
+    buildVoiceSubtitleExport, buildVoiceZipEntries, getAudio, getText, langLabels, mergeMp3Buffers, mergeMp3BuffersToWav,
+    mp3BufferToWavBlob, saveVoiceSubtitleExport, voiceLanguages, type AudioExportFormat, type FolderMode,
+    type LangKey, type MergeMode, type NamingMode, type SubtitleFormat, type SubtitleMode, type WavBitDepth,
   } from './voiceDownload';
+  import { downloadVoiceAudio } from './voiceAudioRequests';
   import { toggleVoiceSelection, type VoiceSectionSelections } from './voiceSelection';
   import AudioPlayButton from './AudioPlayButton.svelte';
 
@@ -35,7 +37,7 @@
   let activeSectionIdx = $state(0);
   let voiceLines = $derived(sectionGroups[activeSectionIdx]?.lines ?? []);
   let searchQuery = $state('');
-  let filterHasAudio = $state('all' as 'all' | LangKey);
+  let filterLanguage = $state('all' as 'all' | LangKey);
   let subtitleMode = $state<SubtitleMode>('merged');
   let subtitleFormat = $state<SubtitleFormat>('full');
   let folderMode = $state<FolderMode>('none');
@@ -62,14 +64,17 @@
     Object.values(sectionSelections).reduce((sum, selection) => sum + (selection?.size ?? 0), 0)
   );
 
+  let exportSettings = $derived({
+    characterTitle: character.title, mergeMode, exportFormat, folderMode, namingMode, namingTemplate,
+    subtitleMode, subtitleFormat, exportDetailFiles,
+  });
   let zipPlan = $derived({
     fileName: `${character.title}-语音-${new Date().toISOString().slice(0, 10)}.zip`,
-    ...buildVoiceZipEntries(sectionGroups, sectionSelections, downloadLangs, {
-      characterTitle: character.title, mergeMode, exportFormat, folderMode, namingMode, namingTemplate,
-      subtitleMode, subtitleFormat, exportDetailFiles,
-    }),
+    ...buildVoiceZipEntries(sectionGroups, sectionSelections, downloadLangs, exportSettings),
   });
+  let subtitlePlan = $derived(buildVoiceSubtitleExport(sectionGroups, sectionSelections, downloadLangs, exportSettings));
   let totalAudioFileCount = $derived(zipPlan.clipCount);
+  let previewSubtitles = $derived(totalAudioFileCount === 0 ? subtitlePlan : null);
 
   interface ZipPreviewRow {
     key: string;
@@ -81,8 +86,10 @@
 
   let zipPreviewRows = $derived.by(() => {
     const rows: ZipPreviewRow[] = [];
-    const { fileName, audioFiles, textFiles } = zipPlan;
-    if (audioFiles.length === 0) return rows;
+    const { fileName, textFiles } = previewSubtitles ?? zipPlan;
+    const { audioFiles } = zipPlan;
+    if (audioFiles.length === 0 && textFiles.length === 0) return rows;
+    if (previewSubtitles?.format === 'txt') return [{ key: 'txt', depth: 0, kind: 'file' as const, name: fileName }];
 
     const folders = new Map<string, { sample: string; count: number }>();
     const rootFiles: string[] = [];
@@ -127,8 +134,6 @@
     if (dialogRef?.open) dialogRef.close();
     else onClose();
   }
-  function getVoicePageTitle(charName: string): string { return `${charName}/语音台词`; }
-
   function getTabLang(index: number): LangKey {
     return activeTab[index] || defaultLangForLine(voiceLines[index]);
   }
@@ -160,33 +165,9 @@
     }
     downloadLangs = next;
   }
-  function hasAnyAudio(line: VoiceLine): boolean {
-    for (const lang of downloadLangs) if (getAudio(line, lang)) return true;
+  function hasExportableContent(line: VoiceLine): boolean {
+    for (const lang of downloadLangs) if (getAudio(line, lang) || getText(line, lang)) return true;
     return false;
-  }
-
-  async function downloadOneAudio(
-    audioName: string,
-    signal: AbortSignal,
-  ): Promise<{ ok: true; blob: Blob } | { ok: false; error: string }> {
-    // resolveAudioUrl already rewrites to same-origin /api/file-download
-    const url = resolveAudioUrl(audioName);
-    try {
-      const blob = await downloadUrlWithRetry(url, { signal });
-      return { ok: true, blob };
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return { ok: false, error: '已取消' };
-      return { ok: false, error: toError(err).message || '下载失败' };
-    }
-  }
-
-  async function downloadOneAudioBuf(
-    audioName: string,
-    signal: AbortSignal,
-  ): Promise<{ ok: true; buf: ArrayBuffer } | { ok: false; error: string }> {
-    const result = await downloadOneAudio(audioName, signal);
-    if (!result.ok) return result;
-    return { ok: true, buf: await result.blob.arrayBuffer() };
   }
 
   function cancelDownload(): void {
@@ -194,113 +175,97 @@
     downloadProgress = '正在取消...';
   }
 
-  async function handleDownload(): Promise<void> {
-    const { fileName, audioFiles, textFiles, clipCount } = zipPlan;
-    if (clipCount === 0 || downloading) return;
+  async function handleDownload(onlySubtitles = false): Promise<void> {
+    const subtitles = onlySubtitles ? subtitlePlan : null;
+    if (downloading || (onlySubtitles ? !subtitles : totalAudioFileCount === 0)) return;
     downloading = true;
-    downloadProgress = '准备下载...';
+    downloadProgress = subtitles ? '正在导出字幕...' : '准备下载...';
     const controller = new AbortController();
     downloadAbortController = controller;
     const signal = controller.signal;
-    const failures: Array<{ name: string; error: string; category: string }> = [];
 
     try {
-      const limit = Math.max(1, Math.min(12, downloadConcurrency));
-      const zip = await generateZip();
-      let finished = 0;
-      let completedMessage: string;
-
-      if (mergeMode !== 'none') {
-        const mergedFiles = audioFiles.map(file => ({ ...file, chunks: [] as ArrayBuffer[] }));
-        const tasks = mergedFiles.flatMap(({ clips, chunks }) => clips.map(clip => ({ clip, chunks })));
-        for (let i = 0; i < clipCount; i += limit) {
-          if (signal.aborted) throw new Error('已取消下载');
-          const batch = tasks.slice(i, i + limit);
-          const results = await Promise.all(batch.map(async ({ clip, chunks }) => {
-            const result = await downloadOneAudioBuf(clip.audioName, signal);
-            return { clip, chunks, result };
-          }));
-          if (signal.aborted) throw new Error('已取消下载');
-          for (const { clip, chunks, result } of results) {
-            if (result.ok) {
-              chunks.push(result.buf);
-            } else {
-              failures.push({ name: clip.audioName, error: result.error, category: clip.line.category });
-            }
-          }
-          downloadProgress = `正在下载 ${Math.min(i + limit, clipCount)}/${clipCount}${failures.length ? `，失败 ${failures.length}` : ''}`;
-        }
-
-        let mergedClipCount = 0;
-        for (const { path, lang, chunks } of mergedFiles) {
-          if (signal.aborted) throw new Error('已取消下载');
-          if (chunks.length === 0) continue;
-          const language = lang ? ` ${langLabels[lang]}` : '';
-          mergedClipCount += chunks.length;
-          if (exportFormat === 'wav') {
-            downloadProgress = language ? `正在解码并合并${language} WAV...` : '正在解码并合并为 WAV...';
-            const mergedWav = await mergeMp3BuffersToWav(chunks, wavBitDepth);
-            if (signal.aborted) throw new Error('已取消下载');
-            zip.file(path, mergedWav);
-          } else {
-            downloadProgress = `正在合并${language} MP3...`;
-            const merged = mergeMp3Buffers(chunks);
-            zip.file(path, new Blob([merged as BlobPart], { type: 'audio/mpeg' }));
-          }
-          chunks.length = 0;
-          finished += 1;
-        }
-        const modeLabel = mergeMode === 'all' ? '全部合并' : '按语言合并';
-        completedMessage = `${modeLabel} ${finished} 个文件（${mergedClipCount} 段）`;
-      } else {
-        for (let i = 0; i < audioFiles.length; i += limit) {
-          if (signal.aborted) throw new Error('已取消下载');
-          const batch = audioFiles.slice(i, i + limit);
-          await Promise.all(batch.map(async ({ path, clips: [clip] }, index) => {
-            const result = await downloadOneAudio(clip.audioName, signal);
-            if (signal.aborted) return;
-            if (!result.ok) {
-              failures.push({ name: clip.audioName, error: result.error, category: clip.line.category });
-              return;
-            }
-            let blob = result.blob;
-            if (exportFormat === 'wav') {
-              try {
-                downloadProgress = `正在转码 WAV ${i + index + 1}/${clipCount}`;
-                blob = await mp3BufferToWavBlob(await blob.arrayBuffer(), wavBitDepth);
-              } catch (err) {
-                failures.push({ name: clip.audioName, error: toError(err).message || 'WAV 转码失败', category: clip.line.category });
-                return;
-              }
-            }
-            if (signal.aborted) return;
-            zip.file(path, blob);
-            finished += 1;
-          }));
-          if (signal.aborted) throw new Error('已取消下载');
-          downloadProgress = `正在下载 ${Math.min(i + limit, clipCount)}/${clipCount}${failures.length ? `，失败 ${failures.length}` : ''}`;
-        }
-        completedMessage = `已打包 ${finished} 个文件`;
-      }
-
-      if (signal.aborted) throw new Error('已取消下载');
-      if (finished === 0) {
-        downloadProgress = `下载失败：${failures.length} 个文件均无法获取`;
+      if (subtitles) {
+        await saveVoiceSubtitleExport(subtitles, signal);
+        downloadProgress = `已导出 ${subtitles.textFiles.length} 个字幕文件`;
         return;
       }
-
-      for (const { path, text } of textFiles) zip.file(path, text);
-      if (failures.length > 0) zip.file('_download_failed.txt', downloadFailuresText(failures));
-      downloadProgress = '正在生成 ZIP...';
-      await saveZip(zip, fileName, signal);
-      if (signal.aborted) throw new Error('已取消下载');
-      downloadProgress = failures.length > 0 ? `${completedMessage}，${failures.length} 个失败` : completedMessage;
+      await downloadAudioZip(zipPlan, signal);
     } catch (err) {
       downloadProgress = signal.aborted ? '已取消下载' : toError(err).message || '下载失败';
     } finally {
       downloading = false;
       downloadAbortController = null;
     }
+  }
+
+  async function downloadAudioZip(plan: typeof zipPlan, signal: AbortSignal): Promise<void> {
+    const { fileName, audioFiles, textFiles, clipCount } = plan;
+    const limit = Math.max(1, Math.min(12, downloadConcurrency));
+    const names = audioFiles.flatMap(file => file.clips.map(clip => clip.audioName));
+    const results = await downloadVoiceAudio(names, limit, signal, ({ finished, total, failed }) => {
+      if (!signal.aborted) downloadProgress = `正在下载 ${finished}/${total}${failed ? `，失败 ${failed}` : ''}`;
+    }, () => { downloadProgress = '正在查询音频地址...'; });
+    const zip = await generateZip();
+    const failures: Array<{ name: string; error: string; category: string }> = [];
+    let clipIndex = 0;
+    let finished = 0;
+    let mergedClipCount = 0;
+
+    for (const { path, lang, clips } of audioFiles) {
+      signal.throwIfAborted();
+      if (mergeMode === 'none') {
+        const [clip] = clips;
+        const result = results[clipIndex++];
+        if (!result.ok) {
+          failures.push({ name: clip.audioName, error: result.error, category: clip.line.category });
+          continue;
+        }
+        let blob = result.blob;
+        if (exportFormat === 'wav') {
+          try {
+            downloadProgress = `正在转码 WAV ${clipIndex}/${clipCount}`;
+            blob = await mp3BufferToWavBlob(await result.blob.arrayBuffer(), wavBitDepth);
+          } catch (err) {
+            failures.push({ name: clip.audioName, error: toError(err).message || 'WAV 转码失败', category: clip.line.category });
+            continue;
+          }
+        }
+        signal.throwIfAborted();
+        zip.file(path, blob);
+        finished += 1;
+        continue;
+      }
+
+      const chunks: ArrayBuffer[] = [];
+      for (const clip of clips) {
+        signal.throwIfAborted();
+        const result = results[clipIndex++];
+        if (result.ok) chunks.push(await result.blob.arrayBuffer());
+        else failures.push({ name: clip.audioName, error: result.error, category: clip.line.category });
+      }
+      if (chunks.length === 0) continue;
+      signal.throwIfAborted();
+      const language = lang ? ` ${langLabels[lang]}` : '';
+      downloadProgress = exportFormat === 'wav' ? `正在解码并合并${language} WAV...` : `正在合并${language} MP3...`;
+      const merged = exportFormat === 'wav'
+        ? await mergeMp3BuffersToWav(chunks, wavBitDepth, signal)
+        : new Blob([mergeMp3Buffers(chunks) as BlobPart], { type: 'audio/mpeg' });
+      signal.throwIfAborted();
+      zip.file(path, merged);
+      mergedClipCount += chunks.length;
+      finished += 1;
+    }
+
+    signal.throwIfAborted();
+    if (finished === 0) throw new Error(`下载失败：${failures.length} 个文件均无法获取。${failures[0]?.error || ''}`);
+    for (const { path, text } of textFiles) zip.file(path, text);
+    if (failures.length > 0) zip.file('_download_failed.txt', downloadFailuresText(failures));
+    downloadProgress = '正在生成 ZIP...';
+    await saveZip(zip, fileName, signal);
+    const modeLabel = mergeMode === 'all' ? '全部合并' : '按语言合并';
+    const completed = mergeMode === 'none' ? `已打包 ${finished} 个文件` : `${modeLabel} ${finished} 个文件（${mergedClipCount} 段）`;
+    downloadProgress = failures.length > 0 ? `${completed}，${failures.length} 个失败` : completed;
   }
 
   async function scrollToLine(index: number | undefined): Promise<void> {
@@ -339,7 +304,7 @@
   }
 
   function lineMatchesSearch(line: VoiceLine, q: string): boolean {
-    if (filterHasAudio !== 'all' && !getAudio(line, filterHasAudio)) return false;
+    if (filterLanguage !== 'all' && !getAudio(line, filterLanguage) && !getText(line, filterLanguage)) return false;
     if (q) return lineSearchText(line).includes(q);
     return true;
   }
@@ -363,7 +328,7 @@
     groupedVoiceLines.reduce((sum, g) => sum + g.lines.length, 0)
   );
   let visibleSelectable = $derived(
-    groupedVoiceLines.flatMap(g => g.lines.map(l => l.globalIndex)).filter(i => hasAnyAudio(voiceLines[i]))
+    groupedVoiceLines.flatMap(g => g.lines.filter(({ line }) => hasExportableContent(line)).map(l => l.globalIndex))
   );
   let allVisibleSelected = $derived(
     visibleSelectable.length > 0 && visibleSelectable.every(i => selectedIndices.has(i))
@@ -377,22 +342,19 @@
 
   async function loadMetadata(): Promise<void> {
     try {
-      const pageTitle = getVoicePageTitle(character.title);
-      const parsetree = await fetchVoicePageParsetree(pageTitle, metadataController.signal);
+      const sections = await loadVoiceSections(character.title, metadataController.signal);
       if (metadataController.signal.aborted) return;
-      if (!parsetree) {
+      if (sections.length === 0) {
         status = 'empty';
         return;
       }
 
-      sectionGroups = parseVoiceSections(parsetree);
-      if (!sectionGroups.some(group => group.lines.length > 0)) {
-        throw new Error('未解析到语音台词数据');
-      }
+      sectionGroups = sections;
       activeSectionIdx = Math.max(0, Math.min(initialSection, sectionGroups.length - 1));
       if (highlightQuery) searchQuery = highlightQuery;
       status = 'ready';
       await scrollToLine(initialLineIndex);
+      void refreshStaleVoiceSections(character.title, metadataController.signal);
     } catch (err) {
       if (metadataController.signal.aborted) return;
       status = 'error';
@@ -502,18 +464,18 @@
                   <button class:active={subtitleFormat === 'plain'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleFormat = 'plain'}>纯文本</button>
                 </div>
               </div>
-              <label class="voice-toggle">
-                <input type="checkbox" bind:checked={exportDetailFiles} disabled={downloading}>
-                <span class="voice-toggle-track"><span class="voice-toggle-thumb"></span></span>
-                <span class="voice-toggle-label">导出详情文件</span>
-              </label>
             {/if}
+            <label class="voice-toggle">
+              <input type="checkbox" bind:checked={exportDetailFiles} disabled={downloading}>
+              <span class="voice-toggle-track"><span class="voice-toggle-thumb"></span></span>
+              <span class="voice-toggle-label">导出详情文件</span>
+            </label>
           </div>
           </div>
 
-          {#if mergeMode === 'none'}
-            <div class="voice-sidebar-section">
-              <div class="voice-sidebar-heading">文件</div>
+          <div class="voice-sidebar-section">
+            <div class="voice-sidebar-heading">文件</div>
+            {#if mergeMode === 'none'}
               <div class="voice-sidebar-row">
                 <span class="voice-sidebar-label">命名</span>
                 <div class="chip-group">
@@ -530,25 +492,27 @@
                   <p class="voice-sidebar-hint">{'{category} · {text} · {lang} · {index} · {original}'}</p>
                 </div>
               {/if}
-              <div class="voice-sidebar-row">
-                <span class="voice-sidebar-label">目录</span>
-                <div class="chip-group">
-                  <button class:active={folderMode === 'none'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'none'}>不建目录</button>
-                  <button class:active={folderMode === 'lang'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'lang'}>按语言</button>
-                  <button class:active={folderMode === 'category'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'category'}>按分类</button>
-                  <button class:active={folderMode === 'chapter'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'chapter'}>按章节</button>
-                  <button class:active={folderMode === 'both'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'both'}>语言 / 分类</button>
-                </div>
+            {/if}
+            <div class="voice-sidebar-row">
+              <span class="voice-sidebar-label">目录</span>
+              <div class="chip-group">
+                <button class:active={folderMode === 'none'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'none'}>不建目录</button>
+                <button class:active={folderMode === 'lang'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'lang'}>按语言</button>
+                <button class:active={folderMode === 'category'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'category'}>按分类</button>
+                <button class:active={folderMode === 'chapter'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'chapter'}>按章节</button>
+                <button class:active={folderMode === 'both'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'both'}>语言 / 分类</button>
               </div>
             </div>
-          {/if}
+          </div>
 
           <div class="voice-sidebar-section zip-preview-section">
             <div class="zip-preview">
               <div class="zip-preview-head">
-                <iconify-icon icon="lucide:archive"></iconify-icon>
-                <span>压缩包预览</span>
-                {#if zipPlan.audioFiles.length > 0}
+                <iconify-icon icon={previewSubtitles?.format === 'txt' ? 'lucide:file-text' : 'lucide:archive'}></iconify-icon>
+                <span>{previewSubtitles ? '字幕预览' : '压缩包预览'}</span>
+                {#if previewSubtitles}
+                  <span class="zip-preview-meta">{previewSubtitles.textFiles.length} 个字幕文件</span>
+                {:else if zipPlan.audioFiles.length > 0}
                   <span class="zip-preview-meta">{zipPlan.audioFiles.length} 音频 · {zipPlan.textFiles.length} 附属</span>
                 {/if}
               </div>
@@ -601,14 +565,14 @@
               </div>
               <div class="voice-filter-chips">
                 <iconify-icon icon="lucide:filter" style="font-size:0.7rem;color:var(--muted-foreground);margin-right:2px;"></iconify-icon>
-                <button class:active={filterHasAudio === 'all'} class="chip chip-sm" onclick={() => filterHasAudio = 'all'}>全部</button>
+                <button class:active={filterLanguage === 'all'} class="chip chip-sm" onclick={() => filterLanguage = 'all'}>全部</button>
                 {#each voiceLanguages as lang (lang)}
-                  <button class:active={filterHasAudio === lang} class="chip chip-sm" onclick={() => filterHasAudio = filterHasAudio === lang ? 'all' : lang}>
+                  <button class:active={filterLanguage === lang} class="chip chip-sm" onclick={() => filterLanguage = filterLanguage === lang ? 'all' : lang}>
                     {langLabels[lang]}
                   </button>
                 {/each}
               </div>
-              {#if searchQuery || filterHasAudio !== 'all'}
+              {#if searchQuery || filterLanguage !== 'all'}
                 <span class="voice-search-info">                匹配 {voiceMatchedCount} / {voiceLines.length} 条</span>
               {/if}
             </div>
@@ -641,7 +605,7 @@
             </div>
           {:else}
             {#each groupedVoiceLines as group, i (i)}
-              {@const groupSelectable = group.lines.map(l => l.globalIndex).filter(gi => hasAnyAudio(voiceLines[gi]))}
+              {@const groupSelectable = group.lines.filter(({ line }) => hasExportableContent(line)).map(l => l.globalIndex)}
               {@const groupAllSelected = groupSelectable.length > 0 && groupSelectable.every(gi => selectedIndices.has(gi))}
               <div class="voice-group">
                 <button class="voice-group-label" disabled={downloading || groupSelectable.length === 0} onclick={() => toggleSelection(groupSelectable)}>
@@ -651,14 +615,14 @@
                 </button>
                 {#each group.lines as { line, globalIndex } (globalIndex)}
                   {@const activeLang = getTabLang(globalIndex)}
-                  {@const lineHasAudio = hasAnyAudio(line)}
-                  <div class:selected={selectedIndices.has(globalIndex)} class:voice-line-muted={!lineHasAudio} class:voice-line-highlighted={highlightedLineIndex === globalIndex} class="voice-line" data-voice-line={globalIndex}>
-                    {#if lineHasAudio}
+                  {@const selectable = hasExportableContent(line)}
+                  <div class:selected={selectedIndices.has(globalIndex)} class:voice-line-muted={!selectable} class:voice-line-highlighted={highlightedLineIndex === globalIndex} class="voice-line" data-voice-line={globalIndex}>
+                    {#if selectable}
                       <button class="voice-line-check" data-search-tour="voice-line" disabled={downloading} onclick={() => toggleSelection([globalIndex])} aria-label="选择" aria-pressed={selectedIndices.has(globalIndex)}>
                         <iconify-icon icon={selectedIndices.has(globalIndex) ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
                       </button>
                     {:else}
-                      <span class="voice-line-check voice-line-check-disabled" title="无可下载音频">
+                      <span class="voice-line-check voice-line-check-disabled" title="所选语言无音频或字幕">
                         <iconify-icon icon="lucide:circle-slash"></iconify-icon>
                       </span>
                     {/if}
@@ -689,7 +653,7 @@
           {/if}
         </div>
 
-        {#if status === 'ready' && voiceLines.length > 0}
+        {#if status === 'ready' && (voiceLines.length > 0 || totalSelectedLines > 0)}
           <div class="voice-footer">
             <button class="btn outline" disabled={downloading || visibleSelectable.length === 0} onclick={() => toggleSelection(visibleSelectable)}>
               <iconify-icon icon={allVisibleSelected ? 'lucide:square' : 'lucide:check-square'} style="margin-right:4px;font-size:0.9rem;"></iconify-icon>
@@ -698,6 +662,8 @@
             <span class="voice-footer-info">
               {#if totalSelectedLines === 0}
                 未选择台词
+              {:else if totalAudioFileCount === 0}
+                {totalSelectedLines} 条 · 无可下载音频
               {:else if mergeMode === 'byLang'}
                 {totalSelectedLines} 条 · 按语言合并 · {totalAudioFileCount} 段 · {exportFormat === 'wav' ? `WAV ${wavBitDepth}-bit` : 'MP3'}
               {:else if mergeMode === 'all'}
@@ -705,14 +671,18 @@
               {:else}
                 {totalSelectedLines} 条 · {totalAudioFileCount} 个{exportFormat === 'wav' ? ` WAV ${wavBitDepth}-bit` : ' 文件'}
               {/if}
-              {#if downloadProgress}<span class="voice-footer-progress"> · {downloadProgress}</span>{/if}
+              {#if subtitlePlan} · 字幕 {subtitlePlan.textFiles.length} 个文件（{subtitlePlan.format.toUpperCase()}）{/if}
+              <span class="voice-footer-progress" role="status">{downloadProgress ? ` · ${downloadProgress}` : ''}</span>
             </span>
             {#if downloading}
               <button class="btn outline search-action" type="button" onclick={cancelDownload}>取消</button>
             {:else}
-              <button class="btn primary search-action" type="button" data-search-tour="voice-download" disabled={totalAudioFileCount === 0} onclick={handleDownload}>
+              <button class="btn outline search-action" type="button" disabled={!subtitlePlan} onclick={() => handleDownload(true)}>
+                仅下载字幕
+              </button>
+              <button class="btn primary search-action" type="button" data-search-tour="voice-download" disabled={totalAudioFileCount === 0} onclick={() => handleDownload()}>
                 <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>
-                下载
+                下载语音 ZIP
               </button>
             {/if}
           </div>
@@ -721,3 +691,10 @@
     </div>
   </div>
 </dialog>
+
+<style>
+  @media (max-width: 520px) {
+    .voice-footer { flex-wrap: wrap; }
+    .voice-footer-info { order: 1; flex: 1 0 100%; }
+  }
+</style>

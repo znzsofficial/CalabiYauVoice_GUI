@@ -1,3 +1,60 @@
+<script module lang="ts">
+  import { fetchWithTimeout } from './searchApi';
+  import { categoryDisplayName } from './utils';
+
+  function normalizeCategoryTitle(value: string): string {
+    const name = categoryDisplayName(value.trim()).replace(/_/g, ' ').trim();
+    return name ? `Category:${name}` : '';
+  }
+
+  export async function findNestedCategoryResults(titles: string[], signal: AbortSignal): Promise<ReadonlySet<string>> {
+    if (titles.length < 2) return new Set();
+    const params = new URLSearchParams({
+      action: 'query', prop: 'categories', titles: titles.join('|'), clcategories: titles.join('|'),
+      cllimit: 'max', format: 'json', formatversion: '2',
+    });
+    // At most 20 × 20 direct relationships on one page fit in a single reply.
+    const data = await (await fetchWithTimeout(`/api/wiki?${params}`, 8000, signal)).json() as {
+      continue?: object;
+      query?: { pages?: Array<{ title: string; missing?: boolean; categories?: Array<{ title: string }> }> };
+    };
+    signal.throwIfAborted();
+    if (data.continue || !Array.isArray(data.query?.pages)) throw new Error('分类关系返回不完整');
+    const pages = new Map(data.query.pages.filter(page => !page.missing)
+      .map(page => [normalizeCategoryTitle(page.title), page]));
+    const requested = new Map(titles.map(title => [normalizeCategoryTitle(title), title]));
+    if ([...requested.keys()].some(title => !pages.has(title))) {
+      throw new Error('分类关系返回不完整');
+    }
+
+    const children = new Map<string, string[]>();
+    const hasParent = new Set<string>();
+    for (const [key, title] of requested) {
+      for (const category of pages.get(key)?.categories ?? []) {
+        const parent = requested.get(normalizeCategoryTitle(category.title));
+        if (!parent || parent === title) continue;
+        const siblings = children.get(parent) ?? [];
+        siblings.push(title);
+        children.set(parent, siblings);
+        hasParent.add(title);
+      }
+    }
+
+    // Hide only categories reachable from another result that remains visible.
+    // A closed loop with no visible ancestor stays in the list.
+    const queue = titles.filter(title => !hasParent.has(title));
+    const nested = new Set<string>();
+    for (const parent of queue) {
+      for (const title of children.get(parent) ?? []) {
+        if (nested.has(title)) continue;
+        nested.add(title);
+        queue.push(title);
+      }
+    }
+    return nested;
+  }
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import CategoryFileDialog from './CategoryFileDialog.svelte';
@@ -17,7 +74,7 @@
   import type {
     CategoryTree, NamespaceOption, ProfileValue, ResultSelection, SearchResult, SortValue, Status,
   } from './searchTypes';
-  import { toError, categoryDisplayName } from './utils';
+  import { toError } from './utils';
   import { isAliasSearchEnabled, resolveSearchAlias, setAliasSearchEnabled, type SearchAliasResolution } from '../nav/searchAliases';
   import SearchFilters from './SearchFilters.svelte';
   import { SEARCH_TASKS, initialSearchProfile, searchGuide, searchTask, searchTourSteps } from './searchExperience';
@@ -92,28 +149,31 @@
   let categoryDownloading = $state(false);
   let categoryAbortController = $state(null) as AbortController | null;
   let categoryStatusText = $state('');
-  let categoryShowAllResults = $state(false);
+  let categoryShowAllResults = $state(true);
+  let categoryGroupingLoading = $state(false);
+  let categoryGroupingError = $state('');
+  let categoryGroupingController: AbortController | null = null;
+  let nestedCategoryResults = $state<ReadonlySet<string> | null>(null);
   let categoryIncludeSubcats = $state(false);
   let categoryAllResults = $state([]) as SearchResult[];
-  /** Nested tree nodes the user opened (opt-in). */
+  let categoryViewController: AbortController | null = null;
   let expandedCategories = $state(new Set<string>());
-  /** Root result cards whose inline subtree is collapsed (default: open). */
-  let collapsedRootCategories = $state(new Set<string>());
-  let categorySubcats = $state({}) as Record<string, string[]>;
+  let expandedRootCategories = $state(new Set<string>());
+  let categorySubcats = $state<Partial<Record<string, string[]>>>({});
   let categorySubcatLoading = $state(new Set<string>());
-  let categorySubcatErrors = $state({}) as Record<string, string>;
+  let categorySubcatErrors = $state<Partial<Record<string, string>>>({});
   let categoryFilesCache = $state({}) as Record<string, CategoryFile[]>;
   let categoryFileDialogOpen = $state(false);
   let categoryFileDialogTitle = $state('');
   let categoryFileDialogFiles = $state([]) as CategoryFile[];
   let categoryFileDialogLoading = $state(false);
   let categoryFileDialogError = $state('');
+  let categoryFileDialogController: AbortController | null = null;
   let categoryFilesInFlight = new Map<string, {
     promise: Promise<CategoryFile[]>;
     controller: AbortController;
     waiters: number;
   }>();
-  const metadataLifetime = new AbortController();
   let nsList = $derived(nsExpanded ? NS_EXTENDED : NS_PRIMARY);
   let totalPages = $derived(Math.ceil(totalHits / PAGE_SIZE));
   let pages = $derived(paginationPages(currentPage, totalPages));
@@ -140,12 +200,13 @@
       onToggle: toggleCategoryResultSelection,
     },
     expanded: expandedCategories,
-    collapsedRoots: collapsedRootCategories,
-    subcategories: categorySubcats,
-    loading: categorySubcatLoading,
-    errors: categorySubcatErrors,
+    expandedRoots: expandedRootCategories,
+    keyForTitle: normalizeCategoryTitle,
+    children: title => categorySubcats[normalizeCategoryTitle(title)],
+    loading: title => categorySubcatLoading.has(normalizeCategoryTitle(title)),
+    error: title => categorySubcatErrors[normalizeCategoryTitle(title)],
     onToggleExpanded: toggleCategoryExpanded,
-    onToggleRootCollapsed: toggleRootCategoryCollapsed,
+    onToggleRootExpanded: title => toggleCategoryExpanded(title, true),
     onOpenFiles: openCategoryFileDialog,
     onRetrySubcats: ensureCategorySubcats,
   });
@@ -157,8 +218,8 @@
       try { tourOpen = localStorage.getItem(TOUR_SEEN_KEY) !== '1'; } catch { /* Help remains available manually. */ }
     }
     return () => {
-      metadataLifetime.abort();
       abortActiveSearch();
+      resetCategoryView();
       for (const entry of categoryFilesInFlight.values()) entry.controller.abort();
       zipAbortController?.abort();
       categoryAbortController?.abort();
@@ -192,7 +253,6 @@
     if (downloadBusy) return;
     activeProfile = value;
     searchModePrefix = '';
-    closeCategoryFileDialog();
     if (value === 'voiceSubtitle') {
       selectedNS = [0];
       nsExpanded = false;
@@ -272,11 +332,11 @@
     if (downloadBusy) return;
     inputValue = '';
     resetSearch();
-    closeCategoryFileDialog();
   }
 
   function resetSearch(): void {
     abortActiveSearch();
+    resetCategoryView();
     submittedSearch = null;
     status = 'idle';
     currentPage = 1;
@@ -302,9 +362,22 @@
     clearSelections();
     categoryAllResults = [];
     categoryStatusText = '';
+  }
+
+  function resetCategoryView(): void {
+    categoryViewController?.abort();
+    categoryViewController = null;
+    categoryGroupingController?.abort();
+    categoryGroupingController = null;
+    categoryGroupingLoading = false;
+    categoryGroupingError = '';
+    nestedCategoryResults = null;
+    categoryShowAllResults = true;
     expandedCategories = new Set();
-    collapsedRootCategories = new Set();
+    expandedRootCategories = new Set();
+    categorySubcatLoading = new Set();
     categorySubcatErrors = {};
+    closeCategoryFileDialog();
   }
 
   function submitSearch(value: string, skipAlias = false): void {
@@ -335,6 +408,8 @@
     const requestSort = activeSort;
     const requestPage = currentPage;
     searchAbortController?.abort();
+    resetCategoryView();
+    if (requestCategorySearchActive) categoryViewController = new AbortController();
     const controller = new AbortController();
     searchAbortController = controller;
     const requestId = ++searchRequestId;
@@ -371,10 +446,8 @@
 
       const nextResults = search.map(normalizeResult);
       if (requestCategorySearchActive) {
-        await hydrateCategoryHierarchy(nextResults, signal);
-        if (!isCurrent()) return;
         categoryAllResults = nextResults;
-        results = displayCategoryResults(nextResults);
+        results = nextResults;
         status = 'ready';
         return;
       }
@@ -418,46 +491,44 @@
     return failure.message || '加载子分类失败';
   }
 
-  async function hydrateCategoryHierarchy(items: SearchResult[], signal: AbortSignal): Promise<void> {
-    const categories = items.filter(item => item.ns === 14).map(item => item.title);
-    if (categories.length === 0) return;
-    const loadedSubcats: Record<string, string[]> = {};
-    const failed: Record<string, string> = {};
-    await Promise.all(categories.map(async category => {
-      if (categorySubcats[category] !== undefined) return;
+  async function setCategoryShowAllResults(value: boolean): Promise<void> {
+    if (downloadBusy || status !== 'ready' || !categoryViewController || !categorySearchActive) return;
+    if (value) {
+      categoryGroupingController?.abort();
+      categoryGroupingController = null;
+      categoryGroupingLoading = false;
+      categoryGroupingError = '';
+      categoryShowAllResults = true;
+      results = categoryAllResults;
+      return;
+    }
+    if (categoryGroupingLoading || !categoryShowAllResults) return;
+    if (!nestedCategoryResults) {
+      const controller = new AbortController();
+      categoryGroupingController = controller;
+      categoryGroupingError = '';
+      categoryGroupingLoading = true;
       try {
-        loadedSubcats[category] = await fetchCategoryMembers(category, 14, 'subcat', signal);
-      } catch (err) {
-        if (signal.aborted) throw err;
-        failed[category] = subcategoryErrorMessage(err);
-      }
-    }));
-    if (signal.aborted) return;
-    if (Object.keys(loadedSubcats).length > 0) {
-      categorySubcats = { ...categorySubcats, ...loadedSubcats };
-    }
-    if (Object.keys(failed).length > 0) {
-      categorySubcatErrors = { ...categorySubcatErrors, ...failed };
-    }
-  }
-
-  function displayCategoryResults(items: SearchResult[]): SearchResult[] {
-    if (categoryShowAllResults) return items;
-    const resultTitles = new Set(items.filter(item => item.ns === 14).map(item => item.title));
-    const childTitles = new Set<string>();
-    for (const result of items) {
-      if (result.ns !== 14) continue;
-      for (const subcat of categorySubcats[result.title] || []) {
-        if (resultTitles.has(subcat)) childTitles.add(subcat);
+        const titles = categoryAllResults.filter(item => item.ns === 14).map(item => item.title);
+        const nested = await findNestedCategoryResults(titles, controller.signal);
+        if (controller.signal.aborted) return;
+        nestedCategoryResults = nested;
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const failure = toError(error);
+          categoryGroupingError = failure.name === 'AbortError'
+            ? '分类关系查询超时，请重试' : `无法核对分类关系：${failure.message}`;
+        }
+        return;
+      } finally {
+        if (categoryGroupingController === controller) {
+          categoryGroupingLoading = false;
+          categoryGroupingController = null;
+        }
       }
     }
-    return items.filter(item => item.ns !== 14 || !childTitles.has(item.title));
-  }
-
-  function setCategoryShowAllResults(value: boolean): void {
-    if (downloadBusy) return;
-    categoryShowAllResults = value;
-    results = displayCategoryResults(categoryAllResults.length > 0 ? categoryAllResults : results);
+    categoryShowAllResults = false;
+    results = categoryAllResults.filter(item => !nestedCategoryResults?.has(item.title));
   }
 
   function normalizeResult(item: WikiSearchItem, index: number): SearchResult {
@@ -511,7 +582,7 @@
   }
 
   function toggleCategoryResultSelection(title: string): void {
-    if (downloadBusy) return;
+    if (downloadBusy || status !== 'ready' || !categorySearchActive) return;
     const next = new Set(selectedCategoryResults);
     if (next.has(title)) next.delete(title);
     else next.add(title);
@@ -519,7 +590,7 @@
   }
 
   function setAllCategoryResultSelection(selected: boolean): void {
-    if (downloadBusy) return;
+    if (downloadBusy || status !== 'ready' || !categorySearchActive) return;
     // Toggle only the current page; keep selections from other pages.
     const next = new Set(selectedCategoryResults);
     if (selected) {
@@ -530,52 +601,45 @@
     selectedCategoryResults = next;
   }
 
-  function toggleRootCategoryCollapsed(title: string): void {
-    const next = new Set(collapsedRootCategories);
-    if (next.has(title)) next.delete(title);
-    else next.add(title);
-    collapsedRootCategories = next;
+  function toggleCategoryExpanded(title: string, root = false): void {
+    if (status !== 'ready' || !categorySearchActive) return;
+    const next = new Set(root ? expandedRootCategories : expandedCategories);
+    const opening = !next.delete(title);
+    if (opening) next.add(title);
+    if (root) expandedRootCategories = next;
+    else expandedCategories = next;
+    if (opening) void ensureCategorySubcats(title);
   }
 
-  async function ensureCategorySubcats(category: string): Promise<void> {
-    if (categorySubcatLoading.has(category)) return;
-    // Allow retry even when a previous error left no data entry.
-    if (categorySubcats[category] !== undefined && !categorySubcatErrors[category]) return;
-    const loading = new Set(categorySubcatLoading);
-    loading.add(category);
-    categorySubcatLoading = loading;
-    categorySubcatErrors = { ...categorySubcatErrors, [category]: '' };
+  async function ensureCategorySubcats(title: string): Promise<void> {
+    const view = categoryViewController;
+    if (!view || status !== 'ready' || !categorySearchActive) return;
+    const category = normalizeCategoryTitle(title);
+    if (!category || categorySubcatLoading.has(category) || categorySubcats[category] !== undefined) return;
+    categorySubcatLoading = new Set([...categorySubcatLoading, category]);
+    const nextErrors = { ...categorySubcatErrors };
+    delete nextErrors[category];
+    categorySubcatErrors = nextErrors;
     try {
-      const subcats = await fetchCategoryMembers(category, 14, 'subcat', metadataLifetime.signal);
+      const subcats = await fetchCategoryMembers(category, 14, 'subcat', view.signal);
+      if (view.signal.aborted) return;
       categorySubcats = { ...categorySubcats, [category]: subcats };
-      const nextErrors = { ...categorySubcatErrors };
-      delete nextErrors[category];
-      categorySubcatErrors = nextErrors;
     } catch (error) {
-      if (!metadataLifetime.signal.aborted) {
+      if (!view.signal.aborted) {
         categorySubcatErrors = { ...categorySubcatErrors, [category]: subcategoryErrorMessage(error) };
       }
     } finally {
-      const done = new Set(categorySubcatLoading);
-      done.delete(category);
-      categorySubcatLoading = done;
+      if (!view.signal.aborted) {
+        const done = new Set(categorySubcatLoading);
+        done.delete(category);
+        categorySubcatLoading = done;
+      }
     }
-  }
-
-  async function toggleCategoryExpanded(category: string): Promise<void> {
-    // Nested nodes: opt-in expand. Root cards use collapsedRootCategories instead.
-    const next = new Set(expandedCategories);
-    if (next.delete(category)) {
-      expandedCategories = next;
-      return;
-    }
-
-    next.add(category);
-    expandedCategories = next;
-    await ensureCategorySubcats(category);
   }
 
   async function openCategoryFileDialog(category: string): Promise<void> {
+    if (status !== 'ready' || !categorySearchActive || !categoryViewController) return;
+    closeCategoryFileDialog();
     categoryFileDialogOpen = true;
     categoryFileDialogTitle = category;
     const audioOnly = activeProfile === 'voiceCategory';
@@ -586,64 +650,66 @@
     categoryFileDialogError = '';
     categoryFileDialogLoading = cached === undefined;
     if (cached) return;
+    const controller = new AbortController();
+    categoryFileDialogController = controller;
     try {
-      const files = await getCategoryFilesCached(normalized, audioOnly);
-      if (!categoryFileDialogOpen || categoryFileDialogTitle !== category || (activeProfile === 'voiceCategory') !== audioOnly) return;
-      categoryFileDialogFiles = files;
+      const files = await getCategoryFilesCached(normalized, audioOnly, controller.signal);
+      if (!controller.signal.aborted) categoryFileDialogFiles = files;
     } catch (error) {
-      if (!categoryFileDialogOpen || categoryFileDialogTitle !== category || (activeProfile === 'voiceCategory') !== audioOnly) return;
-      categoryFileDialogError = toError(error).message || '加载分类文件失败';
+      if (!controller.signal.aborted) categoryFileDialogError = toError(error).message || '加载分类文件失败';
     } finally {
-      if (categoryFileDialogOpen && categoryFileDialogTitle === category && (activeProfile === 'voiceCategory') === audioOnly) {
+      if (categoryFileDialogController === controller) {
+        categoryFileDialogController = null;
         categoryFileDialogLoading = false;
       }
     }
   }
 
-  async function getCategoryFilesCached(category: string, audioOnly: boolean, signal?: AbortSignal): Promise<CategoryFile[]> {
+  async function getCategoryFilesCached(category: string, audioOnly: boolean, signal: AbortSignal): Promise<CategoryFile[]> {
+    signal.throwIfAborted();
     const normalized = normalizeCategoryTitle(category);
     const cacheKey = categoryFilesCacheKey(normalized, audioOnly);
     const cached = categoryFilesCache[cacheKey];
     if (cached) return cached;
-    if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
 
     let entry = categoryFilesInFlight.get(cacheKey);
-    if (!entry) {
+    if (!entry || entry.controller.signal.aborted) {
       const controller = new AbortController();
       const promise = fetchCategoryFiles(normalized, audioOnly, controller.signal)
         .then(files => {
+          controller.signal.throwIfAborted();
           categoryFilesCache = { ...categoryFilesCache, [cacheKey]: files };
           return files;
         })
         .finally(() => {
-          categoryFilesInFlight.delete(cacheKey);
+          if (categoryFilesInFlight.get(cacheKey)?.controller === controller) categoryFilesInFlight.delete(cacheKey);
         });
       entry = { promise, controller, waiters: 0 };
       categoryFilesInFlight.set(cacheKey, entry);
     }
 
     entry.waiters += 1;
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      entry.waiters = Math.max(0, entry.waiters - 1);
-      if (entry.waiters === 0 && !categoryFilesCache[cacheKey]) entry.controller.abort();
-    };
-    const onAbort = () => release();
-    signal?.addEventListener('abort', onAbort, { once: true });
+    let removeAbortListener: (() => void) | undefined;
+    const cancelled = new Promise<never>((_, reject) => {
+      const onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      removeAbortListener = () => signal.removeEventListener('abort', onAbort);
+      if (signal.aborted) onAbort();
+    });
     try {
-      return await entry.promise;
-    } catch (error) {
-      if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
-      throw error;
+      const files = await Promise.race([entry.promise, cancelled]);
+      signal.throwIfAborted();
+      return files;
     } finally {
-      signal?.removeEventListener('abort', onAbort);
-      release();
+      removeAbortListener?.();
+      entry.waiters -= 1;
+      if (entry.waiters === 0 && !categoryFilesCache[cacheKey]) entry.controller.abort();
     }
   }
 
   function closeCategoryFileDialog(): void {
+    categoryFileDialogController?.abort();
+    categoryFileDialogController = null;
     categoryFileDialogOpen = false;
     categoryFileDialogTitle = '';
     categoryFileDialogFiles = [];
@@ -686,44 +752,29 @@
     zipProgress = '正在取消...';
   }
 
-  function normalizeCategoryTitle(value: string): string {
-    const trimmed = value.trim();
-    if (!trimmed) return '';
-    return /^(Category:|分类:)/.test(trimmed) ? trimmed : `Category:${trimmed}`;
-  }
-
   async function expandCategoriesWithSubcats(
     roots: string[],
-    signal?: AbortSignal,
-    onProgress?: (done: number, total: number, name: string) => void,
+    signal: AbortSignal,
+    onProgress: (done: number, total: number, name: string) => void,
   ): Promise<string[]> {
     const ordered: string[] = [];
     const seen = new Set<string>();
     const queue = roots.map(normalizeCategoryTitle).filter(Boolean);
     let scanned = 0;
     while (queue.length > 0) {
-      if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
+      signal.throwIfAborted();
       const category = queue.shift()!;
       if (seen.has(category)) continue;
       seen.add(category);
       ordered.push(category);
       scanned += 1;
-      onProgress?.(scanned, Math.max(scanned + queue.length, ordered.length), categoryDisplayName(category));
+      onProgress(scanned, Math.max(scanned + queue.length, ordered.length), categoryDisplayName(category));
 
       let subcats = categorySubcats[category];
       if (!subcats) {
-        // also try raw title key if present
-        const rawKey = roots.find(r => normalizeCategoryTitle(r) === category) || category;
-        subcats = categorySubcats[rawKey] || categorySubcats[categoryDisplayName(category)];
-      }
-      if (!subcats) {
-        try {
-          subcats = await fetchCategoryMembers(category, 14, 'subcat', signal);
-          categorySubcats = { ...categorySubcats, [category]: subcats };
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') throw err;
-          subcats = [];
-        }
+        subcats = await fetchCategoryMembers(category, 14, 'subcat', signal);
+        signal.throwIfAborted();
+        categorySubcats = { ...categorySubcats, [category]: subcats };
       }
       for (const sub of subcats) {
         const normalized = normalizeCategoryTitle(sub);
@@ -736,7 +787,8 @@
   async function downloadSelectedCategoriesZip(): Promise<void> {
     // Cross-page selections are stored in selectedCategoryResults (titles only).
     const rootCategories = [...selectedCategoryResults];
-    if (rootCategories.length === 0 || categoryDownloading) return;
+    if (rootCategories.length === 0 || downloadBusy || status !== 'ready' || !categorySearchActive) return;
+    if (categoryGroupingLoading) void setCategoryShowAllResults(true);
 
     categoryDownloading = true;
     const controller = new AbortController();
@@ -750,7 +802,7 @@
         ? await expandCategoriesWithSubcats(rootCategories, controller.signal, (done, total, name) => {
           categoryStatusText = `展开子分类 ${done}/${total} · ${name}`;
         })
-        : rootCategories.map(normalizeCategoryTitle).filter(Boolean);
+        : [...new Set(rootCategories.map(normalizeCategoryTitle).filter(Boolean))];
       if (controller.signal.aborted) throw new Error('已取消下载');
       if (categories.length === 0) throw new Error('没有可打包的分类');
 
@@ -791,7 +843,7 @@
         }
       }
       if (totalFiles === 0) {
-        if (allFailures.length > 0) throw new Error(`下载失败：${allFailures.length} 个文件均无法获取`);
+        if (allFailures.length > 0) throw new Error(`下载失败：${allFailures.length} 个文件均无法获取。${allFailures[0].error}`);
         throw new Error(audioOnly ? '选中分类里没有可下载音频' : '选中分类里没有可下载文件');
       }
       if (allFailures.length > 0) zip.file('_download_failed.txt', downloadFailuresText(allFailures));
@@ -800,7 +852,7 @@
       await saveZip(zip, `${archivePrefix}-${new Date().toISOString().slice(0, 10)}.zip`, controller.signal);
       categoryStatusText = allFailures.length > 0 ? `已打包 ${totalFiles} 个文件，${allFailures.length} 个失败` : `已打包 ${totalFiles} 个文件`;
     } catch (error) {
-      categoryStatusText = toError(error).message || '分类打包失败';
+      categoryStatusText = controller.signal.aborted ? '已取消下载' : toError(error).message || '分类打包失败';
     } finally {
       categoryDownloading = false;
       categoryAbortController = null;
@@ -983,8 +1035,10 @@
       audioOnly={activeProfile === 'voiceCategory'}
       {status}
       categoryCount={categoryResults.length}
-      allCategoryCount={categoryAllResults.length || categoryResults.length}
+      allCategoryCount={categoryAllResults.length}
       {categoryShowAllResults}
+      {categoryGroupingLoading}
+      {categoryGroupingError}
       {categoryIncludeSubcats}
       {categorySelectionEnabled}
       {selectedCategoriesOnPage}

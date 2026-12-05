@@ -1,15 +1,17 @@
 <script lang="ts">
-import { onMount, tick, untrack } from 'svelte';
-  import { fetchNavSections, type NavItem, type NavSection } from './sidebar';
+  import { onMount, tick, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import { fetchNavSections, readCachedNavSections, type NavItem, type NavSection } from './sidebar';
   import {
     extractWallpaperTint,
     getRandomWallpaper,
     isWallpaperEnabled,
     proxiedWallpaperUrl,
+    readCurrentWallpaper,
     setWallpaperEnabled,
     type WallpaperInfo
   } from './wallpaper';
-  import { fetchCharacterAvatars } from './avatars';
+  import { getAvatarAsset, type CharacterCandidate } from './avatars';
   import {
     CATGIRL_TOOLBOX_MODAL,
     OFFICIAL_CHANNELS_MODAL,
@@ -25,14 +27,13 @@ import { onMount, tick, untrack } from 'svelte';
     getUpcomingBirthdays,
     type CharacterBirthday
   } from './birthdays';
-  import {
-    fetchGameAssets,
-    getItemIcon,
-    type GameAssets
-  } from './gameAssets';
+  import { getGameAsset, getItemIcon } from './gameAssets';
+  import { createNavMediaLoader, type NavMediaAsset } from './media';
+  import { WikiBackoffError } from '../search/wikiRequestScheduler';
 
-  let sections = $state<NavSection[]>([]);
-  let loading = $state(true);
+  const cachedDirectory = readCachedNavSections();
+  let sections = $state<NavSection[]>(cachedDirectory?.sections || []);
+  let loading = $state(!cachedDirectory);
   let loadError = $state<string | null>(null);
   let refreshError = $state<string | null>(null);
   let filter = $state('');
@@ -43,9 +44,16 @@ import { onMount, tick, untrack } from 'svelte';
   let modalCloseEl = $state<HTMLButtonElement | null>(null);
   let modalTriggerEl = $state<HTMLElement | null>(null);
   let navReloading = $state(false);
+  let navRequest: AbortController | null = null;
 
-  // 游戏资产映射（武器立绘图、地图缩略图）
-  let gameAssets = $state<GameAssets>({ weapons: {}, maps: {} });
+  const mediaUrls = $state<Record<NavMediaAsset['kind'], Record<string, string>>>({ avatars: {}, weapons: {}, maps: {} });
+  const avatarMap = mediaUrls.avatars;
+  let mediaLoader: ReturnType<typeof createNavMediaLoader> | undefined;
+  let mediaObserver: IntersectionObserver | undefined;
+  const observedMedia = new Map<Element, NavMediaAsset[]>();
+  const characterCandidates = $derived(
+    sections.find(section => section.title === '角色')?.items.flatMap(item => item.children.length ? item.children : [item]) || []
+  );
 
   // 弹窗状态
   let activeCollectionModal = $state<CollectionModalData | null>(null);
@@ -79,13 +87,17 @@ import { onMount, tick, untrack } from 'svelte';
   }
 
   // 壁纸与提示
-  let currentWallpaper = $state<WallpaperInfo | null>(null);
-  let wallpaperActive = $state(true);
+  let currentWallpaper = $state<WallpaperInfo | null>(readCurrentWallpaper());
+  let wallpaperImage = $state<HTMLImageElement | null>(null);
+  let wallpaperActive = $state(isWallpaperEnabled());
   let wallpaperTint = $state<string | null>(null);
+  let wallpaperHoverPreview = $state(false);
   let changingWallpaper = $state(false);
   let wallpaperModalOpen = $state(false);
   let wallpaperToast = $state<string | null>(null);
   let toastTimer: number | null = null;
+  let wallpaperAnimation: number | undefined;
+  let wallpaperRequest: { controller: AbortController; explicit: boolean } | null = null;
 
   const modalOpen = $derived(activeCollectionModal !== null || wallpaperModalOpen || birthdayModalOpen);
 
@@ -102,6 +114,7 @@ import { onMount, tick, untrack } from 'svelte';
   function openBirthdayModal(trigger?: HTMLElement): void {
     modalTriggerEl = trigger || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     birthdayModalOpen = true;
+    mediaLoader?.request(characterCandidates.filter(item => BIRTHDAY_MAP[item.title]).map(getAvatarAsset));
   }
 
   function closeBirthdayModal(): void {
@@ -151,10 +164,6 @@ import { onMount, tick, untrack } from 'svelte';
     }, 2200);
   }
 
-  // 角色头像映射
-  let avatarMap = $state<Record<string, string>>({});
-  let avatarsLoading = $state(false);
-
   // 阵营分类主题配置
   const factionThemes: Record<string, { color: string; badge: string; icon: string; slogan: string }> = {
     '欧泊': { color: '#2563eb', badge: '欧泊阵营', icon: 'lucide:shield', slogan: '维和治安 · 官方秩序防卫军' },
@@ -197,6 +206,44 @@ import { onMount, tick, untrack } from 'svelte';
     if (!full) return null;
     if (full === '全员通用') return { name: '通用', avatarKey: '' };
     return { name: full.split('·')[0], avatarKey: full };
+  }
+
+  function getGroupMedia(section: string, children: NavItem[], characters: CharacterCandidate[]): NavMediaAsset[] {
+    if (section !== '武器' && section !== '地图') return [];
+
+    const kind = section === '武器' ? 'weapons' : 'maps';
+    const assets: NavMediaAsset[] = [];
+    const ownerNames = new Set<string>();
+    for (const child of children) {
+      const asset = getGameAsset(kind, child.title);
+      if (asset) assets.push(asset);
+      const owner = kind === 'weapons' && child.url ? getWeaponOwnerDisplay(child.title) : null;
+      if (owner?.avatarKey) {
+        ownerNames.add(owner.avatarKey);
+        ownerNames.add(owner.name);
+      }
+    }
+    assets.push(...characters.filter(item => ownerNames.has(item.title)).map(getAvatarAsset));
+    return assets;
+  }
+
+  function observeMedia(assets: NavMediaAsset[]): Attachment {
+    return node => {
+      if (assets.length === 0 || typeof IntersectionObserver === 'undefined') return;
+      mediaObserver ??= new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          const visible = observedMedia.get(entry.target);
+          if (!entry.isIntersecting || !visible) continue;
+          mediaLoader?.request(visible);
+        }
+      });
+      observedMedia.set(node, assets);
+      mediaObserver.observe(node);
+      return () => {
+        mediaObserver?.unobserve(node);
+        observedMedia.delete(node);
+      };
+    };
   }
 
   function getSubgroupIcon(title: string): string {
@@ -403,7 +450,6 @@ import { onMount, tick, untrack } from 'svelte';
   ];
 
   const filterActive = $derived(filter.trim().length > 0);
-  const normalizedFilter = $derived(filter.trim().toLowerCase());
 
   function matchesQuery(title: string): boolean {
     if (!filterActive) return true;
@@ -456,42 +502,73 @@ import { onMount, tick, untrack } from 'svelte';
     return displaySections.reduce((acc, s) => acc + countSectionTotal(s), 0);
   });
 
-  // 换一张壁纸
-  async function rollWallpaper(): Promise<void> {
-    if (changingWallpaper) return;
-    changingWallpaper = true;
+  async function loadWallpaper(explicit: boolean): Promise<void> {
+    wallpaperRequest?.controller.abort();
+    const request = { controller: new AbortController(), explicit };
+    const { signal } = request.controller;
+    wallpaperRequest = request;
+    if (explicit) changingWallpaper = true;
     try {
-      currentWallpaper = await getRandomWallpaper(true);
-      if (currentWallpaper?.title) {
-        showWallpaperToast(`已换壁纸：${currentWallpaper.title}`);
-      }
-    } catch {
-      // 保持当前壁纸
+      const next = await getRandomWallpaper(explicit, currentWallpaper, signal);
+      if (signal.aborted) return;
+      wallpaperHoverPreview = false;
+      currentWallpaper = next;
+      if (explicit) showWallpaperToast(`已换壁纸：${next.title}`);
+    } catch (error) {
+      if (explicit && !signal.aborted && error instanceof WikiBackoffError) showWallpaperToast(error.message);
     } finally {
-      setTimeout(() => {
-        changingWallpaper = false;
-      }, 400);
+      if (wallpaperRequest === request) wallpaperRequest = null;
+      if (explicit && !signal.aborted) {
+        wallpaperAnimation = window.setTimeout(() => {
+          changingWallpaper = false;
+        }, 400);
+      }
     }
+  }
+
+  function rollWallpaper(): void {
+    if (!changingWallpaper) void loadWallpaper(true);
   }
 
   // 切换壁纸开启状态
   function toggleWallpaper(): void {
     wallpaperActive = !wallpaperActive;
     setWallpaperEnabled(wallpaperActive);
+    if (wallpaperActive && !currentWallpaper && !wallpaperRequest) {
+      void loadWallpaper(false);
+    } else if (!wallpaperActive && wallpaperRequest && !wallpaperRequest.explicit) {
+      wallpaperRequest.controller.abort();
+      wallpaperRequest = null;
+    }
   }
 
-  async function refreshNavigation(): Promise<void> {
+  async function loadNavigation(explicit = false): Promise<void> {
     if (navReloading) return;
-    navReloading = true;
+    navRequest?.abort();
+    const request = new AbortController();
+    navRequest = request;
+    const hasDirectory = sections.length > 0;
+    loading = !hasDirectory;
+    navReloading = explicit && hasDirectory;
+    loadError = null;
     try {
-      sections = await fetchNavSections(undefined, true);
+      const next = await fetchNavSections(request.signal, explicit);
+      if (request.signal.aborted) return;
+      sections = next;
       if (activeTab !== 'all' && !sections.some(section => section.title === activeTab)) activeTab = 'all';
       refreshError = null;
-      showWallpaperToast('导航目录已刷新');
+      if (explicit && hasDirectory) showWallpaperToast('导航目录已刷新');
     } catch (error) {
-      refreshError = error instanceof Error ? error.message : String(error);
+      if (request.signal.aborted) return;
+      const message = error instanceof Error ? error.message : String(error);
+      if (hasDirectory) refreshError = message;
+      else loadError = message;
     } finally {
-      navReloading = false;
+      if (navRequest === request && !request.signal.aborted) {
+        navRequest = null;
+        loading = false;
+        navReloading = false;
+      }
     }
   }
 
@@ -527,51 +604,22 @@ import { onMount, tick, untrack } from 'svelte';
     el.style.setProperty('--my', `${((event.clientY - rect.top) / Math.max(rect.height, 1)) * 100}%`);
   }
 
-  async function loadData(forceRefresh = false): Promise<void> {
-    loading = true;
-    loadError = null;
-    try {
-      sections = await fetchNavSections(undefined, forceRefresh);
-
-      // 自动提取角色候选并预载官方头像
-      const charSection = sections.find(s => s.title === '角色');
-      if (charSection) {
-        const candidates: Array<{ title: string; url?: string | null }> = [];
-        for (const item of charSection.items) {
-          if (item.children.length > 0) {
-            candidates.push(...item.children.map(c => ({ title: c.title, url: c.url })));
-          } else {
-            candidates.push({ title: item.title, url: item.url });
-          }
-        }
-        avatarsLoading = true;
-        fetchCharacterAvatars(candidates)
-          .then(map => {
-            avatarMap = map;
-          })
-          .finally(() => {
-            avatarsLoading = false;
-          });
-      }
-
-      // 异步预载全部武器立绘与地图实景缩略图
-      fetchGameAssets().then(assets => {
-        gameAssets = assets;
-      });
-    } catch (error) {
-      loadError = error instanceof Error ? error.message : String(error);
-    } finally {
-      loading = false;
-    }
-  }
-
   onMount(() => {
-    wallpaperActive = isWallpaperEnabled();
-    getRandomWallpaper(false).then(wp => {
-      currentWallpaper = wp;
+    const mediaLifetime = new AbortController();
+    mediaLoader = createNavMediaLoader(mediaLifetime.signal, (kind, title, url) => {
+      mediaUrls[kind][title] = url;
     });
-    void loadData();
+    const directory = !cachedDirectory || cachedDirectory.stale ? loadNavigation() : Promise.resolve();
+    void directory.then(() => {
+      if (!mediaLifetime.signal.aborted && wallpaperActive && !currentWallpaper && !wallpaperRequest) void loadWallpaper(false);
+    });
     return () => {
+      navRequest?.abort();
+      wallpaperRequest?.controller.abort();
+      mediaLifetime.abort();
+      mediaObserver?.disconnect();
+      observedMedia.clear();
+      clearTimeout(wallpaperAnimation);
       if (toastTimer) clearTimeout(toastTimer);
       document.body.style.overflow = '';
       const host = document.getElementById('nav-app');
@@ -629,13 +677,13 @@ import { onMount, tick, untrack } from 'svelte';
 
   $effect(() => {
     const wp = currentWallpaper;
-    const active = wallpaperActive;
-    if (!wp?.url || !active) {
+    const image = wallpaperImage;
+    if (!wp?.url || !image || !wallpaperActive) {
       wallpaperTint = null;
       return;
     }
     let cancelled = false;
-    void extractWallpaperTint(wp.url).then(tint => {
+    void extractWallpaperTint(wp.url, image).then(tint => {
       if (!cancelled) wallpaperTint = tint;
     });
     return () => {
@@ -687,6 +735,7 @@ import { onMount, tick, untrack } from 'svelte';
 {#if wallpaperActive && currentWallpaper}
   <div class="wallpaper-background-layer" aria-hidden="true">
     <img
+      bind:this={wallpaperImage}
       class="wallpaper-img"
       class:changing={changingWallpaper}
       src={proxiedWallpaperUrl(currentWallpaper.url)}
@@ -714,25 +763,26 @@ import { onMount, tick, untrack } from 'svelte';
 
     <div class="header-actions">
       <!-- 壁纸小组件按钮 -->
-      {#if currentWallpaper}
-        <div class="wallpaper-controls-pill">
-          <button
-            class="wp-ctrl-btn roll-btn"
-            class:spinning={changingWallpaper}
-            type="button"
-            onclick={rollWallpaper}
-            title="换一张随机壁纸"
-            aria-label="换一张随机壁纸"
-          >
-            <iconify-icon icon="lucide:dice-5"></iconify-icon>
-            <span class="btn-text-desktop">换壁纸</span>
-          </button>
+      <div class="wallpaper-controls-pill">
+        <button
+          class="wp-ctrl-btn roll-btn"
+          class:spinning={changingWallpaper}
+          type="button"
+          onclick={rollWallpaper}
+          title="换一张随机壁纸"
+          aria-label="换一张随机壁纸"
+        >
+          <iconify-icon icon="lucide:dice-5"></iconify-icon>
+          <span class="btn-text-desktop">换壁纸</span>
+        </button>
 
+        {#if currentWallpaper}
           <div class="wallpaper-info-container">
             <button
               class="wp-ctrl-btn info-btn"
               type="button"
               onclick={(e) => openWallpaperModal(e.currentTarget as HTMLElement)}
+              onpointerenter={(e) => { if (e.pointerType === 'mouse') wallpaperHoverPreview = true; }}
               title={`全屏预览：${currentWallpaper.title}`}
               aria-label="预览当前壁纸"
             >
@@ -741,7 +791,9 @@ import { onMount, tick, untrack } from 'svelte';
             </button>
             <div class="wp-hover-preview-card" role="tooltip">
               <div class="wp-hover-preview-thumb">
-                <img src={proxiedWallpaperUrl(currentWallpaper.url)} alt="" loading="lazy" referrerpolicy="no-referrer" />
+                {#if wallpaperHoverPreview}
+                  <img src={proxiedWallpaperUrl(currentWallpaper.url)} alt="" crossorigin="anonymous" referrerpolicy="no-referrer" />
+                {/if}
               </div>
               <div class="wp-hover-preview-meta">
                 <span class="wp-hover-title">{currentWallpaper.title}</span>
@@ -752,19 +804,19 @@ import { onMount, tick, untrack } from 'svelte';
               </div>
             </div>
           </div>
+        {/if}
 
-          <button
-            class="wp-ctrl-btn toggle-btn"
-            class:active={wallpaperActive}
-            type="button"
-            onclick={toggleWallpaper}
-            title={wallpaperActive ? '隐藏背景壁纸' : '显示背景壁纸'}
-            aria-label={wallpaperActive ? '隐藏背景壁纸' : '显示背景壁纸'}
-          >
-            <iconify-icon icon={wallpaperActive ? 'lucide:eye' : 'lucide:eye-off'}></iconify-icon>
-          </button>
-        </div>
-      {/if}
+        <button
+          class="wp-ctrl-btn toggle-btn"
+          class:active={wallpaperActive}
+          type="button"
+          onclick={toggleWallpaper}
+          title={wallpaperActive ? '隐藏背景壁纸' : '显示背景壁纸'}
+          aria-label={wallpaperActive ? '隐藏背景壁纸' : '显示背景壁纸'}
+        >
+          <iconify-icon icon={wallpaperActive ? 'lucide:eye' : 'lucide:eye-off'}></iconify-icon>
+        </button>
+      </div>
 
       {#if !loading && sections.length > 0}
         <button
@@ -772,7 +824,7 @@ import { onMount, tick, untrack } from 'svelte';
           class:refreshing={navReloading}
           type="button"
           disabled={navReloading}
-          onclick={refreshNavigation}
+          onclick={() => loadNavigation(true)}
           title="强制刷新 Wiki 侧边栏导航数据"
           aria-label="刷新 Wiki 侧边栏导航数据"
         >
@@ -893,7 +945,7 @@ import { onMount, tick, untrack } from 'svelte';
   {#if refreshError !== null}
     <div class="nav-state-card nav-refresh-error">
       <p role="alert"><strong>刷新失败，仍显示上次的导航目录。</strong> {refreshError}</p>
-      <button class="state-action-btn" type="button" onclick={refreshNavigation} disabled={navReloading}>
+      <button class="state-action-btn" type="button" onclick={() => loadNavigation(true)} disabled={navReloading}>
         <iconify-icon icon="lucide:refresh-cw"></iconify-icon>
         <span>{navReloading ? '正在刷新…' : '重试刷新'}</span>
       </button>
@@ -980,7 +1032,7 @@ import { onMount, tick, untrack } from 'svelte';
       </div>
       <h2>加载导航目录失败</h2>
       {#if loadError}<p>{loadError}</p>{/if}
-      <button class="state-action-btn" type="button" onclick={() => loadData(true)}>
+      <button class="state-action-btn" type="button" onclick={() => loadNavigation(true)}>
         <iconify-icon icon="lucide:refresh-cw"></iconify-icon>
         <span>重新加载</span>
       </button>
@@ -1170,7 +1222,7 @@ import { onMount, tick, untrack } from 'svelte';
               <!-- 阵营角色展示 -->
               {#each groupItems as factionGroup (factionGroup.title)}
                 {@const factionInfo = factionThemes[factionGroup.title] || { color: '#6b7280', badge: factionGroup.title, icon: 'lucide:users', slogan: '' }}
-                <div class="faction-gallery-block" style="--faction-color: {factionInfo.color};">
+                <div class="faction-gallery-block" style="--faction-color: {factionInfo.color};" {@attach observeMedia(factionGroup.children.map(getAvatarAsset))}>
                   <div class="faction-header-row">
                     <div class="faction-title-pill" style="background: color-mix(in srgb, {factionInfo.color} 12%, transparent); color: {factionInfo.color}; border: 1px solid color-mix(in srgb, {factionInfo.color} 25%, transparent);">
                       <iconify-icon icon={factionInfo.icon}></iconify-icon>
@@ -1349,13 +1401,13 @@ import { onMount, tick, untrack } from 'svelte';
                         </div>
 
                         <!-- 子条目标签集 -->
-                        <div class="subgroup-tag-cloud">
+                        <div class="subgroup-tag-cloud" {@attach observeMedia(getGroupMedia(section.title, group.children, characterCandidates))}>
                           {#each group.children as child (child.title)}
                             {@const isWeaponSection = section.title === '武器'}
                             {@const isMapSection = section.title === '地图'}
                             {@const weaponOwner = isWeaponSection ? getWeaponOwnerDisplay(child.title) : null}
-                            {@const weaponImg = isWeaponSection ? gameAssets.weapons[child.title] : null}
-                            {@const mapImg = isMapSection ? gameAssets.maps[child.title] : null}
+                            {@const weaponImg = isWeaponSection ? mediaUrls.weapons[child.title] : null}
+                            {@const mapImg = isMapSection ? mediaUrls.maps[child.title] : null}
                             {#if child.url}
                               <a
                                 class="subgroup-tag-chip"
@@ -1451,6 +1503,7 @@ import { onMount, tick, untrack } from 'svelte';
         <img
           src={proxiedWallpaperUrl(currentWallpaper.url)}
           alt={currentWallpaper.title}
+          crossorigin="anonymous"
           referrerpolicy="no-referrer"
         >
       </div>

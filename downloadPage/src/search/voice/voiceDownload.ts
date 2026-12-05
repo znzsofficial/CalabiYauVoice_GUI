@@ -1,5 +1,5 @@
 import type { VoiceLine } from '../searchApi';
-import { uniqueFileName } from '../download';
+import { downloadBlob, generateZip, saveZip, uniqueFileName } from '../download';
 import type { VoiceSectionGroup } from './voiceParser';
 import type { VoiceSectionSelections } from './voiceSelection';
 
@@ -113,7 +113,7 @@ export async function mp3BufferToWavBlob(data: ArrayBuffer, bitDepth: WavBitDept
 }
 
 /** Concatenate AudioBuffers; resamples later buffers if sample rate/channel count differs from the first. */
-export async function concatAudioBuffers(buffers: AudioBuffer[]): Promise<AudioBuffer> {
+export async function concatAudioBuffers(buffers: AudioBuffer[], signal?: AbortSignal): Promise<AudioBuffer> {
   if (buffers.length === 0) throw new Error('没有可合并的音频');
   if (buffers.length === 1) return buffers[0];
 
@@ -122,6 +122,7 @@ export async function concatAudioBuffers(buffers: AudioBuffer[]): Promise<AudioB
   const normalized: AudioBuffer[] = [];
 
   for (const buf of buffers) {
+    signal?.throwIfAborted();
     if (buf.sampleRate === targetRate && buf.numberOfChannels === targetChannels) {
       normalized.push(buf);
       continue;
@@ -135,6 +136,7 @@ export async function concatAudioBuffers(buffers: AudioBuffer[]): Promise<AudioB
     normalized.push(await offline.startRendering());
   }
 
+  signal?.throwIfAborted();
   const totalLength = normalized.reduce((sum, b) => sum + b.length, 0);
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AC({ sampleRate: targetRate });
@@ -153,14 +155,16 @@ export async function concatAudioBuffers(buffers: AudioBuffer[]): Promise<AudioB
   }
 }
 
-export async function mergeMp3BuffersToWav(buffers: ArrayBuffer[], bitDepth: WavBitDepth = 16): Promise<Blob> {
+export async function mergeMp3BuffersToWav(buffers: ArrayBuffer[], bitDepth: WavBitDepth = 16, signal?: AbortSignal): Promise<Blob> {
   const decoded: AudioBuffer[] = [];
   for (const buf of buffers) {
+    signal?.throwIfAborted();
     if (buf.byteLength === 0) continue;
     decoded.push(await decodeAudioData(buf));
   }
   if (decoded.length === 0) throw new Error('没有可合并的音频');
-  const merged = await concatAudioBuffers(decoded);
+  const merged = await concatAudioBuffers(decoded, signal);
+  signal?.throwIfAborted();
   return new Blob([audioBufferToWav(merged, bitDepth)], { type: 'audio/wav' });
 }
 
@@ -217,6 +221,9 @@ type VoiceZipOptions = {
 type VoiceClip = { line: VoiceLine; lang: LangKey; audioName: string; chapter: string };
 type VoiceAudioFile = { path: string; clips: VoiceClip[]; lang?: LangKey };
 type VoiceTextFile = { path: string; text: string };
+type SelectedVoiceLine = { line: VoiceLine; chapter?: string };
+type VoiceSubtitleOptions = Pick<VoiceZipOptions, 'characterTitle' | 'folderMode' | 'subtitleMode' | 'subtitleFormat' | 'exportDetailFiles'>;
+type VoiceSubtitleExport = { fileName: string; format: 'txt' | 'zip'; textFiles: VoiceTextFile[] };
 
 function languageFilePath(folderMode: FolderMode, lang: LangKey, category: string, name: string): string {
   return folderMode === 'lang' || folderMode === 'both' ? buildFolderPath(folderMode, lang, category, name) : name;
@@ -272,14 +279,14 @@ function buildAudioFiles(clips: VoiceClip[], opts: VoiceZipOptions): VoiceAudioF
   });
 }
 
-function buildTextFiles(lines: VoiceLine[], languages: ReadonlySet<LangKey>, opts: VoiceZipOptions): VoiceTextFile[] {
+function buildTextFiles(lines: SelectedVoiceLine[], languages: ReadonlySet<LangKey>, opts: VoiceSubtitleOptions): VoiceTextFile[] {
   const files: VoiceTextFile[] = [];
   const plain = opts.subtitleFormat === 'plain';
 
   if (opts.subtitleMode === 'merged') {
     for (const lang of languages) {
       const entries: string[] = [];
-      for (const line of lines) {
+      for (const { line } of lines) {
         const text = getText(line, lang);
         if (!text) continue;
         entries.push(plain ? text : `[${line.category}]\n${text}`);
@@ -292,21 +299,21 @@ function buildTextFiles(lines: VoiceLine[], languages: ReadonlySet<LangKey>, opt
   } else if (opts.subtitleMode === 'perLine') {
     const usedNames = new Set<string>();
     const langCounters: Record<LangKey, number> = { cn: 0, jp: 0, en: 0 };
-    for (const line of lines) {
+    for (const { line, chapter } of lines) {
       for (const lang of languages) {
         const text = getText(line, lang);
         if (!text) continue;
         const number = String(++langCounters[lang]).padStart(3, '0');
         const category = plain ? '' : `_${safeFileName(line.category, 'other')}`;
         const name = uniqueFileName(`${number}${category}_${lang}.txt`, usedNames);
-        files.push({ path: buildFolderPath(opts.folderMode, lang, line.category, name), text });
+        files.push({ path: buildFolderPath(opts.folderMode, lang, line.category, name, chapter), text });
       }
     }
   }
 
   if (opts.exportDetailFiles) {
     const usedNames = new Set<string>();
-    for (const [index, line] of lines.entries()) {
+    for (const [index, { line, chapter }] of lines.entries()) {
       const entries: string[] = [];
       for (const lang of languages) {
         const text = getText(line, lang);
@@ -317,11 +324,54 @@ function buildTextFiles(lines: VoiceLine[], languages: ReadonlySet<LangKey>, opt
       const prefix = safeFileName(category, String(index + 1));
       const number = String(index + 1).padStart(3, '0');
       const name = uniqueFileName(`${prefix}_${number}.txt`, usedNames);
-      files.push({ path: buildFolderPath(opts.folderMode, 'cn', category, name), text: entries.join('\n').trim() });
+      files.push({ path: buildFolderPath(opts.folderMode, 'cn', category, name, chapter), text: entries.join('\n').trim() });
     }
   }
 
   return files;
+}
+
+function* selectedVoiceLines(sections: readonly VoiceSectionGroup[], selections: VoiceSectionSelections) {
+  for (const [sectionIndex, section] of sections.entries()) {
+    const selected = selections[sectionIndex];
+    if (!selected) continue;
+    for (const index of selected) {
+      const line = section.lines[index];
+      if (line) yield { line, chapter: section.title };
+    }
+  }
+}
+
+export function buildVoiceSubtitleExport(
+  sections: readonly VoiceSectionGroup[],
+  selections: VoiceSectionSelections,
+  languages: ReadonlySet<LangKey>,
+  opts: VoiceSubtitleOptions,
+): VoiceSubtitleExport | null {
+  const selectedLanguages = [...languages];
+  const lines: SelectedVoiceLine[] = [];
+  for (const item of selectedVoiceLines(sections, selections)) {
+    if (selectedLanguages.some(lang => getText(item.line, lang))) lines.push(item);
+  }
+  const textFiles = buildTextFiles(lines, languages, opts);
+  if (textFiles.length === 0) return null;
+  if (textFiles.length === 1 && !textFiles[0].path.includes('/')) {
+    return { fileName: `${opts.characterTitle}-${textFiles[0].path}`, format: 'txt', textFiles };
+  }
+  const date = new Date().toISOString().slice(0, 10);
+  return { fileName: `${opts.characterTitle}-字幕-${date}.zip`, format: 'zip', textFiles };
+}
+
+export async function saveVoiceSubtitleExport(plan: VoiceSubtitleExport, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  if (plan.format === 'txt') {
+    downloadBlob(new Blob([plan.textFiles[0].text], { type: 'text/plain;charset=utf-8' }), plan.fileName);
+    return;
+  }
+  const zip = await generateZip();
+  signal.throwIfAborted();
+  for (const { path, text } of plan.textFiles) zip.file(path, text);
+  await saveZip(zip, plan.fileName, signal);
 }
 
 /** Plan actual ZIP paths before downloads so the preview and writer use the same entries. */
@@ -332,20 +382,14 @@ export function buildVoiceZipEntries(
   opts: VoiceZipOptions,
 ): { audioFiles: VoiceAudioFile[]; textFiles: VoiceTextFile[]; clipCount: number } {
   const clips: VoiceClip[] = [];
-  const lines: VoiceLine[] = [];
-  for (const [sectionIndex, section] of sections.entries()) {
-    const selected = selections[sectionIndex];
-    if (!selected) continue;
-    for (const index of selected) {
-      const line = section.lines[index];
-      if (!line) continue;
-      const before = clips.length;
-      for (const lang of languages) {
-        const audioName = getAudio(line, lang);
-        if (audioName) clips.push({ line, lang, audioName, chapter: section.title });
-      }
-      if (clips.length > before) lines.push(line);
+  const lines: SelectedVoiceLine[] = [];
+  for (const { line, chapter } of selectedVoiceLines(sections, selections)) {
+    const before = clips.length;
+    for (const lang of languages) {
+      const audioName = getAudio(line, lang);
+      if (audioName) clips.push({ line, lang, audioName, chapter });
     }
+    if (clips.length > before) lines.push({ line });
   }
   if (clips.length === 0) return { audioFiles: [], textFiles: [], clipCount: 0 };
   return { audioFiles: buildAudioFiles(clips, opts), textFiles: buildTextFiles(lines, languages, opts), clipCount: clips.length };

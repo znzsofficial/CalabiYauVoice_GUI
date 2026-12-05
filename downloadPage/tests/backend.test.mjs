@@ -733,17 +733,19 @@ test("public proxies keep Wiki limits, audio redirects and balance requests usab
   const found = await call(wiki + "fixture", "GET", null, user("Alice"));
   assert.equal(found.status, 200);
   assert.deepEqual((await found.json()).query.search, [{ title: "Fixture result" }]);
-  const limited = await call(wiki + "fixture-limited");
-  assert.equal(limited.status, 429);
-  assert.equal(limited.headers.get("Retry-After"), "8");
-  assert.equal(limited.headers.get("Cache-Control"), "no-store");
-  assert.equal((await limited.json()).upstreamStatus, 429);
-
   const file = "https://wiki.biligame.com/klbq/Special:Redirect/file/fixture.mp3";
   const audio = await call(`/api/file-download?${new URLSearchParams({ url: file })}`);
   assert.equal(audio.status, 200);
   assert.equal(audio.headers.get("Content-Type"), "audio/mpeg");
   assert.equal(await audio.text(), "fixture-audio");
+
+  const limited = await call(wiki + "fixture-limited");
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Retry-After"), "8");
+  assert.equal(limited.headers.get("Cache-Control"), "no-store");
+  assert.equal((await limited.json()).upstreamStatus, 429);
+  assert.equal((await call(`/api/file-download?${new URLSearchParams({ url: file })}`)).status, 429);
+  await db.prepare("DELETE FROM maintenance_state WHERE key LIKE 'wiki_upstream:%'").run();
 
   const input = { season: "18" };
   const balance = await call("/api/balance/data", "POST", input, user("Alice"));

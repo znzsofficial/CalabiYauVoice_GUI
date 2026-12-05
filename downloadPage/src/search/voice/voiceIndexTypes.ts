@@ -28,5 +28,5 @@ export type VoiceIndexCacheRecord = {
 };
 
 export const VOICE_INDEX_SCHEMA_VERSION = 1 as const;
-/** Serve cached index for 24h before a silent refresh is preferred. */
+/** After 24h, prefer a newer copy if already available; the last good copy remains usable. */
 export const VOICE_INDEX_TTL_MS = 24 * 60 * 60 * 1000;

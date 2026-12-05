@@ -150,57 +150,53 @@
             </div>
           {/if}
           {#if tree}
-            {@const isCollapsed = tree.collapsedRoots.has(result.title)}
-            {@const children = tree.subcategories[result.title]}
-            {@const loading = tree.loading.has(result.title)}
-            {@const error = tree.errors[result.title]}
-            {#if children?.length === 0}
-              <div class="category-tree-hint-row">无子分类</div>
-            {:else}
-              <div class="subcategory-panel" class:collapsed={isCollapsed} role="tree" aria-label={`${categoryDisplayName(result.title)} 子分类`}>
-                <div class="subcategory-tree-head">
-                  <span class="subcategory-tree-head-icon"><iconify-icon icon="lucide:folder-tree"></iconify-icon></span>
-                  <span class="subcategory-tree-head-title">直接子分类</span>
-                  {#if children}
-                    <span class="subcategory-tree-head-count">{children.length} 项</span>
-                  {:else if loading}
-                    <span class="subcategory-tree-head-count">加载中…</span>
-                  {/if}
-                  <button
-                    class="subcategory-collapse-btn"
-                    type="button"
-                    onclick={(event) => runResultAction(event, tree.onToggleRootCollapsed, result.title)}
-                    aria-expanded={!isCollapsed}
-                    title={isCollapsed ? '展开子分类' : '折叠子分类'}
-                  >
-                    <iconify-icon icon={isCollapsed ? 'lucide:chevron-down' : 'lucide:chevron-up'}></iconify-icon>
-                    <span>{isCollapsed ? '展开' : '折叠'}</span>
-                  </button>
-                </div>
-                {#if !isCollapsed}
-                  {#if loading && !children}
-                    <div class="subcategory-loading"><span class="suggest-spinner"></span><span>加载子分类…</span></div>
-                  {:else if error}
-                    <div class="subcategory-error">
-                      <span>{error}</span>
-                      <button
-                        class="category-tree-action"
-                        type="button"
-                        onclick={(event) => runResultAction(event, tree.onRetrySubcats, result.title)}
-                      >重试</button>
-                    </div>
-                  {:else if children}
-                    <div class="subcategory-tree-list">
-                      {#each children as subcat (subcat)}
-                        <CategoryTreeNode title={subcat} depth={0} {tree} />
-                      {/each}
-                    </div>
-                  {:else}
-                    <span class="subcategory-empty">没有子分类</span>
-                  {/if}
+            {@const expanded = tree.expandedRoots.has(result.title)}
+            {@const children = tree.children(result.title)}
+            {@const loading = tree.loading(result.title)}
+            {@const error = tree.error(result.title)}
+            <div class="subcategory-panel" class:collapsed={!expanded}>
+              <div class="subcategory-tree-head">
+                <span class="subcategory-tree-head-icon"><iconify-icon icon="lucide:folder-tree"></iconify-icon></span>
+                <span class="subcategory-tree-head-title">直接子分类</span>
+                {#if children}
+                  <span class="subcategory-tree-head-count">{children.length} 项</span>
+                {:else if loading}
+                  <span class="subcategory-tree-head-count">加载中…</span>
                 {/if}
+                <button
+                  class="subcategory-collapse-btn"
+                  type="button"
+                  onclick={(event) => runResultAction(event, tree.onToggleRootExpanded, result.title)}
+                  aria-expanded={expanded}
+                  aria-label={`${expanded ? '收起' : '展开'} ${categoryDisplayName(result.title)} 的子分类`}
+                >
+                  <iconify-icon icon={expanded ? 'lucide:chevron-up' : 'lucide:chevron-down'} aria-hidden="true"></iconify-icon>
+                  <span>{expanded ? '收起' : '展开'}</span>
+                </button>
               </div>
-            {/if}
+              {#if expanded}
+                {#if loading && !children}
+                  <div class="subcategory-loading" role="status"><span class="suggest-spinner"></span><span>加载子分类…</span></div>
+                {:else if error}
+                  <div class="subcategory-error">
+                    <span>{error}</span>
+                    <button
+                      class="category-tree-action"
+                      type="button"
+                      onclick={(event) => runResultAction(event, tree.onRetrySubcats, result.title)}
+                    >重试</button>
+                  </div>
+                {:else if children?.length}
+                  <div class="subcategory-tree-list" role="tree" aria-label={`${categoryDisplayName(result.title)} 子分类`}>
+                    {#each children as subcat (subcat)}
+                      <CategoryTreeNode title={subcat} ancestors={[tree.keyForTitle(result.title)]} depth={0} {tree} />
+                    {/each}
+                  </div>
+                {:else if children}
+                  <span class="subcategory-empty">没有子分类</span>
+                {/if}
+              {/if}
+            </div>
           {/if}
           {#if result.categories.length > 0}<div class="result-cats">{#each result.categories.slice(0, 3) as category}<span class="cat-tag">{category}</span>{/each}</div>{/if}
         </div>
@@ -256,11 +252,6 @@
   .category-item-files:hover { filter: brightness(1.05); }
   .category-item-files:active { transform: scale(0.98); }
   .category-item-files:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring); }
-  .category-tree-hint-row {
-    margin-top: 8px;
-    font-size: 12px;
-    color: var(--muted-foreground);
-  }
   .category-tree-action {
     display: inline-flex;
     align-items: center;

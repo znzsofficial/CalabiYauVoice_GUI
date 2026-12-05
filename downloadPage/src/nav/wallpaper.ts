@@ -3,6 +3,9 @@
  * 从 BWiki 壁纸页面动态解析官方壁纸列表，随机抽取并提供全屏背景与预览
  */
 
+import { fetchNavWiki } from '../search/searchApi';
+import { WikiBackoffError } from '../search/wikiRequestScheduler';
+
 export interface WallpaperInfo {
   fileName: string;
   title: string;
@@ -62,13 +65,17 @@ export const FALLBACK_WALLPAPERS: WallpaperInfo[] = [
 ];
 
 export function isWallpaperEnabled(): boolean {
-  if (typeof localStorage === 'undefined') return true;
-  return localStorage.getItem(PREF_ENABLED_KEY) !== 'false';
+  try {
+    return localStorage.getItem(PREF_ENABLED_KEY) !== 'false';
+  } catch {
+    return true;
+  }
 }
 
 export function setWallpaperEnabled(enabled: boolean): void {
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(PREF_ENABLED_KEY, enabled ? 'true' : 'false');
+  try {
+    localStorage.setItem(PREF_ENABLED_KEY, String(enabled));
+  } catch {}
 }
 
 export function cleanWallpaperTitle(fileName: string): string {
@@ -79,113 +86,96 @@ export function cleanWallpaperTitle(fileName: string): string {
 }
 
 /** 从 Wiki "壁纸" 页面提取全部壁纸文件名 */
-export async function fetchWallpaperFileList(forceRefresh = false): Promise<string[]> {
-  if (!forceRefresh && typeof localStorage !== 'undefined') {
+async function fetchWallpaperFileList(forceRefresh: boolean, signal: AbortSignal): Promise<string[]> {
+  if (!forceRefresh) {
     try {
       const cached = localStorage.getItem(CACHE_LIST_KEY);
       if (cached) {
         const parsed = JSON.parse(cached) as { time: number; list: string[] };
-        if (Array.isArray(parsed.list) && Date.now() - parsed.time < LIST_TTL) {
+        if (Array.isArray(parsed.list) && parsed.list.length > 0 && Date.now() - parsed.time < LIST_TTL) {
           return parsed.list;
         }
       }
     } catch {}
   }
 
-  try {
-    const res = await fetch(`${WIKI_API}?action=parse&page=${encodeURIComponent('壁纸')}&prop=wikitext&format=json`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json() as { parse?: { wikitext?: { '*'?: string } } };
-    const wikitext = data.parse?.wikitext?.['*'] || '';
+  const res = await fetchNavWiki(`${WIKI_API}?action=parse&page=${encodeURIComponent('壁纸')}&prop=wikitext&format=json`, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json() as { parse?: { wikitext?: { '*'?: string } } };
+  signal.throwIfAborted();
+  const wikitext = data.parse?.wikitext?.['*'] || '';
 
-    const fileNames = new Set<string>();
-    const matches = wikitext.matchAll(/(?:文件:|\[\[文件:)(壁纸-[^|\n\]]+\.(?:jpg|png|jpeg|webp))/gi);
-    for (const match of matches) {
-      if (match[1]) fileNames.add(match[1].trim());
-    }
-
-    const bareMatches = wikitext.matchAll(/(?:^|\n)(壁纸-[^\n|]+\.(?:jpg|png|jpeg|webp))/gi);
-    for (const match of bareMatches) {
-      if (match[1]) fileNames.add(match[1].trim());
-    }
-
-    const list = [...fileNames];
-    if (list.length > 0 && typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(CACHE_LIST_KEY, JSON.stringify({ time: Date.now(), list }));
-      } catch {}
-    }
-    return list.length > 0 ? list : FALLBACK_WALLPAPERS.map(w => w.fileName);
-  } catch {
-    return FALLBACK_WALLPAPERS.map(w => w.fileName);
+  const fileNames = new Set<string>();
+  const matches = wikitext.matchAll(/(?:文件:|\[\[文件:)(壁纸-[^|\n\]]+\.(?:jpg|png|jpeg|webp))/gi);
+  for (const match of matches) {
+    if (match[1]) fileNames.add(match[1].trim());
   }
+
+  const bareMatches = wikitext.matchAll(/(?:^|\n)(壁纸-[^\n|]+\.(?:jpg|png|jpeg|webp))/gi);
+  for (const match of bareMatches) {
+    if (match[1]) fileNames.add(match[1].trim());
+  }
+
+  const list = [...fileNames];
+  if (list.length === 0) throw new Error('Wiki 壁纸列表为空');
+  try {
+    localStorage.setItem(CACHE_LIST_KEY, JSON.stringify({ time: Date.now(), list }));
+  } catch {}
+  return list;
 }
 
 /** 获取单张壁纸的 CDN 真实 URL */
-export async function fetchWallpaperUrl(fileName: string): Promise<string | null> {
+async function fetchWallpaperUrl(fileName: string, signal: AbortSignal): Promise<string> {
   const fallback = FALLBACK_WALLPAPERS.find(w => w.fileName === fileName);
   if (fallback) return fallback.url;
 
   const cacheKey = CACHE_URL_PREFIX + fileName;
-  if (typeof localStorage !== 'undefined') {
+  try {
     const cached = localStorage.getItem(cacheKey);
     if (cached) return cached;
-  }
+  } catch {}
 
+  const res = await fetchNavWiki(`${WIKI_API}?action=query&titles=${encodeURIComponent('文件:' + fileName)}&prop=imageinfo&iiprop=url&format=json`, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json() as { query?: { pages?: Record<string, { imageinfo?: Array<{ url?: string }> }> } };
+  signal.throwIfAborted();
+  const url = Object.values(data.query?.pages || {})[0]?.imageinfo?.[0]?.url;
+  if (!url) throw new Error('Wiki 壁纸文件不可用');
   try {
-    const res = await fetch(`${WIKI_API}?action=query&titles=${encodeURIComponent('文件:' + fileName)}&prop=imageinfo&iiprop=url&format=json`);
-    if (!res.ok) return null;
-    const data = await res.json() as { query?: { pages?: Record<string, { imageinfo?: Array<{ url?: string }> }> } };
-    const pages = Object.values(data.query?.pages || {});
-    const url = pages[0]?.imageinfo?.[0]?.url || null;
-    if (url && typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(cacheKey, url);
-      } catch {}
-    }
-    return url;
-  } catch {
-    return null;
-  }
+    localStorage.setItem(cacheKey, url);
+  } catch {}
+  return url;
 }
 
-/** 随机抽取一张壁纸 */
-export async function getRandomWallpaper(forceRefresh = false): Promise<WallpaperInfo> {
-  if (!forceRefresh && typeof sessionStorage !== 'undefined') {
-    try {
-      const stored = sessionStorage.getItem(SESSION_CURRENT_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) as WallpaperInfo;
-        if (parsed?.url) return parsed;
-      }
-    } catch {}
-  }
+export function readCurrentWallpaper(): WallpaperInfo | null {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(SESSION_CURRENT_KEY) || 'null') as WallpaperInfo | null;
+    if (stored?.url && stored.fileName && stored.title) return stored;
+  } catch {}
+  return null;
+}
 
-  const list = await fetchWallpaperFileList(forceRefresh);
-  if (list.length === 0) {
-    const fallback = FALLBACK_WALLPAPERS[Math.floor(Math.random() * FALLBACK_WALLPAPERS.length)];
-    return fallback;
-  }
-
-  // 随机取一张
-  const randomIndex = Math.floor(Math.random() * list.length);
-  const pickedFileName = list[randomIndex];
-  const url = await fetchWallpaperUrl(pickedFileName);
-
-  const result: WallpaperInfo = {
-    fileName: pickedFileName,
-    title: cleanWallpaperTitle(pickedFileName),
-    url: url || FALLBACK_WALLPAPERS[0].url,
-    totalCount: list.length
-  };
-
-  if (typeof sessionStorage !== 'undefined') {
+/** 随机抽取一张壁纸。请求失败时保留上次的壁纸，首次离线则用内置壁纸。 */
+export async function getRandomWallpaper(forceRefresh: boolean, current: WallpaperInfo | null, signal: AbortSignal): Promise<WallpaperInfo> {
+  signal.throwIfAborted();
+  if (!forceRefresh && current) return current;
+  try {
+    const list = await fetchWallpaperFileList(forceRefresh, signal);
+    signal.throwIfAborted();
+    const otherFiles = list.length > 1 ? list.filter(file => file !== current?.fileName) : list;
+    const fileName = otherFiles[Math.floor(Math.random() * otherFiles.length)];
+    const url = await fetchWallpaperUrl(fileName, signal);
+    signal.throwIfAborted();
+    const result = { fileName, title: cleanWallpaperTitle(fileName), url, totalCount: list.length };
     try {
       sessionStorage.setItem(SESSION_CURRENT_KEY, JSON.stringify(result));
     } catch {}
+    return result;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (current || (forceRefresh && error instanceof WikiBackoffError)) throw error;
+    return FALLBACK_WALLPAPERS[Math.floor(Math.random() * FALLBACK_WALLPAPERS.length)];
   }
-
-  return result;
 }
 
 const TINT_CACHE_PREFIX = 'calabiyau.nav.wallpaper.tint.v2.';
@@ -202,9 +192,7 @@ export function proxiedWallpaperUrl(url: string): string {
 }
 
 /** 从壁纸缩略采样主色，返回 `r g b` 供 CSS `rgb(var(--wp-tint) / alpha)` 使用 */
-export async function extractWallpaperTint(url: string): Promise<string | null> {
-  if (!url || typeof document === 'undefined') return null;
-
+export async function extractWallpaperTint(url: string, img: HTMLImageElement): Promise<string | null> {
   const cacheKey = TINT_CACHE_PREFIX + url;
   try {
     const cached = localStorage.getItem(cacheKey);
@@ -212,10 +200,8 @@ export async function extractWallpaperTint(url: string): Promise<string | null> 
   } catch {}
 
   try {
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = proxiedWallpaperUrl(url);
     await img.decode();
+    if (img.getAttribute('src') !== proxiedWallpaperUrl(url)) return null;
 
     const size = 24;
     const canvas = document.createElement('canvas');
