@@ -1,8 +1,8 @@
 {
-    "versionName": "2.3.5",
-    "versionCode": 72,
-    "apkUrl": "/downloads/CalabiYauVoice-2.3.5.apk?build=e356dacb55773826",
-    "apkSize": 4509860,
+    "versionName": "2.4.0",
+    "versionCode": 73,
+    "apkUrl": "/downloads/CalabiYauVoice-2.4.0.apk?build=5fa1d2383d0629c2",
+    "apkSize": 4637264,
     "releaseUrl": "/",
     "changelog": [
         "武器详情新增「弦溯」页签，可查各品质伤害、参考价、售价和配件，并直达对应武器的改装预览。恢复部分武器详情主图、警探和伏闪的爆破增幅，以及伏闪开火时间轴。",
@@ -14,6 +14,13 @@
     ],
     "publishedAt": "2026-12-06",
     "releases": [
+        {
+            "versionName": "2.4.0",
+            "versionCode": 73,
+            "apkUrl": "/downloads/CalabiYauVoice-2.4.0.apk?build=5fa1d2383d0629c2",
+            "apkSize": 4637264,
+            "publishedAt": "2026-12-06"
+        },
         {
             "versionName": "2.3.5",
             "versionCode": 72,
