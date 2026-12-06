@@ -12,9 +12,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -24,7 +30,8 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 internal fun ExtractionDropCard(
     modifier: Modifier = Modifier, entry: ExtractionEntry, query: String = "",
     isContainer: Boolean = false, sharedPool: ExtractionEntry? = null,
-    artwork: DropArtworkIndex = DropArtworkIndex.Empty, supportingLabel: String? = null, onClick: () -> Unit
+    artwork: DropArtworkIndex = DropArtworkIndex.Empty, supportingLabel: String? = null,
+    identityLabel: String? = null, onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val groups = sharedPool?.dropPoolGroups ?: entry.dropPoolGroups
@@ -34,11 +41,14 @@ internal fun ExtractionDropCard(
     }
     val poolSummary = dropCandidateSummary(entry, isContainer, sharedPool)
     val isZero = entry.dropCountState == DropCountState.ZERO
-    Card(
+    TacticalCard(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = TacticalStyle.compactCardShape,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        modifier = modifier.semantics {
+            role = Role.Button
+            this.onClick(label = "查看来源详情", action = null)
+        },
+        compact = true,
+        highlighted = isZero,
         border = TacticalStyle.cardBorder(highlighted = isZero, accentColor = colors.error)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -47,13 +57,11 @@ internal fun ExtractionDropCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         entry.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.tacticalTabular(),
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
                         color = if (evidence?.isNameMatch == true) colors.primary else colors.onSurface
                     )
-                    val subtitle = (listOfNotNull(supportingLabel, poolSummary, entry.category) + entry.tags)
+                    val subtitle = (listOfNotNull(supportingLabel, identityLabel, poolSummary, entry.category) + entry.tags)
                         .filter { it.isNotBlank() && it != entry.name }.distinct().joinToString("，")
                     if (subtitle.isNotBlank()) {
                         Text(
@@ -124,37 +132,33 @@ internal fun DropCountStatus(entry: ExtractionEntry) {
         DropCountState.UNKNOWN -> "掉落件数未知"
         DropCountState.POSITIVE -> entry.fields.firstOrNull { it.label == "件数概率" }?.let { "件数概率：${it.value}" } ?: return
     }
-    Surface(
-        shape = TacticalStyle.pillShape,
-        color = when {
+    TacticalBadge(
+        text = label,
+        tabular = true,
+        containerColor = when {
             zero -> colors.errorContainer
             unknown -> colors.secondaryContainer
             else -> colors.surfaceContainerHigh
         },
-        border = BorderStroke(
-            1.dp,
-            when {
-                zero -> colors.error.copy(alpha = 0.30f)
-                unknown -> colors.outlineVariant.copy(alpha = 0.45f)
-                else -> colors.outlineVariant.copy(alpha = 0.40f)
-            }
-        )
-    ) {
-        Text(
-            label,
-            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelSmall.tacticalTabular(),
-            fontWeight = FontWeight.Medium,
-            color = when {
-                zero -> colors.onErrorContainer
-                unknown -> colors.onSecondaryContainer
-                else -> colors.onSurfaceVariant
-            },
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+        contentColor = when {
+            zero -> colors.onErrorContainer
+            unknown -> colors.onSecondaryContainer
+            else -> colors.onSurfaceVariant
+        },
+        borderColor = when {
+            zero -> colors.error.copy(alpha = 0.30f)
+            unknown -> colors.outlineVariant.copy(alpha = 0.45f)
+            else -> colors.outlineVariant.copy(alpha = 0.40f)
+        }
+    )
 }
+
+internal fun duplicateDropSourceNames(entries: List<ExtractionEntry>): Set<String> =
+    entries.filter { it.containerId != null }.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys
+
+/** Two same-name containers can have different pools. Show only an explicitly published ID. */
+internal fun dropSourceIdentity(entry: ExtractionEntry, duplicateNames: Set<String>): String? =
+    entry.containerId?.takeIf { entry.name in duplicateNames }?.substringAfterLast(':')?.let { "编号 $it" }
 
 /** An explicitly empty pool and an unpublished table row are different player-facing states. */
 internal fun dropCandidateSummary(entry: ExtractionEntry, isContainer: Boolean, sharedPool: ExtractionEntry? = null): String? {

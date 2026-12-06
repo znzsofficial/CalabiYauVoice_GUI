@@ -29,7 +29,8 @@ internal data class NativeVoiceSearchUiState(
     val wasCancelled: Boolean = false,
     val error: String? = null,
     val needsRestore: Boolean = false,
-    internal val attempt: Any? = null
+    internal val attempt: Any? = null,
+    internal val generation: Long = 0
 ) {
     val isSearching: Boolean get() = attempt != null
     val hasSearched: Boolean get() = needsRestore || isSearching || result != null || wasCancelled || error != null
@@ -48,8 +49,9 @@ internal class NativeVoiceSearchState(
     private var searchJob: Job? = null
 
     fun setQuery(query: String) {
-        if (_state.value.query == query) return
-        _state.value = NativeVoiceSearchUiState(query)
+        val current = _state.value
+        if (current.query == query) return
+        _state.value = NativeVoiceSearchUiState(query, generation = current.generation + 1)
         searchJob?.cancel()
         searchJob = null
     }
@@ -68,7 +70,11 @@ internal class NativeVoiceSearchState(
     fun find(expected: NativeVoiceSearchUiState, isVisible: () -> Boolean = { true }) {
         if (!isVisible() || _state.value !== expected || expected.isSearching || expected.query.isBlank()) return
         val attempt = Any()
-        _state.value = expected.copy(attempt = attempt, wasCancelled = false, error = null, needsRestore = false)
+        // Keep equal responses from conflating with the snapshot that owned the previous retry action.
+        _state.value = expected.copy(
+            attempt = attempt, wasCancelled = false, error = null, needsRestore = false,
+            generation = expected.generation + 1
+        )
         searchJob = scope.launch {
             if (!isVisible()) return@launch
             val context = currentCoroutineContext()

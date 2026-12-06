@@ -1,18 +1,28 @@
 package com.nekolaska.calabiyau.feature.wiki.beginner
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.core.wiki.reading.GuideField
 import com.nekolaska.calabiyau.feature.wiki.beginner.api.BeginnerGuideApi
 import com.nekolaska.calabiyau.feature.wiki.beginner.model.*
 import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
@@ -69,9 +79,14 @@ internal fun BeginnerGuidePageLayout(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        item("source") {
-                            Text(if (current.title == "常见问题") "卡拉彼丘 Wiki 作者问答" else "来自卡拉彼丘 Wiki", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (current.title == "常见问题") {
+                            item("source") {
+                                Text(
+                                    "卡拉彼丘 Wiki 作者问答",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         items(current.blocks, key = { it.id }) { block -> GuideBlockContent(block, openLink) }
                     }
@@ -83,29 +98,103 @@ internal fun BeginnerGuidePageLayout(
 
 @Composable
 private fun GuideBlockContent(block: GuideBlock, onOpenLink: (String) -> Unit) {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
     when (block) {
-        is GuideBlock.Heading -> Text(block.title, Modifier.padding(top = 8.dp),
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        is GuideBlock.Term -> WikiRichText(block.content, onOpenLink, Modifier.padding(top = 8.dp), heading = true)
+        is GuideBlock.Heading -> {
+            val headingStyle = typography.titleMedium.tacticalTabular()
+            val lineHeight = with(density) { headingStyle.lineHeight.toDp() }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+            ) {
+                Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
+                    Spacer(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                }
+                Text(
+                    block.title,
+                    Modifier.weight(1f).semantics { heading() },
+                    style = headingStyle,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        is GuideBlock.Term -> WikiRichText(
+            block.content,
+            onOpenLink,
+            Modifier.padding(top = 8.dp).semantics { heading() },
+            heading = true,
+            style = typography.titleMedium.tacticalTabular()
+        )
         is GuideBlock.Paragraph -> {
+            val bodyStyle = typography.bodyLarge.tacticalTabular()
+            val lineHeight = with(density) { bodyStyle.lineHeight.toDp() }
             val content: @Composable () -> Unit = {
-                Row(Modifier.fillMaxWidth().padding(start = ((block.depth - 1).coerceIn(0, 4) * 16).dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    block.marker?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-                    WikiRichText(block.content, onOpenLink, Modifier.weight(1f))
+                Row(
+                    Modifier.fillMaxWidth().padding(start = ((block.depth - 1).coerceIn(0, 4) * 16).dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    block.marker?.let { marker ->
+                        Box(
+                            Modifier.widthIn(min = 12.dp).heightIn(min = lineHeight),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (marker == "•") {
+                                Spacer(Modifier.size(5.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                            } else {
+                                Text(marker, style = bodyStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    WikiRichText(block.content, onOpenLink, Modifier.weight(1f), style = bodyStyle)
                 }
             }
-            if (block.notice) Surface(shape = AppShapes.compactCard, color = MaterialTheme.colorScheme.secondaryContainer) {
+            if (block.notice) Surface(
+                shape = AppShapes.compactCard,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            ) {
                 Box(Modifier.padding(16.dp)) { content() }
             } else content()
         }
-        is GuideBlock.Record -> Surface(shape = AppShapes.compactCard, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                WikiRichText(block.title, onOpenLink, heading = true)
-                block.fields.forEach { field ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(field.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        WikiRichText(field.value, onOpenLink)
+        is GuideBlock.Record -> GuideRecordCard(block, onOpenLink)
+    }
+}
+
+@Composable
+private fun GuideRecordCard(block: GuideBlock.Record, onOpenLink: (String) -> Unit) {
+    val typography = MaterialTheme.typography
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = smoothCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(AppSpacing.large)) {
+            val readingWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val columns = if (
+                readingWidth >= 268.dp &&
+                block.fields.size == 2 &&
+                block.fields.all { it.value.text.length <= 28 }
+            ) 2 else 1
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
+                WikiRichText(
+                    content = block.title,
+                    onOpenLink = onOpenLink,
+                    modifier = Modifier.semantics { heading() },
+                    heading = true,
+                    style = typography.titleMedium.tacticalTabular()
+                )
+                block.fields.chunked(columns).forEach { rowFields ->
+                    val equalHeight = rowFields.size > 1
+                    Row(
+                        Modifier.fillMaxWidth().then(if (equalHeight) Modifier.height(IntrinsicSize.Min) else Modifier),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+                    ) {
+                        val tileModifier = if (equalHeight) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f)
+                        rowFields.forEach { field ->
+                            GuideRecordFieldTile(field, tileModifier, onOpenLink)
+                        }
+                        if (rowFields.size < columns) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -114,19 +203,55 @@ private fun GuideBlockContent(block: GuideBlock, onOpenLink: (String) -> Unit) {
 }
 
 @Composable
-private fun BeginnerGuideSkeleton(modifier: Modifier = Modifier) {
-    LazyColumn(modifier.fillMaxSize().semantics { contentDescription = "正在加载新人入坑指南" },
-        contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+private fun GuideRecordFieldTile(field: GuideField, modifier: Modifier, onOpenLink: (String) -> Unit) {
+    val typography = MaterialTheme.typography
+    val plainValue = field.value.spans.none { it.url != null || it.bold }
+    if (plainValue) {
+        SelectionContainer(modifier) {
+            TacticalSpecTile(
+                label = field.label,
+                value = field.value.text,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    } else {
+        TacticalSpecTileFrame(modifier, highlighted = false) {
+            Text(field.label, style = typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            WikiRichText(
+                content = field.value,
+                onOpenLink = onOpenLink,
+                style = typography.titleSmall.tacticalTabular().copy(fontWeight = FontWeight.SemiBold)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BeginnerGuideSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    val sourceHeight = with(density) { typography.labelMedium.lineHeight.toDp() }
+    val headingHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
+    val paragraphHeight = with(density) { typography.bodyLarge.lineHeight.toDp() }
+    LazyColumn(
+        modifier = modifier.fillMaxSize().clearAndSetSemantics {
+            contentDescription = "正在加载新人入坑指南"
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(3) { ShimmerBox(Modifier.weight(1f).height(32.dp), AppShapes.capsule) }
+            Row(Modifier.heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                repeat(3) { ShimmerBox(Modifier.weight(1f).height(maxOf(32.dp, sourceHeight + 12.dp)), AppShapes.chip) }
             }
         }
-        item { SkeletonTextLine(widthFraction = 0.7f, height = 16.dp) }
         items(3) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SkeletonTextLine(widthFraction = 0.45f, height = 22.dp)
-                repeat(3) { line -> SkeletonTextLine(widthFraction = if (line == 2) 0.7f else 1f, height = 20.dp) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkeletonTextLine(widthFraction = 0.45f, height = headingHeight)
+                repeat(3) { line -> SkeletonTextLine(widthFraction = if (line == 2) 0.7f else 1f, height = paragraphHeight) }
             }
         }
     }

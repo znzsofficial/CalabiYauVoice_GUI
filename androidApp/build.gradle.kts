@@ -64,8 +64,8 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 72
-        versionName = "2.3.5"
+        versionCode = 73
+        versionName = "2.4.0"
     }
 
     val localProps = Properties()

@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.download
 
 import data.SearchMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +92,42 @@ class CategoryFileSelectionStateTest {
             assertEquals(listOf(false, false), calls)
             assertEquals("A" to listOf("A.wav" to "a"), state.confirm(SearchMode.VOICE_ONLY))
         } finally { scope.cancel() }
+    }
+
+    @Test
+    fun upstreamInterruptionCannotConfirmAnEmptySelectionAndAForcedRetrySurvivesLeaving() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        val late = CompletableDeferred<List<Pair<String, String>>>()
+        var active = true
+        val calls = mutableListOf<Triple<String, Boolean, Boolean>>()
+        try {
+            val state = CategoryFileSelectionState(scope, { active }) { category, audio, force ->
+                calls += Triple(category, audio, force)
+                when (calls.size) {
+                    1 -> throw CancellationException("upstream")
+                    2 -> withContext(NonCancellable) { late.await() }
+                    else -> emptyList()
+                }
+            }
+            state.open("A", SearchMode.VOICE_ONLY, listOf("A.wav" to "a"))
+            val error = assertNotNull(state.error.value)
+            assertNull(state.confirm(SearchMode.VOICE_ONLY))
+            state.retry(error)
+            active = false
+            state.pause()
+            late.complete(listOf("old.wav" to "old"))
+            active = true
+            state.resume()
+
+            assertEquals(
+                listOf(Triple("A", true, false), Triple("A", true, true), Triple("A", true, true)),
+                calls
+            )
+            assertEquals("A" to emptyList<Pair<String, String>>(), state.confirm(SearchMode.VOICE_ONLY))
+        } finally {
+            late.complete(emptyList())
+            scope.cancel()
+        }
     }
 
     @Test

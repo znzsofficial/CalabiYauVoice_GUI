@@ -4,14 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,30 +23,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SelectableDropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,25 +58,32 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.ErrorState
+import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.OfflineBanner
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.SearchBar
-import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
-import com.nekolaska.calabiyau.core.ui.WikiContentSheet
-import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
+import com.nekolaska.calabiyau.core.ui.isWikiListPending
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.extractionDropRateApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.fetchExtractionDropPage
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.rememberDropArtwork
@@ -118,10 +120,31 @@ private fun dropLoadMessage(subject: String, kind: ErrorKind) = when (kind) {
     else -> "${subject}加载失败"
 }
 
+private fun dropSourceDiagnostics(container: ApiResult.Error?, catalog: ApiResult.Error?) = listOfNotNull(
+    container?.let { "容器掉落表：${it.message}" }, catalog?.let { "来源说明：${it.message}" }
+).joinToString("\n")
+
 @Composable
-private fun DropLoadIssue(difficulty: DropDifficulty, subject: String, kind: ErrorKind, onRetry: () -> Unit) {
-    if (difficulty.isLegacy) Text("本机没有可用的${subject}缓存", style = MaterialTheme.typography.bodySmall)
-    else DropErrorBanner(dropLoadMessage(subject, kind), "重试", onRetry)
+private fun DropLoadIssue(
+    difficulty: DropDifficulty,
+    subject: String,
+    error: ApiResult.Error,
+    hasPreviousContent: Boolean = false,
+    onRetry: () -> Unit
+) {
+    if (difficulty.isLegacy) {
+        Text("本机没有可用的${subject}缓存", style = MaterialTheme.typography.bodySmall)
+    } else {
+        WikiListGroupError(
+            message = error.message,
+            loading = false,
+            title = if (hasPreviousContent) "$subject：${retainedWikiPageError(error)}"
+                else dropLoadMessage(subject, error.kind),
+            modifier = Modifier,
+            retryLabel = "重试$subject",
+            onRetry = onRetry
+        )
+    }
 }
 
 @Composable
@@ -181,24 +204,32 @@ private fun DropDifficultyScreen(
     val displayedNavigation = navigation
     val location = displayedNavigation.current
     val focus = LocalFocusManager.current
+    val activeVisit = rememberActiveExtractionCallbacks(isActive)
+    fun refreshResource(resource: LoadState<*>) {
+        if (!difficulty.isLegacy && activeVisit() && navigation === displayedNavigation &&
+            !resource.isWikiListPending) {
+            resource.reload(forceRefresh = true)
+        }
+    }
+
     fun navigate(change: (DropNavigation) -> DropNavigation) {
-        if (isActive() && navigation === displayedNavigation) {
+        if (activeVisit() && navigation === displayedNavigation) {
             focus.clearFocus()
             navigation = change(navigation)
         }
     }
     fun goBack() {
         // A dismiss animation or a second tap must not pop the next location in the same frame.
-        if (!isActive() || navigation !== displayedNavigation) return
+        if (!activeVisit() || navigation !== displayedNavigation) return
         if (navigation.canGoBack) navigation = navigation.back() else onBack()
     }
     fun openWikiArticle(article: String) {
-        if (isActive() && navigation === displayedNavigation) onOpenWikiUrl(extractionArticleUrl(article))
+        if (activeVisit() && navigation === displayedNavigation) onOpenWikiUrl(extractionArticleUrl(article))
     }
 
     // Declared before the sheets: a modal's own back handler retains priority.
-    BackHandler(enabled = isActive() && navigation.canGoBack) { goBack() }
-    val pageActive = isActive()
+    val pageActive = activeVisit()
+    BackHandler(enabled = pageActive && navigation.canGoBack) { goBack() }
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(pageActive) { if (pageActive) started = true }
     // Typing, changing quality and browsing sources do not request probability shards. A different
@@ -214,7 +245,7 @@ private fun DropDifficultyScreen(
     val containers = rememberDifficultyLoadState(emptyList<ExtractionEntry>(), difficulty, enabled = started) { cacheOnly, force ->
         fetchExtractionDropPage(difficulty, ExtractionDropPage.TABLE, cacheOnly, force)
     }
-    val containersPending = containers.isLoading || containers.isShowingCachedPrefetch
+    val containersPending = containers.isWikiListPending
     var catalogRequested by remember { mutableStateOf(false) }
     // Prefetch source notes once the first core request settles (success or failure), before any
     // optional image network work. A cached prefetch alone does not mean the request has settled.
@@ -223,30 +254,44 @@ private fun DropDifficultyScreen(
     val catalog = rememberDifficultyLoadState(emptyList<ExtractionEntry>(), difficulty, enabled = catalogRequested) { cacheOnly, force ->
         fetchExtractionDropPage(difficulty, ExtractionDropPage.CATALOG, cacheOnly, force)
     }
-    val catalogPending = (catalogRequested || catalogRequired) && (catalog.isLoading || catalog.isShowingCachedPrefetch)
+    val catalogPending = (catalogRequested || catalogRequired) && catalog.isWikiListPending
     // Disk artwork can appear early. LoadState starts loading=true even while disabled, so this
     // also closes the first enabled frame before its reload effect actually starts.
-    val artwork = rememberDropArtwork(enabled = isActive() && containers.data.isNotEmpty(), catalogEntries = catalog.data,
-        allowNetwork = !difficulty.isLegacy && !containersPending && catalogRequested && !catalog.isLoading && !catalog.isShowingCachedPrefetch)
+    val artwork = rememberDropArtwork(enabled = pageActive && containers.data.isNotEmpty(), catalogEntries = catalog.data,
+        allowNetwork = !difficulty.isLegacy && !containersPending && catalogRequested && !catalog.isWikiListPending)
     val active = if (location.reference != null) catalog else containers
+    val browsingSources = location.task == DropTask.SOURCES && location.reference == null
+    val containerError = containers.error.takeUnless { containersPending }
+    val catalogError = catalog.error.takeUnless { catalogPending }
+    val refreshTarget: LoadState<*> = rates ?: active
+    val canRefresh = pageActive && !difficulty.isLegacy && !location.hasDetail &&
+        !refreshTarget.isWikiListPending && (!browsingSources || !catalog.isWikiListPending)
     fun refreshCurrent() {
-        if (difficulty.isLegacy) return
-        if (rates != null) { rates.reload(forceRefresh = true); return }
-        active.reload(forceRefresh = true)
-        if (location.task == DropTask.SOURCES && location.reference == null) catalog.reload(forceRefresh = true)
+        if (location.hasDetail || refreshTarget.isWikiListPending || (browsingSources && catalog.isWikiListPending)) return
+        refreshResource(refreshTarget)
+        if (browsingSources) refreshResource(catalog)
+    }
+    fun retrySourceErrors() {
+        if (containerError != null && containers.error === containerError) refreshResource(containers)
+        if (catalogError != null && catalog.error === catalogError) refreshResource(catalog)
     }
     val page = if (location.reference != null || rates != null) difficulty.catalogPage else difficulty.containersPage
     val containerEntries = containers.data
     val lookup by remember(containerEntries) { lazy(LazyThreadSafetyMode.NONE) { buildDropLookup(containerEntries) } }
     val sourceRecords = remember(containers.data, catalog.data) { dropSourceRecords(containers.data, catalog.data) }
+    val refreshing = pageActive && !difficulty.isLegacy && !location.hasDetail && when {
+        browsingSources -> (containersPending || catalogPending) && sourceRecords.isNotEmpty()
+        rates != null -> rates.isWikiListPending && rates.data.isNotEmpty()
+        else -> active.isWikiListPending && active.data.isNotEmpty()
+    }
     val contentKey = if (location.reference == null && location.task == DropTask.ITEMS && location.itemName != null)
         SharedJson.encodeToString(navigation.contentStatePath) else location.contentKey
     val hasStages = catalog.data.any { it.type == ExtractionEntryType.DROP_STAGE }
-    LaunchedEffect(hasStages, catalogPending, catalog.error, location.reference) {
-        if (!hasStages && catalog.data.isNotEmpty() && !catalogPending && catalog.error == null &&
+    LaunchedEffect(pageActive, hasStages, catalogPending, catalog.error, location.reference) {
+        if (pageActive && !hasStages && catalog.data.isNotEmpty() && !catalogPending && catalog.error == null &&
             location.reference == ExtractionDropView.STAGES) navigate { it.selectReference(ExtractionDropView.POOLS) }
     }
-    var moreActions by remember(location.task, location.reference) { mutableStateOf(false) }
+    var moreActions by remember(displayedNavigation, pageActive) { mutableStateOf(false) }
     // Animate the single active subtree: outgoing pages never retain sheets or duplicate saved-state owners.
     val entrance = remember { Animatable(1f) }
     var lastContentKey by remember { mutableStateOf(contentKey) }
@@ -257,15 +302,23 @@ private fun DropDifficultyScreen(
         entrance.animateTo(1f, tween(DropMotion.page, easing = FastOutSlowInEasing))
     }
 
-    Scaffold(topBar = {
+    val background = MaterialTheme.colorScheme.background
+    Scaffold(containerColor = background, topBar = {
         TopAppBar(
-            title = { Text(if (location.reference != null) dropReferenceTitle else "掉落查询", fontWeight = FontWeight.Bold) },
+            title = { Text(if (location.reference != null) dropReferenceTitle else "掉落查询",
+                Modifier.semantics { heading() }, fontWeight = FontWeight.Bold) },
             navigationIcon = { BackNavButton(onClick = ::goBack) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
             actions = {
-                if (!difficulty.isLegacy) RefreshActionButton(onClick = ::refreshCurrent, enabled = !(rates?.isLoading ?: active.isLoading))
+                if (!difficulty.isLegacy) RefreshActionButton(
+                    onClick = ::refreshCurrent,
+                    enabled = canRefresh
+                )
                 if (!difficulty.isLegacy || location.reference == null) Box {
-                    IconButton(onClick = { moreActions = true }) { Icon(Icons.Outlined.MoreVert, "更多操作") }
-                    DropdownMenu(expanded = moreActions && isActive(), onDismissRequest = { moreActions = false }) {
+                    IconButton(onClick = { moreActions = true }, enabled = pageActive && !location.hasDetail) {
+                        Icon(Icons.Outlined.MoreVert, "更多操作")
+                    }
+                    DropdownMenu(expanded = moreActions && pageActive, onDismissRequest = { moreActions = false }) {
                         if (location.reference == null) DropdownMenuItem(
                             text = { Text(dropReferenceTitle) },
                             leadingIcon = { Icon(Icons.Outlined.Info, null) },
@@ -288,111 +341,134 @@ private fun DropDifficultyScreen(
             DropScopeControls(
                 difficulty = difficulty, showLegacy = hasLegacyCache || difficulty.isLegacy,
                 selectedTask = location.task.takeIf { location.reference == null },
+                enabled = pageActive && !location.hasDetail,
                 onSelectTask = { task -> if (location.task != task) navigate { it.selectTask(task) } },
                 onSelectDifficulty = { next ->
-                    if (navigation === displayedNavigation && isActive()) {
+                    if (navigation === displayedNavigation && activeVisit()) {
                         focus.clearFocus()
                         onDifficultyChange(next, location.task)
                     }
                 }
             )
+            val reference = location.reference
+            if (reference != null && hasStages) {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(ExtractionDropView.POOLS to "掉落池", ExtractionDropView.STAGES to "首领阶段对照").forEach { (view, label) ->
+                        TacticalFilterChip(label, selected = reference == view,
+                            onClick = { if (reference != view) navigate { it.selectReference(view) } },
+                            enabled = pageActive && !location.hasDetail,
+                            modifier = Modifier.semantics { role = Role.Tab })
+                    }
+                }
+            }
             Box(Modifier.weight(1f).graphicsLayer {
                 alpha = 0.55f + 0.45f * entrance.value
                 translationY = (1f - entrance.value) * 8.dp.toPx()
             }) {
                 uiState.SaveableStateProvider("${difficulty.key}:$contentKey") {
-                    if (location.reference == null && location.task == DropTask.SOURCES) {
-                        ExtractionDropBrowser(
-                            sourceRecords, artwork, catalogEntries = catalog.data,
-                            isActive = isActive(),
-                            partialSources = containers.data.isEmpty() != catalog.data.isEmpty(),
-                            loading = containersPending || catalogPending,
-                            loadFailed = containers.error != null || catalog.error != null,
-                            filtersAuthoritative = !containersPending && !catalogPending && containers.error == null && catalog.error == null,
-                            status = {
-                                if (containers.isOffline && !containers.isShowingCachedPrefetch) OfflineBanner(ageMs = containers.cacheAgeMs)
-                                if (catalog.isOffline && !catalog.isShowingCachedPrefetch) {
-                                    Text("来源说明", style = MaterialTheme.typography.labelMedium)
-                                    OfflineBanner(ageMs = catalog.cacheAgeMs)
-                                }
-                                if ((containersPending || catalogPending) && sourceRecords.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                containers.error?.let { error ->
-                                    DropLoadIssue(difficulty, "容器掉落表", error.kind) {
-                                        containers.reload(forceRefresh = true)
-                                    }
-                                }
-                                catalog.error?.let { error ->
-                                    DropLoadIssue(difficulty, "来源说明", error.kind) {
-                                        catalog.reload(forceRefresh = true)
-                                    }
-                                }
-                            }, onSelect = { record, query ->
-                                navigate {
-                                    if (record.isContainer) it.openContainer(record.entry.id, query)
-                                    else it.openSource(record.entry.id, query)
-                                }
-                            }
-                        )
-                    } else PullToRefreshBox(
-                        isRefreshing = !difficulty.isLegacy && if (rates != null) rates.isLoading && rates.data.isNotEmpty()
-                            else active.isLoading && active.data.isNotEmpty(),
-                        enabled = !difficulty.isLegacy,
+                    PullToRefreshBox(
+                        isRefreshing = refreshing,
+                        enabled = canRefresh || refreshing,
                         onRefresh = ::refreshCurrent,
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        val activeError = if (reference != null) catalogError else containerError
+                        val blockingError: (@Composable () -> Unit)? = if (activeError != null &&
+                            !difficulty.isLegacy && location.itemName == null && active.data.isEmpty()) {
+                            {
+                                ErrorState(message = activeError.message, kind = activeError.kind, onRetry = {
+                                    if (active.error === activeError) refreshResource(active)
+                                })
+                            }
+                        } else null
                         val status: @Composable () -> Unit = {
                             if (active.isOffline && !active.isShowingCachedPrefetch) OfflineBanner(ageMs = active.cacheAgeMs)
-                            active.error?.let { error ->
-                                DropLoadIssue(difficulty, if (location.reference != null) "掉落图鉴" else "容器掉落表", error.kind) {
-                                    active.reload(forceRefresh = true)
+                            activeError?.let { error ->
+                                val subject = if (reference != null) "掉落图鉴" else "容器掉落表"
+                                DropLoadIssue(difficulty, subject, error, active.data.isNotEmpty()) {
+                                    if (active.error === error) refreshResource(active)
                                 }
                             }
                         }
                         when {
-                            location.reference != null -> {
-                                val reference = location.reference
-                                val entries = extractionEntriesForView(catalog.data, reference)
+                            browsingSources -> {
+                                val error = containerError ?: catalogError
+                                val pending = containersPending || catalogPending
                                 ExtractionDropBrowser(
-                                    entries.map { DropSourceRecord(it, false) }, artwork,
-                                    isActive = isActive(),
-                                    filtersAuthoritative = !catalogPending && catalog.error == null,
-                                    view = reference, loading = catalogPending, loadFailed = catalog.error != null,
+                                    sourceRecords, artwork, catalogEntries = catalog.data,
+                                    isActive = pageActive,
+                                    partialSources = containers.data.isEmpty() != catalog.data.isEmpty(),
+                                    loading = pending,
+                                    loadFailed = error != null,
+                                    filtersAuthoritative = !pending && error == null,
+                                    blockingError = if (!difficulty.isLegacy && !pending && sourceRecords.isEmpty() && error != null) {
+                                        {
+                                            val kind = if (containerError != null && catalogError != null &&
+                                                containerError.kind != catalogError.kind) ErrorKind.UNKNOWN else error.kind
+                                            ErrorState(message = dropSourceDiagnostics(containerError, catalogError),
+                                                kind = kind, onRetry = ::retrySourceErrors)
+                                        }
+                                    } else null,
                                     status = {
-                                        val colors = MaterialTheme.colorScheme
-                                        if (hasStages) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            listOf(ExtractionDropView.POOLS, ExtractionDropView.STAGES).forEach { view ->
-                                                val isChosen = reference == view
-                                                FilterChip(
-                                                    selected = isChosen,
-                                                    onClick = { navigate { it.selectReference(view) } },
-                                                    shape = smoothCornerShape(10.dp),
-                                                    border = BorderStroke(
-                                                        1.dp,
-                                                        if (isChosen) colors.primary.copy(alpha = 0.55f)
-                                                        else colors.outlineVariant.copy(alpha = 0.55f)
-                                                    ),
-                                                    colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = colors.primaryContainer.copy(alpha = 0.65f),
-                                                        selectedLabelColor = colors.onPrimaryContainer,
-                                                        containerColor = colors.surfaceContainerLow,
-                                                        labelColor = colors.onSurface
-                                                    ),
-                                                    label = { Text(if (view == ExtractionDropView.POOLS) "掉落池" else "首领阶段对照") }
+                                        if (containers.isOffline && !containers.isShowingCachedPrefetch) {
+                                            Text("容器掉落表", style = MaterialTheme.typography.labelMedium)
+                                            OfflineBanner(ageMs = containers.cacheAgeMs)
+                                        }
+                                        if (catalog.isOffline && !catalog.isShowingCachedPrefetch) {
+                                            Text("来源说明", style = MaterialTheme.typography.labelMedium)
+                                            OfflineBanner(ageMs = catalog.cacheAgeMs)
+                                        }
+                                        if (sourceRecords.isNotEmpty() || !pending) when {
+                                            containerError != null && catalogError != null -> {
+                                                if (difficulty.isLegacy) {
+                                                    Text("本机没有可用的掉落来源缓存", style = MaterialTheme.typography.bodySmall)
+                                                } else WikiListGroupError(
+                                                    message = dropSourceDiagnostics(containerError, catalogError),
+                                                    loading = false,
+                                                    title = "掉落来源未能更新，正在显示上次内容",
+                                                    retryLabel = "重试掉落来源",
+                                                    onRetry = ::retrySourceErrors
                                                 )
                                             }
+                                            containerError != null -> DropLoadIssue(difficulty, "容器掉落表", containerError,
+                                                containers.data.isNotEmpty(), onRetry = ::retrySourceErrors)
+                                            catalogError != null -> DropLoadIssue(difficulty, "来源说明", catalogError,
+                                                catalog.data.isNotEmpty(), onRetry = ::retrySourceErrors)
+                                            else -> Unit
                                         }
-                                        status()
-                                    }, onSelect = { record, query -> navigate { it.openSource(record.entry.id, query) } }
+                                    }, onSelect = { record, query ->
+                                        navigate {
+                                            if (record.isContainer) it.openContainer(record.entry.id, query)
+                                            else it.openSource(record.entry.id, query)
+                                        }
+                                    }
+                                )
+                            }
+                            reference != null -> {
+                                val referenceRecords = remember(catalog.data, reference) {
+                                    extractionEntriesForView(catalog.data, reference).map { DropSourceRecord(it, false) }
+                                }
+                                ExtractionDropBrowser(
+                                    referenceRecords, artwork,
+                                    isActive = pageActive,
+                                    filtersAuthoritative = !catalogPending && catalogError == null,
+                                    view = reference, loading = catalogPending, loadFailed = catalogError != null,
+                                    blockingError = blockingError,
+                                    status = status, onSelect = { record, query -> navigate { it.openSource(record.entry.id, query) } }
                                 )
                             }
                             else -> ExtractionDropLookupList(
                                 lookup, location.itemName, location.itemQuality,
                                 onChooseItem = { item -> if (item == null) goBack() else navigate { it.openItem(item) } },
                                 onSource = { source -> navigate { it.openContainer(source.id, location.itemName.orEmpty(), location.itemQuality) } },
-                                artwork = artwork, isActive = isActive(), rates = rates, onShowRates = { show -> navigate { it.showItemRates(show) } },
-                                canRefreshRates = !difficulty.isLegacy,
-                                loading = containersPending, loadFailed = containers.error != null, status = status,
-                                filtersAuthoritative = !containersPending && containers.error == null,
+                                artwork = artwork, isActive = pageActive, rates = rates, onShowRates = { show -> navigate { it.showItemRates(show) } },
+                                onRefreshRates = if (rates != null && !difficulty.isLegacy) ({ refreshResource(rates) }) else null,
+                                loading = containersPending, loadFailed = containerError != null, status = status,
+                                blockingError = blockingError,
+                                filtersAuthoritative = !containersPending && containerError == null,
                                 backLabel = if (navigation.history.dropLast(1).lastOrNull()?.hasDetail == true) "返回来源详情" else "返回物品列表"
                             )
                         }
@@ -407,40 +483,35 @@ private fun DropDifficultyScreen(
         else containers.data.firstOrNull { it.id == location.containerId }
     val sharedPool = if (location.linkedPool && source != null && source.containerId == null)
         linkedDropSharedPool(source, catalog.data) else null
-    val containerError = containers.error
-    val catalogError = catalog.error
     val detailKey = "${difficulty.key}:${SharedJson.encodeToString(navigation.history)}"
     // Even the unresolved/loading sheet belongs to one visit. Never reuse its modal/callback
     // instance for the next hop while an earlier dismiss animation is completing.
-    if (isActive()) key(detailKey) {
+    if (pageActive) key(detailKey) {
         when {
-            location.linkedPool && container == null && sharedPool == null -> WikiContentSheet(onDismiss = ::goBack) {
-                item("title") { Text(source?.name ?: "候选物品", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+            location.linkedPool && container == null && sharedPool == null -> ExtractionFixedSheet(
+                onDismiss = ::goBack,
+                footer = { ExtractionSheetFooter("返回来源说明", ::goBack) }
+            ) {
+                item("title") {
+                    Text(source?.name ?: "候选物品", Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                }
                 when {
-                    (source?.containerId != null && containersPending) || catalogPending -> {
-                        items(4) { DropLookupRowSkeleton() }
-                        item("loading") { Text("正在加载候选物品…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    (source?.containerId != null && containersPending) || catalogPending -> item("loading") {
+                        DropLoadingRows("正在加载候选物品", count = 2) { DropLookupRowSkeleton() }
                     }
                     source?.containerId != null && containerError != null -> item("error") {
-                        DropLoadIssue(difficulty, "容器掉落表", containerError.kind) { containers.reload(forceRefresh = true) }
-                    }
-                    catalogError != null -> item("error") {
-                        DropLoadIssue(difficulty, "来源说明", catalogError.kind) { catalog.reload(forceRefresh = true) }
-                    }
-                    else -> item("unlinked") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = smoothCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f))
-                        ) {
-                            Text("暂无对应的掉落池", Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                        DropLoadIssue(difficulty, "容器掉落表", containerError) {
+                            if (containers.error === containerError) refreshResource(containers)
                         }
                     }
-                }
-                item("back") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        FilledTonalButton(onClick = ::goBack, shape = smoothCornerShape(10.dp)) { Text("返回来源说明") }
+                    catalogError != null -> item("error") {
+                        DropLoadIssue(difficulty, "来源说明", catalogError) {
+                            if (catalog.error === catalogError) refreshResource(catalog)
+                        }
+                    }
+                    else -> item("unlinked") {
+                        TacticalEmptyResults("暂无对应的掉落池")
                     }
                 }
             }
@@ -448,6 +519,7 @@ private fun DropDifficultyScreen(
                 ExtractionDetailSheet(
                     sourcePoolDetail(source!!, sharedPool), location.query, resource = catalog, sharedSourceList = true,
                     artwork = artwork, onFindItem = { item -> navigate { it.openItem(item) } }, difficulty = difficulty,
+                    onRefresh = { refreshResource(catalog) },
                     dismissLabel = "返回来源说明", onDismiss = ::goBack
                 )
             }
@@ -459,6 +531,7 @@ private fun DropDifficultyScreen(
                     onFindItem = { item -> navigate { it.openItem(item) } },
                     artwork = artwork, difficulty = difficulty,
                     onViewSourceNotes = notes?.let { note -> { navigate { it.openSource(note.id) } } },
+                    onRefresh = { refreshResource(containers) },
                     dismissLabel = "返回上一页", onDismiss = ::goBack
                 )
             }
@@ -473,36 +546,24 @@ private fun DropDifficultyScreen(
                         ({ navigate { it.openLinkedPool() } }) else null,
                     onViewTableOriginal = if (!difficulty.isLegacy && source.type == ExtractionEntryType.DROP_SOURCE &&
                         source.containerId == null && sourcePool == null) ({ openWikiArticle(difficulty.containersPage) }) else null,
+                    onRefresh = { refreshResource(catalog) },
                     dismissLabel = "返回上一页", onDismiss = ::goBack
                 )
             }
-            location.hasDetail -> WikiContentSheet(onDismiss = ::goBack) {
+            location.hasDetail -> ExtractionFixedSheet(
+                onDismiss = ::goBack,
+                footer = { ExtractionSheetFooter("返回上一页", ::goBack) }
+            ) {
                 item("missing") {
                     val pending = if (location.sourceId != null) catalogPending else containersPending
                     val resource = if (location.sourceId != null) catalog else containers
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (pending || resource.error == null) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = smoothCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f))
-                            ) {
-                                Text(
-                                    if (pending) "正在加载来源详情…" else "暂未找到此来源",
-                                    Modifier.padding(14.dp),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
+                    val error = resource.error
+                    when {
+                        pending -> DropLoadingRows("正在加载来源详情", count = 1) { DropSourceCardSkeleton(withCandidateArt = false) }
+                        error != null -> DropLoadIssue(difficulty, "来源详情", error) {
+                            if (resource.error === error) refreshResource(resource)
                         }
-                        resource.error?.let { error ->
-                            DropLoadIssue(difficulty, "来源详情", error.kind) {
-                                resource.reload(forceRefresh = true)
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            FilledTonalButton(onClick = ::goBack, shape = smoothCornerShape(10.dp)) { Text("返回上一页") }
-                        }
+                        else -> TacticalEmptyResults("暂未找到此来源")
                     }
                 }
             }
@@ -513,36 +574,49 @@ private fun DropDifficultyScreen(
 @Composable
 internal fun DropScopeControls(
     difficulty: DropDifficulty, showLegacy: Boolean, selectedTask: DropTask?,
-    onSelectTask: (DropTask) -> Unit, onSelectDifficulty: (DropDifficulty) -> Unit
+    onSelectTask: (DropTask) -> Unit, onSelectDifficulty: (DropDifficulty) -> Unit,
+    enabled: Boolean = true
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        val fontScale = LocalDensity.current.fontScale
-        if (selectedTask != null && maxWidth >= (288 * fontScale).dp) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DropTaskSwitcher(selectedTask, onSelectTask, Modifier.weight(1f))
-                DropDifficultyPicker(difficulty, showLegacy, onSelectDifficulty)
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (selectedTask != null) DropTaskSwitcher(selectedTask, onSelectTask, Modifier.fillMaxWidth())
-                DropDifficultyPicker(difficulty, showLegacy, onSelectDifficulty)
-            }
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        if (selectedTask != null) {
+            DropTaskSwitcher(selectedTask, enabled, onSelectTask)
         }
+        DropDifficultyPicker(difficulty, showLegacy, enabled, onSelectDifficulty)
     }
 }
 
 @Composable
-private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean, onSelect: (DropDifficulty) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean, enabled: Boolean, onSelect: (DropDifficulty) -> Unit) {
+    var expanded by remember(enabled) { mutableStateOf(false) }
     Box {
-        TextButton(
+        OutlinedButton(
             onClick = { expanded = true },
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            enabled = enabled,
+            modifier = Modifier.heightIn(min = 52.dp),
+            shape = TacticalStyle.tileShape,
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            border = TacticalStyle.cardBorder(),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            Text(if (difficulty.isLegacy) difficulty.label else "难度：${difficulty.label}")
+            Text(
+                difficulty.label,
+                Modifier.clearAndSetSemantics {
+                    contentDescription = if (difficulty.isLegacy) difficulty.label else "难度：${difficulty.label}"
+                },
+                style = MaterialTheme.typography.labelMedium
+            )
+            Spacer(Modifier.width(4.dp))
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded && enabled, onDismissRequest = { expanded = false }) {
             val options = if (showLegacy) DropDifficulty.current + DropDifficulty.LEGACY else DropDifficulty.current
             options.forEach { option ->
                 SelectableDropdownMenuItem(
@@ -560,52 +634,35 @@ private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean
 }
 
 @Composable
-private fun DropTaskSwitcher(selectedTask: DropTask, onSelect: (DropTask) -> Unit, modifier: Modifier) {
+private fun DropTaskSwitcher(selectedTask: DropTask, enabled: Boolean, onSelect: (DropTask) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier,
-        shape = smoothCornerShape(10.dp),
+        shape = TacticalStyle.tileShape,
         color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+        border = TacticalStyle.cardBorder()
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        FlowRow(
+            Modifier.selectableGroup().padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             DropTask.entries.forEach { task ->
                 val isSelected = selectedTask == task
-                Surface(
-                    onClick = { onSelect(task) },
+                val textColor = (if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant).let {
+                    if (enabled) it else it.copy(alpha = 0.38f)
+                }
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .semantics {
-                            role = Role.Tab
-                            selected = isSelected
-                        },
-                    shape = smoothCornerShape(8.dp),
-                    color = if (isSelected) colors.primaryContainer.copy(alpha = 0.65f) else Color.Transparent,
-                    border = if (isSelected) BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)) else null
+                        .clip(TacticalStyle.badgeShape)
+                        .background(if (isSelected) colors.primaryContainer else Color.Transparent)
+                        .selectable(selected = isSelected, enabled = enabled, role = Role.Tab, onClick = { onSelect(task) })
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (task == DropTask.ITEMS) Icons.Outlined.Search else Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = if (isSelected) colors.primary else colors.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            task.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSelected) colors.primary else colors.onSurfaceVariant
-                        )
-                    }
+                    Text(task.title, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = textColor)
                 }
             }
         }
@@ -621,13 +678,14 @@ internal fun sourcePoolDetail(source: ExtractionEntry, pool: ExtractionEntry): E
             source.fields.filter { it.label in setOf("掉落件数", "本节掉落说明", "抽中率最高") })
 
 @Composable
-private fun ExtractionDropBrowser(
+internal fun ExtractionDropBrowser(
     records: List<DropSourceRecord>, artwork: DropArtworkIndex,
     modifier: Modifier = Modifier, view: ExtractionDropView = ExtractionDropView.SOURCES,
     catalogEntries: List<ExtractionEntry> = emptyList(),
     partialSources: Boolean = false,
     loading: Boolean = false, loadFailed: Boolean = false, filtersAuthoritative: Boolean = true, isActive: Boolean = true,
-    status: @Composable () -> Unit = {}, onSelect: (DropSourceRecord, String) -> Unit
+    status: @Composable () -> Unit = {}, blockingError: (@Composable () -> Unit)? = null,
+    onSelect: (DropSourceRecord, String) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -639,13 +697,14 @@ private fun ExtractionDropBrowser(
         ExtractionDropView.STAGES -> "首领阶段"
     }
     val categories = remember(records) { records.map { it.entry.filterCategory }.distinct() }
+    val duplicateNames = remember(records) { duplicateDropSourceNames(records.filter { it.isContainer }.map { it.entry }) }
     val search = remember(records, catalogEntries) { DropSourceSearch(records, catalogEntries) }
     if (query.isNotBlank()) LaunchedEffect(search) { withContext(Dispatchers.Default) { search.prepare() } }
     val filtered = remember(search, query, category) { search.filter(query, category) }
     val countSummary = if (view == ExtractionDropView.SOURCES && filtered.isNotEmpty()) {
         val pools = filtered.count { it.isContainer }
         val notes = filtered.size - pools
-        listOfNotNull("$pools 个容器".takeIf { pools > 0 }, "$notes 条来源说明".takeIf { notes > 0 }).joinToString(" · ")
+        listOfNotNull("$pools 个容器".takeIf { pools > 0 }, "$notes 条来源说明".takeIf { notes > 0 }).joinToString("，")
     } else "${filtered.size} 个$subject"
     val listState = rememberLazyListState()
     // A short skeleton or partial list can clamp a restored index before both sources are ready.
@@ -653,48 +712,60 @@ private fun ExtractionDropBrowser(
     LaunchedEffect(categories, filtersAuthoritative) {
         if (filtersAuthoritative && categories.isNotEmpty() && category !in categories) category = null
     }
+    if (blockingError != null) {
+        blockingError()
+        return
+    }
+    val searchHint = when (view) {
+        ExtractionDropView.SOURCES -> "搜索来源或物品"
+        ExtractionDropView.POOLS -> "搜索掉落池或物品"
+        ExtractionDropView.STAGES -> "搜索阶段或掉落内容"
+    }
+    val showSkeleton = loading && records.isEmpty()
     LazyColumn(
         modifier.fillMaxSize(),
         state = if (filtered.isNotEmpty() && !(loading && partialSources)) listState else placeholderState,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = dropResultGap, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(dropResultGap),
+        userScrollEnabled = !showSkeleton
     ) {
         item("controls") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(dropResultGap)) {
                 SearchBar(
+                    modifier = Modifier.semantics { contentDescription = searchHint },
                     keyword = query,
                     onKeywordChange = { query = it },
                     onClear = { query = "" },
                     isSearching = false,
-                    placeholder = when (view) {
-                        ExtractionDropView.SOURCES -> "搜索来源或物品"
-                        ExtractionDropView.POOLS -> "搜索掉落池或物品"
-                        ExtractionDropView.STAGES -> "搜索阶段或掉落内容"
-                    }
+                    placeholder = searchHint
                 )
                 DropFilterBar(
-                    summary = if (loading && records.isEmpty()) "正在加载${subject}…"
-                    else if (loadFailed && records.isEmpty()) subject
+                    summary = if (records.isEmpty() && (loading || loadFailed)) subject
                     else if (partialSources) "$countSummary（已加载）" else countSummary,
-                    label = category ?: "分类",
+                    label = "筛选分类",
                     onClick = { focus.clearFocus(); filters = true },
                     enabled = records.isNotEmpty(),
-                    activeFilter = category != null,
-                    activeCount = if (category != null) 1 else 0
+                    conditions = listOfNotNull(category?.let { ExtractionFilterCondition(it) { category = null } })
                 )
                 status()
             }
         }
         if (filtered.isEmpty()) {
-            if (loading && records.isEmpty()) items(4, key = { "source-skeleton:$it" }, contentType = { "skeleton" }) {
-                DropSourceCardSkeleton(Modifier.dropItemMotion(this))
+            if (showSkeleton) item("source-skeleton") {
+                DropLoadingRows("正在加载$subject") {
+                    DropSourceCardSkeleton(withCandidateArt = view != ExtractionDropView.STAGES)
+                }
             }
             else if (!(loadFailed && records.isEmpty())) item("empty") {
-                ExtractionEmptyResults(
+                TacticalEmptyResults(
                     message = if (partialSources) "已加载的来源中没有匹配项"
                     else if (query.isNotBlank() || category != null) "没有符合条件的$subject" else "暂无$subject",
-                    onClearQuery = if (query.isNotEmpty()) ({ query = "" }) else null,
-                    onClearFilters = if (category != null) ({ category = null }) else null
+                    actionLabel = if (query.isNotEmpty()) "清除搜索" else "清除筛选",
+                    onClear = when {
+                        query.isNotEmpty() -> ({ query = "" })
+                        category != null -> ({ category = null })
+                        else -> null
+                    }
                 )
             }
         }
@@ -708,46 +779,17 @@ private fun ExtractionDropBrowser(
                 sharedPool = sharedPool,
                 artwork = artwork,
                 supportingLabel = "来源说明".takeIf { view == ExtractionDropView.SOURCES && !record.isContainer },
+                identityLabel = dropSourceIdentity(record.entry, duplicateNames),
                 onClick = { onSelect(record, query) }
             )
         }
     }
-    if (filters && isActive) WikiSelectionSheet(title = "${subject}分类", onDismiss = { filters = false }) {
-        item("all") {
-            SelectionOptionRow(label = "全部分类", selected = category == null, onClick = { category = null; filters = false })
-        }
-        items(categories, key = { it }) { value ->
-            SelectionOptionRow(label = value, selected = category == value, onClick = { category = value; filters = false })
-        }
-    }
-}
-
-@Composable
-internal fun DropErrorBanner(message: String, retryLabel: String, onRetry: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = smoothCornerShape(12.dp),
-        color = colors.errorContainer,
-        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f))
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Outlined.ErrorOutline,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = colors.onErrorContainer
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                message,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onErrorContainer
-            )
-            TextButton(onClick = onRetry) { Text(retryLabel) }
+    if (filters && isActive) {
+        val active = rememberActiveExtractionCallbacks { isActive }
+        val dismiss = { if (active() && filters) filters = false }
+        WikiSheetFrame(onDismiss = dismiss) {
+            DropFilterSheetBody(title = "${subject}分类", allLabel = "全部分类", options = categories,
+                selected = category, onSelect = { if (active() && filters) category = it }, onDismiss = dismiss)
         }
     }
 }

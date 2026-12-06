@@ -71,9 +71,25 @@ internal fun HomeDirectoryPreview() = PreviewTheme {
 }
 
 @HubLayoutSizes
+@Preview(name = "弦溯战线 · 浅色", widthDp = 390, heightDp = 780, locale = "zh-rCN")
 @Composable
 internal fun ExtractionDirectoryPreview() = PreviewTheme {
     ExtractionHubScreen({}, {}, {}, emptyBackdrop())
+}
+
+@Preview(name = "弦溯战线 · 亮暗壁纸对比", widthDp = 320, heightDp = 850, fontScale = 1.5f, locale = "zh-rCN")
+@Preview(name = "弦溯战线 · 深色壁纸对比", widthDp = 390, heightDp = 780, uiMode = Configuration.UI_MODE_NIGHT_YES, locale = "zh-rCN")
+@Composable
+internal fun ExtractionDirectoryWallpaperPreview() = PreviewTheme {
+    CompositionLocalProvider(LocalHasWallpaper provides true) {
+        // Light and dark backdrops exercise the app's contrast protection without GPU glass.
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Color(0xFFEEE9DA))
+            drawRect(Color(0xFF192235), size = Size(size.width / 2, size.height))
+        }) {
+            ExtractionHubScreen({}, {}, {}, emptyBackdrop())
+        }
+    }
 }
 
 @Preview(name = "地图一览 · 缺图与长名称", widthDp = 364, heightDp = 500, fontScale = 2f, locale = "zh-rCN")
@@ -101,6 +117,23 @@ internal fun MapModeBrowsePreview() = PreviewTheme {
         GameModeData(title, template, names.map { MapInfo(it, "", "") })
     }
     MapListFullScreen({}, { _, _ -> }, modes, isLoading = false, selectedTab = 0, onTabChanged = {})
+}
+
+@HubLayoutSizes
+@Composable
+internal fun MapModeWaitingForNetworkPreview() = MapPartialStatePreview(isLoading = true)
+
+@HubLayoutSizes
+@Composable
+internal fun MapModeFinalFailurePreview() = MapPartialStatePreview(isLoading = false)
+
+@Composable
+private fun MapPartialStatePreview(isLoading: Boolean) = PreviewTheme {
+    val modes = listOf(
+        GameModeData("爆破/团队乱斗", "一般爆破", emptyList(), "地图模板未通过校验，且无有效缓存"),
+        GameModeData("弦溯战线", "弦溯战线", listOf(MapInfo("维里昂裂隙", "", "")))
+    )
+    MapListFullScreen({}, { _, _ -> }, modes, isLoading = isLoading, selectedTab = 0, onTabChanged = {})
 }
 
 @Composable

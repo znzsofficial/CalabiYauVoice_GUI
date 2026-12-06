@@ -1,13 +1,10 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.equipment
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,151 +15,91 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.ui.AppShapes
-import com.nekolaska.calabiyau.core.ui.AppSizes
-import com.nekolaska.calabiyau.core.ui.ShimmerBox
-import com.nekolaska.calabiyau.core.ui.ShimmerGroup
-import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
-import com.nekolaska.calabiyau.core.ui.catalogQualityColor
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionArtworkFrame
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionControlsSkeleton
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionQualityDot
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionSpecGrid
 import com.nekolaska.calabiyau.feature.wiki.extraction.equipment.model.EquipmentQuality
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionQualityMark
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionSkeletonLineHeight
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionField
 
-// The equipment gallery uses the main palette, with its own authored names (including Q1 优秀).
-// Unknown code/name pairs retain the source label with a neutral marker.
-private val equipmentColors = mapOf(1 to "优秀", 2 to "精致", 3 to "卓越", 4 to "完美", 8 to "臻藏", 5 to "传说")
+// Equipment Q5 and Q8 have distinct names; invalid pairs are still printed with a neutral mark.
+private val equipmentQualityNames = mapOf(1 to "优秀", 2 to "精致", 3 to "卓越", 4 to "完美", 5 to "传说", 8 to "臻藏")
 
 @Composable
-internal fun equipmentQualityColor(quality: EquipmentQuality): Color =
-    if (equipmentColors[quality.code] == quality.name) catalogQualityColor(quality.code)
-    else MaterialTheme.colorScheme.outline
+internal fun equipmentQualityColor(quality: EquipmentQuality, background: Color): Color =
+    extractionQualityMark(quality.code.takeIf { equipmentQualityNames[it] == quality.name }, background)
 
 @Composable
 internal fun EquipmentQualityLabel(quality: EquipmentQuality, asBadge: Boolean = false) {
-    val dot = equipmentQualityColor(quality)
+    val colors = MaterialTheme.colorScheme
+    val background = if (asBadge) colors.surfaceContainerHigh else colors.surfaceContainer
+    val dot = equipmentQualityColor(quality, background)
     if (asBadge) {
-        Surface(
-            shape = smoothCornerShape(6.dp),
-            color = dot.copy(alpha = 0.12f),
-            border = BorderStroke(1.dp, dot.copy(alpha = 0.30f))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Spacer(Modifier.size(6.dp).background(dot, CircleShape))
-                Text(
-                    quality.label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
+        TacticalBadge(quality.label, tabular = true, dotColor = dot, contentColor = colors.onSurface)
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Spacer(Modifier.size(7.dp).background(dot, CircleShape))
-            Text(
-                quality.label,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.SemiBold
-            )
+            ExtractionQualityDot(dot)
+            Text(quality.label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
 internal fun EquipmentValues(current: EquipmentQuality, fields: Map<String, String>, peer: EquipmentQuality?, comparison: Map<String, String>) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(12.dp),
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val readingWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val wide = readingWidth >= 420.dp
-            val stacked = readingWidth < 245.dp
-            Column(Modifier.fillMaxWidth()) {
-                if (peer == null) {
+    if (peer == null) {
+        ExtractionSpecGrid(fields.map { (label, value) -> ExtractionField(label, value) })
+        return
+    }
+    val labels = fields.keys + comparison.keys
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val effectiveWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        if (effectiveWidth >= 420.dp) {
+            TacticalCard(compact = true) {
+                Row(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    EquipmentFieldLabel("属性", Modifier.weight(1f))
+                    ComparisonHeading("当前", current, Modifier.weight(1f))
+                    ComparisonHeading("对比", peer, Modifier.weight(1f))
+                }
+                labels.forEach { label ->
+                    val value = fields.valueForComparison(label)
+                    val other = comparison.valueForComparison(label)
+                    HorizontalDivider(color = TacticalStyle.dividerColor())
                     Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(colors.surfaceContainerHigh.copy(alpha = 0.65f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().comparisonSemantics(label, current, value, peer, other).padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "属性",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "数值",
-                            Modifier.weight(1f),
-                            textAlign = TextAlign.End,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        EquipmentFieldLabel(label, Modifier.weight(1f))
+                        ComparisonValueText(value, Modifier.weight(1f), emphasized = value != other)
+                        ComparisonValueText(other, Modifier.weight(1f))
                     }
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.50f))
-                } else if (!stacked) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(colors.surfaceContainerHigh.copy(alpha = 0.65f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        if (wide) Text(
-                            "属性",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        ComparisonHeading("当前", current, Modifier.weight(1f))
-                        ComparisonHeading("对比", peer, Modifier.weight(1f))
-                    }
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.50f))
                 }
-                (fields.keys + comparison.keys).forEachIndexed { index, label ->
-                    if (index > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.40f))
-                    val a = fields[label] ?: "未给出"
-                    val b = comparison[label] ?: "未给出"
-                    val changed = peer != null && a != b
-                    val row = Modifier
-                        .fillMaxWidth()
-                        .clearAndSetSemantics {
-                            contentDescription = if (peer == null) "$label：$a"
-                            else "$label，当前 ${current.label}：$a；对比 ${peer.label}：$b"
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                    when {
-                        peer == null || wide -> Row(
-                            row,
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            FieldLabel(label, Modifier.weight(1f))
-                            FieldValue(a, Modifier.weight(1f), emphasized = changed)
-                            if (peer != null) FieldValue(b, Modifier.weight(1f), emphasized = false, muted = !changed)
-                        }
-                        else -> Column(row, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FieldLabel(label)
-                            if (stacked) {
-                                StackedValue("当前", current, a, emphasized = changed)
-                                StackedValue("对比", peer, b, emphasized = false, muted = !changed)
-                            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                // Repeat the short grade codes, so values remain identifiable after the header scrolls away.
-                                ShortValue(current, a, Modifier.weight(1f), emphasized = changed)
-                                ShortValue(peer, b, Modifier.weight(1f), emphasized = false, muted = !changed)
+            }
+        } else {
+            val twoColumns = effectiveWidth >= 285.dp
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                labels.forEach { label ->
+                    val value = fields.valueForComparison(label)
+                    val other = comparison.valueForComparison(label)
+                    TacticalSpecTileFrame(Modifier.fillMaxWidth().comparisonSemantics(label, current, value, peer, other), highlighted = false) {
+                        EquipmentFieldLabel(label)
+                        if (twoColumns) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ComparisonTileValue("当前", current, value, Modifier.weight(1f), emphasized = value != other)
+                                ComparisonTileValue("对比", peer, other, Modifier.weight(1f))
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ComparisonTileValue("当前", current, value, emphasized = value != other)
+                                ComparisonTileValue("对比", peer, other)
                             }
                         }
                     }
@@ -172,118 +109,91 @@ internal fun EquipmentValues(current: EquipmentQuality, fields: Map<String, Stri
     }
 }
 
+private fun Map<String, String>.valueForComparison(label: String): String =
+    get(label)?.takeIf { it.isNotBlank() } ?: if (label == "价值") "未公布" else "未给出"
+
+private fun Modifier.comparisonSemantics(
+    label: String, current: EquipmentQuality, value: String, peer: EquipmentQuality, other: String
+) = clearAndSetSemantics {
+    contentDescription = "$label，当前 ${current.label}：$value；对比 ${peer.label}：$other"
+}
+
 @Composable
 private fun ComparisonHeading(role: String, quality: EquipmentQuality, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        FieldLabel(role)
+        EquipmentFieldLabel(role)
         EquipmentQualityLabel(quality)
     }
 }
 
 @Composable
-private fun FieldLabel(text: String, modifier: Modifier = Modifier) = Text(
-    text,
-    modifier,
-    style = MaterialTheme.typography.labelMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun ComparisonTileValue(
+    role: String, quality: EquipmentQuality, value: String, modifier: Modifier = Modifier, emphasized: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            ExtractionQualityDot(equipmentQualityColor(quality, colors.surfaceContainer))
+            EquipmentFieldLabel("$role ${quality.label}", Modifier.weight(1f, fill = false))
+        }
+        ComparisonValueText(value, emphasized = emphasized, alignment = TextAlign.Start)
+    }
+}
+
+@Composable
+private fun EquipmentFieldLabel(text: String, modifier: Modifier = Modifier) = Text(
+    text, modifier, style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant
 )
 
 @Composable
-private fun FieldValue(
-    text: String,
-    modifier: Modifier = Modifier,
-    emphasized: Boolean = false,
-    muted: Boolean = false
+private fun ComparisonValueText(
+    text: String, modifier: Modifier = Modifier, emphasized: Boolean = false, alignment: TextAlign = TextAlign.End
 ) = Text(
     text,
     modifier,
-    textAlign = TextAlign.End,
-    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-    fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
-    color = when {
-        emphasized -> MaterialTheme.colorScheme.primary
-        muted -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    textAlign = alignment,
+    style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
+    fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
+    color = MaterialTheme.colorScheme.onSurface
 )
 
 @Composable
-private fun ShortValue(
-    quality: EquipmentQuality,
-    value: String,
-    modifier: Modifier,
-    emphasized: Boolean = false,
-    muted: Boolean = false
-) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-        FieldLabel("Q${quality.code}")
-        FieldValue(value, emphasized = emphasized, muted = muted)
-    }
-}
-
-@Composable
-private fun StackedValue(
-    role: String,
-    quality: EquipmentQuality,
-    value: String,
-    emphasized: Boolean = false,
-    muted: Boolean = false
-) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FieldLabel(role)
-        EquipmentQualityLabel(quality)
-        FieldValue(value, emphasized = emphasized, muted = muted)
-    }
-}
-
-@Composable
-internal fun EquipmentSkeleton(kind: EquipmentKind, modifier: Modifier) = ShimmerGroup {
-    val density = LocalDensity.current
-    val title = with(density) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
-    val meta = with(density) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
-    val summary = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
-    val search = with(density) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() + 32.dp }
+internal fun EquipmentSkeleton(kind: EquipmentKind, modifier: Modifier = Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val titleHeight = extractionSkeletonLineHeight(typography.titleMedium)
+    val badgeHeight = extractionSkeletonLineHeight(typography.labelSmall) + 6.dp
+    val statHeight = extractionSkeletonLineHeight(typography.labelMedium)
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     LazyColumn(
         modifier.fillMaxSize().clearAndSetSemantics {
             contentDescription = "正在加载${kind.title}"
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         },
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        contentPadding = equipmentListPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
         userScrollEnabled = false
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ShimmerBox(Modifier.fillMaxWidth().height(maxOf(AppSizes.searchMinHeight, search)), shape = AppShapes.sheet)
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    ShimmerBox(Modifier.width(64.dp).height(meta), shape = smoothCornerShape(6.dp))
-                    ShimmerBox(Modifier.width(104.dp).height(36.dp), shape = smoothCornerShape(10.dp))
-                }
-            }
-        }
-        items(if (kind == EquipmentKind.ARMOR) 3 else 6) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ShimmerBox(Modifier.size(80.dp, 62.dp), shape = smoothCornerShape(10.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SkeletonTextLine(widthFraction = 0.52f, height = title)
-                        SkeletonTextLine(widthFraction = 0.72f, height = meta)
-                        SkeletonTextLine(widthFraction = 0.60f, height = summary)
+        item("controls") { ExtractionControlsSkeleton() }
+        items(if (kind == EquipmentKind.ARMOR) 3 else 6, key = { "equipment-skeleton-$it" }) {
+            EquipmentSeriesCardFrame(
+                accent = MaterialTheme.colorScheme.outlineVariant,
+                thumbnail = { modifier ->
+                    ExtractionArtworkFrame(modifier) {
+                        ShimmerBox(Modifier.fillMaxSize().padding(6.dp), shape = TacticalStyle.badgeShape)
                     }
-                    Spacer(Modifier.width(18.dp))
+                }
+            ) {
+                SkeletonTextLine(widthFraction = 0.65f, height = titleHeight)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ShimmerBox(Modifier.width(62.dp * fontScale).height(badgeHeight), shape = TacticalStyle.badgeShape)
+                    if (kind == EquipmentKind.GUNS) {
+                        ShimmerBox(Modifier.width(42.dp * fontScale).height(badgeHeight), shape = TacticalStyle.badgeShape)
+                    }
+                    ShimmerBox(Modifier.width(48.dp * fontScale).height(badgeHeight), shape = TacticalStyle.badgeShape)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ShimmerBox(Modifier.width(48.dp * fontScale).height(statHeight), shape = TacticalStyle.pillShape)
+                    ShimmerBox(Modifier.width(46.dp * fontScale).height(statHeight), shape = TacticalStyle.pillShape)
                 }
             }
         }

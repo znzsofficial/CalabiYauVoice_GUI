@@ -1,40 +1,42 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.equipment
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.CenterFocusStrong
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.nekolaska.calabiyau.core.ui.DetailField
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
-import com.nekolaska.calabiyau.core.ui.WikiContentSheet
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
+import com.nekolaska.calabiyau.core.ui.TacticalSelectionRow
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionArtworkFrame
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionDetailHeader
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionDetailInfoCard
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionOriginalButton
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionQualityDot
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionSheetBody
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionSheetFooter
 import com.nekolaska.calabiyau.feature.wiki.extraction.equipment.model.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionChoiceBackground
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionField
 
 @Composable
 internal fun EquipmentDetail(
@@ -44,203 +46,124 @@ internal fun EquipmentDetail(
     var compareId by rememberSaveable(series.key) { mutableStateOf<Int?>(null) }
     var showImage by rememberSaveable(series.key, item.id) { mutableStateOf(false) }
     val peer = series.variants.find { it.id == compareId && it.id != item.id }
-    val artworkLabel = "${series.name}，${item.quality.label}，装备图"
-    val fields = remember(item) { item.displayFields() }
-    val peerFields = remember(peer) { peer?.displayFields().orEmpty() }
-    val colors = MaterialTheme.colorScheme
-    val qualityAccent = equipmentQualityColor(item.quality)
-    val proseFields = remember(item) {
-        buildList {
-            if (item.lootText.isNotBlank()) add("来源" to item.lootText)
-            item.sourceTags.forEach { (label, text) ->
-                // The renderer stores gun cost/time under 用途. Those fields are already in the comparison.
-                val remaining = if (label == "用途") {
-                    text.split(" · ").filterNot { it.startsWith("售价 ") || it.startsWith("搜刮 ") }.joinToString(" · ")
-                } else text
-                if (remaining.isNotEmpty()) add(label to remaining)
-            }
-            if (item.description.isNotBlank()) add("描述" to item.description)
-        }
+    WikiSheetFrame(onDismiss) {
+        EquipmentDetailPanel(
+            kind, series, item, peer, isActive, onSelect,
+            onCompare = { if (isActive()) compareId = it?.id },
+            onOriginal = onOriginal,
+            onDismiss = onDismiss,
+            onPreview = { if (isActive()) showImage = true }
+        )
     }
-    WikiContentSheet(onDismiss) {
-        item(key = "header") {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(12.dp),
-                color = colors.surfaceContainer,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(qualityAccent))
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        EquipmentThumbnail(
-                            kind,
-                            item,
-                            Modifier.size(width = 88.dp, height = 70.dp),
-                            previewLabel = artworkLabel,
-                            onPreview = { if (isActive()) showImage = true }
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(series.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                EquipmentQualityLabel(item.quality, asBadge = true)
-                                item.tags.filter { it.isNotBlank() }.forEach { tag ->
-                                    Surface(
-                                        shape = smoothCornerShape(6.dp),
-                                        color = colors.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                                    ) {
-                                        Text(
-                                            tag,
-                                            Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        item(key = "qualities") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    VariantMenu(
-                        prefix = "当前",
-                        selectedQuality = item.quality,
-                        placeholder = item.quality.label,
-                        variants = series.variants,
-                        selectedId = item.id,
-                        highlighted = true,
-                        isActive = isActive
-                    ) { selected ->
-                        if (selected.id == peer?.id) compareId = item.id
-                        onSelect(selected)
-                    }
-                    if (series.variants.size > 1) {
-                        VariantMenu(
-                            prefix = if (peer != null) "对比" else null,
-                            selectedQuality = peer?.quality,
-                            placeholder = "品质对比",
-                            variants = series.variants.filterNot { it.id == item.id },
-                            selectedId = peer?.id,
-                            highlighted = peer != null,
-                            isActive = isActive
-                        ) { compareId = it.id }
-                    }
-                }
-                if (peer != null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Surface(
-                            onClick = { if (isActive()) { compareId = item.id; onSelect(peer) } },
-                            shape = smoothCornerShape(8.dp),
-                            color = colors.surfaceContainerLow,
-                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(16.dp), tint = colors.primary)
-                                Text("互换品质", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
-                            }
-                        }
-                        Surface(
-                            onClick = { if (isActive()) compareId = null },
-                            shape = smoothCornerShape(8.dp),
-                            color = colors.surfaceContainerLow,
-                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-                        ) {
-                            Text(
-                                "取消对比",
-                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item(key = "numbers") {
-            EquipmentValues(item.quality, fields, peer?.quality, peerFields)
-        }
-        if (proseFields.isNotEmpty()) {
-            item(key = "prose") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = smoothCornerShape(12.dp),
-                    color = colors.surfaceContainer,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        proseFields.forEachIndexed { index, (label, value) ->
-                            if (index > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.40f))
-                            DetailField(label = label, value = value)
-                        }
-                    }
-                }
-            }
-        }
-        item(key = "original") {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Surface(
-                    shape = smoothCornerShape(6.dp),
-                    color = colors.surfaceContainer,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                ) {
-                    Text(
-                        "编号 ${item.id}",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant
-                    )
-                }
-                FilledTonalButton(
-                    onClick = onOriginal,
-                    shape = smoothCornerShape(10.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Wiki 原文")
-                }
-            }
-        }
-    }
-    if (showImage && item.imageUrl != null && isActive()) {
+    val image = item.imageUrl
+    if (showImage && !image.isNullOrBlank() && isActive()) {
         ImagePreviewDialog(
-            model = WikiImageUrls.originalFromThumbnail(item.imageUrl),
-            contentDescription = artworkLabel,
+            model = WikiImageUrls.originalFromThumbnail(image),
+            contentDescription = "${series.name}，${item.quality.label}，装备图",
             onDismiss = { if (isActive()) showImage = false }
         )
     }
 }
 
+@Composable
+internal fun EquipmentDetailPanel(
+    kind: EquipmentKind, series: EquipmentSeries, item: EquipmentVariant, peer: EquipmentVariant?, isActive: () -> Boolean,
+    onSelect: (EquipmentVariant) -> Unit, onCompare: (EquipmentVariant?) -> Unit,
+    onOriginal: () -> Unit, onDismiss: () -> Unit, onPreview: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val fields = remember(item) { item.displayFields() }
+    val peerFields = remember(peer) { peer?.displayFields().orEmpty() }
+    val proseFields = remember(item) {
+        buildList {
+            if (item.lootText.isNotBlank()) add(ExtractionField("来源", item.lootText))
+            item.sourceTags.forEach { (label, text) ->
+                // Cost and search duration also appear in the comparison.
+                val remaining = if (label == "用途") {
+                    text.split(" · ").filterNot { it.startsWith("售价 ") || it.startsWith("搜刮 ") }.joinToString(" · ")
+                } else text
+                if (remaining.isNotBlank()) add(ExtractionField(label, remaining))
+            }
+            if (item.description.isNotBlank()) add(ExtractionField("描述", item.description))
+        }
+    }
+    ExtractionSheetBody(footer = {
+        ExtractionSheetFooter("关闭", onDismiss) { ExtractionOriginalButton(onOriginal) }
+    }) {
+        item(key = "header") {
+            ExtractionDetailHeader(
+                title = series.name,
+                accent = equipmentQualityColor(item.quality, colors.surfaceContainerLow),
+                artwork = if (item.imageUrl.isNullOrBlank()) null else { modifier ->
+                    EquipmentThumbnail(kind, item, modifier, previewLabel = "查看${series.name}${item.quality.label}原图", onPreview = onPreview)
+                }
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    EquipmentQualityLabel(item.quality, asBadge = true)
+                    item.tags.filter { it.isNotBlank() }.forEach { TacticalBadge(it, tabular = true) }
+                    TacticalBadge("编号 ${item.id}", tabular = true)
+                }
+            }
+        }
+        if (series.variants.size > 1) item(key = "qualities") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TacticalSectionHeader("品质与对比")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VariantMenu(
+                        label = "当前 ${item.quality.label}",
+                        quality = item.quality,
+                        variants = series.variants,
+                        selectedId = item.id,
+                        isActive = isActive
+                    ) { chosen ->
+                        if (chosen.id == peer?.id) onCompare(item)
+                        onSelect(chosen)
+                    }
+                    VariantMenu(
+                        label = if (peer == null) "选择对比品质" else "对比 ${peer.quality.label}",
+                        quality = peer?.quality,
+                        variants = series.variants.filterNot { it.id == item.id },
+                        selectedId = peer?.id,
+                        isActive = isActive
+                    ) { onCompare(it) }
+                }
+                if (peer != null) FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { if (isActive()) { onCompare(item); onSelect(peer) } },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = TacticalStyle.tileShape,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                        border = TacticalStyle.cardBorder()
+                    ) {
+                        Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("互换品质")
+                    }
+                    TextButton(
+                        onClick = { if (isActive()) onCompare(null) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = TacticalStyle.tileShape,
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant)
+                    ) { Text("取消对比") }
+                }
+            }
+        }
+        item(key = "numbers") { EquipmentValues(item.quality, fields, peer?.quality, peerFields) }
+        if (proseFields.isNotEmpty()) item(key = "prose") { ExtractionDetailInfoCard(proseFields) }
+    }
+}
+
 private fun EquipmentVariant.displayFields(): Map<String, String> = buildMap {
     putAll(attributes)
-    value?.let { caption ->
-        val exact = numericValue?.toString()
+    val exact = numericValue?.toString()
+    val caption = value
+    if (caption != null) {
         put("价值", if (exact != null && (caption.endsWith('万') || caption.endsWith('亿'))) exact else caption)
+    } else if (get("价值").isNullOrBlank()) {
+        put("价值", "未公布")
     }
     if (!containsKey("重量")) put("重量", weight)
     val costs = sourceTags["用途"].orEmpty().split(" · ")
@@ -252,66 +175,47 @@ private fun EquipmentVariant.displayFields(): Map<String, String> = buildMap {
 
 @Composable
 private fun VariantMenu(
-    prefix: String?,
-    selectedQuality: EquipmentQuality?,
-    placeholder: String,
-    variants: List<EquipmentVariant>,
-    selectedId: Int?,
-    highlighted: Boolean,
-    isActive: () -> Boolean,
-    choose: (EquipmentVariant) -> Unit
+    label: String, quality: EquipmentQuality?, variants: List<EquipmentVariant>, selectedId: Int?,
+    isActive: () -> Boolean, choose: (EquipmentVariant) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val dotColor = selectedQuality?.let { equipmentQualityColor(it) }
+    val background = extractionChoiceBackground(quality != null)
     Box {
         Surface(
             onClick = { if (isActive()) open = true },
-            modifier = Modifier.heightIn(min = 40.dp).semantics { role = Role.Button },
-            shape = smoothCornerShape(10.dp),
-            color = if (highlighted) colors.primaryContainer.copy(alpha = 0.45f) else colors.surfaceContainer,
-            border = BorderStroke(
-                1.dp,
-                if (highlighted) colors.primary.copy(alpha = 0.50f) else colors.outlineVariant.copy(alpha = 0.55f)
-            )
+            modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.Button },
+            shape = TacticalStyle.tileShape,
+            color = background,
+            contentColor = if (quality == null) colors.onSurface else colors.onPrimaryContainer,
+            border = TacticalStyle.cardBorder(highlighted = quality != null)
         ) {
             Row(
                 Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (prefix != null) {
-                    Text(
-                        prefix,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-                if (dotColor != null) {
-                    Spacer(Modifier.size(6.dp).background(dotColor, CircleShape))
-                }
-                Text(
-                    selectedQuality?.label ?: placeholder,
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (highlighted) colors.onSurface else colors.primary
-                )
-                Icon(
-                    Icons.Outlined.ArrowDropDown,
-                    null,
-                    Modifier.size(18.dp),
-                    tint = colors.onSurfaceVariant
-                )
+                if (quality != null) ExtractionQualityDot(equipmentQualityColor(quality, background))
+                Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.tacticalTabular(),
+                    fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp))
             }
         }
-        DropdownMenu(expanded = open && isActive(), onDismissRequest = { open = false }) {
-            variants.forEach { variant ->
-                DropdownMenuItem(
-                    text = { EquipmentQualityLabel(variant.quality) },
-                    modifier = Modifier.semantics { selected = selectedId == variant.id },
-                    trailingIcon = { if (selectedId == variant.id) Icon(Icons.Outlined.Check, null) },
-                    onClick = { if (isActive()) { open = false; choose(variant) } }
-                )
+        DropdownMenu(
+            expanded = open && isActive(),
+            onDismissRequest = { open = false },
+            modifier = Modifier.widthIn(min = 184.dp, max = 280.dp).heightIn(max = 320.dp)
+        ) {
+            Column(Modifier.selectableGroup().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                variants.forEach { variant ->
+                    val selected = selectedId == variant.id
+                    TacticalSelectionRow(
+                        title = variant.quality.label,
+                        selected = selected,
+                        colorDot = equipmentQualityColor(variant.quality, extractionChoiceBackground(selected)),
+                        onClick = { if (isActive()) { open = false; choose(variant) } }
+                    )
+                }
             }
         }
     }
@@ -322,49 +226,23 @@ internal fun EquipmentThumbnail(
     kind: EquipmentKind, item: EquipmentVariant, modifier: Modifier, previewLabel: String? = null,
     onPreview: (() -> Unit)? = null
 ) {
-    val colors = MaterialTheme.colorScheme
-    val shape = smoothCornerShape(10.dp)
-    var ready by remember(item.imageUrl) { mutableStateOf(false) }
-    val interactive = if (item.imageUrl != null && onPreview != null)
-        Modifier.clickable(onClickLabel = "查看原图", onClick = onPreview).semantics {
-            previewLabel?.let { contentDescription = it }
-        } else Modifier
-    Box(
-        modifier
-            .clip(shape)
-            .background(colors.surfaceContainerHigh)
-            .border(1.dp, colors.outlineVariant.copy(alpha = 0.55f), shape)
-            .then(interactive),
-        contentAlignment = Alignment.Center
-    ) {
+    val image = item.imageUrl?.takeIf { it.isNotBlank() }
+    var ready by remember(image) { mutableStateOf(false) }
+    ExtractionArtworkFrame(modifier, previewLabel, onPreview.takeIf { image != null }, showZoom = ready && onPreview != null) {
         if (!ready) Icon(
             if (kind == EquipmentKind.ARMOR) Icons.Outlined.Shield else Icons.Outlined.CenterFocusStrong,
             null,
             Modifier.size(24.dp),
-            tint = colors.onSurfaceVariant
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (item.imageUrl != null) AsyncImage(
-            model = item.imageUrl,
+        if (image != null) AsyncImage(
+            model = image,
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().padding(6.dp),
+            onLoading = { ready = false },
             onSuccess = { ready = true },
             onError = { ready = false }
         )
-        if (onPreview != null && item.imageUrl != null && ready) {
-            Surface(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
-                shape = smoothCornerShape(5.dp),
-                color = colors.surfaceContainerLow.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-            ) {
-                Icon(
-                    Icons.Outlined.ZoomIn,
-                    null,
-                    Modifier.padding(2.dp).size(13.dp),
-                    tint = colors.onSurfaceVariant
-                )
-            }
-        }
     }
 }

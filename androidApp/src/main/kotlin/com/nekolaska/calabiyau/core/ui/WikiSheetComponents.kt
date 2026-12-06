@@ -156,13 +156,18 @@ fun DetailField(modifier: Modifier = Modifier, label: String, value: String) {
 }
 
 @Composable
-fun CatalogEmptyResults(modifier: Modifier = Modifier, message: String = "没有匹配的条目", onClear: (() -> Unit)? = null) {
+fun CatalogEmptyResults(
+    modifier: Modifier = Modifier,
+    message: String = "没有匹配的条目",
+    actionLabel: String = "清除搜索与筛选",
+    onClear: (() -> Unit)? = null
+) {
     Column(
         modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)
     ) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (onClear != null) TextButton(onClick = onClear, shape = AppShapes.capsule) { Text("清除搜索与筛选") }
+        if (onClear != null) TextButton(onClick = onClear, shape = AppShapes.capsule) { Text(actionLabel) }
     }
 }

@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -53,7 +55,7 @@ object CustomUserApi {
                 .header("X-Wiki-Cookie", wikiCookie).get().build()
             client.newCall(request).awaitResponseText().let { response ->
                 val body = response.body
-                nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.NETWORK) }
+                nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.NETWORK, response.code) }
                 val parsed = json.decodeFromString<UserSessionResponse>(body)
                 if (!response.isSuccessful || parsed.user == null) {
                     ApiResult.Error(parsed.error ?: "身份验证失败 (${response.code})", ErrorKind.NETWORK,
@@ -77,9 +79,10 @@ object CustomUserApi {
     ): ApiResult<ReplyNotificationsResponse> = withContext(Dispatchers.IO) {
         if (cookie.isBlank()) return@withContext ApiResult.Error("请先登录 Wiki", kind = ErrorKind.UNKNOWN)
         try {
+            val writing = id != null || throughId != null
             val builder = Request.Builder().url("${baseUrl()}/api/user/notifications" +
                 (before?.let { "?before=${it.wikiPathEncode()}" } ?: "")).header("X-Wiki-Cookie", cookie)
-            if (id != null || throughId != null) {
+            if (writing) {
                 val payload = buildJsonObject {
                     if (id != null) put("id", id) else put("throughId", throughId!!)
                 }.toString()
@@ -87,10 +90,22 @@ object CustomUserApi {
             }
             client.newCall(builder.build()).awaitResponseText().let { response ->
                 val body = response.body
-                nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, kind = ErrorKind.NETWORK) }
+                if (!response.isSuccessful) {
+                    val error = runCatching { json.decodeFromString<ReplyNotificationsResponse>(body) }.getOrNull()
+                    return@withContext ApiResult.Error(
+                        error?.error ?: "通知请求失败 (${response.code})", ErrorKind.NETWORK, response.code, error?.errorCode
+                    )
+                }
+                nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.PARSE, response.code) }
                 val result = json.decodeFromString<ReplyNotificationsResponse>(body)
-                if (!response.isSuccessful || result.error != null) ApiResult.Error(result.error ?: "通知请求失败 (${response.code})", kind = ErrorKind.NETWORK, httpStatus = response.code, apiCode = result.errorCode)
-                else ApiResult.Success(result)
+                if (result.error != null) {
+                    return@withContext ApiResult.Error(result.error, ErrorKind.NETWORK, response.code, result.errorCode)
+                }
+                val payload = json.parseToJsonElement(body).jsonObject
+                val hasCount = payload["unreadCount"] == JsonPrimitive(result.unreadCount)
+                val hasValues = if (writing) result.success else payload["notifications"] is JsonArray
+                if (hasCount && hasValues) ApiResult.Success(result)
+                else ApiResult.Error("通知响应缺少必要数据", ErrorKind.PARSE, response.code)
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { ApiResult.Error("通知请求失败，请稍后重试", kind = e.toErrorKind()) }
@@ -130,6 +145,9 @@ object CustomUserApi {
                 val parsed = json.decodeFromString<CustomUserProfileResponse>(body)
                 if (parsed.error != null) {
                     return@withContext ApiResult.Error(parsed.error, kind = ErrorKind.UNKNOWN)
+                }
+                if (parsed.profile == null && "profile" !in json.parseToJsonElement(body).jsonObject) {
+                    return@withContext ApiResult.Error("响应缺少用户档案字段", ErrorKind.PARSE, resp.code)
                 }
                 ApiResult.Success(parsed.profile).also {
                     parsed.profile?.let { profile ->
@@ -184,18 +202,21 @@ object CustomUserApi {
                 .header("X-Wiki-Cookie", wikiCookie)
                 .build()
 
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body.string()
+            client.newCall(req).awaitResponseText().let { resp ->
+                val body = resp.body
                 if (!resp.isSuccessful) {
-                    val errMsg = runCatching { json.decodeFromString<CustomUserAvatarUploadResponse>(body).error }.getOrNull()
-                    return@withContext ApiResult.Error(errMsg ?: "头像上传失败 (${resp.code})", kind = ErrorKind.NETWORK)
+                    val error = runCatching { json.decodeFromString<CustomUserAvatarUploadResponse>(body) }.getOrNull()
+                    return@withContext ApiResult.Error(
+                        error?.error ?: "头像上传失败 (${resp.code})", ErrorKind.NETWORK, resp.code, error?.errorCode
+                    )
                 }
+                nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.PARSE, resp.code) }
                 val parsed = json.decodeFromString<CustomUserAvatarUploadResponse>(body)
-                if (!parsed.avatarUrl.isNullOrBlank()) {
+                if (parsed.error == null && !parsed.avatarUrl.isNullOrBlank()) {
                     val fullAvatarUrl = if (parsed.avatarUrl.startsWith("http")) parsed.avatarUrl else "${baseUrl()}${parsed.avatarUrl}"
                     ApiResult.Success(fullAvatarUrl)
                 } else {
-                    ApiResult.Error(parsed.error ?: "未获取到头像 URL", kind = ErrorKind.UNKNOWN)
+                    ApiResult.Error(parsed.error ?: "未获取到头像 URL", ErrorKind.PARSE, resp.code, parsed.errorCode)
                 }
             }
         } catch (e: CancellationException) {
@@ -241,28 +262,35 @@ object CustomUserApi {
                 .header("X-Wiki-Cookie", wikiCookie)
                 .build()
 
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body.string()
+            client.newCall(req).awaitResponseText().let { resp ->
+                val body = resp.body
                 if (!resp.isSuccessful) {
-                    val errMsg = runCatching { json.decodeFromString<CustomUserUpdateResponse>(body).error }.getOrNull()
-                    return@withContext ApiResult.Error(errMsg ?: "保存失败 (${resp.code})", kind = ErrorKind.NETWORK)
+                    val error = runCatching { json.decodeFromString<CustomUserUpdateResponse>(body) }.getOrNull()
+                    return@withContext ApiResult.Error(
+                        error?.error ?: "保存失败 (${resp.code})", ErrorKind.NETWORK, resp.code, error?.errorCode
+                    )
                 }
+                nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.PARSE, resp.code) }
                 val parsed = json.decodeFromString<CustomUserUpdateResponse>(body)
-                if (parsed.success && parsed.profile != null) {
-                    // 资料已变更：失效读取缓存，避免弹窗重开显示旧资料
-                    synchronized(profileCache) {
-                        profileCacheGeneration.incrementAndGet()
-                        profileCache.clear()
-                    }
-                    ApiResult.Success(parsed.profile)
-                } else {
-                    ApiResult.Error(parsed.error ?: "更新失败", kind = ErrorKind.UNKNOWN)
+                if (parsed.error != null || !parsed.success || parsed.profile == null) {
+                    return@withContext ApiResult.Error(parsed.error ?: "响应缺少保存确认", ErrorKind.PARSE, resp.code, parsed.errorCode)
                 }
+                if (expectedWikiUserId != null && parsed.profile.wikiUserId != expectedWikiUserId) {
+                    val errorCode = "IDENTITY_CHANGED".takeIf { parsed.profile.wikiUserId != null }
+                    return@withContext ApiResult.Error("资料保存确认与当前档案不匹配", ErrorKind.PARSE, resp.code, errorCode)
+                }
+                ApiResult.Success(parsed.profile)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             ApiResult.Error(e.message ?: "保存资料网络异常", kind = e.toErrorKind())
+        } finally {
+            // A write with a lost receipt may have committed. Don't serve or refill a pre-write profile cache.
+            synchronized(profileCache) {
+                profileCacheGeneration.incrementAndGet()
+                profileCache.clear()
+            }
         }
     }
 
@@ -430,6 +458,9 @@ object CustomUserApi {
                 val parsed = json.decodeFromString<ProfileLikesResponse>(body)
                 if (parsed.error != null) {
                     return@withContext ApiResult.Error(parsed.error, kind = ErrorKind.UNKNOWN)
+                }
+                if (parsed.count == 0 && json.parseToJsonElement(body).jsonObject["count"] != JsonPrimitive(0)) {
+                    return@withContext ApiResult.Error("响应缺少获赞数", ErrorKind.PARSE, resp.code)
                 }
                 ApiResult.Success(parsed)
             }

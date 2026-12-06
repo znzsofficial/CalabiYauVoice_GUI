@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.weapon
 
 import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.feature.weapon.detail.WeaponDetailApi
 import com.nekolaska.calabiyau.feature.weapon.detail.WeaponDetailReader
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi
@@ -12,19 +13,22 @@ import kotlin.test.*
 
 class WeaponCacheOwnershipTest {
     @Test fun realDetailReaderRetriesOfflineAndRejectsLateRefreshAfterClear() = runBlocking {
-        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("甲", "{{武器|类型=主武器}}"))
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("甲", "{{武器|类型=主武器}}",
+            resolvedImageUrl = "https://example.test/weapon.png"))
         val started = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
         var calls = 0
         val reader = WeaponDetailReader({ _, force ->
             calls++
             if (force) { started.complete(Unit); release.await() }
-            ApiResult.Success(detail.copy(description = "call$calls"), calls == 1, if (calls == 1) 123 else 0)
+            val offline = calls == 1
+            val ageMs = if (offline) 123L else 0L
+            ApiResult.Success(WikiArticleSnapshot(detail.copy(description = "call$calls"), offline, ageMs), offline, ageMs)
         }, "weaponReaderContract")
-        val offline = assertIs<ApiResult.Success<*>>(reader.fetch("甲")); assertTrue(offline.isOffline); assertEquals(123L, offline.cacheAgeMs)
-        assertFalse(assertIs<ApiResult.Success<*>>(reader.fetch("甲")).isOffline)
-        val pending = launch { reader.fetch("甲", true) }; started.await()
+        val offline = assertIs<ApiResult.Success<*>>(reader.read("甲")); assertTrue(offline.isOffline); assertEquals(123L, offline.cacheAgeMs)
+        assertFalse(assertIs<ApiResult.Success<*>>(reader.read("甲")).isOffline)
+        val pending = launch { reader.read("甲", true) }; started.await()
         MemoryCacheRegistry.clearAll(); release.complete(Unit); pending.join()
-        val fresh = assertIs<ApiResult.Success<WeaponDetailApi.WeaponDetail>>(reader.fetch("甲"))
+        val fresh = assertIs<ApiResult.Success<WeaponDetailApi.WeaponDetail>>(reader.read("甲"))
         assertEquals("call4", fresh.value.description)
     }
 

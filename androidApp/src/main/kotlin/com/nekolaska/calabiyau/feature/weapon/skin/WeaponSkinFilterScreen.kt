@@ -1,21 +1,32 @@
 package com.nekolaska.calabiyau.feature.weapon.skin
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -28,22 +39,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.CatalogDetailRow
 import com.nekolaska.calabiyau.core.ui.CatalogDetailSheet
 import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.CatalogGridCard
-import com.nekolaska.calabiyau.core.ui.CatalogGridSkeleton
 import com.nekolaska.calabiyau.core.ui.CatalogPreviewImage
 import com.nekolaska.calabiyau.core.ui.QualityFilterChips
 import com.nekolaska.calabiyau.core.ui.SearchBar
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.catalogQualityColor
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
+import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.weapon.components.WeaponSelector
 import com.nekolaska.calabiyau.feature.weapon.components.WeaponSelectorOption
 import com.nekolaska.calabiyau.feature.weapon.components.buildWeaponSelectorOptions
@@ -58,6 +79,11 @@ private const val CRYSTAL_ICON_URL = "https://wiki.biligame.com/klbq/Special:Red
 private const val CRYSTAL_ICON_FALLBACK_URL = "https://wiki.biligame.com/klbq/Special:Redirect/file/%E5%9B%BE%E6%A0%87-%E5%B0%8F%E5%B7%B4%E5%B8%83%E6%B4%9B%E6%99%B6%E6%A0%B8.png"
 private const val BASE_ICON_URL = "https://wiki.biligame.com/klbq/Special:Redirect/file/%E9%81%93%E5%85%B7%E5%9B%BE%E6%A0%87_6.png"
 private const val BASE_ICON_FALLBACK_URL = "https://wiki.biligame.com/klbq/Special:Redirect/file/%E5%9B%BE%E6%A0%87-%E5%B0%8F%E5%9F%BA%E5%BC%A6.png"
+private val WeaponFilterMaxWidth = 124.dp
+private val WeaponFilterInlineMinWidth = 240.dp
+private val weaponQualityLevels = Quality.entries.sortedByDescending { it.level }.map { it.level to it.displayName }
+
+private data class KeyedWeaponSkin(val key: String, val skin: WeaponSkinInfo)
 
 @Composable
 fun WeaponSkinFilterScreen(
@@ -79,9 +105,15 @@ fun WeaponSkinFilterScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val selectedQuality = selectedQualityLevel?.let(Quality::fromLevel)
 
+    val keyedSkins = remember(allSkins) {
+        catalogKeys(allSkins) { skin ->
+            "${skin.weaponCategory}|${skin.weapon}|${skin.name}|${skin.quality?.level ?: ""}|${skin.thumbnailUrl.orEmpty()}"
+        }.zip(allSkins, ::KeyedWeaponSkin)
+    }
+
     // 筛选后的列表
-    val filteredSkins = remember(allSkins, selectedWeapon, selectedWeaponCategory, selectedQuality, searchQuery) {
-        allSkins.filter { skin ->
+    val filteredSkins = remember(keyedSkins, selectedWeapon, selectedWeaponCategory, selectedQuality, searchQuery) {
+        keyedSkins.filter { (_, skin) ->
             (selectedWeapon == null || skin.weapon == selectedWeapon) &&
                     (selectedWeaponCategory == null || skin.weaponCategory == selectedWeaponCategory) &&
                     (selectedQuality == null || skin.quality == selectedQuality) &&
@@ -92,11 +124,11 @@ fun WeaponSkinFilterScreen(
         }.let { filtered ->
             if (selectedQuality == null) {
                 filtered.sortedWith(
-                    compareByDescending<WeaponSkinInfo> { it.quality?.level ?: 0 }
-                        .thenBy { it.weaponCategory }
-                        .thenBy { it.weaponType }
-                        .thenBy { it.weapon }
-                        .thenBy { it.name }
+                    compareByDescending<KeyedWeaponSkin> { it.skin.quality?.level ?: 0 }
+                        .thenBy { it.skin.weaponCategory }
+                        .thenBy { it.skin.weaponType }
+                        .thenBy { it.skin.weapon }
+                        .thenBy { it.skin.name }
                 )
             } else {
                 filtered
@@ -122,7 +154,7 @@ fun WeaponSkinFilterScreen(
                         ) {
                             Text(
                                 text = filteredSkins.size.toString(),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -140,39 +172,21 @@ fun WeaponSkinFilterScreen(
         ) {
             var selectedSkin by remember { mutableStateOf<WeaponSkinInfo?>(null) }
 
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 110.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
+            WeaponSkinGrid {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(
-                        modifier = Modifier.padding(bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SearchBar(
-                            keyword = searchQuery,
-                            onKeywordChange = { searchQuery = it },
-                            onClear = { searchQuery = "" },
-                            isSearching = false,
-                            placeholder = "搜索外观名称或武器…"
-                        )
-
-                        // ── 筛选栏 ──
-                        WeaponSkinFilterBar(
-                            weaponOptions = weaponOptions,
-                            selectedWeaponCategory = selectedWeaponCategory,
-                            selectedWeapon = selectedWeapon,
-                            onWeaponSelected = { category, weapon ->
-                                selectedWeaponCategory = category
-                                selectedWeapon = weapon
-                            },
-                            selectedQuality = selectedQuality,
-                            onQualitySelected = { selectedQualityLevel = it?.level }
-                        )
-                    }
+                    WeaponSkinFilterBar(
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = { searchQuery = it },
+                        weaponOptions = weaponOptions,
+                        selectedWeaponCategory = selectedWeaponCategory,
+                        selectedWeapon = selectedWeapon,
+                        onWeaponSelected = { category, weapon ->
+                            selectedWeaponCategory = category
+                            selectedWeapon = weapon
+                        },
+                        selectedQuality = selectedQuality,
+                        onQualitySelected = { selectedQualityLevel = it?.level }
+                    )
                 }
 
                 // ── 外观网格 ──
@@ -193,10 +207,10 @@ fun WeaponSkinFilterScreen(
                         )
                     }
                 } else {
-                    items(filteredSkins, key = { it.hashCode().toString() }) { skin ->
+                    items(filteredSkins, key = { it.key }) { item ->
                         WeaponSkinCard(
-                            skin = skin,
-                            onClick = { selectedSkin = skin }
+                            skin = item.skin,
+                            onClick = { selectedSkin = item.skin }
                         )
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -217,13 +231,87 @@ fun WeaponSkinFilterScreen(
 }
 
 @Composable
-private fun WeaponSkinFilterSkeleton(modifier: Modifier = Modifier) {
-    CatalogGridSkeleton(
-        modifier = modifier,
-        selectorLabel = "按武器筛选",
-        chipLabels = listOf("全部品质") + Quality.entries.sortedByDescending { it.level }.map { it.displayName },
-        weaponSelector = true
+private fun WeaponSkinGrid(
+    modifier: Modifier = Modifier,
+    userScrollEnabled: Boolean = true,
+    content: LazyGridScope.() -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 110.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier.fillMaxSize(),
+        userScrollEnabled = userScrollEnabled,
+        content = content
     )
+}
+
+@Composable
+private fun WeaponSkinFilterSkeleton(modifier: Modifier) = ShimmerGroup {
+    val shape = smoothCornerShape(18.dp)
+    val density = LocalDensity.current
+    val typography = MaterialTheme.typography
+    val searchHeight = with(density) { typography.bodyLarge.lineHeight.toDp() } + 32.dp
+    val labelHeight = with(density) { typography.labelMedium.lineHeight.toDp() }
+    WeaponSkinGrid(
+        modifier.clearAndSetSemantics { contentDescription = "正在加载武器外观" },
+        userScrollEnabled = false
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(bottom = AppSpacing.xSmall), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stackControls = maxWidth / density.fontScale.coerceAtLeast(1f) < WeaponFilterInlineMinWidth
+                    if (stackControls) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                            ShimmerBox(Modifier.fillMaxWidth().height(searchHeight), AppShapes.sheet)
+                            ShimmerBox(Modifier.width(100.dp).height(48.dp), AppShapes.capsule)
+                        }
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+                        ) {
+                            ShimmerBox(Modifier.weight(1f).height(searchHeight), AppShapes.sheet)
+                            ShimmerBox(Modifier.width(100.dp).height(48.dp), AppShapes.capsule)
+                        }
+                    }
+                }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState(), enabled = false),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+                ) {
+                    (listOf("全部品质") + weaponQualityLevels.map { it.second }).forEach { label ->
+                        FilterChip(
+                            selected = false, enabled = false, onClick = {}, shape = AppShapes.chip,
+                            label = {
+                                Box {
+                                    Text(label, style = typography.labelLarge, color = Color.Transparent, maxLines = 1)
+                                    ShimmerBox(Modifier.matchParentSize())
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        items(12) {
+            Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ShimmerBox(Modifier.fillMaxWidth().aspectRatio(1f), shape)
+                    Column(
+                        Modifier.fillMaxWidth().padding(10.dp).heightIn(min = labelHeight * 2),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall, Alignment.CenterVertically)
+                    ) {
+                        ShimmerBox(Modifier.fillMaxWidth(0.72f).height(labelHeight * 0.7f))
+                        ShimmerBox(Modifier.fillMaxWidth(0.48f).height(labelHeight * 0.7f))
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ────────────────────────────────────────────
@@ -231,7 +319,9 @@ private fun WeaponSkinFilterSkeleton(modifier: Modifier = Modifier) {
 // ────────────────────────────────────────────
 
 @Composable
-private fun WeaponSkinFilterBar(
+internal fun WeaponSkinFilterBar(
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     weaponOptions: List<WeaponSelectorOption>,
     selectedWeaponCategory: String?,
     selectedWeapon: String?,
@@ -239,20 +329,55 @@ private fun WeaponSkinFilterBar(
     selectedQuality: Quality?,
     onQualitySelected: (Quality?) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        WeaponSelector(
-            label = "武器",
-            weapons = weaponOptions,
-            selectedCategory = selectedWeaponCategory,
-            selectedWeapon = selectedWeapon,
-            onSelected = onWeaponSelected,
-            allLabel = "全部武器"
-        )
+    Column(Modifier.padding(bottom = AppSpacing.xSmall), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stackControls = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < WeaponFilterInlineMinWidth
+            if (stackControls) {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                    SearchBar(
+                        modifier = Modifier.fillMaxWidth(),
+                        keyword = searchQuery,
+                        onKeywordChange = onSearchQueryChange,
+                        onClear = { onSearchQueryChange("") },
+                        isSearching = false,
+                        placeholder = "搜索外观"
+                    )
+                    WeaponSelector(
+                        weapons = weaponOptions,
+                        selectedCategory = selectedWeaponCategory,
+                        selectedWeapon = selectedWeapon,
+                        onSelected = onWeaponSelected
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+                ) {
+                    SearchBar(
+                        modifier = Modifier.weight(1f),
+                        keyword = searchQuery,
+                        onKeywordChange = onSearchQueryChange,
+                        onClear = { onSearchQueryChange("") },
+                        isSearching = false,
+                        placeholder = "搜索外观"
+                    )
+                    WeaponSelector(
+                        weapons = weaponOptions,
+                        selectedCategory = selectedWeaponCategory,
+                        selectedWeapon = selectedWeapon,
+                        onSelected = onWeaponSelected,
+                        modifier = Modifier.widthIn(max = WeaponFilterMaxWidth)
+                    )
+                }
+            }
+        }
 
         // 品质筛选
         QualityFilterChips(
             selectedLevel = selectedQuality?.level,
-            levels = Quality.entries.sortedByDescending { it.level }.map { it.level to it.displayName },
+            levels = weaponQualityLevels,
             onSelectedLevelChange = { level -> onQualitySelected(level?.let(Quality::fromLevel)) },
             colorForLevel = { catalogQualityColor(it) }
         )

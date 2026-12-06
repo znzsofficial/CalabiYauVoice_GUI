@@ -39,6 +39,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -246,14 +248,17 @@ private fun CrashReportScreen(
 private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
     var showPreview by rememberSaveable(reportId) { mutableStateOf(false) }
     var sent by rememberSaveable(reportId) { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var lastFailure by rememberSaveable(reportId) { mutableStateOf<String?>(null) }
+    var sending by remember(reportId) { mutableStateOf(false) }
+    var confirmationRevision by remember(reportId) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     FilledTonalButton(
         onClick = {
-            error = null
-            showPreview = true
+            if (!sent && !sending && !showPreview) {
+                confirmationRevision++
+                showPreview = true
+            }
         },
         enabled = !sent,
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
@@ -262,6 +267,9 @@ private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
     }
     if (!showPreview || sent) return
 
+    val revision = confirmationRevision
+    val error = lastFailure.takeUnless { sending }
+    val dismiss: () -> Unit = { if (revision == confirmationRevision && !sending) showPreview = false }
     val preview = remember(diagnostic) {
         buildString {
             appendLine("应用版本：${diagnostic.versionName}（${diagnostic.versionCode}）")
@@ -273,30 +281,45 @@ private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
         }.trimEnd()
     }
     AlertDialog(
-        onDismissRequest = { if (!sending) showPreview = false },
+        onDismissRequest = dismiss,
         title = { Text("发送崩溃报告？") },
         text = {
+            val scroll = key(error) { rememberScrollState() }
             Column(
-                Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = 280.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("以下诊断会发给开发者。同类报告会合并保存。")
+                error?.let { message ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
+                        Text(
+                            message,
+                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
                 SelectionContainer {
                     Text(preview, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                }
-                error?.let {
-                    Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
         confirmButton = {
             TextButton(enabled = !sending, onClick = {
+                if (!showPreview || sent || sending || revision != confirmationRevision) return@TextButton
+                confirmationRevision++
                 sending = true
-                error = null
+                // If recreated during upload, the restored preview offers an explicit retry of this report ID.
+                lastFailure = CRASH_REPORT_UNCONFIRMED
                 scope.launch {
                     try {
-                        error = uploadCrashReport(reportId, diagnostic)
-                        if (error == null) {
+                        lastFailure = uploadCrashReport(reportId, diagnostic)
+                        if (lastFailure == null) {
                             sent = true
                             showPreview = false
                         }
@@ -304,8 +327,14 @@ private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
                         sending = false
                     }
                 }
-            }) { Text(if (sending) "发送中…" else "确认发送") }
+            }) {
+                Text(when {
+                    sending -> "发送中…"
+                    error != null -> "重试发送"
+                    else -> "确认发送"
+                })
+            }
         },
-        dismissButton = { TextButton(enabled = !sending, onClick = { showPreview = false }) { Text("取消") } }
+        dismissButton = { TextButton(enabled = !sending, onClick = dismiss) { Text("取消") } }
     )
 }

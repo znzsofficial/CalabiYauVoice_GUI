@@ -81,7 +81,9 @@ internal data class BalanceTrendSelection(val slots: List<BalanceTrendHero?> = e
     }
 }
 
-internal data class BalanceTrendSeason(val data: BalanceResult?, val failed: Boolean = false)
+internal data class BalanceTrendSeason(val data: BalanceResult?, val error: ApiResult.Error? = null) {
+    val failed: Boolean get() = error != null
+}
 
 internal fun balanceTrendLoadOutcome(
     seasons: List<FilterOption>,
@@ -130,8 +132,8 @@ internal class BalanceTrendState private constructor(
     /** Update an already requested window without starting another season request. */
     fun acceptRankingResult(query: BalanceDataQuery, data: BalanceResult, refreshed: Boolean) {
         if (query.compareSeason != "0" || query.trendScope() != loadedScope || query.season !in loadedWindow) return
-        val previous = seasons[query.season]
-        seasons[query.season] = BalanceTrendSeason(data, failed = !refreshed && previous?.failed == true)
+        val previousError = seasons[query.season]?.error
+        seasons[query.season] = BalanceTrendSeason(data, error = previousError.takeUnless { refreshed })
         if (refreshed || pending[query.season] == false) pending.remove(query.season)
     }
 
@@ -190,7 +192,7 @@ internal class BalanceTrendState private constructor(
                         seasons[code] = BalanceTrendSeason(result.value)
                         onSeasonLoaded?.invoke(query, result.value, refresh)
                     }
-                    is ApiResult.Error -> seasons[code] = BalanceTrendSeason(seasons[code]?.data, failed = true)
+                    is ApiResult.Error -> seasons[code] = BalanceTrendSeason(seasons[code]?.data, error = result)
                 }
                 pending.remove(code)
             }

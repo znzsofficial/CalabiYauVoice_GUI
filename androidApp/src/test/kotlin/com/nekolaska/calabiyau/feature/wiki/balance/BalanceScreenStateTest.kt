@@ -46,15 +46,21 @@ class BalanceScreenStateTest {
 
     @Test fun openingOnCachedSettingsStillShowsTheRevalidationFailure() = runBlocking {
         val lastSettings = settings("old")
+        val revalidated = CompletableDeferred<ApiResult<BalanceSettings>>()
         var fresh = false
         val state = BalanceScreenState(fetchSettings = {
-            ApiResult.Success(if (fresh) settings("new") else lastSettings, isOffline = !fresh)
+            if (fresh) revalidated.await() else ApiResult.Success(lastSettings, isOffline = true)
         })
         assertSame(lastSettings, state.loadSettings(false))
-        assertNotNull(state.settingsError)
+        val failure = assertNotNull(state.settingsError)
 
         fresh = true
-        assertEquals("new", state.loadSettings(true)?.modes?.single()?.code)
+        val retry = async(start = CoroutineStart.UNDISPATCHED) { state.loadSettings(true) }
+        assertTrue(state.isLoadingSettings)
+        assertSame(lastSettings, state.settings)
+        assertSame(failure, state.settingsError)
+        revalidated.complete(ApiResult.Success(settings("new")))
+        assertEquals("new", retry.await()?.modes?.single()?.code)
         assertNull(state.settingsError)
     }
 
@@ -98,6 +104,34 @@ class BalanceScreenStateTest {
         assertNull(state.resultFor(applied))
         assertSame(failure, state.dataErrorFor(other))
         assertEquals(listOf(false, true, false), calls)
+    }
+
+    @Test fun rankingRetryKeepsThePreviousFailureAndResultUntilItSucceeds() = runBlocking {
+        val hero = HeroBalanceData(101, "米雪儿", 49.0, null, null, null, null)
+        val original = BalanceResult(emptyList(), listOf(hero))
+        val updated = original.copy(defenders = listOf(hero.copy(winRate = 50.0)))
+        val failure = ApiResult.Error("请求超时")
+        val refreshed = CompletableDeferred<ApiResult<BalanceResult>>()
+        var calls = 0
+        val state = BalanceScreenState(fetchData = {
+            when (calls++) {
+                0 -> ApiResult.Success(original)
+                1 -> failure
+                else -> refreshed.await()
+            }
+        })
+        val query = query("applied")
+        state.loadData(query)
+        state.loadData(query, forceRefresh = true)
+        val retry = launch(start = CoroutineStart.UNDISPATCHED) { state.loadData(query, forceRefresh = true) }
+        assertTrue(state.isLoadingData)
+        assertSame(original, state.resultFor(query))
+        assertSame(failure, state.dataErrorFor(query))
+
+        refreshed.complete(ApiResult.Success(updated))
+        retry.join()
+        assertSame(updated, state.resultFor(query))
+        assertNull(state.dataErrorFor(query))
     }
 
     @Test fun matchingRankingAndTrendShareRefreshesWithoutRequestingAgainOrUpdatingComparisons() = runBlocking {

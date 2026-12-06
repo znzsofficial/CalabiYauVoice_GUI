@@ -254,6 +254,38 @@ class WikiEngineCoreDownloadTest {
     }
 
     @Test
+    fun finalRecordWriteFailureKeepsConfirmedFilesForCompleteAndPartialBatches() = runBlocking {
+        for (partial in listOf(false, true)) {
+            val dir = Files.createTempDirectory("wiki-final-manifest").toFile()
+            try {
+                val good = "good.wav" to "https://example.test/good"
+                val missing = "gone.wav" to "https://example.test/gone"
+                val files = if (partial) listOf(good, missing) else listOf(good)
+                val logs = mutableListOf<String>()
+                val record = File(dir, ".calabiyau-downloads.tsv")
+                suspend fun download() = WikiEngineCore.downloadSpecificFiles(files, dir, 1, { logs.add(it) }, { _, _, _ -> },
+                    { url, target ->
+                        if (url == missing.second) throw util.HttpStatusFailure(410)
+                        target.writeText("complete")
+                        // Name reservation succeeded; only the final fingerprint write is blocked.
+                        check(record.delete() && record.mkdir())
+                    })
+
+                val completed = if (partial) {
+                    val failure = assertFailsWith<ResourceDownloadBatchFailure> { download() }
+                    assertEquals(1, failure.missingCount)
+                    assertEquals(1, failure.failedCount)
+                    assertTrue(failure.suppressed.single() is IOException)
+                    failure.completedFiles
+                } else download()
+                assertEquals("good.wav", completed.single().name)
+                assertEquals("complete", completed.single().readText())
+                assertTrue(logs.any { "下载校验记录未保存" in it })
+            } finally { dir.deleteRecursively() }
+        }
+    }
+
+    @Test
     fun namedDownloadKeepsSharedUrlAliasesAndRetriesOnlyTheMissingFile() = runBlocking {
         val dir = Files.createTempDirectory("wiki-named-alias-retry").toFile()
         try {

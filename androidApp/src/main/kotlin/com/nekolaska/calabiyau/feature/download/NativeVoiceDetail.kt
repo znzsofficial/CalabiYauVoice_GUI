@@ -9,20 +9,41 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.nekolaska.calabiyau.core.media.AudioPlaybackPhase
+import com.nekolaska.calabiyau.core.media.AudioPlaybackTiming
 import com.nekolaska.calabiyau.core.media.AudioPlayerManager
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
-import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
-import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
+import com.nekolaska.calabiyau.core.ui.ErrorDetailsButton
+import com.nekolaska.calabiyau.core.ui.ErrorState
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
+import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
+import com.nekolaska.calabiyau.core.ui.TacticalSelectionRow
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.tools.publishToolOutput
 import com.nekolaska.calabiyau.feature.tools.toolTaskJob
 import com.nekolaska.calabiyau.feature.wiki.game.endReadingBlock
@@ -39,17 +60,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class NativeVoiceRow(val sectionTitle: String, val line: NativeVoiceLine? = null)
+private data class NativeVoiceRow(val key: String, val sectionTitle: String, val line: NativeVoiceLine? = null)
 
-internal fun nativeVoiceRows(sections: List<NativeVoiceSection>): List<NativeVoiceRow> = buildList {
-    for (section in sections) {
-        add(NativeVoiceRow(section.title))
-        for (line in section.lines) add(NativeVoiceRow(section.title, line))
+private fun nativeVoiceRows(sections: List<NativeVoiceSection>): List<NativeVoiceRow> = buildList {
+    for ((chapterIndex, section) in sections.withIndex()) {
+        val sectionKey = "${section.title}/$chapterIndex"
+        add(NativeVoiceRow("chapter:$sectionKey", section.title))
+        for ((lineIndex, line) in section.lines.withIndex()) {
+            add(NativeVoiceRow("dialogue:$sectionKey/$lineIndex", section.title, line))
+        }
     }
 }
 
@@ -58,17 +83,36 @@ internal fun findNativeVoiceHit(sections: List<NativeVoiceSection>, key: NativeV
     return sections.take(chapter).sumOf { it.lines.size + 1 } + 1 + line
 }
 
-private class VoicePlayback(val fileName: String) {
+internal enum class VoiceLanguage(val label: String) {
+    CHINESE("中文"), JAPANESE("日语"), ENGLISH("英语")
+}
+
+internal enum class VoicePreviewPhase(val label: String) {
+    RESOLVING("正在解析音频地址"), PREPARING("正在准备播放"), BUFFERING("正在缓冲"), PLAYING("正在播放"), PAUSED("已暂停")
+}
+
+internal data class VoicePreviewStatus(
+    val language: VoiceLanguage,
+    val phase: VoicePreviewPhase,
+    val timing: AudioPlaybackTiming? = null
+)
+
+private data class VoicePlaybackTarget(val row: Int, val language: VoiceLanguage, val fileName: String)
+
+private class VoicePlayback(val target: VoicePlaybackTarget) {
     var url by mutableStateOf<String?>(null)
 
     fun isActive(owner: Any) = url?.let { AudioPlayerManager.ownsSource(owner, it) } ?: true
 }
-private data class VoiceTrack(val language: String, val audio: String, val text: String)
+private data class VoiceTrack(val language: VoiceLanguage, val audio: String, val text: String)
+private class VoicePreviewFailure(val target: VoicePlaybackTarget, val details: String)
+private class SubtitleExportFailure(val target: File, val details: String)
 
 @Composable
 internal fun NativeVoiceDetail(
     character: String,
     hitKey: NativeVoiceHitKey?,
+    matchQuery: String?,
     repository: NativeVoiceRepository,
     isActive: () -> Boolean,
     onBack: () -> Unit
@@ -93,15 +137,18 @@ internal fun NativeVoiceDetail(
     val playbackOwner = remember { Any() }
     var playback by remember { mutableStateOf<VoicePlayback?>(null) }
     var playbackJob by remember { mutableStateOf<Job?>(null) }
-    val activeFile = playback?.takeIf { visible && it.isActive(playbackOwner) }?.fileName
+    var previewFailure by remember { mutableStateOf<VoicePreviewFailure?>(null) }
     var showChapters by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var exportFailure by remember(sections) { mutableStateOf<SubtitleExportFailure?>(null) }
     val hasSubtitles = remember(sections) {
         sections.any { section -> section.lines.any { it.cnText.isNotBlank() || it.jpText.isNotBlank() || it.enText.isNotBlank() } }
     }
+    val hasLines = remember(rows) { rows.any { it.line != null } }
 
     fun stopPlayback() {
         playback = null
+        previewFailure = null
         playbackJob?.cancel()
         playbackJob = null
         player.stopOwned(playbackOwner)
@@ -139,7 +186,7 @@ internal fun NativeVoiceDetail(
         }
     }
 
-    fun canUseDetailActions() = pageIsActive() && !detail.isLoading
+    fun canUseDetailActions() = pageIsActive() && !detail.isLoading && detail.data === sections
 
     fun refreshDetail() {
         if (!canUseDetailActions()) return
@@ -147,19 +194,20 @@ internal fun NativeVoiceDetail(
         detail.refresh()
     }
 
-    fun playOrStop(fileName: String) {
+    fun playOrStop(target: VoicePlaybackTarget) {
         if (!canUseDetailActions()) return
-        val stop = playback?.let { it.fileName == fileName && it.isActive(playbackOwner) } == true
+        val stop = playback?.let { it.target == target && it.isActive(playbackOwner) } == true
+        val forceRefresh = previewFailure?.target?.fileName == target.fileName
         stopPlayback()
         snackbar.currentSnackbarData?.dismiss()
         if (stop) return
 
-        val clip = VoicePlayback(fileName)
+        val clip = VoicePlayback(target)
         playback = clip
         playbackJob = scope.launch {
             if (!canUseDetailActions() || playback !== clip) return@launch
             try {
-                val url = repository.audioUrl(fileName)
+                val url = repository.audioUrl(target.fileName, forceRefresh = forceRefresh)
                 currentCoroutineContext().ensureActive()
                 if (playback !== clip) return@launch
                 if (!canUseDetailActions()) {
@@ -171,7 +219,7 @@ internal fun NativeVoiceDetail(
                     scope.launch {
                         if (playback === clip && canUseDetailActions()) {
                             playback = null
-                            snackbar.showSnackbar("无法播放音频，请重试")
+                            previewFailure = VoicePreviewFailure(target, "播放器无法读取音频")
                         }
                     }
                 })
@@ -185,23 +233,30 @@ internal fun NativeVoiceDetail(
                 currentCoroutineContext().ensureActive()
                 if (playback === clip && canUseDetailActions()) {
                     playback = null
-                    snackbar.showSnackbar(e.message ?: "无法取得音频地址")
+                    previewFailure = VoicePreviewFailure(target, e.message ?: e::class.simpleName.orEmpty())
                 }
             }
         }
     }
 
-    fun exportSubtitles() {
+    fun exportSubtitles(expected: SubtitleExportFailure?) {
         if (!canUseDetailActions() || !hasSubtitles || exporting) return
+        if (exportFailure !== expected) return
+        val target = expected?.target ?: File(File(AppPrefs.savePath, "角色台词"), "${sanitizeFileName(character)}-字幕.txt")
         exporting = true
+        exportFailure = null
         scope.launch {
             val message = try {
-                val output = saveNativeVoiceSubtitles(character, sections)
+                val output = saveNativeVoiceSubtitles(character, sections, target)
                 "已保存至 角色台词/${output.name}"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                "字幕保存失败：${e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName.orEmpty()}"
+                currentCoroutineContext().ensureActive()
+                if (pageIsActive() && detail.data === sections) {
+                    exportFailure = SubtitleExportFailure(target, e.downloadStorageHint() ?: e.javaClass.simpleName)
+                }
+                "字幕保存失败，请检查保存目录"
             } finally {
                 exporting = false
             }
@@ -210,84 +265,123 @@ internal fun NativeVoiceDetail(
         }
     }
 
+    val colors = MaterialTheme.colorScheme
     Scaffold(
+        containerColor = colors.background,
+        contentColor = colors.onBackground,
         topBar = {
             NativeVoiceTopBar(
                 title = character,
                 backLabel = "返回角色台词",
                 onBack = close,
-                refreshLabel = "刷新台词",
                 refreshEnabled = actionsEnabled,
                 onRefresh = ::refreshDetail,
                 actions = {
                     if (chapters.size > 1) {
-                        TextButton(onClick = { if (pageIsActive()) showChapters = true }, enabled = visible) { Text("章节") }
+                        TextButton(
+                            onClick = { if (pageIsActive()) showChapters = true },
+                            enabled = visible,
+                            shape = TacticalStyle.tileShape
+                        ) { Text("章节") }
                     }
                 }
             )
         },
         bottomBar = {
             if (hasSubtitles) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Button(
-                        onClick = ::exportSubtitles,
-                        enabled = actionsEnabled && !exporting,
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(
-                            horizontal = AppSpacing.screen, vertical = AppSpacing.itemGap
-                        )
-                    ) {
-                        Text(if (exporting) "正在保存字幕…" else "仅导出 TXT")
-                    }
-                }
+                val failedExport = exportFailure
+                VoiceSubtitleBar(
+                    exporting = exporting,
+                    errorDetails = failedExport?.details,
+                    enabled = actionsEnabled,
+                    onExport = { exportSubtitles(failedExport) }
+                )
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) }
+        snackbarHost = { DownloadSnackbarHost(snackbar) }
     ) { padding ->
+        val body = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+        val error = detail.error
+        if (!hasLines && loading) {
+            VoiceDetailSkeleton(body)
+            return@Scaffold
+        }
+        if (!hasLines && error != null) {
+            ErrorState(modifier = body, message = wikiReadFailureDetails(error), onRetry = ::refreshDetail)
+            return@Scaffold
+        }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            modifier = body,
             state = listState,
             contentPadding = PaddingValues(AppSpacing.screen),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
         ) {
             item(key = "voice-detail-status") {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-                    val error = detail.error
                     when {
                         loading -> {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Text("正在读取台词…", style = MaterialTheme.typography.bodyMedium)
                         }
+                        error != null && previewFailure != null -> Text(
+                            "正在显示上次内容",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
+                        )
                         error != null -> {
-                            val summary = if (rows.isEmpty()) "无法读取角色台词" else "台词刷新失败，正在显示上次内容"
-                            Text(
-                                "$summary：$error",
-                                color = MaterialTheme.colorScheme.error
+                            WikiListGroupError(
+                                message = wikiReadFailureDetails(error),
+                                loading = false,
+                                title = "台词刷新失败，正在显示上次内容",
+                                retryLabel = "重试台词",
+                                onRetry = ::refreshDetail
                             )
-                            TextButton(onClick = ::refreshDetail, enabled = actionsEnabled) { Text("重试加载") }
                         }
-                        rows.none { it.line != null } -> Text("该角色暂无台词。")
+                        !hasLines -> TacticalEmptyResults("该角色暂无台词。")
                     }
-                    if (hitKey != null && hitRow < 0 && !loading && rows.isNotEmpty()) {
-                        Text("这条台词已变更，无法定位原搜索结果。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (hitKey != null && hitRow < 0 && error == null && !loading && rows.isNotEmpty()) {
+                        Text(
+                            "这条台词已变更，无法定位原搜索结果。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
-            itemsIndexed(rows) { index, row ->
+            itemsIndexed(
+                rows,
+                key = { _, row -> row.key },
+                contentType = { _, row -> if (row.line == null) "voice-chapter" else "voice-dialogue" }
+            ) { index, row ->
                 val line = row.line
                 if (line == null) {
-                    Text(
-                        row.sectionTitle.ifBlank { "未分组" },
-                        modifier = Modifier.padding(top = AppSpacing.itemGap).semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium
+                    TacticalSectionHeader(
+                        title = row.sectionTitle.ifBlank { "未分组" },
+                        modifier = if (index > 0) Modifier.padding(top = AppSpacing.itemGap) else Modifier
                     )
                 } else {
-                    VoiceLineRow(
-                        line = line,
-                        highlightedSection = row.sectionTitle.takeIf { index == hitRow },
-                        activeFile = activeFile,
-                        previewEnabled = actionsEnabled,
-                        onPlay = ::playOrStop
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
+                        val clip = playback?.takeIf { visible && it.target.row == index }
+                        val failure = previewFailure?.takeIf { visible && it.target.row == index }
+                        VoiceLineRow(
+                            line = line,
+                            isMatch = index == hitRow,
+                            matchQuery = matchQuery.takeIf { index == hitRow },
+                            playback = voicePreviewStatus(clip, playbackOwner),
+                            failedLanguage = failure?.target?.language,
+                            previewEnabled = actionsEnabled,
+                            onPlay = { language, file -> playOrStop(VoicePlaybackTarget(index, language, file)) }
+                        )
+                        if (failure != null) {
+                            WikiListGroupError(
+                                message = wikiReadFailureDetails(failure.details),
+                                loading = false,
+                                title = "暂时无法试听${failure.target.language.label}音频",
+                                retryLabel = "重新试听",
+                                onRetry = { if (previewFailure === failure) playOrStop(failure.target) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -306,9 +400,9 @@ internal fun NativeVoiceDetail(
             }
         }
         WikiSelectionSheet(title = "章节", onDismiss = { showChapters = false }) {
-            items(chapters, key = { it.index }) { chapter ->
-                SelectionOptionRow(
-                    label = chapter.value.sectionTitle.ifBlank { "未分组" },
+            items(chapters, key = { it.value.key }) { chapter ->
+                TacticalSelectionRow(
+                    title = chapter.value.sectionTitle.ifBlank { "未分组" },
                     selected = chapter == currentChapter,
                     onClick = {
                         if (pageIsActive()) {
@@ -329,42 +423,259 @@ internal fun NativeVoiceDetail(
 }
 
 @Composable
-private fun VoiceLineRow(
-    line: NativeVoiceLine,
-    highlightedSection: String?,
-    activeFile: String?,
-    previewEnabled: Boolean,
-    onPlay: (String) -> Unit
-) {
-    val tracks = with(line) {
-        listOf(VoiceTrack("中文", cnAudio, cnText), VoiceTrack("日语", jpAudio, jpText), VoiceTrack("英语", enAudio, enText))
+private fun voicePreviewStatus(clip: VoicePlayback?, owner: Any): VoicePreviewStatus? {
+    if (clip == null) return null
+    val source = clip.url ?: return VoicePreviewStatus(clip.target.language, VoicePreviewPhase.RESOLVING)
+    val phase = when (AudioPlayerManager.ownedPlaybackPhase(owner, source)) {
+        AudioPlaybackPhase.PREPARING -> return VoicePreviewStatus(clip.target.language, VoicePreviewPhase.PREPARING)
+        AudioPlaybackPhase.BUFFERING -> VoicePreviewPhase.BUFFERING
+        AudioPlaybackPhase.PLAYING -> VoicePreviewPhase.PLAYING
+        AudioPlaybackPhase.PAUSED -> VoicePreviewPhase.PAUSED
+        null -> return null
     }
-    val highlighted = highlightedSection != null
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = AppShapes.compactCard,
-        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-    ) {
-        Column(Modifier.padding(AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-            highlightedSection?.let {
-                Text("${it.ifBlank { "未分组" }}（搜索命中）", style = MaterialTheme.typography.labelLarge)
+    // Only the initiated row samples timing; leaving composition stops sampling, not playback.
+    var timing by remember(clip, source) { mutableStateOf<AudioPlaybackTiming?>(null) }
+    LaunchedEffect(clip, source, phase) {
+        while (clip.isActive(owner)) {
+            timing = AudioPlayerManager.ownedPlaybackTiming(owner, source)
+            if (phase == VoicePreviewPhase.PAUSED) break
+            delay(200)
+        }
+    }
+    return VoicePreviewStatus(clip.target.language, phase, timing)
+}
+
+@Composable
+internal fun VoiceLineRow(
+    line: NativeVoiceLine,
+    isMatch: Boolean = false,
+    matchQuery: String? = null,
+    playback: VoicePreviewStatus? = null,
+    failedLanguage: VoiceLanguage? = null,
+    previewEnabled: Boolean = true,
+    onPlay: (VoiceLanguage, String) -> Unit
+) {
+    val tracks = remember(line) {
+        with(line) {
+            listOf(
+                VoiceTrack(VoiceLanguage.CHINESE, cnAudio, cnText),
+                VoiceTrack(VoiceLanguage.JAPANESE, jpAudio, jpText),
+                VoiceTrack(VoiceLanguage.ENGLISH, enAudio, enText)
+            ).filter { it.audio.isNotBlank() || it.text.isNotBlank() }
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    val query = matchQuery.takeIf { isMatch }
+    VoiceDialogueFrame(isMatch) {
+        if (line.category.isNotBlank() || isMatch) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                if (line.category.isNotBlank()) {
+                    Text(
+                        voiceMatchText(line.category, query),
+                        style = MaterialTheme.typography.titleSmall.tacticalTabular(),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (isMatch) TacticalBadge("搜索命中", highlighted = true)
             }
-            if (line.category.isNotBlank()) Text(line.category, style = MaterialTheme.typography.titleSmall)
-            tracks.filter { it.audio.isNotBlank() || it.text.isNotBlank() }.forEach { track ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-                        Text(track.language, style = MaterialTheme.typography.labelMedium)
-                        Text(track.text.ifBlank { "无字幕" }, style = MaterialTheme.typography.bodyMedium)
+        }
+        tracks.forEachIndexed { index, track ->
+            if (index > 0) HorizontalDivider(color = TacticalStyle.dividerColor())
+            val current = playback?.takeIf { it.language == track.language }
+            VoiceTrackLayout(
+                control = {
+                    if (track.audio.isNotBlank() && track.language != failedLanguage) {
+                        VoicePlayButton(track.language, current?.phase, previewEnabled) { onPlay(track.language, track.audio) }
                     }
-                    if (track.audio.isNotBlank()) {
-                        val active = track.audio == activeFile
-                        FilledTonalIconButton(onClick = { onPlay(track.audio) }, enabled = previewEnabled) {
-                            Icon(
-                                if (active) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                contentDescription = if (active) "停止${track.language}音频" else "播放${track.language}音频"
-                            )
-                        }
+                }
+            ) {
+                Text(
+                    track.language.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (current != null) colors.onSurface else colors.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    voiceMatchText(track.text.ifBlank { "无字幕" }, query.takeIf { track.text.isNotBlank() }),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (track.text.isNotBlank()) colors.onSurface else colors.onSurfaceVariant
+                )
+            }
+            if (current != null) VoiceTrackProgress(current)
+        }
+    }
+}
+
+@Composable
+private fun VoiceDialogueFrame(isMatch: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    TacticalCard(compact = true, highlighted = isMatch, accentColor = MaterialTheme.colorScheme.primary.takeIf { isMatch }) {
+        Column(
+            modifier = Modifier.padding(horizontal = AppSpacing.large, vertical = AppSpacing.itemGap),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun VoiceTrackLayout(control: @Composable () -> Unit, subtitle: @Composable ColumnScope.() -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall), content = subtitle)
+        control()
+    }
+}
+
+@Composable
+private fun VoicePlayButton(language: VoiceLanguage, phase: VoicePreviewPhase?, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp).semantics { if (phase != null) stateDescription = phase.label },
+        shape = TacticalStyle.iconFrameShape,
+        colors = IconButtonDefaults.outlinedIconButtonColors(
+            containerColor = if (phase == null) colors.surfaceContainerHigh else colors.primaryContainer,
+            contentColor = if (phase == null) colors.onSurfaceVariant else colors.onPrimaryContainer
+        ),
+        border = TacticalStyle.tileBorder(highlighted = phase != null)
+    ) {
+        val resolving = phase == VoicePreviewPhase.RESOLVING
+        Box(contentAlignment = Alignment.Center) {
+            if (resolving || phase == VoicePreviewPhase.PREPARING || phase == VoicePreviewPhase.BUFFERING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(26.dp).clearAndSetSemantics {},
+                    color = LocalContentColor.current,
+                    strokeWidth = AppSpacing.tiny
+                )
+            }
+            Icon(
+                imageVector = if (phase == null) Icons.Default.PlayArrow else Icons.Default.Stop,
+                contentDescription = when {
+                    phase == null -> "播放${language.label}音频"
+                    resolving -> "取消加载${language.label}音频"
+                    else -> "停止${language.label}音频"
+                },
+                modifier = Modifier.size(if (phase == null) 22.dp else 16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceTrackProgress(playback: VoicePreviewStatus) {
+    val colors = MaterialTheme.colorScheme
+    val timing = playback.timing
+    val duration = timing?.durationMs
+    val position = timing?.positionMs
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
+    ) {
+        Text(playback.phase.label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        if (position != null) {
+            val showTenths = duration == null || duration < 10_000
+            val elapsed = voiceClock(position, showTenths)
+            Text(
+                if (duration != null) "$elapsed / ${voiceClock(duration, showTenths)}" else elapsed,
+                style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                color = colors.onSurfaceVariant
+            )
+        }
+    }
+    if (position != null && duration != null && duration > 0) {
+        LinearProgressIndicator(
+            progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "${playback.language.label}播放进度" },
+            trackColor = colors.surfaceContainerHighest
+        )
+    }
+}
+
+private fun voiceClock(milliseconds: Int, showTenths: Boolean): String {
+    val seconds = milliseconds / 1_000
+    val clock = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+    return if (showTenths) "$clock.${milliseconds % 1_000 / 100}" else clock
+}
+
+@Composable
+internal fun VoiceSubtitleBar(exporting: Boolean, errorDetails: String?, enabled: Boolean, onExport: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(color = colors.background, contentColor = colors.onBackground) {
+        Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = TacticalStyle.dividerColor())
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                    .padding(horizontal = AppSpacing.screen, vertical = AppSpacing.itemGap),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = onExport,
+                    enabled = enabled && !exporting,
+                    shape = TacticalStyle.tileShape,
+                    contentPadding = PaddingValues(horizontal = AppSpacing.xLarge, vertical = AppSpacing.small),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    if (exporting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp).clearAndSetSemantics {},
+                            strokeWidth = AppSpacing.tiny,
+                            color = colors.onSurfaceVariant
+                        )
+                    } else Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(AppSpacing.medium))
+                    Text(when {
+                        exporting -> "正在保存字幕…"
+                        errorDetails != null -> "重试导出 TXT"
+                        else -> "导出字幕 TXT"
+                    })
+                }
+                if (errorDetails != null) {
+                    ErrorDetailsButton(errorDetails, contentColor = colors.onSurfaceVariant)
+                } else {
+                    Text(
+                        "不含音频",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceDetailSkeleton(modifier: Modifier) = ShimmerGroup {
+    val titleHeight = with(LocalDensity.current) { MaterialTheme.typography.titleSmall.lineHeight.toDp() }
+    val labelHeight = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }
+    val textHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    LazyColumn(
+        modifier = modifier.clearAndSetSemantics {
+            contentDescription = "正在读取台词"
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
+        contentPadding = PaddingValues(AppSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        userScrollEnabled = false
+    ) {
+        item(key = "voice-skeleton-heading") { ShimmerBox(Modifier.width(100.dp).height(titleHeight)) }
+        items(3, key = { "voice-skeleton:$it" }) {
+            VoiceDialogueFrame {
+                SkeletonTextLine(widthFraction = 0.34f, height = titleHeight)
+                repeat(2) { track ->
+                    if (track > 0) HorizontalDivider(color = TacticalStyle.dividerColor())
+                    VoiceTrackLayout(control = { ShimmerBox(Modifier.size(48.dp), shape = TacticalStyle.iconFrameShape) }) {
+                        SkeletonTextLine(widthFraction = 0.20f, height = labelHeight)
+                        SkeletonTextLine(widthFraction = 0.75f, height = textHeight)
                     }
                 }
             }
@@ -372,11 +683,9 @@ private fun VoiceLineRow(
     }
 }
 
-private suspend fun saveNativeVoiceSubtitles(character: String, sections: List<NativeVoiceSection>): File =
+private suspend fun saveNativeVoiceSubtitles(character: String, sections: List<NativeVoiceSection>, target: File): File =
     withContext(Dispatchers.IO + toolTaskJob.asContextElement(currentCoroutineContext()[Job])) {
         val contents = nativeVoiceSubtitles(character, sections)
         check(contents.isNotBlank()) { "没有可导出的字幕" }
-        val directory = File(AppPrefs.savePath, "角色台词")
-        val requested = File(directory, "${sanitizeFileName(character)}-字幕.txt")
-        publishToolOutput(requested) { it.writeText(contents, Charsets.UTF_8) }
+        publishToolOutput(target) { it.writeText(contents, Charsets.UTF_8) }
     }

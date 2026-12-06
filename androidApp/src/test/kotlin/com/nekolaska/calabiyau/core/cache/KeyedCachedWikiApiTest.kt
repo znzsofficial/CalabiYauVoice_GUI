@@ -3,8 +3,12 @@ package com.nekolaska.calabiyau.core.cache
 import data.ApiResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 
 class KeyedCachedWikiApiTest {
@@ -15,11 +19,40 @@ class KeyedCachedWikiApiTest {
             override fun shouldCache(value: String) = value == "complete"
             override suspend fun fetchFromNetwork(key: String, forceRefresh: Boolean): ApiResult<String> {
                 calls += key
-                return ApiResult.Success(if (key == "a") "complete" else "partial")
+                return ApiResult.Success(if (key == "a" && !forceRefresh) "complete" else "partial")
             }
         }
         repeat(2) { api.fetch("a"); api.fetch("b") }
-        assertEquals(listOf("a", "b", "b"), calls)
+        assertEquals(ApiResult.Success("partial"), api.fetch("a", forceRefresh = true))
+        assertEquals(ApiResult.Success("complete"), api.fetch("a"))
+        assertEquals(listOf("a", "b", "b", "a"), calls)
+    }
+
+    @Test
+    fun optedInIncompleteRefreshOnlyEvictsItsKeyWhileItOwnsTheRequest() = runBlocking {
+        val old = CompletableDeferred<ApiResult<String>>()
+        var read: suspend (String) -> ApiResult<String> = { key -> ApiResult.Success("complete-$key") }
+        val api = object : KeyedCachedWikiApi<String, String>("partial-evicting-list") {
+            override fun shouldCache(value: String) = value.startsWith("complete-")
+            override fun shouldEvictUncacheableSuccess(value: String) = value.startsWith("partial-")
+            override suspend fun fetchFromNetwork(key: String, forceRefresh: Boolean) = read(key)
+            fun cachedValue(key: String) = getCachedValue(key)
+        }
+        api.fetch("a")
+        api.fetch("b")
+
+        read = { old.await() }
+        val pending = async(start = CoroutineStart.UNDISPATCHED) { api.fetch("a", forceRefresh = true) }
+        read = { key -> ApiResult.Success("complete-new-$key") }
+        api.fetch("a", forceRefresh = true)
+        old.complete(ApiResult.Success("partial-old-a", isOffline = true))
+        pending.await()
+        assertEquals("complete-new-a", api.cachedValue("a"))
+
+        read = { key -> ApiResult.Success("partial-$key", isOffline = true) }
+        api.fetch("a", forceRefresh = true)
+        assertNull(api.cachedValue("a"))
+        assertEquals("complete-b", api.cachedValue("b"))
     }
 
     @Test

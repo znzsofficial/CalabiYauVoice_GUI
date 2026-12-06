@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.balance
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,31 +16,46 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.DrawStyle
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.nekolaska.calabiyau.core.ui.LocalShimmerPhase
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric
@@ -52,6 +68,65 @@ internal data class BalanceTrendSeries(
     val marker: Int,
     val values: List<Double?>
 )
+
+private class TrendPlotLayout(width: Dp, tickWidth: Dp, tickHalfHeight: Dp) {
+    val showTicks = tickWidth + 8.dp <= width * 0.28f
+    val leftInset = if (showTicks) tickWidth + 8.dp else 4.dp
+    val rightInset = 4.dp
+    val topInset = maxOf(12.dp, tickHalfHeight)
+    val plotHeight = ((width - leftInset - rightInset) * 0.48f).coerceIn(122.dp, 180.dp)
+    val canvasHeight = topInset + plotHeight + maxOf(14.dp, tickHalfHeight)
+}
+
+@Composable
+internal fun BalanceTrendChartSkeleton(metric: BalanceMetric, seasonCount: Int, palette: BalanceTrendPalette) {
+    val axisStyle = MaterialTheme.typography.labelSmall
+    val colors = MaterialTheme.colorScheme
+    val shimmer = LocalShimmerPhase.current
+    val count = if (seasonCount == 0) DEFAULT_TREND_SEASON_COUNT else seasonCount.coerceAtMost(DEFAULT_TREND_SEASON_COUNT)
+    with(LocalDensity.current) {
+        val tickWidth = axisStyle.fontSize.toDp() * (if (metric.isPercent) 2.2f else 2.6f)
+        val tickHalfHeight = axisStyle.lineHeight.toDp() / 2f
+        val seasonLabelWidth = axisStyle.fontSize.toDp() * 1.85f
+        val axisHeight = axisStyle.lineHeight.toDp() + 9.dp
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val layout = TrendPlotLayout(maxWidth, tickWidth, tickHalfHeight)
+            Canvas(Modifier.fillMaxWidth().height(layout.canvasHeight + axisHeight)
+                .clearAndSetSemantics {
+                    contentDescription = "正在加载赛季数据"
+                    liveRegion = LiveRegionMode.Polite
+                }) {
+                val left = layout.leftInset.roundToPx().toFloat()
+                val right = size.width - layout.rightInset.roundToPx()
+                val barHeight = 5.dp.toPx()
+                val corner = CornerRadius(barHeight / 2)
+                if (right <= left) return@Canvas
+                val phase = shimmer?.value ?: 0f
+                fun drawPlaceholder(x: Float, y: Float, width: Float) {
+                    val highlight = (1f - abs(phase * (size.width + 100.dp.toPx()) - x - 50.dp.toPx()) / 50.dp.toPx())
+                        .coerceIn(0f, 1f)
+                    drawRoundRect(
+                        lerp(colors.surfaceContainerHigh, colors.surfaceContainerHighest, highlight),
+                        Offset(x, y), Size(width, barHeight), corner
+                    )
+                }
+                repeat(3) { index ->
+                    val y = layout.topInset.toPx() + layout.plotHeight.toPx() * index / 2
+                    drawLine(palette.grid, Offset(left, y), Offset(right, y), 1.dp.toPx())
+                    if (layout.showTicks) {
+                        drawPlaceholder(0f, y - barHeight / 2, tickWidth.toPx())
+                    }
+                }
+                val labelWidth = minOf(seasonLabelWidth.toPx(), (right - left) / count * 0.7f)
+                repeat(count) { index ->
+                    val x = seasonX(index, count, left, right - left)
+                    val start = (x - labelWidth / 2).coerceIn(0f, size.width - labelWidth)
+                    drawPlaceholder(start, layout.canvasHeight.toPx() + 4.dp.toPx(), labelWidth)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun BalanceTrendChart(
@@ -68,8 +143,10 @@ internal fun BalanceTrendChart(
     if (seasons.isEmpty()) return
 
     val colors = MaterialTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
     val axisStyle = MaterialTheme.typography.labelSmall.tacticalTabular().copy(letterSpacing = 0.sp)
-    val valueStyle = axisStyle.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+    val valueStyle = axisStyle.copy(fontSize = 10.sp, lineHeight = 1.2.em, fontWeight = FontWeight.Bold)
+    val baselineStyle = axisStyle.copy(fontSize = 9.sp, lineHeight = 1.1.em, fontWeight = FontWeight.Medium)
     val measurer = rememberTextMeasurer()
     val ticks = remember(scale, metric, axisStyle, measurer) {
         val high = scale.ticks.first()
@@ -80,6 +157,9 @@ internal fun BalanceTrendChart(
         }
     }
     val reference = baseline?.takeIf { it in scale.ticks.last()..scale.ticks.first() }
+    val referenceLabel = remember(reference, metric, baselineStyle, measurer) {
+        reference?.let { measurer.measure(metric.formatTick(it), baselineStyle, maxLines = 1, softWrap = false) }
+    }
     val primaryIndex = series.indexOfFirst { line -> line.values.any { it != null } }
     val primary = series.getOrNull(primaryIndex)?.values.orEmpty()
     val callouts = remember(primary, selected, seasons.size, metric, valueStyle, measurer) {
@@ -99,13 +179,12 @@ internal fun BalanceTrendChart(
     val tickWidth = with(density) { ticks.maxOf { it.second.size.width }.toDp() }
     val tickHalfHeight = with(density) { ticks.maxOf { it.second.size.height }.toDp() / 2f }
     BoxWithConstraints(Modifier.fillMaxWidth().background(palette.board)) {
-        val showTicks = tickWidth + 8.dp <= maxWidth * 0.28f
-        val leftInset = if (showTicks) tickWidth + 8.dp else 4.dp
-        val rightInset = 4.dp
-        val topInset = maxOf(12.dp, tickHalfHeight)
-        val bottomInset = maxOf(14.dp, tickHalfHeight)
-        val plotHeight = ((maxWidth - leftInset - rightInset) * 0.48f).coerceIn(122.dp, 180.dp)
-        val canvasHeight = topInset + plotHeight + bottomInset
+        val layout = TrendPlotLayout(maxWidth, tickWidth, tickHalfHeight)
+        val leftInset = layout.leftInset
+        val rightInset = layout.rightInset
+        val topInset = layout.topInset
+        val plotHeight = layout.plotHeight
+        val canvasHeight = layout.canvasHeight
 
         Canvas(Modifier.fillMaxWidth().height(canvasHeight)) {
             val plot = Rect(
@@ -122,7 +201,7 @@ internal fun BalanceTrendChart(
                 if (referenceY == null || abs(lineY - referenceY) >= 0.5.dp.toPx()) {
                     drawLine(palette.grid, Offset(plot.left, lineY), Offset(plot.right, lineY), 1.dp.toPx())
                 }
-                if (showTicks) {
+                if (layout.showTicks) {
                     val labelLeft = plot.left - 6.dp.toPx() - label.size.width
                     drawText(label, color = colors.onSurfaceVariant, topLeft = Offset(labelLeft, lineY - label.size.height / 2f))
                 }
@@ -136,8 +215,21 @@ internal fun BalanceTrendChart(
             }
             if (selected in seasons.indices) {
                 val center = x(selected)
+                val slotWidth = plot.width / seasons.size
+                val bandWidth = minOf(slotWidth * 0.72f, 34.dp.toPx()).coerceAtLeast(16.dp.toPx()).coerceAtMost(plot.width)
+                val bandLeft = (center - bandWidth / 2f).coerceIn(plot.left, plot.right - bandWidth)
+                drawRoundRect(
+                    color = colors.primary.copy(alpha = if (isDark) 0.09f else 0.06f),
+                    topLeft = Offset(bandLeft, plot.top),
+                    size = Size(bandWidth, plot.height),
+                    cornerRadius = CornerRadius(TacticalStyle.pillRadius.toPx())
+                )
                 drawLine(
-                    colors.primary.copy(alpha = 0.25f), Offset(center, plot.top), Offset(center, plot.bottom), 1.dp.toPx()
+                    color = colors.primary.copy(alpha = 0.35f),
+                    start = Offset(center, plot.top),
+                    end = Offset(center, plot.bottom),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))
                 )
                 val cursor = Path().apply {
                     moveTo(center, plot.top - 2.dp.toPx())
@@ -153,34 +245,72 @@ internal fun BalanceTrendChart(
                     line.values.getOrNull(index)?.takeIf(Double::isFinite)?.let { Offset(x(index), y(it)) }
                 }
             }
+            if (primaryIndex in series.indices) {
+                drawTrendArea(
+                    color = series[primaryIndex].color,
+                    points = points[primaryIndex],
+                    plot = plot,
+                    topAlpha = if (isDark) 0.20f else 0.14f
+                )
+            }
             for (index in series.indices.reversed()) {
-                drawTrendLine(series[index], points[index], selected, primary = index == primaryIndex)
+                drawTrendLine(
+                    series = series[index],
+                    points = points[index],
+                    selected = selected,
+                    primary = index == primaryIndex,
+                    boardColor = palette.board
+                )
             }
 
             // The selected label claims space first. The readout below still has the value if it cannot fit.
             val nodes = points.flatten().filterNotNull()
-            var occupied: Rect? = null
+            val occupiedRects = mutableListOf<Rect>()
             val calloutBounds = Rect(plot.left, plot.top, size.width, size.height)
+            val pillCorner = CornerRadius(TacticalStyle.pillRadius.toPx())
             callouts.forEach { (index, label) ->
                 val point = points.getOrNull(primaryIndex)?.get(index) ?: return@forEach
                 val active = index == selected
-                val rect = trendCalloutRect(point, label, calloutBounds, occupied, nodes, active) ?: return@forEach
-                occupied = rect
+                val rect = trendCalloutRect(point, label, calloutBounds, occupiedRects, nodes, active) ?: return@forEach
+                occupiedRects += rect
                 if (!active) {
                     val line = series[primaryIndex]
                     val radius = 3.5.dp.toPx()
-                    drawBalanceTrendMarker(line.marker, palette.board, point, radius)
-                    drawBalanceTrendMarker(line.marker, line.color, point, radius, style = Stroke(width = 1.5.dp.toPx()))
+                    drawBalanceTrendMarker(line.marker, palette.board, point, radius + 1.dp.toPx())
+                    drawBalanceTrendMarker(line.marker, line.color, point, radius, style = Stroke(width = 1.6.dp.toPx()))
                 }
                 drawRoundRect(
                     color = if (active) colors.primary else colors.secondaryContainer,
                     topLeft = rect.topLeft, size = rect.size,
-                    cornerRadius = CornerRadius(TacticalStyle.pillRadius.toPx() / 2f)
+                    cornerRadius = pillCorner
+                )
+                drawRoundRect(
+                    color = palette.board,
+                    topLeft = rect.topLeft, size = rect.size,
+                    cornerRadius = pillCorner,
+                    style = Stroke(width = 1.dp.toPx())
                 )
                 drawText(
                     label, color = if (active) colors.onPrimary else colors.onSecondaryContainer,
-                    topLeft = Offset(rect.left + (rect.width - label.size.width) / 2f, rect.top + 1.dp.toPx())
+                    topLeft = Offset(
+                        rect.left + (rect.width - label.size.width) / 2f,
+                        rect.top + (rect.height - label.size.height) / 2f
+                    )
                 )
+            }
+            if (referenceY != null && referenceLabel != null) {
+                val tagPadH = 3.dp.toPx()
+                val tagLeft = (plot.right - referenceLabel.size.width - tagPadH).coerceAtLeast(plot.left)
+                val aboveTop = referenceY - referenceLabel.size.height - 2.dp.toPx()
+                val tagTop = if (aboveTop >= plot.top) aboveTop else (referenceY + 2.dp.toPx()).coerceAtMost(plot.bottom - referenceLabel.size.height)
+                val tagRect = Rect(tagLeft, tagTop, tagLeft + referenceLabel.size.width, tagTop + referenceLabel.size.height)
+                if (occupiedRects.none { it.inflate(2.dp.toPx()).overlaps(tagRect) }) {
+                    drawText(
+                        referenceLabel,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                        topLeft = Offset(tagLeft, tagTop)
+                    )
+                }
             }
         }
 
@@ -192,25 +322,13 @@ internal fun BalanceTrendChart(
 }
 
 @Composable
-internal fun BalanceTrendSeasonLabels(
-    seasons: List<FilterOption>,
-    selected: Int,
-    failures: List<FilterOption>,
-    modifier: Modifier = Modifier,
-    onSelect: (String) -> Unit
-) {
-    BalanceTrendSeasonAxis(seasons, selected, failures, modifier, onSelect = onSelect)
-}
-
-@Composable
 private fun BalanceTrendSeasonAxis(
     seasons: List<FilterOption>,
     selected: Int,
     failures: List<FilterOption>,
-    modifier: Modifier = Modifier,
-    leftInset: Dp = 0.dp,
-    rightInset: Dp = 0.dp,
-    canvasHeight: Dp = 0.dp,
+    leftInset: Dp,
+    rightInset: Dp,
+    canvasHeight: Dp,
     onSelect: (String) -> Unit
 ) {
     if (seasons.isEmpty()) return
@@ -226,12 +344,11 @@ private fun BalanceTrendSeasonAxis(
     }
     val failedCodes = remember(failures) { failures.mapTo(mutableSetOf(), FilterOption::code) }
     val axisHeight = with(LocalDensity.current) { labels.maxOf { it.size.height }.toDp() } + 9.dp
-    val height = if (canvasHeight == 0.dp) maxOf(48.dp, axisHeight) else axisHeight
-    Box(modifier.fillMaxWidth()) {
-        Canvas(Modifier.fillMaxWidth().padding(top = canvasHeight).height(height)) {
+    Box(Modifier.fillMaxWidth()) {
+        Canvas(Modifier.fillMaxWidth().padding(top = canvasHeight).height(axisHeight)) {
             val left = leftInset.roundToPx().toFloat()
             val width = size.width - left - rightInset.roundToPx()
-            val labelTop = if (canvasHeight == 0.dp) (size.height - axisHeight.toPx()) / 2f else 1.dp.toPx()
+            val labelTop = 1.dp.toPx()
             val gap = 3.dp.toPx()
             val drawn = mutableListOf<ClosedFloatingPointRange<Float>>()
             val order = (listOf(selected, 0, seasons.lastIndex) + seasons.indices.toList()).distinct()
@@ -259,10 +376,34 @@ private fun BalanceTrendSeasonAxis(
             }
         }
 
-        // Keep the compact axis and the plot in the same native tap/focus columns.
+        val latestSeasons by rememberUpdatedState(seasons)
+        val latestSelected by rememberUpdatedState(selected)
+        val latestOnSelect by rememberUpdatedState(onSelect)
+        val haptics = LocalHapticFeedback.current
+
+        // Keep the compact axis and the plot in the same native tap/focus columns, plus smooth horizontal scrub.
         Row(
             Modifier.fillMaxWidth().absolutePadding(left = leftInset, right = rightInset)
-                .height(canvasHeight + height).selectableGroup(),
+                .height(canvasHeight + axisHeight)
+                .pointerInput(leftInset, rightInset) {
+                    fun selectAt(x: Float) {
+                        val list = latestSeasons
+                        if (list.isEmpty() || size.width <= 0) return
+                        val target = ((x / size.width.toFloat()) * list.size).toInt().coerceIn(0, list.lastIndex)
+                        if (target != latestSelected) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnSelect(list[target].code)
+                        }
+                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset -> selectAt(offset.x) },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            selectAt(change.position.x)
+                        }
+                    )
+                }
+                .selectableGroup(),
             horizontalArrangement = Arrangement.Absolute.Left
         ) {
             seasons.forEachIndexed { index, season ->
@@ -270,8 +411,8 @@ private fun BalanceTrendSeasonAxis(
                     Modifier.weight(1f).fillMaxHeight()
                         .selectable(selected = index == selected, role = Role.Tab, onClick = { onSelect(season.code) })
                         .semantics {
-                            contentDescription = "S${season.code} ${season.name}" +
-                                if (season.code in failedCodes) "，加载失败" else ""
+                            contentDescription = "第 ${season.code} 赛季，${season.name}"
+                            if (season.code in failedCodes) stateDescription = "未更新"
                         }
                 )
             }
@@ -282,7 +423,47 @@ private fun BalanceTrendSeasonAxis(
 private fun seasonX(index: Int, count: Int, left: Float, width: Float): Float =
     left + width * (index + 0.5f) / count
 
-private fun DrawScope.drawTrendLine(series: BalanceTrendSeries, points: List<Offset?>, selected: Int, primary: Boolean) {
+private fun DrawScope.drawTrendArea(
+    color: Color,
+    points: List<Offset?>,
+    plot: Rect,
+    topAlpha: Float
+) {
+    val brush = Brush.verticalGradient(
+        colors = listOf(color.copy(alpha = topAlpha), color.copy(alpha = 0f)),
+        startY = plot.top,
+        endY = plot.bottom
+    )
+    var index = 0
+    while (index < points.size) {
+        if (points[index] == null) {
+            index++
+            continue
+        }
+        val segment = mutableListOf<Offset>()
+        while (index < points.size && points[index] != null) {
+            segment += points[index]!!
+            index++
+        }
+        if (segment.size >= 2) {
+            val fillPath = Path().apply {
+                moveTo(segment.first().x, plot.bottom)
+                segment.forEach { lineTo(it.x, it.y) }
+                lineTo(segment.last().x, plot.bottom)
+                close()
+            }
+            drawPath(fillPath, brush = brush)
+        }
+    }
+}
+
+private fun DrawScope.drawTrendLine(
+    series: BalanceTrendSeries,
+    points: List<Offset?>,
+    selected: Int,
+    primary: Boolean,
+    boardColor: Color
+) {
     val path = Path()
     var previous: Offset? = null
     points.forEach { point ->
@@ -292,7 +473,7 @@ private fun DrawScope.drawTrendLine(series: BalanceTrendSeries, points: List<Off
         previous = point
     }
     drawPath(path, series.color, style = Stroke(
-        width = (if (primary) 2.4.dp else 1.5.dp).toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round
+        width = (if (primary) 2.5.dp else 1.6.dp).toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round
     ))
 
     val first = points.indexOfFirst { it != null }
@@ -300,9 +481,15 @@ private fun DrawScope.drawTrendLine(series: BalanceTrendSeries, points: List<Off
     points.forEachIndexed { index, point ->
         if (point == null) return@forEachIndexed
         val isolated = points.getOrNull(index - 1) == null && points.getOrNull(index + 1) == null
-        if (index == selected || index == first || index == last || isolated) {
-            val radius = if (index == selected) (if (primary) 4.dp else 3.dp) else 2.5.dp
-            drawBalanceTrendMarker(series.marker, series.color, point, radius.toPx())
+        if (index == selected) {
+            val radius = (if (primary) 4.2.dp else 3.4.dp).toPx()
+            drawBalanceTrendMarker(series.marker, series.color.copy(alpha = 0.24f), point, radius + 3.dp.toPx())
+            drawBalanceTrendMarker(series.marker, boardColor, point, radius + 1.4.dp.toPx())
+            drawBalanceTrendMarker(series.marker, series.color, point, radius)
+        } else if (index == first || index == last || isolated) {
+            val radius = 2.8.dp.toPx()
+            drawBalanceTrendMarker(series.marker, boardColor, point, radius + 1.dp.toPx())
+            drawBalanceTrendMarker(series.marker, series.color, point, radius)
         }
     }
 }
@@ -311,15 +498,15 @@ private fun DrawScope.trendCalloutRect(
     point: Offset,
     label: TextLayoutResult,
     plot: Rect,
-    occupied: Rect?,
+    occupied: List<Rect>,
     nodes: List<Offset>,
     active: Boolean
 ): Rect? {
-    val width = label.size.width + 6.dp.toPx()
-    val height = label.size.height + 2.dp.toPx()
+    val width = label.size.width + 10.dp.toPx()
+    val height = label.size.height + 4.dp.toPx()
     if (width > plot.width || height > plot.height) return null
 
-    val gap = 5.dp.toPx()
+    val gap = 6.dp.toPx()
     val left = (point.x - width / 2f).coerceIn(plot.left, plot.right - width)
     fun rect(x: Float, y: Float) = Rect(x, y, x + width, y + height)
     val above = rect(left, point.y - gap - height)
@@ -329,7 +516,7 @@ private fun DrawScope.trendCalloutRect(
     val candidates = ((if (active) listOf(above, below) else listOf(below, above)) + sides).filter { candidate ->
         candidate.left >= plot.left && candidate.right <= plot.right &&
             candidate.top >= plot.top && candidate.bottom <= plot.bottom &&
-            occupied?.inflate(2.dp.toPx())?.overlaps(candidate) != true
+            occupied.none { it.inflate(2.dp.toPx()).overlaps(candidate) }
     }
     val best = candidates.map { candidate ->
         val clearance = candidate.inflate(4.dp.toPx())

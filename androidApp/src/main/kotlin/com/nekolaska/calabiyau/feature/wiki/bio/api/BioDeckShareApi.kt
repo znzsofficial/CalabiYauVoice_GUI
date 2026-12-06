@@ -43,6 +43,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
     private const val API = "https://wiki.biligame.com/klbq/api.php"
     private const val WIKI_JSON_PAGE = "MediaWiki:ZombieCardList.json"
     private const val TARGET_BASE = "晶源感染卡组分享"
+    internal const val EDIT_NOT_SENT = "deck-edit-not-sent"
     private val preWrapper = Regex("^<pre\\b[^>]*>([\\s\\S]*)</pre>$", RegexOption.IGNORE_CASE)
 
     suspend fun fetchDeckCardMap(forceRefresh: Boolean = false): ApiResult<Map<String, List<DeckCardOption>>> =
@@ -118,6 +119,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
                 return@withContext ApiResult.Error("登录 Wiki 后可发布卡组", kind = ErrorKind.NOT_FOUND)
             }
 
+            var editAttempted = false
             try {
                 val owner = capture(cookies)
                 val options = cardMap[payload.faction].orEmpty()
@@ -137,7 +139,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
                 )
 
                 val token = owner.run { getToken(cookies) }
-                    ?: return@withContext ApiResult.Error("获取 CSRF Token 失败", kind = ErrorKind.NETWORK)
+                    ?: return@withContext ApiResult.Error("未能验证 Wiki 登录，本次未提交卡组", kind = ErrorKind.NOT_FOUND)
 
                 val safeDeckName = sanitizeDeckName(payload.deckName)
                 val targetTitle = "$TARGET_BASE/$safeDeckName"
@@ -179,7 +181,10 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
                     header("Cookie", cookies)
                     header("User-Agent", "CalabiYauVoice/2.0 (Android)")
                 }.build()
-                owner.run { send(request) }.let { resp ->
+                owner.run {
+                    editAttempted = true
+                    send(request)
+                }.let { resp ->
                     val respBody = resp.body
                     if (!resp.isSuccessful) {
                         return@withContext ApiResult.Error("发布失败：HTTP ${resp.code}", kind = ErrorKind.NETWORK)
@@ -196,7 +201,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
                             "assertuserfailed" -> "登录状态失效，请重新登录"
                             else -> "发布失败：${info.ifBlank { code }}"
                         }
-                        return@withContext ApiResult.Error(msg, kind = ErrorKind.UNKNOWN)
+                        return@withContext ApiResult.Error(msg, apiCode = code.ifBlank { null })
                     }
 
                     editReceipt(root, targetTitle)
@@ -204,7 +209,11 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ApiResult.Error("发布失败: ${e.message}", kind = e.toErrorKind())
+                ApiResult.Error(
+                    e.message ?: "发布中断",
+                    kind = e.toErrorKind(),
+                    apiCode = if (editAttempted) null else EDIT_NOT_SENT
+                )
             }
         }
 
@@ -215,7 +224,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
         val pending = moderation in setOf("pending", "queued", "1", "true") && status in setOf(null, "Pending", "Success")
         return if ("error" !in root && (status == "Success" || pending))
             ApiResult.Success(SubmitDeckResult(title, pending))
-        else ApiResult.Error("未确认发布结果，请查看 Wiki 后再试", ErrorKind.PARSE)
+        else ApiResult.Error("Wiki 未返回明确的编辑结果", ErrorKind.PARSE)
     }
 
     private fun rarityRank(q: String): Int = when (normalizeDeckQuality(q)) {

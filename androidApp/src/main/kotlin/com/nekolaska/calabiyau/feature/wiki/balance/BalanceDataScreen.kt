@@ -1,15 +1,17 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,21 +21,19 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FlashOn
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -41,14 +41,14 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalToggleButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDropdownMenuItem
@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -68,26 +69,35 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.ErrorState
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
-import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
 import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.usage.BalanceTrendLoadOutcome
 import com.nekolaska.calabiyau.core.usage.UsageStats
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceSettings
@@ -95,6 +105,7 @@ import com.nekolaska.calabiyau.feature.wiki.balance.model.CharacterMeta
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
 import com.nekolaska.calabiyau.feature.wiki.balance.model.HeroBalanceData
 import com.nekolaska.calabiyau.feature.wiki.balance.model.PositionMeta
+import data.ApiResult
 import data.BalanceSeasons
 import com.nekolaska.calabiyau.feature.wiki.balance.BalanceSortOrder as SortOrder
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric as SortField
@@ -108,7 +119,13 @@ private val BalanceFilterStateSaver = listSaver<BalanceFilterState, String>(
     restore = { BalanceFilterState.restore(it) }
 )
 
+internal val BalancePageGutter = 12.dp
+
 private enum class TrendVisit { NOT_OPEN, OPEN, REPORTED }
+
+private enum class BalanceSettingsLoad(val forTrend: Boolean? = null) {
+    INITIAL, RETRY_RANKING(false), RETRY_TREND(true), REFRESH_TREND(true)
+}
 
 private data class BalanceRankingRefresh(
     val query: BalanceDataQuery?,
@@ -138,7 +155,7 @@ fun BalanceDataScreen(
     val isLoadingData = requests.isLoadingData
     val settingsError = requests.settingsError
     var settingsRetryTrigger by remember { mutableIntStateOf(0) }
-    var settingsRefreshForTrend by remember { mutableStateOf(false) }
+    var settingsLoad by remember { mutableStateOf(BalanceSettingsLoad.INITIAL) }
     var rankingRefresh by remember { mutableStateOf<BalanceRankingRefresh?>(null) }
     var rankingRefreshVersion by remember { mutableIntStateOf(0) }
     var rankingFilterVersion by remember { mutableIntStateOf(0) }
@@ -183,29 +200,29 @@ fun BalanceDataScreen(
     }
 
     // ── 加载设置 ──
-    fun reloadSettings(forTrend: Boolean = false) {
-        settingsRefreshForTrend = forTrend
+    fun reloadSettings(load: BalanceSettingsLoad = BalanceSettingsLoad.INITIAL) {
+        settingsLoad = load
         settingsRetryTrigger++
     }
 
     fun refreshRanking(query: BalanceDataQuery?, revalidateSettings: Boolean = true) {
-        requests.clearRankingError()
+        if (rankingRefresh != null || requests.isLoadingSettings || requests.isLoadingData) return
         rankingRefresh = BalanceRankingRefresh(query, rankingFilterVersion, ++rankingRefreshVersion, revalidateSettings)
     }
 
     val settingsRequestVersion = settingsRetryTrigger
-    val forTrend = settingsRefreshForTrend
-    val settingsTabVersion = tabVersion.takeIf { forTrend }
+    val currentSettingsLoad = settingsLoad
+    val settingsTabVersion = tabVersion.takeIf { currentSettingsLoad.forTrend != null }
     LaunchedEffect(settingsRequestVersion, settingsTabVersion) {
-        val fresh = if (forTrend) {
-            if (!showTrend) return@LaunchedEffect
-            requests.refreshTrendSettings {
-                settingsRequestVersion == settingsRetryTrigger && showTrend && settingsTabVersion == tabVersion
-            }
-        } else {
-            if (requests.settings == null) {
-                requests.loadSettings(force = settingsRequestVersion != 0) { settingsRequestVersion == settingsRetryTrigger }
+        fun isCurrent() = settingsRequestVersion == settingsRetryTrigger &&
+            (settingsTabVersion == null || (settingsTabVersion == tabVersion && showTrend == currentSettingsLoad.forTrend))
+        val fresh = when (currentSettingsLoad) {
+            BalanceSettingsLoad.INITIAL -> if (requests.settings == null) {
+                requests.loadSettings(force = settingsRequestVersion != 0, isCurrent = ::isCurrent)
             } else null
+            BalanceSettingsLoad.REFRESH_TREND -> requests.refreshTrendSettings(::isCurrent)
+            BalanceSettingsLoad.RETRY_TREND, BalanceSettingsLoad.RETRY_RANKING ->
+                requests.loadSettings(force = true, isCurrent = ::isCurrent)
         } ?: return@LaunchedEffect
         applyFilters(filterState.reconcile(fresh))
     }
@@ -252,23 +269,26 @@ fun BalanceDataScreen(
         val refresh = rankingRefresh?.takeIf { it.version == rankingRequest.refreshVersion }
         val forceRefresh = refresh != null && refresh.query == rankingRequest.query &&
             refresh.filterVersion == rankingRequest.filterVersion
-        if (forceRefresh && refresh.revalidateSettings) {
-            val fresh = requests.loadSettings(force = true) { isCurrent(rankingRequest) }
-            if (!isCurrent(rankingRequest)) return@LaunchedEffect
-            if (fresh != null) applyFilters(filterState.reconcile(fresh))
-            if (rankingRequest.filterVersion != rankingFilterVersion) {
-                // The reconciled query's effect owns the explicit POST.
-                rankingRefresh = BalanceRankingRefresh(
-                    filterState.applied.queryOrNull(), rankingFilterVersion, rankingRequest.refreshVersion,
-                    revalidateSettings = false
-                )
-                return@LaunchedEffect
+        try {
+            if (forceRefresh && refresh.revalidateSettings) {
+                val fresh = requests.loadSettings(force = true) { isCurrent(rankingRequest) }
+                if (!isCurrent(rankingRequest)) return@LaunchedEffect
+                if (fresh != null) applyFilters(filterState.reconcile(fresh))
+                if (rankingRequest.filterVersion != rankingFilterVersion) {
+                    // The reconciled query's effect owns the explicit POST.
+                    rankingRefresh = BalanceRankingRefresh(
+                        filterState.applied.queryOrNull(), rankingFilterVersion, rankingRequest.refreshVersion,
+                        revalidateSettings = false
+                    )
+                    return@LaunchedEffect
+                }
             }
+            if (forceRefresh || rankingRequest.query == null || requests.resultFor(rankingRequest.query) == null) {
+                requests.loadData(rankingRequest.query, forceRefresh) { isCurrent(rankingRequest) }
+            }
+        } finally {
+            if (isCurrent(rankingRequest) && rankingRefresh == refresh) rankingRefresh = null
         }
-        if (forceRefresh || rankingRequest.query == null || requests.resultFor(rankingRequest.query) == null) {
-            requests.loadData(rankingRequest.query, forceRefresh) { isCurrent(rankingRequest) }
-        }
-        if (isCurrent(rankingRequest) && rankingRefresh == refresh) rankingRefresh = null
     }
     val trendTrigger = trend.loadTrigger
     val trendScopeVersion = trendFilterVersion
@@ -281,20 +301,28 @@ fun BalanceDataScreen(
             }
         }
     }
-    fun retryFailedTrendSeasons() {
-        if (!requests.isLoadingSettings && !trend.isLoading) trend.requestFailedRetry()
+    fun retryTrendFailures(retrySettings: Boolean, retrySeasons: Boolean) {
+        if (requests.isLoadingSettings || trend.isLoading) return
+        // Settings revalidation and failed-season retry each keep their own request scope.
+        if (retrySettings) reloadSettings(BalanceSettingsLoad.RETRY_TREND)
+        if (retrySeasons) trend.requestFailedRetry()
     }
     fun refreshCurrentTab() {
         if (requests.isLoadingSettings || (if (showTrend) trend.isLoading else requests.isLoadingData)) return
         when {
-            showTrend -> reloadSettings(forTrend = true)
+            showTrend -> reloadSettings(BalanceSettingsLoad.REFRESH_TREND)
             settings == null -> reloadSettings()
             else -> refreshRanking(filterState.applied.queryOrNull())
         }
     }
-    val isRefreshing = isLoadingSettings || if (showTrend) trend.isLoading else isLoadingData
+    val isRefreshing = isLoadingSettings || (if (showTrend) trend.isLoading else isLoadingData || rankingRefresh != null)
     val balanceResult = requests.resultFor(query)
     val dataError = requests.dataErrorFor(query)
+    val compareLabel = selectedSeason2?.name ?: filterState.applied.compareSeason
+        ?.takeIf { settings == null }?.let { "S$it" }
+    val scoreAvailable = BalanceSeasons.supportsScore(seasonCode)
+    val showScoreNote = (selectedSeason != null && !scoreAvailable) ||
+        (selectedSeason2 != null && !BalanceSeasons.supportsScore(selectedSeason2.code))
 
     // 排序后的列表
     val sortedList = remember(balanceResult, showAttackers, sortField, sortOrder, seasonCode) {
@@ -302,63 +330,58 @@ fun BalanceDataScreen(
         filterState.rankHeroes(heroes.orEmpty())
     }
 
-    val trendPalette = rememberBalanceTrendPalette()
-    val activeTrendPalette = trendPalette.takeIf { showTrend }
     Scaffold(
-        containerColor = activeTrendPalette?.page ?: MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         topBar = {
             BalanceDataTopBar(
                 onBack = onBack,
                 onRefresh = ::refreshCurrentTab,
-                refreshEnabled = !isRefreshing,
-                containerColor = activeTrendPalette?.page ?: Color.Unspecified
+                refreshEnabled = !isRefreshing
             )
         }
     ) { padding ->
-        when {
-            isLoadingSettings && settings == null -> {
-                BalanceDataPageSkeleton(Modifier.padding(padding))
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            BalanceDataTabs(showTrend) { nextTrend ->
+                if (showTrend != nextTrend) {
+                    tabVersion++
+                    if (nextTrend) rankingRefresh = null
+                    settingsLoad = BalanceSettingsLoad.INITIAL
+                    showTrend = nextTrend
+                    trendVisit = TrendVisit.NOT_OPEN
+                }
             }
-            settingsError != null && settings == null -> {
+            if (settingsError != null && settings == null && !isLoadingSettings) {
                 ErrorState(
                     message = settingsError.message,
                     kind = settingsError.kind,
-                    onRetry = { reloadSettings(forTrend = showTrend) },
-                    modifier = Modifier.padding(padding)
+                    onRetry = ::refreshCurrentTab,
+                    modifier = Modifier.fillMaxSize()
                 )
-            }
-            settings != null -> {
+            } else {
                 PullToRefreshBox(
-                    isRefreshing = isRefreshing,
+                    // The trend board shows its own progress, and the ranking skeleton covers a cold load.
+                    isRefreshing = !showTrend && balanceResult != null && isRefreshing,
                     onRefresh = ::refreshCurrentTab,
                     state = rememberPullToRefreshState(),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        BalanceDataTabs(showTrend, activeTrendPalette) { nextTrend ->
-                            if (showTrend != nextTrend) {
-                                tabVersion++
-                                if (nextTrend) rankingRefresh = null else settingsRefreshForTrend = false
-                                showTrend = nextTrend
-                                trendVisit = TrendVisit.NOT_OPEN
-                            }
-                        }
                         // 模式 / 赛季 / 地图 / 段位收进弹层，避免短屏上把角色列表挤没。
-                        val openFilters = { filterState = filterState.beginEditing(settings) }
+                        val openFilters: (() -> Unit)? = settings?.let { current ->
+                            { filterState = filterState.beginEditing(current) }
+                        }
                         if (!showTrend) {
                             FilterSummaryBar(
                                 mode = selectedMode?.name,
                                 season = selectedSeason?.name,
                                 map = selectedMap?.name,
                                 rankNames = selectedRanks.map { it.name },
-                                compareSeason = selectedSeason2?.name,
+                                compareSeason = compareLabel,
                                 onOpen = openFilters
                             )
                         }
-                        filterState.draft?.let { draft ->
+                        if (settings != null) filterState.draft?.let { draft ->
                             BalanceFilterSheet(
                                 settings = settings,
                                 draft = draft,
@@ -372,14 +395,6 @@ fun BalanceDataScreen(
                         }
 
                         if (showTrend) {
-                            if (settingsError != null) {
-                                Text(
-                                    "赛季设置刷新失败，仍使用上次加载的赛季。",
-                                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
                             val trendSummary = balanceFilterSummary(
                                 mode = selectedMode?.name,
                                 season = null,
@@ -389,7 +404,7 @@ fun BalanceDataScreen(
                             )
                             tabState.SaveableStateProvider("trend") {
                                 BalanceTrendPanel(
-                                    seasons = trendSeasons,
+                                    seasons = if (trendScope != null) trendSeasons else emptyList(),
                                     results = trend.seasonsFor(trendScope),
                                     isLoading = isRefreshing,
                                     scopeLabels = trendSummary.scopeLabels,
@@ -397,11 +412,11 @@ fun BalanceDataScreen(
                                     showAttackers = showAttackers,
                                     onSideToggle = { filterState = filterState.copy(showAttackers = it) },
                                     characterMap = characterMap,
-                                    palette = trendPalette,
-                                    onRetry = ::retryFailedTrendSeasons,
+                                    onRetry = ::retryTrendFailures,
                                     initialHeroId = initialHeroId,
-                                    unmatchedCharacterName = initialTrendCharacter.takeIf { initialHeroId == null },
-                                    onLoadOutcome = if (trackTrend && trendVisit != TrendVisit.REPORTED) ::recordTrendVisit else null
+                                    unmatchedCharacterName = initialTrendCharacter.takeIf { settings != null && initialHeroId == null },
+                                    onLoadOutcome = if (trackTrend && trendVisit != TrendVisit.REPORTED) ::recordTrendVisit else null,
+                                    settingsError = settingsError
                                 )
                             }
                             return@Column
@@ -412,7 +427,8 @@ fun BalanceDataScreen(
                             showAttackers = showAttackers,
                             sortField = sortField,
                             sortOrder = sortOrder,
-                            scoreAvailable = BalanceSeasons.supportsScore(seasonCode),
+                            scoreAvailable = scoreAvailable,
+                            enabled = settings != null,
                             onSideToggle = { filterState = filterState.copy(showAttackers = it) },
                             onSortChange = { field ->
                                 filterState = if (sortField == field) {
@@ -423,49 +439,42 @@ fun BalanceDataScreen(
                             }
                         )
 
-                        // ── 数据列表 ──
-                        Box(Modifier.fillMaxSize()) {
-                            val loadError = dataError ?: settingsError
-                            val refreshError = listOfNotNull(
-                                settingsError?.let { "筛选设置刷新失败，仍使用上次加载的选项：${it.message}" },
-                                dataError?.message
-                            ).joinToString("\n").ifEmpty { null }
-                            val comparisonMalformed = balanceResult?.comparisonMalformed == true
-                            when {
-                                isRefreshing && balanceResult == null -> BalanceHeroListSkeleton(Modifier.fillMaxSize())
-                                loadError != null && balanceResult == null -> ErrorState(
-                                    message = loadError.message,
-                                    kind = loadError.kind,
-                                    onRetry = {
-                                        refreshRanking(query, revalidateSettings = dataError == null)
-                                    },
-                                    modifier = Modifier.fillMaxSize()
+                        val loadError = dataError ?: settingsError
+                        val retryRanking = {
+                            if (dataError != null || balanceResult?.comparisonMalformed == true) {
+                                refreshRanking(query, revalidateSettings = settingsError != null)
+                            } else if (!requests.isLoadingSettings && !requests.isLoadingData) {
+                                reloadSettings(BalanceSettingsLoad.RETRY_RANKING)
+                            }
+                        }
+                        when {
+                            balanceResult == null && (isRefreshing || (query != null && dataError == null)) ->
+                                BalanceHeroListSkeleton(compareLabel != null, showScoreNote, sortField)
+                            loadError != null && balanceResult == null -> ErrorState(
+                                message = loadError.message,
+                                kind = loadError.kind,
+                                onRetry = retryRanking,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            else -> {
+                                val comparison = balanceResult?.compareData
+                                val compareCode = selectedSeason2?.code
+                                HeroBalanceList(
+                                    list = sortedList,
+                                    listKey = "$showAttackers-${sortField.name}-${sortOrder.name}-$seasonCode-${compareCode.orEmpty()}",
+                                    characterMap = characterMap,
+                                    positionMap = positionMap,
+                                    sortField = sortField,
+                                    compareMap = if (showAttackers) comparison?.attackers else comparison?.defenders,
+                                    seasonCode = seasonCode,
+                                    compareSeasonCode = compareCode,
+                                    comparisonMalformed = balanceResult?.comparisonMalformed == true,
+                                    showScoreNote = showScoreNote,
+                                    settingsError = settingsError,
+                                    dataError = dataError,
+                                    isRefreshing = isRefreshing,
+                                    onRetry = retryRanking
                                 )
-                                sortedList.isEmpty() -> Text(
-                                    when {
-                                        refreshError != null -> refreshError
-                                        comparisonMalformed -> "主赛季暂无数据，对比数据暂时无法读取。"
-                                        else -> "暂无数据，试试其他赛季或筛选条件。"
-                                    },
-                                    Modifier.align(Alignment.Center),
-                                    color = if (refreshError != null || comparisonMalformed) MaterialTheme.colorScheme.error
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                else -> {
-                                    val compareData = balanceResult?.compareData
-                                    HeroBalanceList(
-                                        list = sortedList,
-                                        listKey = "$showAttackers-${sortField.name}-${sortOrder.name}-$seasonCode-${selectedSeason2?.code.orEmpty()}",
-                                        characterMap = characterMap,
-                                        positionMap = positionMap,
-                                        sortField = sortField,
-                                        compareMap = if (showAttackers) compareData?.attackers else compareData?.defenders,
-                                        seasonCode = seasonCode,
-                                        compareSeason = selectedSeason2,
-                                        comparisonMalformed = comparisonMalformed,
-                                        refreshError = refreshError
-                                    )
-                                }
                             }
                         }
                     }
@@ -479,41 +488,38 @@ fun BalanceDataScreen(
 internal fun BalanceDataTopBar(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    refreshEnabled: Boolean,
-    containerColor: Color = Color.Unspecified
+    refreshEnabled: Boolean
 ) {
+    val background = MaterialTheme.colorScheme.background
     TopAppBar(
         title = { Text("平衡数据", fontWeight = FontWeight.Bold) },
         navigationIcon = { BackNavButton(onClick = onBack) },
         actions = { RefreshActionButton(onClick = onRefresh, enabled = refreshEnabled) },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = containerColor)
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background)
     )
 }
 
 @Composable
-internal fun BalanceDataTabs(showTrend: Boolean, palette: BalanceTrendPalette?, onShowTrend: (Boolean) -> Unit) {
+internal fun BalanceDataTabs(showTrend: Boolean, onShowTrend: (Boolean) -> Unit) {
     val selectedIndex = if (showTrend) 1 else 0
-    val activeColor = if (palette == null) TabRowDefaults.primaryContentColor else MaterialTheme.colorScheme.primary
-    val inactiveColor = if (palette == null) activeColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
     PrimaryTabRow(
         selectedTabIndex = selectedIndex,
-        containerColor = palette?.page ?: TabRowDefaults.primaryContainerColor,
+        modifier = Modifier.padding(horizontal = BalancePageGutter),
+        containerColor = colors.background,
         indicator = {
-            if (palette == null) {
-                TabRowDefaults.PrimaryIndicator(Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = true), width = Dp.Unspecified)
-            } else {
-                TabRowDefaults.SecondaryIndicator(
-                    Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = false),
-                    height = 2.dp,
-                    color = activeColor
-                )
-            }
-        }
+            TabRowDefaults.SecondaryIndicator(
+                Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = false),
+                height = TacticalStyle.accentBarHeight,
+                color = colors.primary
+            )
+        },
+        divider = { HorizontalDivider(color = TacticalStyle.dividerColor()) }
     ) {
         Tab(selected = !showTrend, onClick = { onShowTrend(false) }, text = { Text("排名") },
-            selectedContentColor = activeColor, unselectedContentColor = inactiveColor)
+            selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant)
         Tab(selected = showTrend, onClick = { onShowTrend(true) }, text = { Text("趋势") },
-            selectedContentColor = activeColor, unselectedContentColor = inactiveColor)
+            selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant)
     }
 }
 
@@ -528,39 +534,86 @@ internal fun FilterSummaryBar(
     map: String?,
     rankNames: List<String>,
     compareSeason: String?,
-    onOpen: () -> Unit
+    onOpen: (() -> Unit)?
 ) {
     val summary = balanceFilterSummary(mode, season, map, rankNames, compareSeason)
-    val hasCompare = summary.compareLabel != null
+    BalanceScopePanel(
+        summary = summary.headline,
+        onOpen = onOpen,
+        modifier = Modifier.padding(start = BalancePageGutter, end = BalancePageGutter, top = 8.dp),
+        compareLabel = summary.compareLabel
+    )
+}
+
+@Composable
+internal fun BalanceScopePanel(
+    summary: String,
+    onOpen: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    compareLabel: String? = null
+) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val scopeSemantics = if (onOpen == null) {
+        Modifier.clearAndSetSemantics {
+            contentDescription = "正在加载统计范围"
+            liveRegion = LiveRegionMode.Polite
+        }
+    } else Modifier.semantics { role = Role.Button }
     TacticalCard(
         onClick = onOpen,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        highlighted = hasCompare,
-        accentColor = MaterialTheme.colorScheme.primary
+        modifier = modifier.then(scopeSemantics),
+        highlighted = compareLabel != null,
+        accentColor = colors.primary
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TacticalFramedIcon(icon = Icons.Outlined.Tune, size = TacticalStyle.compactIconFrameSize, highlighted = hasCompare)
-                FlowRow(
-                    Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        "统计范围",
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold
+        val body: @Composable () -> Unit = {
+            Column(
+                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TacticalFramedIcon(
+                        icon = Icons.Outlined.Tune,
+                        size = TacticalStyle.compactIconFrameSize,
+                        highlighted = compareLabel != null
                     )
-                    summary.compareLabel?.let { label ->
-                        Text(label, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "统计范围",
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                            style = type.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (compareLabel != null) {
+                            if (onOpen == null) {
+                                BalanceSkeletonLabel(64.dp, type.labelSmall, Modifier.align(Alignment.CenterVertically))
+                            } else {
+                                TacticalBadge(
+                                    text = compareLabel,
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                    highlighted = true,
+                                    tabular = true
+                                )
+                            }
+                        }
                     }
+                    Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = colors.onSurfaceVariant)
                 }
-                Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (onOpen == null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(44.dp, 52.dp, 40.dp, 40.dp).forEach { width ->
+                            BalanceSkeletonLabel(width, type.bodyMedium)
+                        }
+                    }
+                } else {
+                    Text(summary, style = type.bodyMedium.tacticalTabular(), color = colors.onSurfaceVariant)
+                }
             }
-            Text(summary.headline, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (onOpen == null) ShimmerGroup(body) else body()
     }
 }
 
@@ -588,37 +641,40 @@ private fun BalanceFilterSheet(
                     .padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    "筛选条件",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                FilterDropdown(
-                    label = "模式",
-                    options = settings.modes,
-                    selected = selectedMode,
-                    onSelect = { onDraftChange(draft.copy(mode = it.code)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (showSeasonFilters) {
-                    FilterDropdown(
-                        label = "赛季",
-                        options = settings.seasons,
-                        selected = selectedSeason,
-                        onSelect = { onDraftChange(draft.copy(season = it.code)) },
-                        modifier = Modifier.fillMaxWidth()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "筛选条件",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
                     )
+                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = "取消筛选") }
+                }
+                BalanceFilterGroup(label = if (showSeasonFilters) "对局与赛季" else "对局范围") {
                     FilterDropdown(
-                        label = "对比赛季",
-                        options = settings.seasons.filter { it.code != selectedSeason?.code },
-                        selected = selectedSeason2,
-                        onSelect = { onDraftChange(draft.copy(compareSeason = it.code)) },
-                        onClearSelection = { onDraftChange(draft.copy(compareSeason = null)) },
-                        clearLabel = "不对比",
-                        placeholderText = "不对比",
-                        modifier = Modifier.fillMaxWidth()
+                        label = "模式",
+                        options = settings.modes,
+                        selected = selectedMode,
+                        onSelect = { onDraftChange(draft.copy(mode = it.code)) }
                     )
-                } else if (trendSeasonOptions.isNotEmpty()) {
+                    if (showSeasonFilters) {
+                        FilterDropdown(
+                            label = "赛季",
+                            options = settings.seasons,
+                            selected = selectedSeason,
+                            onSelect = { onDraftChange(draft.copy(season = it.code)) }
+                        )
+                        FilterDropdown(
+                            label = "对比赛季",
+                            options = settings.seasons.filter { it.code != selectedSeason?.code },
+                            selected = selectedSeason2,
+                            onSelect = { onDraftChange(draft.copy(compareSeason = it.code)) },
+                            onClearSelection = { onDraftChange(draft.copy(compareSeason = null)) },
+                            clearLabel = "不对比"
+                        )
+                    }
+                }
+                if (!showSeasonFilters && trendSeasonOptions.isNotEmpty()) {
                     TrendSeasonRangeFields(trendSeasonOptions, draft.trendSeasonRange) { range ->
                         onDraftChange(draft.copy(trendSeasonRange = range))
                     }
@@ -646,27 +702,23 @@ private fun BalanceFilterSheet(
                 )
             }
             HorizontalDivider(color = TacticalStyle.dividerColor())
-            FlowRow(
+            Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
+                OutlinedButton(
                     onClick = onReset,
-                    modifier = Modifier.align(Alignment.CenterVertically)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = TacticalStyle.tileShape,
+                    border = TacticalStyle.tileBorder()
                 ) { Text("重置筛选") }
-                Row(
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = onDismiss) { Text("取消") }
-                    FilledTonalButton(
-                        onClick = onApply,
-                        enabled = draft.mode != null && draft.season != null,
-                        shape = TacticalStyle.tileShape
-                    ) { Text("应用筛选") }
-                }
+                FilledTonalButton(
+                    onClick = onApply,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    enabled = draft.mode != null && draft.season != null,
+                    shape = TacticalStyle.tileShape
+                ) { Text("应用筛选") }
             }
         }
     }
@@ -681,38 +733,40 @@ private fun TrendSeasonRangeFields(
     val seasons = selectTrendSeasons(options, range)
     val first = seasons.firstOrNull()
     val last = seasons.lastOrNull()
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    BalanceFilterGroup(
+        label = "赛季区间",
+        action = {
+            TextButton(
+                onClick = { onRangeChange(null) },
+                enabled = range != null,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = TacticalStyle.tileShape
+            ) { Text("最近六季") }
+        }
     ) {
-        Text("赛季区间", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        TextButton(onClick = { onRangeChange(null) }, enabled = range != null) { Text("最近六季") }
+        FilterDropdown(
+            label = "起始赛季",
+            options = options,
+            selected = first,
+            optionLabel = FilterOption::trendSeasonLabel,
+            onSelect = {
+                val start = it.code.toInt()
+                val end = last?.code?.toInt() ?: start
+                onRangeChange(start..maxOf(start, end))
+            }
+        )
+        FilterDropdown(
+            label = "结束赛季",
+            options = options,
+            selected = last,
+            optionLabel = FilterOption::trendSeasonLabel,
+            onSelect = {
+                val end = it.code.toInt()
+                val start = first?.code?.toInt() ?: end
+                onRangeChange(minOf(start, end)..end)
+            }
+        )
     }
-    FilterDropdown(
-        modifier = Modifier.fillMaxWidth(),
-        label = "起始赛季",
-        options = options,
-        selected = first,
-        optionLabel = FilterOption::trendSeasonLabel,
-        onSelect = {
-            val start = it.code.toInt()
-            val end = last?.code?.toInt() ?: start
-            onRangeChange(start..maxOf(start, end))
-        }
-    )
-    FilterDropdown(
-        modifier = Modifier.fillMaxWidth(),
-        label = "结束赛季",
-        options = options,
-        selected = last,
-        optionLabel = FilterOption::trendSeasonLabel,
-        onSelect = {
-            val end = it.code.toInt()
-            val start = first?.code?.toInt() ?: end
-            onRangeChange(minOf(start, end)..end)
-        }
-    )
 }
 
 @Composable
@@ -725,64 +779,66 @@ private fun FilterChipGroup(
     onSelectAll: () -> Unit,
     hint: String? = null
 ) {
-    val colors = MaterialTheme.colorScheme
-    TacticalCard(
-        compact = true,
-        containerColor = colors.surfaceContainer,
-        border = TacticalStyle.tileBorder()
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+    BalanceFilterGroup(label, hint) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold
+            TacticalFilterChip(label = "全部", selected = allSelected, onClick = onSelectAll)
+            options.forEach { option ->
+                TacticalFilterChip(
+                    label = option.name,
+                    selected = isSelected(option),
+                    onClick = { onClick(option) }
                 )
-                if (hint != null) {
-                    Text(hint, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                }
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                TacticalFilterOptionChip(selected = allSelected, label = "全部", onClick = onSelectAll)
-                options.forEach { option ->
-                    TacticalFilterOptionChip(
-                        selected = isSelected(option),
-                        label = option.name,
-                        onClick = { onClick(option) }
-                    )
-                }
             }
         }
     }
 }
 
 @Composable
-private fun TacticalFilterOptionChip(
-    selected: Boolean,
+private fun BalanceFilterGroup(
     label: String,
-    onClick: () -> Unit
+    hint: String? = null,
+    action: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        shape = TacticalStyle.badgeShape,
-        border = TacticalStyle.cardBorder(highlighted = selected),
-        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-            selectedContainerColor = colors.primaryContainer.copy(alpha = 0.65f),
-            selectedLabelColor = colors.onPrimaryContainer,
-            containerColor = colors.surfaceContainerLow,
-            labelColor = colors.onSurface
-        ),
-        label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) }
-    )
+    TacticalCard(compact = true, containerColor = colors.surfaceContainer, border = TacticalStyle.tileBorder()) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (hint != null) {
+                        Text(
+                            hint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                }
+                action?.invoke()
+            }
+            content()
+        }
+    }
 }
 
 // ────────────────────────────────────────────
@@ -790,44 +846,49 @@ private fun TacticalFilterOptionChip(
 // ────────────────────────────────────────────
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun FilterDropdown(
-    modifier: Modifier = Modifier,
     label: String,
     options: List<FilterOption>,
     selected: FilterOption?,
     onSelect: (FilterOption) -> Unit,
     onClearSelection: (() -> Unit)? = null,
     clearLabel: String? = null,
-    placeholderText: String? = null,
     optionLabel: (FilterOption) -> String = FilterOption::name
 ) {
     var expanded by remember { mutableStateOf(false) }
-
+    val colors = MaterialTheme.colorScheme
+    val valueStyle = MaterialTheme.typography.bodyMedium.tacticalTabular()
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = it },
-        modifier = modifier
+        modifier = Modifier.fillMaxWidth()
     ) {
         OutlinedTextField(
-            value = selected?.let(optionLabel).orEmpty(),
+            value = selected?.let(optionLabel) ?: clearLabel.orEmpty(),
             onValueChange = {},
             readOnly = true,
             label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            placeholder = placeholderText?.let { { Text(it, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth(),
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium
+            shape = TacticalStyle.tileShape,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outlineVariant),
+            textStyle = valueStyle
         )
         ExposedDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false }
+            onDismissRequest = { expanded = false },
+            shape = TacticalStyle.tileShape,
+            containerColor = colors.surfaceContainerHigh,
+            border = TacticalStyle.tileBorder()
         ) {
             if (onClearSelection != null && clearLabel != null) {
-                DropdownMenuItem(
-                    text = { Text(clearLabel) },
+                SelectableDropdownMenuItem(
+                    selected = selected == null,
+                    text = { Text(clearLabel, style = valueStyle) },
+                    shapes = MenuDefaults.itemShapes(),
                     onClick = {
                         onClearSelection()
                         expanded = false
@@ -836,8 +897,10 @@ private fun FilterDropdown(
                 )
             }
             options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(optionLabel(option)) },
+                SelectableDropdownMenuItem(
+                    selected = option.code == selected?.code,
+                    text = { Text(optionLabel(option), style = valueStyle) },
+                    shapes = MenuDefaults.itemShapes(),
                     onClick = {
                         onSelect(option)
                         expanded = false
@@ -854,62 +917,107 @@ private fun FilterDropdown(
 // ────────────────────────────────────────────
 
 @Composable
+internal fun BalanceSideToggle(
+    showAttackers: Boolean,
+    onSideToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = TacticalStyle.tileShape,
+        color = colors.surfaceContainerLow,
+        border = TacticalStyle.tileBorder()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(1.dp).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SideOption(
+                attack = false, selected = !showAttackers, enabled = enabled,
+                modifier = Modifier.weight(1f).fillMaxHeight(), onSelect = { onSideToggle(false) }
+            )
+            VerticalDivider(Modifier.fillMaxHeight(), color = TacticalStyle.dividerColor())
+            SideOption(
+                attack = true, selected = showAttackers, enabled = enabled,
+                modifier = Modifier.weight(1f).fillMaxHeight(), onSelect = { onSideToggle(true) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SideOption(attack: Boolean, selected: Boolean, enabled: Boolean, modifier: Modifier, onSelect: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val active = enabled && selected
+    val contentColor = when {
+        !enabled -> colors.onSurfaceVariant.copy(alpha = 0.48f)
+        active -> colors.onPrimaryContainer
+        else -> colors.onSurfaceVariant
+    }
+    Row(
+        modifier.heightIn(min = 48.dp)
+            .background(if (active) colors.primaryContainer else colors.surfaceContainerLow)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = {
+                if (!selected) onSelect()
+            })
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (attack) Icons.Outlined.FlashOn else Icons.Outlined.Shield,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = contentColor
+        )
+        Text(
+            if (attack) "进攻方" else "防守方",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = contentColor
+        )
+    }
+}
+
+@Composable
 internal fun SideAndSortBar(
     showAttackers: Boolean,
     sortField: SortField,
     sortOrder: SortOrder,
     scoreAvailable: Boolean,
     onSideToggle: (Boolean) -> Unit,
-    onSortChange: (SortField) -> Unit
+    onSortChange: (SortField) -> Unit,
+    enabled: Boolean = true
 ) {
     var sortMenuOpen by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
-        // 进攻/防守切换
-        ButtonGroup(
-            overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-        ) {
-            listOf(false, true).forEach { attack ->
-                val label = if (attack) "进攻方" else "防守方"
-                val icon = if (attack) Icons.Outlined.FlashOn else Icons.Outlined.Shield
-                val selected = showAttackers == attack
-                customItem(
-                    buttonGroupContent = {
-                        FilledTonalToggleButton(
-                            checked = selected, onCheckedChange = { if (!selected) onSideToggle(attack) },
-                            shapes = if (attack) ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                else ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                            icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                        ) { Text(label) }
-                    },
-                    menuContent = { menu ->
-                        SelectableDropdownMenuItem(
-                            selected = selected, text = { Text(label) }, shapes = MenuDefaults.itemShapes(),
-                            onClick = { if (!selected) onSideToggle(attack); menu.dismiss() }
-                        )
-                    }
-                )
-            }
-        }
-
+    Column(
+        Modifier.fillMaxWidth().padding(start = BalancePageGutter, end = BalancePageGutter, top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        BalanceSideToggle(showAttackers, onSideToggle, modifier = Modifier.fillMaxWidth(), enabled = enabled)
         FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Box {
                 OutlinedButton(
-                    onClick = { sortMenuOpen = true }, shape = TacticalStyle.tileShape,
+                    onClick = { sortMenuOpen = true }, modifier = Modifier.heightIn(min = 48.dp),
+                    enabled = enabled, shape = TacticalStyle.tileShape,
                     border = TacticalStyle.tileBorder(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text("排序：${sortField.label}", modifier = Modifier.padding(end = 4.dp))
                     Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
-                DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                DropdownMenu(
+                    expanded = sortMenuOpen,
+                    onDismissRequest = { sortMenuOpen = false },
+                    shape = TacticalStyle.tileShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = TacticalStyle.tileBorder()
+                ) {
                     SortField.entries.forEach { field ->
                         SelectableDropdownMenuItem(
                             selected = field == sortField,
@@ -925,10 +1033,17 @@ internal fun SideAndSortBar(
                 }
             }
             FilledTonalButton(
-                onClick = { onSortChange(sortField) }, shape = TacticalStyle.tileShape,
+                onClick = { onSortChange(sortField) }, modifier = Modifier.heightIn(min = 48.dp),
+                enabled = enabled, shape = TacticalStyle.tileShape,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text(if (sortOrder == SortOrder.DESC) "降序 ↓" else "升序 ↑")
+                val descending = sortOrder == SortOrder.DESC
+                Text(
+                    if (descending) "降序 ↓" else "升序 ↑",
+                    Modifier.clearAndSetSemantics {
+                        contentDescription = if (descending) "当前降序，切换升序" else "当前升序，切换降序"
+                    }
+                )
             }
         }
     }
@@ -938,8 +1053,11 @@ internal fun SideAndSortBar(
 //  角色数据列表
 // ────────────────────────────────────────────
 
+private val rankingListPadding = PaddingValues(horizontal = BalancePageGutter, vertical = 8.dp)
+private val rankingListSpacing = Arrangement.spacedBy(8.dp)
+
 @Composable
-private fun HeroBalanceList(
+internal fun HeroBalanceList(
     list: List<HeroBalanceData>,
     listKey: String,
     characterMap: Map<Int, CharacterMeta>,
@@ -947,46 +1065,91 @@ private fun HeroBalanceList(
     sortField: SortField,
     compareMap: Map<Int, HeroBalanceData>?,
     seasonCode: String,
-    compareSeason: FilterOption?,
+    compareSeasonCode: String?,
     comparisonMalformed: Boolean,
-    refreshError: String?
+    showScoreNote: Boolean,
+    settingsError: ApiResult.Error? = null,
+    dataError: ApiResult.Error? = null,
+    isRefreshing: Boolean = false,
+    onRetry: () -> Unit
 ) {
-    val compareSeasonSupportsScore = compareSeason == null || BalanceSeasons.supportsScore(compareSeason.code)
+    val hasComparisonValues = remember(compareMap, compareSeasonCode, list) {
+        compareSeasonCode != null && list.any { hero ->
+            compareMap?.get(hero.id)?.let { baseline ->
+                SortField.entries.any { baseline.valueFor(it, compareSeasonCode) != null }
+            } == true
+        }
+    }
+    val comparisonLegend = when {
+        hasComparisonValues -> "pp 表示百分点"
+        compareSeasonCode != null && !comparisonMalformed -> "对比赛季暂无可比较的数据"
+        else -> null
+    }
+    val comparisonWarning = when {
+        !comparisonMalformed -> null
+        hasComparisonValues -> "对比刷新失败，仍显示上次对比"
+        else -> "对比赛季暂时无法读取"
+    }
+    val warnings = listOfNotNull(
+        settingsError?.let { "筛选设置刷新失败，仍使用上次设置" },
+        dataError?.let { "排名刷新失败，仍显示上次结果" },
+        comparisonWarning
+    )
     key(listKey) {
         val listState = rememberLazyListState()
 
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = rankingListPadding,
+            verticalArrangement = rankingListSpacing
         ) {
-            if (refreshError != null) {
-                item(key = "refresh-error") {
-                    Text(refreshError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (warnings.isNotEmpty()) item(key = "refresh-error") {
+                val warningTitle = when {
+                    warnings.size > 1 -> "部分数据未能更新"
+                    settingsError != null -> "筛选设置未能更新"
+                    dataError != null -> "排名数据未能更新"
+                    comparisonMalformed && hasComparisonValues -> "对比赛季未能更新"
+                    else -> "对比赛季暂时无法读取"
                 }
+                val warningSupporting = when {
+                    warnings.size > 1 -> warnings.joinToString("\n") { "$it。" }
+                    settingsError != null -> "仍使用上次加载的筛选设置。"
+                    dataError != null -> "仍显示上次加载的排名结果。"
+                    comparisonMalformed && hasComparisonValues -> "仍显示上次加载的对比结果。"
+                    else -> null
+                }
+                WikiListGroupError(
+                    message = listOfNotNull(
+                        settingsError?.let { "筛选设置：${it.message}" },
+                        dataError?.let { "排名：${it.message}" },
+                        "对比赛季：返回数据格式异常".takeIf { comparisonMalformed }
+                    ).joinToString("\n"),
+                    loading = isRefreshing,
+                    title = warningTitle,
+                    supportingText = warningSupporting,
+                    tactical = true,
+                    modifier = Modifier,
+                    onRetry = onRetry
+                )
             }
-            if (compareSeason != null) {
+            if (list.isEmpty()) {
+                item(key = "empty") { TacticalEmptyResults(message = "当前条件暂无排名，可更改统计范围或切换攻防。") }
+            }
+            if (list.isNotEmpty() && comparisonLegend != null) {
                 item(key = "comparison-legend") {
-                    val label = "对比 ${compareSeason.name}"
                     Text(
-                        when {
-                            comparisonMalformed && !compareMap.isNullOrEmpty() ->
-                                "$label · pp 表示百分点\n对比数据刷新失败，仍显示上次加载的结果。"
-                            comparisonMalformed -> "$label：暂时无法读取对比数据。"
-                            compareMap.isNullOrEmpty() -> "$label：暂无数据。"
-                            else -> "$label · pp 表示百分点"
-                        },
+                        comparisonLegend,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (comparisonMalformed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            if (!BalanceSeasons.supportsScore(seasonCode) || !compareSeasonSupportsScore) {
+            if (list.isNotEmpty() && showScoreNote) {
                 item(key = "score-availability") {
                     Text(
                         "表现分从 S8 赛季开始提供。",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1003,7 +1166,7 @@ private fun HeroBalanceList(
                     positionName = position?.name.orEmpty(),
                     highlightField = sortField,
                     seasonCode = seasonCode,
-                    compareSeasonCode = compareSeason?.code
+                    compareSeasonCode = compareSeasonCode.takeIf { hasComparisonValues }
                 )
             }
             item(key = "bottom-nav-spacer") {
@@ -1014,129 +1177,25 @@ private fun HeroBalanceList(
 }
 
 @Composable
-private fun BalanceDataPageSkeleton(modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxSize()) {
-        // 对齐 FilterSummaryBar
-        TacticalCard(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            accentColor = MaterialTheme.colorScheme.primary
-        ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ShimmerBox(Modifier.size(TacticalStyle.compactIconFrameSize), shape = TacticalStyle.iconFrameShape)
-                    ShimmerBox(Modifier.width(64.dp).height(14.dp))
-                    Spacer(Modifier.weight(1f))
-                    ShimmerBox(Modifier.size(20.dp), shape = TacticalStyle.pillShape)
-                }
-                ShimmerBox(Modifier.fillMaxWidth(0.72f).height(16.dp))
-            }
-        }
-
-        // 对齐 SideAndSortBar
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ShimmerBox(Modifier.width(84.dp).height(32.dp), shape = TacticalStyle.tileShape)
-            ShimmerBox(Modifier.width(84.dp).height(32.dp), shape = TacticalStyle.tileShape)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ShimmerBox(Modifier.width(126.dp).height(40.dp), shape = TacticalStyle.tileShape)
-            ShimmerBox(Modifier.width(72.dp).height(40.dp), shape = TacticalStyle.tileShape)
-        }
-
-        BalanceHeroListSkeleton(Modifier.weight(1f).fillMaxWidth())
-    }
-}
-
-@Composable
-private fun BalanceHeroListSkeleton(modifier: Modifier = Modifier) {
+internal fun BalanceHeroListSkeleton(hasComparison: Boolean, showScoreNote: Boolean, highlightField: SortField) = ShimmerGroup {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().clearAndSetSemantics {
+            contentDescription = "正在加载排名"
+            liveRegion = LiveRegionMode.Polite
+        },
         userScrollEnabled = false,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = rankingListPadding,
+        verticalArrangement = rankingListSpacing
     ) {
+        if (hasComparison) {
+            item { BalanceSkeletonLabel(78.dp, MaterialTheme.typography.labelSmall) }
+        }
+        if (showScoreNote) {
+            item { BalanceSkeletonLabel(132.dp, MaterialTheme.typography.labelSmall) }
+        }
         items(5) { index ->
-            BalanceHeroCardSkeleton(topRank = index < 3)
+            BalanceHeroCardSkeleton(topRank = index < 3, hasComparison = hasComparison, highlightField = highlightField)
         }
         item { Spacer(Modifier.navigationBarsPadding()) }
-    }
-}
-
-@Composable
-private fun BalanceHeroCardSkeleton(topRank: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
-    TacticalCard(
-        compact = true,
-        highlighted = topRank,
-        accentColor = if (topRank) colors.primary else colors.outlineVariant.copy(alpha = 0.65f)
-    ) {
-        BoxWithConstraints(Modifier.padding(14.dp)) {
-            val compact = maxWidth < (280 * LocalDensity.current.fontScale).dp
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (compact) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ShimmerBox(Modifier.size(48.dp), shape = TacticalStyle.iconFrameShape)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ShimmerBox(Modifier.width(88.dp).height(16.dp))
-                            ShimmerBox(Modifier.width(68.dp).height(14.dp))
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ShimmerBox(Modifier.width(36.dp).height(12.dp))
-                        ShimmerBox(Modifier.width(72.dp).height(24.dp))
-                    }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ShimmerBox(Modifier.size(48.dp), shape = TacticalStyle.iconFrameShape)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ShimmerBox(Modifier.width(96.dp).height(16.dp))
-                            ShimmerBox(Modifier.width(72.dp).height(14.dp))
-                        }
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ShimmerBox(Modifier.width(36.dp).height(12.dp))
-                            ShimmerBox(Modifier.width(68.dp).height(24.dp))
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = TacticalStyle.dividerColor())
-
-                val columns = if (compact) 2 else 4
-                repeat(if (compact) 2 else 1) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        repeat(columns) {
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = TacticalStyle.tileShape,
-                                color = colors.surfaceContainer,
-                                border = TacticalStyle.tileBorder()
-                            ) {
-                                Column(
-                                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    ShimmerBox(Modifier.width(42.dp).height(11.dp))
-                                    ShimmerBox(Modifier.width(50.dp).height(15.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }

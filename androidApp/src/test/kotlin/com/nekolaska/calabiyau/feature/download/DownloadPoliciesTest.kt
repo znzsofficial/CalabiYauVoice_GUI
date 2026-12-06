@@ -55,6 +55,20 @@ class DownloadPoliciesTest {
     }
 
     @Test
+    fun errorDetailsKeepKnownReasonsWithoutCopyingPathsOrUrls() {
+        val path = "/storage/emulated/0/Private/recording.wav"
+        val url = "https://example.test/file?token=private"
+        val directoryFailure = IOException("Could not create download directory: $path")
+        val unknown = IOException("Unable to save $url to $path")
+        assertEquals("无法创建保存目录", directoryFailure.downloadStorageHint())
+        assertNull(unknown.downloadStorageHint())
+        assertEquals("", wikiReadFailureDetails(unknown.message.orEmpty()))
+        assertEquals("", wikiReadFailureDetails("Wiki 文件查询接口错误：$url"))
+        assertEquals("HTTP 567", wikiReadFailureDetails("分类扫描失败：HTTP 567"))
+        assertEquals("Wiki 暂时限制访问，请稍后重试（60 秒）", wikiReadFailureDetails("Wiki 暂时限制访问，请稍后重试（60 秒）；1 个文件沿用上次结果"))
+    }
+
+    @Test
     fun failedCategoryDoesNotDiscardFilesAlreadyResolved() = runBlocking {
         var fetched = 0
         val resolved = resolveCategoryDownloads(
@@ -174,7 +188,7 @@ class DownloadPoliciesTest {
                     report(1, 2, a.name)
                     throw ResourceDownloadBatchFailure("missing", HttpStatusFailure(404), listOf(a), 1, 1)
                 }
-                "Category:乙" -> throw IOException("无法打开保存目录")
+                "Category:乙" -> throw IOException("无法打开保存目录: /storage/emulated/0/Private")
                 else -> {
                     report(1, 1, c.name)
                     listOf(c)
@@ -188,6 +202,11 @@ class DownloadPoliciesTest {
         assertContains(message, "甲: 1 个文件下载失败")
         assertContains(message, "乙: 无法打开保存目录")
         assertContains(message, "无法解析: timeout")
+        val summary = assertNotNull(result.failureSummary)
+        assertContains(summary, "甲：1 个文件下载失败")
+        assertContains(summary, "乙：未能下载")
+        assertContains(summary, "1 个分类获取失败")
+        assertFalse("/storage" in summary)
         val record = result.toRecord("角色", dir, 1)
         assertEquals(PARTIAL_DOWNLOAD_STATUS, record.status)
         assertEquals(2, record.fileCount)

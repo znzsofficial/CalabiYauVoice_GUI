@@ -21,7 +21,12 @@ internal class CategoryFileSelectionState(
     constructor(scope: CoroutineScope, fetch: suspend (String, Boolean) -> List<Pair<String, String>>) :
         this(scope, { true }, { category, audioOnly, _ -> fetch(category, audioOnly) })
 
-    private data class Request(val category: String, val mode: SearchMode, val manualUrls: Set<String>?)
+    private data class Request(
+        val category: String,
+        val mode: SearchMode,
+        val manualUrls: Set<String>?,
+        val forceRefresh: Boolean = false
+    )
 
     private val _visible = MutableStateFlow(false)
     val visible = _visible.asStateFlow()
@@ -41,16 +46,16 @@ internal class CategoryFileSelectionState(
 
     fun open(category: String, mode: SearchMode, manual: List<Pair<String, String>>?) {
         if (!isActive()) return
-        load(Request(category, mode, manual?.map { it.second }?.toSet()), forceRefresh = false)
+        load(Request(category, mode, manual?.map { it.second }?.toSet()))
     }
 
     fun retry(expected: CategoryFileSelectionFailure) {
         val failed = request ?: return
         if (!isActive() || _error.value !== expected) return
-        load(failed.copy(), forceRefresh = true)
+        load(failed.copy(forceRefresh = true))
     }
 
-    private fun load(request: Request, forceRefresh: Boolean) {
+    private fun load(request: Request) {
         close()
         this.request = request
         _category.value = request.category
@@ -58,13 +63,14 @@ internal class CategoryFileSelectionState(
         _visible.value = true
         job = scope.launch {
             try {
-                val rows = fetch(request.category, request.mode == SearchMode.VOICE_ONLY, forceRefresh).distinctBy { it.second }
+                val rows = fetch(request.category, request.mode == SearchMode.VOICE_ONLY, request.forceRefresh).distinctBy { it.second }
                 currentCoroutineContext().ensureActive()
                 if (!owns(request)) return@launch
                 _files.value = rows
                 _selected.value = rows.map { it.second }.filter { request.manualUrls == null || it in request.manualUrls }.toSet()
             } catch (e: CancellationException) {
-                throw e
+                currentCoroutineContext().ensureActive()
+                if (owns(request)) _error.value = CategoryFileSelectionFailure("读取已中断，请重试")
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (owns(request)) _error.value = CategoryFileSelectionFailure(e.message ?: "加载分类文件失败")
@@ -89,7 +95,7 @@ internal class CategoryFileSelectionState(
 
     fun resume() {
         val interrupted = interruptedRequest ?: return
-        if (isActive()) load(interrupted.copy(), forceRefresh = false)
+        if (isActive()) load(interrupted.copy())
     }
 
     fun close() {

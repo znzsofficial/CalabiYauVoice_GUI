@@ -1,11 +1,9 @@
 package com.nekolaska.calabiyau.feature.weapon.detail.parser
 
 import com.nekolaska.calabiyau.core.wiki.HtmlText
-import com.nekolaska.calabiyau.core.wiki.htmlHeadingLevel
 import com.nekolaska.calabiyau.feature.weapon.detail.model.WeaponDataSection
 import com.nekolaska.calabiyau.feature.weapon.detail.model.WeaponDataValue
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /** Reads bounded gameplay sections only; keeps reference-data provenance separate from base stats. */
@@ -15,14 +13,13 @@ internal object WeaponSupplementaryDataParser {
     private val performanceTerms = listOf("间隔", "换弹", "拉栓", "散布", "后坐力", "切枪", "射速", "弹匣", "射程")
 
     fun performance(html: String, detailParams: Map<String, String>): List<WeaponDataSection> =
-        performance(Jsoup.parse(html), detailParams, html.isBlank())
+        performance(WeaponArticleSections(Jsoup.parse(html)), detailParams, html.isBlank())
 
-    fun performance(document: Document, detailParams: Map<String, String>, hasOnlyWikitext: Boolean): List<WeaponDataSection> {
+    fun performance(article: WeaponArticleSections, detailParams: Map<String, String>, hasOnlyWikitext: Boolean): List<WeaponDataSection> {
         val sections = mutableListOf<WeaponDataSection>()
         var sourceNotice = ""
-        for (heading in document.select("h2, h3")) {
-            if (headingTitle(heading) !in detailHeadings) continue
-            val elements = sectionElements(heading)
+        for (heading in article.dataHeadings(detailHeadings)) {
+            val elements = article.content(heading, includeSubsections = true).toList()
             val notice = elements.firstOrNull {
                 it.hasClass("alert") && it.text().contains("仅供参考") && it.text().contains("分析")
             }?.let(::clean).orEmpty()
@@ -59,16 +56,15 @@ internal object WeaponSupplementaryDataParser {
         return sections.distinct()
     }
 
-    fun mechanics(html: String): List<WeaponDataSection> = mechanics(Jsoup.parse(html))
+    fun mechanics(html: String): List<WeaponDataSection> = mechanics(WeaponArticleSections(Jsoup.parse(html)))
 
-    fun mechanics(document: Document): List<WeaponDataSection> {
+    fun mechanics(article: WeaponArticleSections): List<WeaponDataSection> {
         val groups = linkedMapOf<String, MutableList<WeaponDataValue>>()
-        for (heading in document.select("h2, h3")) {
-            if (headingTitle(heading) !in basicHeadings) continue
+        for (heading in article.dataHeadings(basicHeadings)) {
             var group = "武器机制"
             // Direct siblings only. Do not descend into the hero template, contents nav,
             // augmentation cards, or a transcluded site-wide list.
-            for (element in sectionElements(heading)) {
+            for (element in article.content(heading, includeSubsections = true)) {
                 if (element.tagName() == "dl") {
                     element.selectFirst("> dt")?.let { group = clean(it).trimEnd('：', ':') }
                 } else if (element.tagName() == "ul") {
@@ -104,17 +100,6 @@ internal object WeaponSupplementaryDataParser {
 
     private fun canonical(label: String) = label.removeSuffix("时间").replace(" ", "")
         .replace("移动时散布增量", "移动散布增量").replace("静止时散布衰减", "静止散布衰减")
-
-    private fun headingTitle(element: Element) = (element.selectFirst(".mw-headline")?.text() ?: element.ownText()).trim()
-
-    private fun sectionElements(heading: Element): List<Element> {
-        val level = heading.tagName().drop(1).toInt()
-        return generateSequence(heading.nextElementSibling()) { it.nextElementSibling() }
-            .takeWhile { sibling ->
-                val otherLevel = sibling.htmlHeadingLevel()
-                otherLevel == null || otherLevel > level
-            }.toList()
-    }
 
     private fun clean(element: Element): String {
         val copy = element.clone()

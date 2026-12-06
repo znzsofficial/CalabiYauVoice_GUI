@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
@@ -177,8 +179,6 @@ object CharacterDetailApi {
 
                 val extras = settingsApi.fetch(forceRefresh = forceRefresh)
                 val settingResult = extras as? ApiResult.Success
-                val extraInfo = settingResult?.value?.get(CharacterSettingsParser.identity(characterName))
-                    ?: CharacterSettingInfo()
 
                 val detail = baseDetail.copy(
                     avatarUrl = fetchAvatarUrl(characterName),
@@ -194,12 +194,12 @@ object CharacterDetailApi {
                     }
                 )
 
-                val finalDetail = mergeExtraInfo(detail, extraInfo).copy(
-                    settingLoadError = (extras as? ApiResult.Error)?.message
-                )
+                val finalDetail = mergeSettingsResult(detail, extras, settingsApi.currentSnapshot())
                 val offline = article.isFromCache || settingResult?.isOffline == true
-                if (!offline && settingResult != null) {
-                    detailCache.publish(characterName, ticket, CachedDetail(finalDetail, settingResult.value))
+                currentCoroutineContext().ensureActive()
+                if (!article.isFromCache) {
+                    val cacheable = settingResult?.takeUnless { it.isOffline }?.let { CachedDetail(finalDetail, it.value) }
+                    detailCache.publish(characterName, ticket, cacheable)
                 }
 
                 ApiResult.Success(
@@ -336,6 +336,19 @@ object CharacterDetailApi {
             updateHistory = document?.let(::parseUpdateHistory).orEmpty(),
             isSuperstring = !isCrystal && role != "晶源体"
         )
+    }
+
+    internal fun mergeSettingsResult(
+        detail: CharacterDetail,
+        result: ApiResult<Map<String, CharacterSettingInfo>>,
+        knownSettings: Map<String, CharacterSettingInfo>?
+    ): CharacterDetail {
+        val settings = when (result) {
+            is ApiResult.Success -> result.value
+            is ApiResult.Error -> knownSettings.orEmpty()
+        }
+        val info = settings[CharacterSettingsParser.identity(detail.name)] ?: CharacterSettingInfo()
+        return mergeExtraInfo(detail, info).copy(settingLoadError = (result as? ApiResult.Error)?.message)
     }
 
     internal fun mergeExtraInfo(

@@ -2,7 +2,6 @@ package com.nekolaska.calabiyau.feature.wiki.extraction
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -18,12 +17,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.TacticalBadge
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropArtworkIndex
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionDropPoolGroup
 
@@ -34,11 +38,11 @@ internal fun LazyListScope.extractionDropPoolSection(
 ) {
     item(key = "pool-heading:${group.key}", contentType = "pool-heading") {
         val colors = MaterialTheme.colorScheme
-        val shape = smoothCornerShape(12.dp)
+        val shape = TacticalStyle.compactCardShape
         val canExpand = group.items.size > 8
         val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(DropMotion.reveal), label = "drop-pool-arrow")
         Surface(
-            modifier = Modifier.dropItemMotion(this).fillMaxWidth().clip(shape)
+            modifier = Modifier.dropItemMotion(this).fillMaxWidth().clip(shape).semantics { heading() }
                 .then(if (canExpand) Modifier.clickable(
                     role = Role.Button,
                     onClickLabel = if (expanded) "收起物品" else "展开全部物品",
@@ -46,25 +50,22 @@ internal fun LazyListScope.extractionDropPoolSection(
                 ).semantics { stateDescription = if (expanded) "已展开" else "显示前 8 项" } else Modifier),
             shape = shape,
             color = colors.surfaceContainer,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+            border = TacticalStyle.cardBorder()
         ) {
             FlowRow(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Box(Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)) {
                     ExtractionDropQualityBadge(label = group.label, code = group.qualityCode ?: -1)
-                    Text(
-                        "${group.items.size} 项候选物品",
-                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
+                Text(
+                    "${group.items.size} 项候选物品",
+                    Modifier.align(Alignment.CenterVertically).then(if (canExpand) Modifier.padding(end = 8.dp) else Modifier),
+                    style = MaterialTheme.typography.titleSmall.tacticalTabular(),
+                    fontWeight = FontWeight.SemiBold
+                )
                 if (canExpand) {
                     Row(
                         Modifier.align(Alignment.CenterVertically),
@@ -116,15 +117,15 @@ internal fun ExtractionDetailItemRow(
 ) {
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
-    val shape = smoothCornerShape(12.dp)
-    Surface(
-        modifier = modifier.fillMaxWidth().clip(shape)
-            .then(if (onClick == null) Modifier else Modifier.clickable(
-                role = Role.Button, onClickLabel = "查看物品来源", onClick = { focus.clearFocus(); onClick() }
-            )),
-        shape = shape,
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
+    TacticalCard(
+        modifier = modifier.then(
+            if (onClick == null) Modifier else Modifier.semantics {
+                role = Role.Button
+                onClick(label = "查看物品来源", action = null)
+            }
+        ),
+        onClick = onClick?.let { click -> { focus.clearFocus(); click() } },
+        compact = true
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -137,7 +138,7 @@ internal fun ExtractionDetailItemRow(
                 modifier = Modifier.size(48.dp)
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(name, style = MaterialTheme.typography.bodyLarge.tacticalTabular(), fontWeight = FontWeight.Medium)
                 if (qualityLabel.isNotBlank() || secondaryBadge != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (qualityLabel.isNotBlank()) ExtractionDropQualityBadge(label = qualityLabel, code = qualityCode)

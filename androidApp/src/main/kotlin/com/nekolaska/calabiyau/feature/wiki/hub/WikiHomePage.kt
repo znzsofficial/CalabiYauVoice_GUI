@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -77,7 +78,6 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -97,7 +97,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -134,15 +133,20 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
-import com.nekolaska.calabiyau.core.ui.ErrorState
+import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.WikiGroupedListContent
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
+import com.nekolaska.calabiyau.core.ui.WikiListGroupFeedback
+import com.nekolaska.calabiyau.core.ui.WikiListIssue
 import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
-import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
+import com.nekolaska.calabiyau.feature.character.list.CharacterListPortrait
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 import com.nekolaska.calabiyau.feature.wiki.map.model.MapInfo
 import data.ApiResult
@@ -166,8 +170,12 @@ internal fun WikiHomePage(
     onOpenMapDetail: (name: String, imageUrl: String?) -> Unit,
     factions: List<CharacterListApi.FactionData>,
     isLoadingCharacters: Boolean,
+    characterListError: ApiResult.Error?,
+    onRetryCharacters: () -> Unit,
     gameModes: List<GameModeData>,
     isLoadingMaps: Boolean,
+    mapListError: ApiResult.Error?,
+    onRetryMaps: () -> Unit,
     selectedHomeFaction: Int,
     onHomeFactionChanged: (Int) -> Unit,
     selectedHomeMapMode: Int,
@@ -238,12 +246,12 @@ internal fun WikiHomePage(
                         ) {
                             if (showMaps) {
                                 MapPreviewSection(
-                                    gameModes, isLoadingMaps, selectedHomeMapMode, onHomeMapModeChanged,
+                                    gameModes, isLoadingMaps, mapListError, onRetryMaps, selectedHomeMapMode, onHomeMapModeChanged,
                                     mapRowState, isPageActive, onOpenMapDetail, sharedTransitionScope, animatedVisibilityScope
                                 )
                             } else {
                                 CharacterPreviewSection(
-                                    factions, isLoadingCharacters, selectedHomeFaction, onHomeFactionChanged,
+                                    factions, isLoadingCharacters, characterListError, onRetryCharacters, selectedHomeFaction, onHomeFactionChanged,
                                     characterRowState, onOpenCharacterDetail, listState, viewport, isPageActive,
                                     sharedTransitionScope, animatedVisibilityScope
                                 )
@@ -477,7 +485,7 @@ private data class HomeLink(
 
 private val dataLinks = listOf(
     HomeLink("平衡数据", "官网胜率、选取率与 KD", Icons.Outlined.BarChart, WikiRoute.BalanceData, HubBadgeTone.Primary),
-    HomeLink("武器一览", "武器分类与数据", Icons.Outlined.GpsFixed, WikiRoute.Weapons, HubBadgeTone.Secondary)
+    HomeLink("武器一览", "枪械、近战与战术道具", Icons.Outlined.GpsFixed, WikiRoute.Weapons, HubBadgeTone.Secondary)
 )
 private val categoryLinks = listOf(
     HomeLink("玩法与养成", "战斗模式与誓约", Icons.Outlined.Extension, WikiRoute.GameplayHub, HubBadgeTone.Primary),
@@ -1047,6 +1055,7 @@ internal fun List<String>.resolveQuickEntries(): List<QuickEntry> {
 // ────────────────────────────────────────────
 
 private const val HOME_PREVIEW_KEY = "home_preview"
+private val PreviewCardRadius = 18.dp
 
 @Composable
 internal fun HomePreviewCard(
@@ -1204,6 +1213,8 @@ private fun factionAccentColor(faction: String): Color? = when (faction) {
 private fun CharacterPreviewSection(
     factions: List<CharacterListApi.FactionData>,
     isLoading: Boolean,
+    error: ApiResult.Error?,
+    onRetry: () -> Unit,
     selectedFaction: Int,
     onSelectedFactionChanged: (Int) -> Unit,
     rowState: LazyListState,
@@ -1214,28 +1225,27 @@ private fun CharacterPreviewSection(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?
 ) {
-    if (factions.isEmpty()) {
+    val currentIndex = selectedFaction.coerceIn(0, factions.lastIndex.coerceAtLeast(0))
+    val faction = factions.getOrNull(currentIndex)
+    val issue = wikiListIssue(
+        label = faction?.let { "${it.faction}角色" } ?: "角色资料",
+        hasContent = faction?.characters?.isNotEmpty() == true,
+        isPending = isLoading,
+        groupError = faction?.loadError,
+        pageError = error
+    )
+    if (faction == null) {
         if (isLoading) ShimmerGroup {
             PreviewFiltersSkeleton()
-            LazyRow(
-                userScrollEnabled = false,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp)
-            ) {
-                items(4) {
-                    ShimmerBox(
-                        Modifier
-                            .width(94.dp)
-                            .aspectRatio(5f / 12f),
-                        shape = AppShapes.compactCard
-                    )
-                }
-            }
-        } else PreviewMessage("角色资料未加载，可在「全部角色」中重试")
+            PreviewArtworkSkeleton(count = 4, width = 94.dp, ratio = 5f / 12f)
+        } else if (issue != null) {
+            PreviewLoadIssue(issue, onRetry)
+        } else {
+            PreviewMessage("暂无角色资料")
+        }
         return
     }
 
-    val currentIndex = selectedFaction.coerceIn(0, factions.lastIndex)
     val colors = MaterialTheme.colorScheme
     FlowRow(
         modifier = Modifier
@@ -1287,9 +1297,13 @@ private fun CharacterPreviewSection(
             }
         }
     }
-    val faction = factions[currentIndex]
+    issue?.let { PreviewLoadIssue(it, onRetry) }
     if (faction.characters.isEmpty()) {
-        PreviewMessage(if (faction.loadError != null) "该阵营加载失败，可进入角色一览重试" else "暂无角色数据")
+        if (isLoading) ShimmerGroup {
+            PreviewArtworkSkeleton(count = 4, width = 94.dp, ratio = 5f / 12f)
+        } else if (issue == null) {
+            PreviewMessage("该阵营暂无角色")
+        }
         return
     }
     val factionColor = factionAccentColor(faction.faction)
@@ -1340,7 +1354,25 @@ private fun PreviewMessage(message: String) {
             .heightIn(min = 80.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun PreviewLoadIssue(issue: WikiListIssue, onRetry: () -> Unit) {
+    WikiListGroupError(message = issue.diagnostic, loading = false, title = issue.title, modifier = Modifier, onRetry = onRetry)
+}
+
+@Composable
+private fun PreviewArtworkSkeleton(count: Int, width: Dp, ratio: Float) {
+    LazyRow(
+        userScrollEnabled = false,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp)
+    ) {
+        items(count) {
+            ShimmerBox(Modifier.width(width).aspectRatio(ratio), shape = smoothCornerShape(PreviewCardRadius))
+        }
     }
 }
 
@@ -1353,12 +1385,8 @@ private fun CharacterPortraitCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val context = LocalContext.current
-    val portraitRequest = remember(context, character.portraitUrl, character.imageUrl) {
-        wikiPortraitRequest(context, character.portraitUrl ?: character.imageUrl, crossfade = false)
-    }
-    val cardShape = AppShapes.compactCard
-    val cardBgColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.82f)
+    val cardShape = smoothCornerShape(PreviewCardRadius)
+    val cardBgColor = MaterialTheme.colorScheme.surfaceContainerLow
     val captionGradient = remember(factionBaseColor) {
         val base = factionBaseColor ?: Color.Black
         Brush.verticalGradient(
@@ -1394,13 +1422,7 @@ private fun CharacterPortraitCard(
                         } else Modifier
                     )
             ) {
-                AsyncImage(
-                    model = portraitRequest,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = BiasAlignment(0f, -0.85f),
-                    modifier = Modifier.fillMaxSize()
-                )
+                CharacterListPortrait(character, Modifier.fillMaxSize(), crossfade = false)
             }
 
             Box(
@@ -1432,6 +1454,8 @@ private fun CharacterPortraitCard(
 private fun MapPreviewSection(
     gameModes: List<GameModeData>,
     isLoading: Boolean,
+    error: ApiResult.Error?,
+    onRetry: () -> Unit,
     selectedMode: Int,
     onSelectedModeChanged: (Int) -> Unit,
     rowState: LazyListState,
@@ -1440,37 +1464,35 @@ private fun MapPreviewSection(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?
 ) {
-    if (gameModes.isEmpty()) {
+    val currentIndex = selectedMode.coerceIn(0, gameModes.lastIndex.coerceAtLeast(0))
+    val mode = gameModes.getOrNull(currentIndex)
+    val issue = wikiListIssue(
+        label = mode?.let { "「${it.displayName}」地图" } ?: "地图资料",
+        hasContent = mode?.maps?.isNotEmpty() == true,
+        isPending = isLoading,
+        groupError = mode?.loadError,
+        pageError = error
+    )
+    if (mode == null) {
         if (isLoading) ShimmerGroup {
-            ShimmerBox(
-                Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = smoothCornerShape(24.dp)
-            )
-            LazyRow(
-                userScrollEnabled = false,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp)
-            ) {
-                items(2) {
-                    ShimmerBox(
-                        Modifier
-                            .width(226.dp)
-                            .aspectRatio(16f / 9f),
-                        shape = AppShapes.compactCard
-                    )
-                }
-            }
-        } else PreviewMessage("地图资料未加载，可在「全部地图」中重试")
+            MapModePickerSkeleton()
+            PreviewArtworkSkeleton(count = 2, width = 226.dp, ratio = 16f / 9f)
+        } else if (issue != null) {
+            PreviewLoadIssue(issue, onRetry)
+        } else {
+            PreviewMessage("暂无地图资料")
+        }
         return
     }
 
-    val currentIndex = selectedMode.coerceIn(0, gameModes.lastIndex)
     MapModePicker(gameModes, currentIndex, isPageActive, onSelectedModeChanged)
-    val mode = gameModes[currentIndex]
+    issue?.let { PreviewLoadIssue(it, onRetry) }
     if (mode.maps.isEmpty()) {
-        PreviewMessage(if (mode.loadError != null) "该模式加载失败，可进入地图一览重试" else "暂无地图数据")
+        if (isLoading) ShimmerGroup {
+            PreviewArtworkSkeleton(count = 2, width = 226.dp, ratio = 16f / 9f)
+        } else if (issue == null) {
+            PreviewMessage("该模式暂无地图")
+        }
         return
     }
     LazyRow(
@@ -1482,6 +1504,15 @@ private fun MapPreviewSection(
             MapCard(map, { onOpenMapDetail(map.name, map.imageUrl) }, sharedTransitionScope, animatedVisibilityScope)
         }
     }
+}
+
+@Composable
+private fun MapModePickerSkeleton() {
+    val labelHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+    ShimmerBox(
+        Modifier.fillMaxWidth().height(maxOf(48.dp, labelHeight + 20.dp)),
+        shape = AppShapes.card
+    )
 }
 
 @Composable
@@ -1525,9 +1556,7 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
                     }
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.weight(1f)
             )
             Icon(
                 Icons.Filled.ExpandMore,
@@ -1590,7 +1619,7 @@ private fun MapCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val cardShape = AppShapes.compactCard
+    val cardShape = smoothCornerShape(PreviewCardRadius)
     Surface(
         onClick = onClick,
         shape = cardShape,
@@ -1598,7 +1627,7 @@ private fun MapCard(
         modifier = Modifier.width(226.dp)
     ) {
         Box {
-            MapSharedArtwork(map, "home-map-image-${map.name}", sharedTransitionScope, animatedVisibilityScope)
+            MapSharedArtwork(map, "home-map-image-${map.name}", sharedTransitionScope, animatedVisibilityScope, cardShape)
             MapCaption(map.name, Modifier.align(Alignment.BottomCenter))
         }
     }
@@ -1630,7 +1659,7 @@ private fun MapSharedArtwork(
     key: String,
     sharedScope: SharedTransitionScope?,
     visibilityScope: AnimatedVisibilityScope?,
-    clipShape: Shape = AppShapes.compactCard
+    clipShape: Shape
 ) {
     var failed by remember(map.imageUrl) { mutableStateOf(false) }
     val shared = if (sharedScope != null && visibilityScope != null) with(sharedScope) {
@@ -1646,6 +1675,7 @@ private fun MapSharedArtwork(
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .then(shared)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         if (map.imageUrl.isNotBlank() && !failed) {
             AsyncImage(
@@ -1657,9 +1687,7 @@ private fun MapSharedArtwork(
             )
         } else {
             Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1880,7 +1908,6 @@ internal fun MapListFullScreen(
     gameModes: List<GameModeData>,
     isLoading: Boolean,
     error: ApiResult.Error? = null,
-    offlineAge: Long? = null,
     onRetry: () -> Unit = {},
     selectedTab: Int,
     onTabChanged: (Int) -> Unit,
@@ -1889,96 +1916,82 @@ internal fun MapListFullScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val selectedMode = selectedTab.coerceIn(0, gameModes.lastIndex.coerceAtLeast(0))
+    val currentMode = gameModes.getOrNull(selectedMode)
+    val maps = currentMode?.maps.orEmpty()
     val hasWallpaper = LocalHasWallpaper.current
-    val translucentSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+    val colors = MaterialTheme.colorScheme
+    val barSurface = remember(colors, hasWallpaper) {
+        if (hasWallpaper) hubReadableTint(colors.surface, colors.onSurface, 0.86f, colors.onSurfaceVariant) else colors.surface
+    }
 
     Scaffold(
         containerColor = if (hasWallpaper) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("地图一览", fontWeight = FontWeight.Bold) },
-                actions = { com.nekolaska.calabiyau.core.ui.RefreshActionButton(onClick = onRetry, enabled = !isLoading) },
+                actions = { RefreshActionButton(onClick = onRetry, enabled = isPageActive && !isLoading) },
                 navigationIcon = {
                     BackNavButton(onClick = onBack)
                 },
-                colors = if (hasWallpaper) {
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = translucentSurface,
-                        scrolledContainerColor = translucentSurface
-                    )
-                } else TopAppBarDefaults.topAppBarColors()
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = barSurface,
+                    scrolledContainerColor = barSurface
+                )
             )
         }
     ) { innerPadding ->
-        when {
-            isLoading && gameModes.isEmpty() -> {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(12.dp))
-                        Text("正在加载地图数据…", style = MaterialTheme.typography.bodyMedium)
+        WikiGroupedListContent(
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
+            hasContent = gameModes.any { it.maps.isNotEmpty() },
+            isPending = isLoading,
+            pageError = error,
+            onRetry = onRetry,
+            pullToRefresh = false
+        ) {
+            if (currentMode == null && isLoading) {
+                ShimmerGroup {
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        MapDirectoryPickerFrame { MapModePickerSkeleton() }
+                        MapDirectorySkeleton()
                     }
                 }
+                return@WikiGroupedListContent
             }
-
-            error != null && gameModes.isEmpty() -> {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ErrorState(message = error.message, onRetry = onRetry, kind = error.kind)
-                }
-            }
-
-            gameModes.isEmpty() -> {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("暂无地图数据", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            else -> {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .consumeWindowInsets(innerPadding),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    offlineAge?.let { com.nekolaska.calabiyau.core.ui.OfflineBanner(ageMs = it) }
-                    error?.let { com.nekolaska.calabiyau.core.ui.WikiListGroupError(it.message, isLoading, onRetry) }
-                    Box(
-                        Modifier
-                            .widthIn(max = MapDirectoryMaxWidth)
-                            .fillMaxWidth()
-                            .padding(horizontal = AppSpacing.screen, vertical = AppSpacing.medium)
-                    ) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (currentMode != null) {
+                    MapDirectoryPickerFrame {
                         MapModePicker(gameModes, selectedMode, isPageActive, onTabChanged)
                     }
-
-                    val currentMode = gameModes[selectedMode]
-                    if (currentMode.maps.isNotEmpty()) {
-                        MapDirectoryGrid(currentMode.maps, onOpenMapDetail, sharedTransitionScope, animatedVisibilityScope)
-                    } else if (currentMode.loadError != null) {
-                        com.nekolaska.calabiyau.core.ui.WikiListGroupError(currentMode.loadError, isLoading, onRetry)
-                    } else {
-                        Box(
-                            Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("该模式暂无地图", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val issue = wikiListIssue(
+                    label = currentMode?.let { "「${it.displayName}」地图" } ?: "地图资料",
+                    hasContent = maps.isNotEmpty(),
+                    isPending = isLoading,
+                    groupError = currentMode?.loadError,
+                    pageError = error
+                )
+                WikiListGroupFeedback(
+                    issue = issue,
+                    offlineAgeMs = currentMode?.offlineAgeMs?.takeUnless { isLoading },
+                    onRetry = onRetry,
+                    modifier = Modifier.widthIn(max = MapDirectoryMaxWidth)
+                        .padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small)
+                )
+                when {
+                    maps.isNotEmpty() -> MapDirectoryGrid { useRows ->
+                        items(maps, key = { it.name }) { map ->
+                            MapDirectoryCard(
+                                map, useRows, { onOpenMapDetail(map.name, map.imageUrl) },
+                                sharedTransitionScope, animatedVisibilityScope
+                            )
                         }
+                    }
+                    isLoading -> MapDirectorySkeleton()
+                    issue == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            if (currentMode == null) "暂无地图资料" else "该模式暂无地图",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -1989,11 +2002,41 @@ internal fun MapListFullScreen(
 private val MapDirectoryMaxWidth = 880.dp
 
 @Composable
+private fun MapDirectoryPickerFrame(content: @Composable () -> Unit) {
+    Box(
+        Modifier.widthIn(max = MapDirectoryMaxWidth)
+            .fillMaxWidth()
+            .padding(horizontal = AppSpacing.screen, vertical = AppSpacing.medium)
+    ) { content() }
+}
+
+@Composable
+private fun MapDirectorySkeleton() = ShimmerGroup {
+    val labelHeight = with(LocalDensity.current) { MaterialTheme.typography.titleSmall.lineHeight.toDp() }
+    MapDirectoryGrid(userScrollEnabled = false) { useRows ->
+        items(6) {
+            if (useRows) {
+                Surface(shape = smoothCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ShimmerBox(Modifier.width(76.dp).aspectRatio(16f / 9f), shape = AppShapes.chip)
+                        ShimmerBox(Modifier.fillMaxWidth(0.62f).height(labelHeight))
+                    }
+                }
+            } else {
+                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = smoothCornerShape(PreviewCardRadius))
+            }
+        }
+    }
+}
+
+@Composable
 private fun MapDirectoryGrid(
-    maps: List<MapInfo>,
-    onOpen: (String, String?) -> Unit,
-    sharedScope: SharedTransitionScope?,
-    visibilityScope: AnimatedVisibilityScope?,
+    userScrollEnabled: Boolean = true,
+    content: LazyGridScope.(useRows: Boolean) -> Unit
 ) {
     BoxWithConstraints(
         Modifier
@@ -2010,11 +2053,8 @@ private fun MapDirectoryGrid(
             contentPadding = PaddingValues(top = AppSpacing.xSmall, bottom = AppSpacing.xLarge),
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            items(maps, key = { it.name }) { map ->
-                MapDirectoryCard(map, useRows, { onOpen(map.name, map.imageUrl) }, sharedScope, visibilityScope)
-            }
-        }
+            userScrollEnabled = userScrollEnabled
+        ) { content(this, useRows) }
     }
 }
 
@@ -2028,7 +2068,7 @@ private fun MapDirectoryCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val hasWallpaper = LocalHasWallpaper.current
-    val cardShape = if (useRow) smoothCornerShape(20.dp) else AppShapes.compactCard
+    val cardShape = smoothCornerShape(if (useRow) 20.dp else PreviewCardRadius)
     val thumbShape = smoothCornerShape(12.dp)
     val containerColor = remember(colors.surfaceContainerLow, colors.onSurface, hasWallpaper) {
         if (hasWallpaper) hubReadableTint(colors.surfaceContainerLow, colors.onSurface, 0.86f)

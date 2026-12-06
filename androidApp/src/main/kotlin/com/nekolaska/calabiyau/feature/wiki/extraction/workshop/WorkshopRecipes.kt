@@ -1,18 +1,17 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -23,10 +22,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionArtworkFrame
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionDetailHeader
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionQualityMark
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.*
 import kotlinx.coroutines.launch
 
@@ -38,7 +39,6 @@ internal fun WorkshopRecipes(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val results = remember(page.recipes, query) { page.recipes.searchRecipes(query) }
-    val colors = MaterialTheme.colorScheme
     fun search(text: String) {
         if (!acceptsInput()) return
         onQuery(text)
@@ -49,7 +49,7 @@ internal fun WorkshopRecipes(
 
     Column(Modifier.fillMaxSize()) {
         SearchBar(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = WorkshopSearchModifier,
             keyword = query,
             onKeywordChange = ::search,
             onClear = { search("") },
@@ -58,115 +58,81 @@ internal fun WorkshopRecipes(
         )
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = WorkshopRecipeListPadding,
+            verticalArrangement = WorkshopListSpacing
         ) {
-            item("count") { WorkshopListHeader("${results.size} 个配方", "配方说明", onNotes) }
+            item("count") { WorkshopListHeader("${results.size} 个配方", WORKSHOP_RECIPE_NOTES_LABEL, onNotes) }
             if (results.isEmpty()) item("empty") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    shape = smoothCornerShape(12.dp),
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                ) {
-                    CatalogEmptyResults(message = "未找到相关配方", onClear = { search("") })
-                }
+                TacticalEmptyResults(
+                    message = if (query.isBlank()) "暂无配方" else "未找到相关配方",
+                    actionLabel = "清除搜索",
+                    onClear = if (query.isNotBlank()) ({ search("") }) else null
+                )
             }
             items(results, key = { "recipe:${it.recipe.id}" }) { match ->
-                val recipe = match.recipe
-                val hasMaterialMatch = match.materialTiers.isNotEmpty()
-                Surface(
-                    onClick = { onRecipe(match) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            role = Role.Button
-                            onClick(label = "查看配方", action = null)
-                        },
-                    shape = smoothCornerShape(12.dp),
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(
-                        1.dp,
-                        if (hasMaterialMatch) colors.primary.copy(alpha = 0.45f)
-                        else colors.outlineVariant.copy(alpha = 0.55f)
-                    )
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        RecipeArtwork(recipe.image)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(
-                                workshopMatchText(recipe.name, query),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                WorkshopMicroBadge(recipe.room)
-                                if (recipe.category.isNotBlank()) WorkshopMicroBadge(recipe.category)
-                            }
-                            if (match.materialTiers.isEmpty()) {
-                                if (recipe.range.isNotBlank()) WorkshopCaption(recipe.range)
-                            } else {
-                                Surface(
-                                    shape = smoothCornerShape(6.dp),
-                                    color = colors.primaryContainer.copy(alpha = 0.55f),
-                                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
-                                ) {
-                                    Text(
-                                        "使用该材料的品质档：${match.materialTiers.joinToString("、") { it.quality }}",
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.primary
-                                    )
-                                }
-                            }
-                        }
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            null,
-                            modifier = Modifier.size(18.dp),
-                            tint = colors.onSurfaceVariant
-                        )
-                    }
-                }
+                RecipeCard(match, query) { onRecipe(match) }
             }
         }
     }
 }
 
-internal val recipeArtworkSize = Modifier.size(width = 64.dp, height = 52.dp)
+@Composable
+private fun RecipeCard(match: RecipeMatch, query: String, onClick: () -> Unit) {
+    val recipe = match.recipe
+    TacticalCard(
+        modifier = Modifier.semantics {
+            role = Role.Button
+            onClick(label = "查看配方", action = null)
+        },
+        onClick = onClick,
+        compact = true,
+        highlighted = match.materialTiers.isNotEmpty()
+    ) {
+        WorkshopLinkedCardContent(leading = { RecipeArtwork(recipe.image, WorkshopRecipeArtworkSize) }) {
+            Text(
+                workshopMatchText(recipe.name, query),
+                style = MaterialTheme.typography.titleMedium.tacticalTabular(),
+                fontWeight = FontWeight.SemiBold
+            )
+            WorkshopLabels {
+                TacticalBadge(recipe.room, tabular = true)
+                if (recipe.category.isNotBlank()) TacticalBadge(recipe.category, tabular = true)
+            }
+            if (match.materialTiers.isNotEmpty()) {
+                val qualities = match.materialTiers.joinToString("、") { it.quality }
+                Text(
+                    "使用该材料的品质档：$qualities",
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else if (recipe.range.isNotBlank()) {
+                WorkshopCaption(recipe.range)
+            }
+        }
+    }
+}
 
 @Composable
-private fun RecipeArtwork(url: String?) {
+private fun RecipeArtwork(
+    url: String?,
+    modifier: Modifier,
+    contentDescription: String? = null,
+    previewLabel: String? = null,
+    onPreview: (() -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = recipeArtworkSize,
-        shape = smoothCornerShape(10.dp),
-        color = colors.surfaceContainerHigh,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            var loaded by remember(url) { mutableStateOf(false) }
-            if (!loaded) Icon(Icons.Outlined.Inventory2, null, modifier = Modifier.size(22.dp), tint = colors.onSurfaceVariant)
-            if (url != null) AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(4.dp),
-                onLoading = { loaded = false },
-                onError = { loaded = false },
-                onSuccess = { loaded = true }
-            )
-        }
+    var loaded by remember(url) { mutableStateOf(false) }
+    ExtractionArtworkFrame(modifier, previewLabel = previewLabel, onPreview = onPreview.takeIf { loaded }) {
+        if (!loaded) Icon(Icons.Outlined.Inventory2, null, modifier = Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+        if (!url.isNullOrBlank()) AsyncImage(
+            model = url,
+            contentDescription = contentDescription.takeIf { loaded },
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().padding(4.dp),
+            onLoading = { loaded = false },
+            onError = { loaded = false },
+            onSuccess = { loaded = true }
+        )
     }
 }
 
@@ -193,97 +159,119 @@ internal fun WorkshopRecipeSheet(
     recipe: WorkshopRecipe, tier: RecipeTier, query: String,
     onQuality: (String) -> Unit, onOriginal: () -> Unit, onDismiss: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    WikiScrollableSheet(onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(12.dp),
-                color = colors.surfaceContainer,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().height(TacticalStyle.accentBarHeight).background(colors.primary))
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WorkshopTitle(recipe.name)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            WorkshopMicroBadge(
-                                text = "需要${recipe.room} ${tier.roomLevel}",
-                                highlighted = true
-                            )
-                            if (recipe.category.isNotBlank()) WorkshopMicroBadge(recipe.category)
-                            if (recipe.tiers.size <= 1) WorkshopMicroBadge("品质：${tier.quality}", highlighted = true)
-                        }
-                    }
-                }
+    var preview by rememberSaveable(recipe.id) { mutableStateOf(false) }
+    val image = recipe.image?.takeIf(String::isNotBlank)
+    WorkshopSheet(onOriginal, onDismiss) {
+        workshopRecipeDetails(
+            recipe,
+            tier,
+            query,
+            onPreview = if (image != null) ({ preview = true }) else null,
+            onQuality = onQuality
+        )
+    }
+    if (preview && image != null) {
+        ImagePreviewDialog(model = image, contentDescription = recipe.name, onDismiss = { preview = false })
+    }
+}
+
+internal fun LazyListScope.workshopRecipeDetails(
+    recipe: WorkshopRecipe,
+    tier: RecipeTier,
+    query: String,
+    onPreview: (() -> Unit)? = null,
+    onQuality: (String) -> Unit
+) {
+    item("recipe-overview") { RecipeDetailHeader(recipe, tier, onPreview) }
+    if (recipe.tiers.size > 1) item("recipe-qualities") {
+        val colors = MaterialTheme.colorScheme
+        WorkshopChoiceRow {
+            recipe.tiers.forEach { option ->
+                val selected = option.quality == tier.quality
+                val background = if (selected) colors.primaryContainer else colors.surfaceContainerLow
+                TacticalFilterChip(
+                    label = option.quality,
+                    selected = selected,
+                    onClick = { onQuality(option.quality) },
+                    colorDot = workshopQualityMark(option.quality, background)
+                )
             }
-            if (recipe.tiers.size > 1) {
-                WorkshopChoices(recipe.tiers.map { it.quality }, tier.quality, onSelect = onQuality)
-            }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val minTile = 128.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-                if (maxWidth >= minTile * 2 + 8.dp) {
-                    Row(
-                        Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        RecipeMetricTile("制作耗时", tier.duration, Modifier.weight(1f).fillMaxHeight())
-                        RecipeMetricTile("加速能量", tier.speedupEnergy.toString(), Modifier.weight(1f).fillMaxHeight())
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RecipeMetricTile("制作耗时", tier.duration, Modifier.fillMaxWidth())
-                        RecipeMetricTile("加速能量", tier.speedupEnergy.toString(), Modifier.fillMaxWidth())
-                    }
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("制作材料", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    item("recipe-specs") { RecipeMetrics(tier) }
+    item("recipe-materials") {
+        TacticalCard(compact = true) {
+            WorkshopInfoCardContent {
+                TacticalSectionHeader("制作材料")
                 when (val cost = tier.cost) {
                     is RecipeCost.Listed -> WorkshopMaterials(cost.materials, query)
-                    RecipeCost.Unspecified -> Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = smoothCornerShape(10.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                    ) {
-                        Text(
-                            "材料未列出",
-                            Modifier.padding(12.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant
-                        )
-                    }
+                    RecipeCost.Unspecified -> WorkshopCaption("材料未列出")
                 }
             }
-            WorkshopSheetActions(onOriginal, onDismiss)
         }
     }
 }
 
 @Composable
-private fun RecipeMetricTile(label: String, value: String, modifier: Modifier = Modifier) {
+private fun RecipeDetailHeader(recipe: WorkshopRecipe, tier: RecipeTier, onPreview: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.semantics(mergeDescendants = true) {},
-        shape = smoothCornerShape(10.dp),
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            Text(
-                value,
-                style = MaterialTheme.typography.titleMedium.tacticalTabular(),
-                fontWeight = FontWeight.Bold,
-                color = colors.onSurface
+    val image = recipe.image?.takeIf(String::isNotBlank)
+    ExtractionDetailHeader(
+        title = recipe.name,
+        accent = workshopQualityMark(tier.quality, colors.surfaceContainerLow),
+        artwork = if (image == null) null else { modifier ->
+            RecipeArtwork(
+                url = image,
+                modifier = modifier,
+                contentDescription = "${recipe.name} 成品图",
+                previewLabel = "查看${recipe.name}原图",
+                onPreview = onPreview
             )
         }
+    ) {
+        WorkshopLabels {
+            TacticalBadge(
+                text = "品质：${tier.quality}",
+                tabular = true,
+                dotColor = workshopQualityMark(tier.quality, colors.surfaceContainerHigh)
+            )
+            if (recipe.category.isNotBlank()) TacticalBadge(recipe.category, tabular = true)
+        }
+        WorkshopCaption("需要${recipe.room} ${tier.roomLevel}")
     }
+}
+
+@Composable
+private fun RecipeMetrics(tier: RecipeTier) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val minTile = 128.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val tileSemantics = Modifier.semantics(mergeDescendants = true) {}
+        val energy = tier.speedupEnergy.toString()
+        if (maxWidth >= minTile * 2 + 8.dp) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = WorkshopListSpacing) {
+                TacticalSpecTile("制作耗时", tier.duration, tileSemantics.weight(1f).fillMaxHeight())
+                TacticalSpecTile("加速能量", energy, tileSemantics.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Column(verticalArrangement = WorkshopListSpacing) {
+                TacticalSpecTile("制作耗时", tier.duration, tileSemantics.fillMaxWidth())
+                TacticalSpecTile("加速能量", energy, tileSemantics.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun workshopQualityMark(label: String, background: Color): Color {
+    // These are palette slots only. The Wiki's workshop labels and their order stay intact.
+    val paletteSlot = when (label) {
+        "优秀" -> 1
+        "精致" -> 2
+        "卓越" -> 3
+        "完美" -> 4
+        "传说" -> 5
+        "臻藏" -> 8
+        else -> null
+    }
+    return extractionQualityMark(paletteSlot, background)
 }

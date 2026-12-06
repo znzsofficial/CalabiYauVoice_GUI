@@ -7,9 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 
 internal data class BalanceTrendPalette(
-    val page: Color,
     val board: Color,
-    val outline: Color,
     val grid: Color,
     val series: List<Color>
 )
@@ -27,9 +25,7 @@ internal fun rememberBalanceTrendPalette(): BalanceTrendPalette {
             listOf(Color(0xFF006699), Color(0xFFB45309), Color(0xFF0F766E), Color(0xFF883C85))
         }
         BalanceTrendPalette(
-            page = colors.background,
             board = board,
-            outline = colors.outlineVariant.copy(alpha = 0.65f),
             grid = colors.onSurfaceVariant.copy(alpha = 0.14f),
             series = series
         )

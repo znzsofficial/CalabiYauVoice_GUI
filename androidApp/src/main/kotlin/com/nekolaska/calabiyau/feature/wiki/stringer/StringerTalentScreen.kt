@@ -9,19 +9,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.PhotoFilter
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -32,18 +30,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.LoadingState
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
+import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -74,6 +86,10 @@ fun StringerTalentScreen(
                 title = { Text("超弦体天赋", fontWeight = FontWeight.Bold) },
                 navigationIcon = { BackNavButton(onClick = onBack) },
                 actions = {
+                    RefreshActionButton(
+                        onClick = { state.reload(forceRefresh = true) },
+                        enabled = !state.isLoading
+                    )
                     OpenWikiActionButton(wikiUrl = state.data.wikiUrl, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "在浏览器中打开")
                 }
             )
@@ -83,7 +99,7 @@ fun StringerTalentScreen(
             state = state,
             modifier = Modifier.padding(innerPadding),
             isDataEmpty = { it.sections.isEmpty() },
-            loading = { mod -> LoadingState(mod, "正在加载天赋数据…") }
+            loading = { mod -> StringerTalentSkeleton(mod) }
         ) { page ->
             TalentSectionList(page.sections)
         }
@@ -92,104 +108,134 @@ fun StringerTalentScreen(
 
 @Composable
 internal fun TalentSectionList(sections: List<TalentSection>) {
+    var collapsedSections by rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(
+            save = { it.toList() },
+            restore = { it.toSet() }
+        )
+    ) { mutableStateOf(emptySet()) }
+    val sectionKeys = remember(sections) { catalogKeys(sections, TalentSection::title) }
+    val itemKeysBySection = remember(sections) {
+        sections.map { section ->
+            catalogKeys(section.items) { "${it.name}:${it.unlockLevel}:${it.maxLevel}" }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 30.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        items(sections, key = { it.title }) { section ->
-            TalentSectionCard(section)
+        sections.forEachIndexed { sectionIndex, section ->
+            val sectionKey = sectionKeys[sectionIndex]
+            val isExpanded = sectionKey !in collapsedSections
+            item(key = "section:$sectionKey", contentType = "section-header") {
+                TalentSectionHeader(
+                    title = section.title,
+                    count = section.items.size,
+                    expanded = isExpanded,
+                    modifier = Modifier.padding(top = if (sectionIndex > 0) AppSpacing.small else 0.dp),
+                    onToggle = {
+                        collapsedSections = if (isExpanded) collapsedSections + sectionKey else collapsedSections - sectionKey
+                    }
+                )
+            }
+            if (isExpanded) {
+                val entryKeys = itemKeysBySection[sectionIndex]
+                items(
+                    count = section.items.size,
+                    key = { idx -> "talent:$sectionKey:${entryKeys[idx]}" },
+                    contentType = { "talent-item" }
+                ) { idx ->
+                    TalentItemCard(item = section.items[idx])
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun TalentSectionCard(section: TalentSection) {
-    var expanded by remember { mutableStateOf(true) }
-
-    Card(
-        shape = smoothCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+private fun TalentSectionHeader(
+    title: String,
+    count: Int,
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit
+) {
+    Surface(
+        onClick = onToggle,
+        modifier = modifier.fillMaxWidth(),
+        shape = AppShapes.compactCard,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(
-                onClick = { expanded = !expanded },
-                shape = smoothCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            section.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "${section.items.size} 个天赋",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        if (expanded) "收起" else "展开",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 6.dp)
-                    )
-                    Icon(
-                        if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "$count 个天赋",
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-
-            if (expanded) {
-                Column {
-                    section.items.forEachIndexed { index, item ->
-                        TalentItemCard(item = item)
-                        if (index != section.items.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            )
-                        }
-                    }
-                }
-            }
+            Text(
+                if (expanded) "收起" else "展开",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 6.dp)
+            )
+            Icon(
+                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
 
 @Composable
 private fun TalentItemCard(item: TalentItem) {
-    Column(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        shape = smoothCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
+                val imageUrl = item.imageUrl?.takeIf(String::isNotBlank)
+                var imageFailed by remember(imageUrl) { mutableStateOf(false) }
                 Surface(
-                    modifier = Modifier.size(72.dp),
-                    shape = smoothCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    modifier = Modifier.size(64.dp),
+                    shape = AppShapes.sectionIcon,
+                    color = MaterialTheme.colorScheme.surfaceContainer
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (!item.imageUrl.isNullOrBlank()) {
+                        if (imageUrl != null && !imageFailed) {
                             AsyncImage(
-                                model = item.imageUrl,
+                                model = imageUrl,
                                 contentDescription = item.name,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
+                                modifier = Modifier.fillMaxSize().padding(AppSpacing.xSmall),
+                                contentScale = ContentScale.Fit,
+                                onError = { imageFailed = true }
                             )
                         } else {
                             Icon(
@@ -202,7 +248,7 @@ private fun TalentItemCard(item: TalentItem) {
                 }
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         item.name,
@@ -212,10 +258,10 @@ private fun TalentItemCard(item: TalentItem) {
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (item.unlockLevel.isNotBlank()) TacticalBadge("解锁 ${item.unlockLevel}", tabular = true)
-                        if (item.maxLevel.isNotBlank()) TacticalBadge("满级 ${item.maxLevel}", tabular = true)
+                        if (item.unlockLevel.isNotBlank()) TalentLevelPill("解锁 ${item.unlockLevel}")
+                        if (item.maxLevel.isNotBlank()) TalentLevelPill("满级 ${item.maxLevel}")
                     }
                 }
             }
@@ -225,6 +271,23 @@ private fun TalentItemCard(item: TalentItem) {
                     TalentDetailRow(detail = detail)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TalentLevelPill(text: String) {
+    Surface(
+        shape = AppShapes.capsule,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 
@@ -247,5 +310,75 @@ private fun TalentDetailRow(detail: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+@Composable
+private fun StringerTalentSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
+    val subtitleHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
+    val bodyHeight = with(density) { typography.bodyMedium.lineHeight.toDp() }
+    val pillHeight = with(density) { typography.labelSmall.lineHeight.toDp() } + 8.dp
+    LazyColumn(
+        modifier = modifier.fillMaxSize().clearAndSetSemantics {
+            contentDescription = "正在加载超弦体天赋"
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "loading-section") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppShapes.compactCard,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SkeletonTextLine(widthFraction = 0.42f, height = titleHeight)
+                        SkeletonTextLine(widthFraction = 0.24f, height = subtitleHeight)
+                    }
+                    ShimmerBox(Modifier.size(24.dp), AppShapes.chip)
+                }
+            }
+        }
+        items(4, key = { "loading-talent:$it" }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = smoothCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        ShimmerBox(Modifier.size(64.dp), AppShapes.sectionIcon)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SkeletonTextLine(widthFraction = 0.56f, height = titleHeight)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ShimmerBox(Modifier.width(72.dp).height(pillHeight), AppShapes.capsule)
+                                ShimmerBox(Modifier.width(72.dp).height(pillHeight), AppShapes.capsule)
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SkeletonTextLine(widthFraction = 0.94f, height = bodyHeight)
+                        SkeletonTextLine(widthFraction = 0.76f, height = bodyHeight)
+                    }
+                }
+            }
+        }
     }
 }

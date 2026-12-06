@@ -1,7 +1,10 @@
 package com.nekolaska.calabiyau.feature.weapon.list
 
+import data.ErrorKind
+import data.WikiQueryFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import util.HttpStatusFailure
 import kotlin.test.*
 
 class WeaponListSourceTest {
@@ -24,5 +27,16 @@ class WeaponListSourceTest {
         assertFalse(WeaponListSource.isValidPayload("""{"query":{"results":{}}}"""))
         assertFailsWith<CancellationException> { WeaponListSource.fetchAll { throw CancellationException() } }
         Unit
+    }
+
+    @Test fun diagnosticsDistinguishBlockedRequestsFromInvalidWikiResponses() {
+        val blocked = WeaponListApi.weaponRosterReadError(HttpStatusFailure(567), offset = 100)
+        val malformed = WeaponListApi.weaponRosterReadError(WikiQueryFailure("Wiki 响应不是有效的 JSON 对象"), offset = 0)
+
+        assertEquals(ErrorKind.CDN_BLOCKED, blocked.kind)
+        assertEquals(567, blocked.httpStatus)
+        assertTrue(blocked.message.contains("offset=100：HTTP 567"))
+        assertEquals(ErrorKind.PARSE, malformed.kind)
+        assertNull(malformed.httpStatus)
     }
 }

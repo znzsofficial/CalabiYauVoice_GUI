@@ -60,7 +60,7 @@ class BalanceTrendStateTest {
         val seasons = listOf(season(17), season(18))
         val empty = BalanceTrendSeason(BalanceResult(emptyList(), emptyList()))
         val completed = mapOf("17" to empty, "18" to empty)
-        val partialFailure = completed + ("17" to BalanceTrendSeason(null, failed = true))
+        val partialFailure = completed + ("17" to BalanceTrendSeason(null, error = ApiResult.Error("超时")))
         fun outcome(results: Map<String, BalanceTrendSeason>, hasChart: Boolean = false, selectionCleared: Boolean = false) =
             balanceTrendLoadOutcome(seasons, results, isLoading = false, hasChart, selectionCleared)
 
@@ -206,15 +206,16 @@ class BalanceTrendStateTest {
     fun unsuccessfulRefreshKeepsPreviouslyLoadedSeason() = runBlocking {
         val options = listOf(season(18))
         val data = BalanceResult(emptyList(), emptyList())
+        val failure = ApiResult.Error("超时")
         var fail = false
-        val state = BalanceTrendState { if (fail) ApiResult.Error("超时") else ApiResult.Success(data) }
+        val state = BalanceTrendState { if (fail) failure else ApiResult.Success(data) }
         state.load(scope, options)
         fail = true
         state.requestRefresh()
         assertSame(data, state.seasonsFor(scope).getValue("18").data)
         state.load(scope, options)
         assertSame(data, state.seasonsFor(scope).getValue("18").data)
-        assertTrue(state.seasonsFor(scope).getValue("18").failed)
+        assertSame(failure, state.seasonsFor(scope).getValue("18").error)
     }
 
     @Test

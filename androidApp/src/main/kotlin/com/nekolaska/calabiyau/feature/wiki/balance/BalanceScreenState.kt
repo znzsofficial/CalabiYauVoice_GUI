@@ -48,13 +48,13 @@ internal class BalanceScreenState(
 
     fun dataErrorFor(query: BalanceDataQuery?): ApiResult.Error? = dataError.takeIf { query == dataErrorQuery }
 
-    fun clearRankingError() {
+    private fun clearRankingError() {
         dataError = null
         dataErrorQuery = null
     }
 
     suspend fun refreshTrendSettings(isCurrent: () -> Boolean = { true }): BalanceSettings? =
-        loadSettings(force = true, isCurrent = isCurrent)?.also { trend.requestRefresh() }
+        loadSettings(force = true, isCurrent = isCurrent)?.also { if (settingsError == null) trend.requestRefresh() }
 
     suspend fun loadTrend(scope: BalanceDataQuery, options: List<FilterOption>, isCurrent: () -> Boolean = { true }) {
         trend.load(scope, options, onSeasonLoaded = { query, data, refreshed ->
@@ -71,13 +71,12 @@ internal class BalanceScreenState(
         if (!isCurrent()) return null
         val ticket = ++settingsVersion
         isLoadingSettings = true
-        settingsError = null
         return try {
             val response = fetchSettings(force)
             currentCoroutineContext().ensureActive()
             if (ticket != settingsVersion || !isCurrent()) null else when (response) {
                 is ApiResult.Success -> {
-                    if (response.isOffline) settingsError = ApiResult.Error("未能读取最新设置", kind = ErrorKind.NETWORK)
+                    settingsError = if (response.isOffline) ApiResult.Error("未能读取最新设置", kind = ErrorKind.NETWORK) else null
                     response.value.also { settings = it }
                 }
                 is ApiResult.Error -> { settingsError = response; null }
@@ -95,7 +94,7 @@ internal class BalanceScreenState(
         currentCoroutineContext().ensureActive()
         if (!isCurrent()) return
         val ticket = ++dataVersion
-        clearRankingError()
+        if (query != dataErrorQuery) clearRankingError()
         if (query != resultQuery) {
             result = null
             resultQuery = null
@@ -121,6 +120,7 @@ internal class BalanceScreenState(
                         dataError = ApiResult.Error("未能读取最新排名，仍显示上次加载的数据。", kind = ErrorKind.NETWORK)
                         dataErrorQuery = query
                     } else {
+                        clearRankingError()
                         trend.acceptRankingResult(query, loaded, forceRefresh)
                     }
                 }

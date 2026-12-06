@@ -31,14 +31,16 @@ data class CustomUserProfileResponse(
 data class CustomUserAvatarUploadResponse(
     val avatarUrl: String? = null,
     val objectKey: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val errorCode: String? = null
 )
 
 @Serializable
 data class CustomUserUpdateResponse(
     val success: Boolean = false,
     val profile: CustomUserProfile? = null,
-    val error: String? = null
+    val error: String? = null,
+    val errorCode: String? = null
 )
 
 /** 档案留言（作者名/头像来自其自定义档案，未设置时客户端回退 BID；匿名留言带访客编号 authorTag） */

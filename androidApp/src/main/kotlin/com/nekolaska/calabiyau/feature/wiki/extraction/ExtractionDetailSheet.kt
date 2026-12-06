@@ -2,50 +2,71 @@ package com.nekolaska.calabiyau.feature.wiki.extraction
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.ui.DetailField
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.OfflineBanner
 import com.nekolaska.calabiyau.core.ui.SearchBar
-import com.nekolaska.calabiyau.core.ui.WikiContentSheet
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
+import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.parser.qualityCode
 
 @Composable
-internal fun ExtractionItemDetailSheet(entry: ExtractionEntry, kind: ExtractionCatalogKind, onDismiss: () -> Unit) {
+internal fun ExtractionItemDetailSheet(
+    entry: ExtractionEntry,
+    kind: ExtractionCatalogKind,
+    onOpenOriginal: () -> Unit,
+    onDismiss: () -> Unit
+) {
     var preview by rememberSaveable(entry.id) { mutableStateOf(false) }
+    val image = entry.imageUrl?.takeIf { it.isNotBlank() }
+    WikiSheetFrame(onDismiss) {
+        ExtractionItemDetailPanel(entry, kind, onOpenOriginal, onDismiss, onPreview = { preview = true })
+    }
+    if (preview && image != null) ImagePreviewDialog(model = image, contentDescription = entry.name, onDismiss = { preview = false })
+}
+
+@Composable
+internal fun ExtractionItemDetailPanel(
+    entry: ExtractionEntry,
+    kind: ExtractionCatalogKind,
+    onOpenOriginal: () -> Unit,
+    onDismiss: () -> Unit,
+    onPreview: () -> Unit
+) {
     val image = entry.imageUrl?.takeIf { it.isNotBlank() }
     var imageReady by remember(image) { mutableStateOf(false) }
     val isAttachment = kind == ExtractionCatalogKind.ATTACHMENTS
-    val qualityCode = entry.quality?.takeIf { it in 1..5 } ?: -1
-    val qualityColor = extractionDropQualityColor(qualityCode)
     val colors = MaterialTheme.colorScheme
     val fields = remember(entry.fields) { entry.fields.filter { it.value.isNotBlank() }.distinct() }
-    val (metrics, prose) = remember(fields) { fields.partition { it.label in itemMetricLabels } }
+    val (metrics, prose) = remember(fields) {
+        val (values, descriptions) = fields.partition { it.label in itemMetricLabels }
+        val price = if (values.none { it.label == "价值" }) listOf(ExtractionField("价值", "未公布")) else emptyList()
+        (price + values) to descriptions
+    }
     val (effects, other) = remember(prose) { prose.partition { it.label in itemEffectLabels } }
     val descriptionField = remember(entry.description, fields) {
         entry.description.takeIf { it.isNotBlank() && fields.none { f -> f.value == it } }
@@ -61,95 +82,30 @@ internal fun ExtractionItemDetailSheet(entry: ExtractionEntry, kind: ExtractionC
             tags.takeIf { it.isNotEmpty() }?.let { ExtractionField("标签", it.joinToString("、")) }
         )
     }
-    WikiContentSheet(onDismiss = onDismiss) {
+    ExtractionSheetBody(footer = {
+        ExtractionSheetFooter("关闭", onDismiss) { ExtractionOriginalButton(onOpenOriginal) }
+    }) {
         item("title") {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(12.dp),
-                color = colors.surfaceContainer,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(qualityColor))
-                    Row(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        if (image != null) {
-                            Surface(
-                                modifier = Modifier.size(if (LocalDensity.current.fontScale > 1.3f) 64.dp else 78.dp),
-                                shape = smoothCornerShape(10.dp),
-                                color = colors.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (qualityCode in 1..5) qualityColor.copy(alpha = 0.45f)
-                                    else colors.outlineVariant.copy(alpha = 0.55f)
-                                )
-                            ) {
-                                Box(if (imageReady) Modifier.clickable(role = Role.Button, onClickLabel = "预览图片") { preview = true } else Modifier) {
-                                    ExtractionCatalogArtwork(entry, Modifier.fillMaxSize().padding(6.dp), onReady = { imageReady = it })
-                                    if (imageReady) {
-                                        Surface(
-                                            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
-                                            shape = smoothCornerShape(5.dp),
-                                            color = colors.surfaceContainerLow.copy(alpha = 0.88f),
-                                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.ZoomIn,
-                                                "${entry.name}图片",
-                                                Modifier.padding(2.dp).size(13.dp),
-                                                tint = colors.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(
-                                entry.name,
-                                Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (entry.qualityLabel.isNotBlank()) ExtractionDropQualityBadge(entry.qualityLabel, qualityCode)
-                                if (entry.category.isNotBlank()) {
-                                    Surface(
-                                        shape = smoothCornerShape(6.dp),
-                                        color = colors.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                                    ) {
-                                        Text(
-                                            if (isAttachment) "槽位：${entry.category}" else entry.category,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
+            ExtractionDetailHeader(
+                title = entry.name,
+                accent = catalogQualityMark(entry.quality, colors.surfaceContainerLow),
+                artwork = if (image == null) null else { modifier ->
+                    ExtractionArtworkFrame(modifier, previewLabel = "查看${entry.name}原图", onPreview = onPreview.takeIf { imageReady }) {
+                        ExtractionCatalogArtwork(entry, Modifier.fillMaxSize().padding(6.dp), onReady = { imageReady = it })
                     }
+                }
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (entry.qualityLabel.isNotBlank()) ExtractionCatalogQualityBadge(entry.qualityLabel, entry.quality)
+                    if (entry.category.isNotBlank()) TacticalBadge(if (isAttachment) "槽位：${entry.category}" else entry.category, tabular = true)
                 }
             }
         }
-        if (!isAttachment && metrics.isNotEmpty()) item("metrics") { ItemMetrics(metrics) }
-        if (primaryProse.isNotEmpty()) item("primary-prose") { DetailInfoGroupCard(primaryProse) }
-        if (isAttachment && metrics.isNotEmpty()) item("metrics") { ItemMetrics(metrics) }
-        if (secondaryProse.isNotEmpty()) item("secondary-prose") { DetailInfoGroupCard(secondaryProse) }
-        item("close") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                FilledTonalButton(onClick = onDismiss, shape = smoothCornerShape(10.dp)) { Text("关闭") }
-            }
-        }
+        if (!isAttachment) item("metrics") { ExtractionSpecGrid(metrics) }
+        if (primaryProse.isNotEmpty()) item("primary-prose") { ExtractionDetailInfoCard(primaryProse) }
+        if (isAttachment) item("metrics") { ExtractionSpecGrid(metrics) }
+        if (secondaryProse.isNotEmpty()) item("secondary-prose") { ExtractionDetailInfoCard(secondaryProse) }
     }
-    if (preview && image != null) ImagePreviewDialog(model = image, contentDescription = entry.name, onDismiss = { preview = false })
 }
 
 private val itemMetricLabels = setOf("价值", "占格", "重量", "售价", "搜刮耗时", "叠加上限")
@@ -157,62 +113,12 @@ private val itemEffectLabels = setOf("实际效果", "适用", "使用效果")
 private val imageQualityPrefix = Regex("""^Q(\d+)\b""")
 
 @Composable
-private fun ItemMetrics(fields: List<ExtractionField>) {
-    val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = 8.dp
-        val cellWidth = 92.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = ((maxWidth + gap) / (cellWidth + gap)).toInt().coerceIn(1, 3)
-        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-            fields.chunked(columns).forEach { row ->
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(gap)
-                ) {
-                    row.forEach { field ->
-                        Surface(
-                            modifier = Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants = true) {},
-                            shape = smoothCornerShape(10.dp),
-                            color = colors.surfaceContainer,
-                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-                        ) {
-                            Column(
-                                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    field.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant
-                                )
-                                Text(
-                                    field.value,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DetailInfoGroupCard(fields: List<ExtractionField>, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = smoothCornerShape(12.dp),
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-    ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun ExtractionDetailInfoCard(fields: List<ExtractionField>) {
+    TacticalCard(compact = true) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             fields.forEachIndexed { index, field ->
-                if (index > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.40f))
-                DetailField(label = field.label, value = field.value)
+                if (index > 0) HorizontalDivider(color = TacticalStyle.dividerColor())
+                ExtractionDetailField(label = field.label, value = field.value)
             }
         }
     }
@@ -232,6 +138,7 @@ internal fun ExtractionDetailSheet(
     evidenceGroups: List<ExtractionDropPoolGroup> = entry.dropPoolGroups,
     difficulty: DropDifficulty,
     onViewTableOriginal: (() -> Unit)? = null,
+    onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -243,7 +150,7 @@ internal fun ExtractionDetailSheet(
     }
     val pending = resource.isLoading || resource.isShowingCachedPrefetch
     val offlineAgeMs = resource.cacheAgeMs.takeIf { resource.isOffline && !resource.isShowingCachedPrefetch }
-    val refreshError = resource.error?.let { "${if (containerDetails) "容器掉落表" else subject}：${retainedWikiPageError(it)}" }
+    val refreshError = resource.error.takeUnless { pending }
     // A source name or rule can match the browser without matching any pool item.
     var poolQuery by rememberSaveable(entry.id) {
         mutableStateOf(query.takeIf { filterDropPoolGroups(entry.dropPoolGroups, it).isNotEmpty() }.orEmpty())
@@ -296,92 +203,66 @@ internal fun ExtractionDetailSheet(
         animationSpec = tween(DropMotion.reveal),
         label = "drop-reference-arrow"
     )
-    val headerAccent = if (entry.dropCountState == DropCountState.ZERO) colors.error else colors.primary
+    val headerCode = entry.quality ?: qualityCode(entry.qualityLabel)
+    val headerAccent = when {
+        qualityVisualSlot(headerCode, entry.qualityLabel) != null ->
+            catalogQualityMark(headerCode, colors.surfaceContainerLow, label = entry.qualityLabel)
+        entry.dropCountState == DropCountState.ZERO -> colors.error
+        else -> colors.primary
+    }
+    val tableOriginal = onViewTableOriginal.takeIf { entry.type == ExtractionEntryType.DROP_SOURCE && onViewCompletePool == null }
 
-    WikiContentSheet(onDismiss = onDismiss) {
+    ExtractionFixedSheet(onDismiss, footer = {
+        ExtractionSheetFooter(dismissLabel, onDismiss,
+            secondary = if (tableOriginal != null) ({ ExtractionOriginalButton(tableOriginal, label = "掉落表原文") }) else null)
+    }) {
         item(key = "title", contentType = "title") {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(12.dp),
-                color = colors.surfaceContainer,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(headerAccent))
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            entry.name,
-                            Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        val subtitle = (listOf(difficulty.label, entry.category, entry.qualityLabel) + entry.tags)
-                            .filter { it.isNotBlank() }.distinct()
-                        if (subtitle.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                subtitle.forEach { tag ->
-                                    Surface(
-                                        shape = smoothCornerShape(6.dp),
-                                        color = colors.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                                    ) {
-                                        Text(
-                                            tag,
-                                            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        evidence?.caption?.let { caption ->
-                            Surface(
-                                shape = smoothCornerShape(8.dp),
-                                color = colors.primaryContainer.copy(alpha = 0.45f),
-                                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.28f))
-                            ) {
-                                Text(
-                                    caption,
-                                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.primary
-                                )
-                            }
-                        }
+            ExtractionDetailHeader(entry.name, headerAccent) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val labels = (listOf(difficulty.label, entry.category, entry.qualityLabel) + entry.tags)
+                        .filter { it.isNotBlank() }.distinct()
+                    labels.forEach { label ->
+                        val dot = if (label == entry.qualityLabel) {
+                            catalogQualityMark(headerCode, colors.surfaceContainerHigh, label = entry.qualityLabel)
+                        } else null
+                        TacticalBadge(label, tabular = true, dotColor = dot)
+                    }
+                }
+                evidence?.caption?.let { caption ->
+                    Surface(
+                        shape = TacticalStyle.badgeShape,
+                        color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer
+                    ) {
+                        Text(caption, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            style = MaterialTheme.typography.bodySmall.tacticalTabular())
                     }
                 }
             }
         }
-        if (!difficulty.isLegacy || onViewSourceNotes != null) item(key = "detail-actions") {
+        if ((!difficulty.isLegacy && refreshError == null) || onViewSourceNotes != null) item(key = "detail-actions") {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (onViewSourceNotes != null) {
-                    FilledTonalButton(onClick = onViewSourceNotes, shape = smoothCornerShape(10.dp)) {
+                    FilledTonalButton(onClick = onViewSourceNotes, modifier = Modifier.heightIn(min = 48.dp), shape = TacticalStyle.tileShape) {
                         Text("来源说明")
                     }
                 }
-                if (!difficulty.isLegacy) OutlinedButton(
-                    onClick = { resource.reload(forceRefresh = true) },
+                if (!difficulty.isLegacy && refreshError == null) OutlinedButton(
+                    onClick = onRefresh,
                     enabled = !pending,
-                    shape = smoothCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = TacticalStyle.tileShape,
+                    border = TacticalStyle.cardBorder()
                 ) {
-                    Text(if (pending) "正在刷新…" else if (refreshError != null) "重新加载$subject" else "刷新$subject")
+                    Text(if (pending) "正在刷新…" else "刷新$subject", color = if (pending) LocalContentColor.current else colors.onSurface)
                 }
             }
         }
         if (entry.dropCountState == DropCountState.ZERO) item(key = "zero-warning") {
-            Surface(
-                shape = smoothCornerShape(12.dp),
-                color = colors.errorContainer,
-                border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f))
-            ) {
+            TacticalCard(compact = true) {
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -391,12 +272,11 @@ internal fun ExtractionDetailSheet(
                         Icons.Outlined.ErrorOutline,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = colors.onErrorContainer
+                        tint = colors.error
                     )
                     Text(
                         "此来源固定掉落 0 件物品。",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onErrorContainer
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular()
                     )
                 }
             }
@@ -405,53 +285,35 @@ internal fun ExtractionDetailSheet(
                 (entry.dropCountState == DropCountState.UNKNOWN || totalItems == 0))) item(key = "pool-status", contentType = "pool-status") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 offlineAgeMs?.let { OfflineBanner(ageMs = it) }
-                refreshError?.let {
-                    Surface(
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.errorContainer,
-                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f))
-                    ) {
+                refreshError?.let { error ->
+                    val dataSubject = if (containerDetails) "容器掉落表" else subject
+                    val title = "$dataSubject：${retainedWikiPageError(error)}"
+                    if (difficulty.isLegacy) {
                         Text(
-                            it,
-                            Modifier.fillMaxWidth().padding(12.dp),
+                            title,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.onErrorContainer
+                            color = colors.onSurfaceVariant
+                        )
+                    } else {
+                        WikiListGroupError(
+                            message = error.message,
+                            loading = false,
+                            title = title,
+                            modifier = Modifier,
+                            retryLabel = "重试$dataSubject",
+                            onRetry = { if (resource.error === error) onRefresh() }
                         )
                     }
                 }
-                if (countRule != null && entry.dropCountState == DropCountState.POSITIVE) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                countRule.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                countRule.value,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
-                            )
-                        }
-                    }
-                }
+                if (countRule != null && entry.dropCountState == DropCountState.POSITIVE) ExtractionDetailInfoCard(listOf(countRule))
                 if (containerDetails && entry.dropCountState == DropCountState.UNKNOWN) {
-                    Surface(
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                    ) {
+                    TacticalCard(compact = true) {
                         Row(
                             Modifier.fillMaxWidth().padding(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            Icon(Icons.Outlined.Info, null, Modifier.size(16.dp), tint = colors.primary)
+                            Icon(Icons.Outlined.Info, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                             val reportedCount = countRule?.value
                             Text(
                                 when (reportedCount) {
@@ -459,18 +321,14 @@ internal fun ExtractionDetailSheet(
                                     null, "", "—" -> "掉落件数未知"
                                     else -> "掉落件数未知\n件数概率：$reportedCount"
                                 },
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                 color = colors.onSurfaceVariant
                             )
                         }
                     }
                 }
                 if (containerDetails && totalItems == 0) {
-                    Surface(
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                    ) {
+                    TacticalCard(compact = true) {
                         Text(
                             if (entry.containerId == null) "候选物品尚未公布" else "已公布的掉落池中没有候选物品",
                             Modifier.fillMaxWidth().padding(12.dp),
@@ -487,19 +345,17 @@ internal fun ExtractionDetailSheet(
                         FilledTonalButton(
                             onClick = onViewCompletePool,
                             modifier = Modifier.fillMaxWidth(),
-                            shape = smoothCornerShape(10.dp)
+                            shape = TacticalStyle.tileShape
                         ) {
                             Icon(Icons.Outlined.Inventory2, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(if (entry.containerId == null) "查看共用掉落池" else "查看完整掉落池")
                         }
-                    } else if (onViewTableOriginal != null) {
-                        TextButton(onClick = onViewTableOriginal) { Text("查看本难度掉落表") }
-                    } else if (entry.containerId == null) {
+                    } else if (tableOriginal == null && entry.containerId == null) {
                         Text("未关联候选池", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                     if (entry.dropImages.isNotEmpty() || summaryFields.isNotEmpty()) {
-                        Text("掉落概览", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        TacticalSectionHeader("掉落概览")
                     }
                 }
             }
@@ -517,25 +373,13 @@ internal fun ExtractionDetailSheet(
             }
             items(summaryFields.size, key = { "source-summary-field-$it" }, contentType = { "field" }) { index ->
                 val field = summaryFields[index]
-                if (field.value.isNotBlank()) {
-                    Surface(
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                    ) {
-                        DetailField(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            label = field.label,
-                            value = field.value
-                        )
-                    }
-                }
+                if (field.value.isNotBlank()) ExtractionDetailInfoCard(listOf(field))
             }
         }
         if (entry.dropPoolGroups.isNotEmpty()) {
             item(key = "pool-search", contentType = "pool-search") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("候选物品", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    TacticalSectionHeader("候选物品")
                     SearchBar(
                         keyword = poolQuery,
                         onKeywordChange = { poolQuery = it },
@@ -544,7 +388,7 @@ internal fun ExtractionDetailSheet(
                         placeholder = "搜索候选物品"
                     )
                     ExtractionPoolQualityFilter(
-                        labels = entry.dropPoolGroups.map { it.label }.distinct(),
+                        qualities = entry.dropPoolGroups.distinctBy { it.label }.map { it.label to it.qualityCode },
                         selectedQuality = effectiveQuality,
                         onSelect = {
                             selectedQuality = it
@@ -554,7 +398,11 @@ internal fun ExtractionDetailSheet(
                     )
                     if (isFiltered) {
                         val focus = LocalFocusManager.current
-                        TextButton(onClick = { focus.clearFocus(); showAllItems() }) { Text("查看全部候选物品") }
+                        TextButton(
+                            onClick = { focus.clearFocus(); showAllItems() },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = TacticalStyle.tileShape
+                        ) { Text("查看全部候选物品") }
                     }
                     Text(
                         if (sharedSourceList) "共用名单的顺序不代表此来源的掉率高低。" else "候选名单不代表物品掉率。",
@@ -564,13 +412,14 @@ internal fun ExtractionDetailSheet(
                 }
             }
             if (matchingItems == 0 && isFiltered) item(key = "pool-empty", contentType = "pool-empty") {
-                ExtractionEmptyResults(
+                val onClear: () -> Unit = if (effectiveQuality != null) ({
+                    selectedQuality = null
+                    qualityFromItem = false
+                }) else ({ poolQuery = "" })
+                TacticalEmptyResults(
                     message = "没有符合条件的候选物品",
-                    onClearQuery = if (poolQuery.isNotEmpty()) ({ poolQuery = "" }) else null,
-                    onClearFilters = if (effectiveQuality != null) ({
-                        selectedQuality = null
-                        qualityFromItem = false
-                    }) else null
+                    actionLabel = if (effectiveQuality != null) "清除筛选" else "清除搜索",
+                    onClear = onClear
                 )
             }
             poolGroups.forEach { group ->
@@ -591,54 +440,39 @@ internal fun ExtractionDetailSheet(
         if (!referenceIsMainContent) {
             val hasReference = otherFields.isNotEmpty() || readingDescription.isNotBlank() || containerDetails || visibleContainerId != null
             if (hasReference) item(key = "reference-toggle", contentType = "reference-toggle") {
-                Surface(
+                TacticalCard(
                     onClick = { referenceExpanded = !referenceExpanded },
                     modifier = Modifier.dropItemMotion(this).fillMaxWidth(),
-                    shape = smoothCornerShape(12.dp),
-                    color = colors.surfaceContainer,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+                    compact = true
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             "掉落规则与说明",
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.labelLarge,
-                            color = colors.primary,
+                            color = colors.onSurface,
                             fontWeight = FontWeight.SemiBold
                         )
                         Icon(
                             Icons.Outlined.ExpandMore,
                             modifier = Modifier.rotate(referenceRotation),
                             contentDescription = if (referenceExpanded) "收起" else "展开",
-                            tint = colors.primary
+                            tint = colors.onSurfaceVariant
                         )
                     }
                 }
             }
             if (referenceExpanded) {
                 if (visibleContainerId != null) item(key = "container-id", contentType = "field") {
-                    Surface(
-                        Modifier.dropItemMotion(this).fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("容器编号", style = MaterialTheme.typography.labelLarge, color = colors.primary, fontWeight = FontWeight.SemiBold)
-                            Text(visibleContainerId, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-                        }
+                    TacticalCard(Modifier.dropItemMotion(this), compact = true) {
+                        ExtractionDetailField("容器编号", visibleContainerId, Modifier.fillMaxWidth().padding(12.dp))
                     }
                 }
                 if (containerDetails) item(key = "pool-rules", contentType = "description") {
-                    Surface(
-                        Modifier.dropItemMotion(this).fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainerLow,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                    ) {
+                    TacticalCard(Modifier.dropItemMotion(this), compact = true) {
                         Text(
                             "先确定件数，再按权重逐件独立抽取。单件抽中率不等于整箱至少获得一件该物品的概率。",
                             modifier = Modifier.padding(12.dp),
@@ -648,105 +482,53 @@ internal fun ExtractionDetailSheet(
                     }
                 }
                 if (readingDescription.isNotBlank()) item(key = "description", contentType = "description") {
-                    Surface(
-                        Modifier.dropItemMotion(this).fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                    ) {
-                        Text(readingDescription, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                    TacticalCard(Modifier.dropItemMotion(this), compact = true) {
+                        Text(readingDescription, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium.tacticalTabular())
                     }
                 }
                 items(otherFields.size, key = { "field-$it" }, contentType = { "field" }) { index ->
                     val field = otherFields[index]
                     if (field.value.isNotBlank()) {
-                        Surface(
-                            Modifier.dropItemMotion(this).fillMaxWidth(),
-                            shape = smoothCornerShape(12.dp),
-                            color = colors.surfaceContainer,
-                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                        ) {
-                            DetailField(
-                                Modifier.fillMaxWidth().padding(14.dp),
-                                label = field.label,
-                                value = field.value
-                            )
+                        TacticalCard(Modifier.dropItemMotion(this), compact = true) {
+                            ExtractionDetailField(field.label, field.value, Modifier.fillMaxWidth().padding(12.dp))
                         }
                     }
                 }
             }
         } else {
             if (readingDescription.isNotBlank()) item(key = "description", contentType = "description") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = smoothCornerShape(12.dp),
-                    color = colors.surfaceContainer,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                ) {
-                    Text(readingDescription, Modifier.fillMaxWidth().padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                TacticalCard(compact = true) {
+                    Text(readingDescription, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyMedium.tacticalTabular())
                 }
             }
             items(fields.size, key = { "field-$it" }, contentType = { "field" }) { index ->
                 val field = fields[index]
-                if (field.value.isNotBlank()) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                    ) {
-                        DetailField(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            label = field.label,
-                            value = field.value
-                        )
-                    }
-                }
-            }
-        }
-        item(key = "close", contentType = "close") {
-            Row(Modifier.dropItemMotion(this).fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                FilledTonalButton(onClick = onDismiss, shape = smoothCornerShape(10.dp)) { Text(dismissLabel) }
+                if (field.value.isNotBlank()) ExtractionDetailInfoCard(listOf(field))
             }
         }
     }
 }
 
 @Composable
-private fun ExtractionPoolQualityFilter(labels: List<String>, selectedQuality: String?, onSelect: (String?) -> Unit, summary: String) {
+private fun ExtractionPoolQualityFilter(qualities: List<Pair<String, Int?>>, selectedQuality: String?, onSelect: (String?) -> Unit, summary: String) {
     var expanded by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         DropFilterBar(
             summary = summary,
-            label = selectedQuality ?: "筛选品质",
-            activeFilter = selectedQuality != null,
-            activeCount = if (selectedQuality != null) 1 else 0,
-            onClick = { focus.clearFocus(); expanded = !expanded }
+            label = "筛选品质",
+            onClick = { focus.clearFocus(); expanded = !expanded },
+            conditions = if (selectedQuality == null) emptyList() else listOf(ExtractionFilterCondition(selectedQuality) { onSelect(null) })
         )
         if (expanded) FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            (listOf(null) + labels).forEach { label ->
-                val isSelected = selectedQuality == label
-                FilterChip(
-                    selected = isSelected,
-                    shape = smoothCornerShape(8.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isSelected) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.55f)
-                    ),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = colors.primaryContainer.copy(alpha = 0.65f),
-                        selectedLabelColor = colors.onPrimaryContainer,
-                        containerColor = colors.surfaceContainerLow,
-                        labelColor = colors.onSurface
-                    ),
-                    label = { Text(label ?: "全部品质") },
-                    onClick = { onSelect(label); expanded = false }
-                )
+            TacticalFilterChip("全部品质", selectedQuality == null, onClick = { onSelect(null); expanded = false })
+            qualities.forEach { (label, code) ->
+                val selected = selectedQuality == label
+                TacticalFilterChip(label, selected, onClick = { onSelect(label); expanded = false },
+                    colorDot = catalogQualityMark(code, extractionChoiceBackground(selected), label = label))
             }
         }
     }

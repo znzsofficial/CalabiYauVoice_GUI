@@ -1,100 +1,71 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.BuildCircle
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.ui.WikiContentSheet
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
+import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionDetailHeader
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.*
 
-private val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)
+internal const val WORKSHOP_STAFF_ROSTER = "派驻角色"
+internal const val WORKSHOP_DECOR_FURNITURE = "家具"
+internal const val WORKSHOP_DECOR_SETS = "套装"
+internal const val WORKSHOP_DECOR_COLLECTIBLES = "赛季珍藏品"
+internal val WorkshopStaffGroups = listOf(WORKSHOP_STAFF_ROSTER, "派驻增益")
+internal val WorkshopDecorationGroups = listOf(WORKSHOP_DECOR_FURNITURE, WORKSHOP_DECOR_SETS, WORKSHOP_DECOR_COLLECTIBLES)
 
 @Composable
 internal fun WorkshopRooms(page: WorkshopPage, onNotes: () -> Unit, onRoom: (WorkshopRoom) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item("notes") { WorkshopListHeader("${page.rooms.size} 个舱室", "舱室说明", onNotes) }
+    LazyColumn(contentPadding = WorkshopListPadding, verticalArrangement = WorkshopListSpacing) {
+        item("notes") { WorkshopListHeader("${page.rooms.size} 个舱室", WORKSHOP_ROOM_NOTES_LABEL, onNotes) }
+        if (page.rooms.isEmpty()) item("empty") { TacticalEmptyResults("暂无舱室资料") }
         items(page.rooms, key = { "room:${it.overview.name}" }) { room ->
             val card = room.overview
-            Surface(
+            TacticalCard(
                 onClick = { onRoom(room) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics {
-                        role = Role.Button
-                        onClick(label = "查看升级详情", action = null)
-                    },
-                shape = smoothCornerShape(12.dp),
-                color = colors.surfaceContainerLow,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    onClick(label = "查看升级详情", action = null)
+                },
+                compact = true
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier.size(38.dp),
-                        shape = smoothCornerShape(10.dp),
-                        color = colors.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.BuildCircle, null, Modifier.size(20.dp), tint = colors.primary)
-                        }
+                WorkshopLinkedCardContent(leading = {
+                    TacticalFramedIcon(Icons.Outlined.BuildCircle, size = WorkshopRoomIconSize, iconSize = 20.dp)
+                }) {
+                    WorkshopLabels {
+                        WorkshopCardTitle(card.name)
+                        if (card.badge.isNotBlank()) TacticalBadge(card.badge, highlighted = true, tabular = true)
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                card.name,
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (card.badge.isNotBlank()) {
-                                Box(Modifier.align(Alignment.CenterVertically)) {
-                                    WorkshopMicroBadge(card.badge, highlighted = true)
-                                }
-                            }
-                        }
-                        if (card.subtitle.isNotBlank()) {
-                            Text(
-                                card.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    if (card.subtitle.isNotBlank()) {
+                        Text(
+                            card.subtitle,
+                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        null,
-                        modifier = Modifier.size(18.dp),
-                        tint = colors.onSurfaceVariant
-                    )
                 }
             }
         }
@@ -103,119 +74,59 @@ internal fun WorkshopRooms(page: WorkshopPage, onNotes: () -> Unit, onRoom: (Wor
 
 @Composable
 internal fun WorkshopRoomSheet(room: WorkshopRoom, onOriginal: () -> Unit, onDismiss: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    WikiContentSheet(onDismiss) {
+    WorkshopSheet(onOriginal, onDismiss) {
         item("overview") {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(12.dp),
-                color = colors.surfaceContainer,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(colors.primary))
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(Modifier.align(Alignment.CenterVertically)) { WorkshopTitle(room.overview.name) }
-                            if (room.overview.badge.isNotBlank()) {
-                                Box(Modifier.align(Alignment.CenterVertically)) {
-                                    WorkshopMicroBadge(room.overview.badge, highlighted = true)
-                                }
-                            }
-                        }
-                        if (room.overview.detail.isNotBlank()) Text(room.overview.detail, style = MaterialTheme.typography.bodyMedium)
-                        if (room.overview.subtitle.isNotBlank()) WorkshopCaption(room.overview.subtitle)
-                    }
-                }
+            val overview = room.overview
+            ExtractionDetailHeader(overview.name, MaterialTheme.colorScheme.primary) {
+                if (overview.badge.isNotBlank()) TacticalBadge(overview.badge, highlighted = true, tabular = true)
+                if (overview.detail.isNotBlank()) WorkshopBody(overview.detail)
+                if (overview.subtitle.isNotBlank()) WorkshopCaption(overview.subtitle)
             }
         }
-        items(room.upgrades, key = { it.level }) { row ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(12.dp),
-                color = colors.surfaceContainer,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-            ) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(Modifier.align(Alignment.CenterVertically)) {
-                            WorkshopMicroBadge(row.level, highlighted = true)
-                        }
-                        if (row.stats.isNotEmpty()) {
-                            Text(
-                                row.stats,
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = colors.onSurfaceVariant
-                            )
-                        }
+        items(room.upgrades, key = { it.level }) { upgrade ->
+            TacticalCard(compact = true) {
+                WorkshopInfoCardContent {
+                    WorkshopLabels {
+                        TacticalBadge(upgrade.level, highlighted = true, tabular = true)
+                        if (upgrade.stats.isNotBlank()) WorkshopCaption(upgrade.stats)
                     }
-                    Text(row.effect, style = MaterialTheme.typography.bodyMedium)
-                    if (row.materials.isEmpty()) {
-                        if (row.costNote.isNotBlank()) {
-                            Surface(
-                                shape = smoothCornerShape(8.dp),
-                                color = colors.surfaceContainerLow,
-                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.40f))
-                            ) {
-                                Text(
-                                    row.costNote,
-                                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant
-                                )
-                            }
-                        }
+                    WorkshopBody(upgrade.effect)
+                    if (upgrade.materials.isEmpty()) {
+                        if (upgrade.costNote.isNotBlank()) WorkshopCaption(upgrade.costNote)
                     } else {
                         Text(
                             "升级材料",
                             style = MaterialTheme.typography.labelLarge,
-                            color = colors.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
                         )
-                        WorkshopMaterials(row.materials)
+                        WorkshopMaterials(upgrade.materials)
                     }
                 }
             }
         }
-        item("actions") { WorkshopSheetActions(onOriginal, onDismiss) }
     }
 }
 
 @Composable
-internal fun WorkshopStaff(page: WorkshopPage, acceptsInput: () -> Boolean) {
-    val groups = listOf("派驻角色", "派驻增益")
-    var group by rememberSaveable { mutableStateOf(groups.first()) }
+internal fun WorkshopStaff(page: WorkshopPage, group: String, onSelect: (String) -> Unit) {
     val states = rememberSaveableStateHolder()
-    val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
-        WorkshopChoices(groups, group, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { if (acceptsInput()) group = it }
+        WorkshopChoices(WorkshopStaffGroups, group, onSelect)
         states.SaveableStateProvider(group) {
-            LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item("notes") { SectionNote(page.staffNotes) }
-                if (group == groups.first()) items(page.staff, key = { "role:${it.name}" }) { WorkshopInfoRow(it) }
-                else items(page.buffs, key = { "buff:${it.name}" }) { buff ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainerLow,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(buff.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                buff.effect,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
-                            )
-                            if (buff.rooms.isNotBlank()) {
-                                WorkshopMicroBadge("适用舱室：${buff.rooms}")
+            LazyColumn(contentPadding = WorkshopListPadding, verticalArrangement = WorkshopListSpacing) {
+                if (page.staffNotes.isNotBlank()) item("notes") { WorkshopNoteCard { WorkshopCaption(page.staffNotes) } }
+                if (group == WORKSHOP_STAFF_ROSTER) {
+                    if (page.staff.isEmpty()) item("empty") { TacticalEmptyResults("暂无派驻角色资料") }
+                    items(page.staff, key = { "role:${it.name}" }) { WorkshopInfoCard(it) }
+                } else {
+                    if (page.buffs.isEmpty()) item("empty") { TacticalEmptyResults("暂无派驻增益资料") }
+                    items(page.buffs, key = { "buff:${it.name}" }) { buff ->
+                        TacticalCard(compact = true) {
+                            WorkshopInfoCardContent {
+                                WorkshopCardTitle(buff.name)
+                                WorkshopBody(buff.effect)
+                                if (buff.rooms.isNotBlank()) WorkshopCaption("适用舱室：${buff.rooms}")
                             }
                         }
                     }
@@ -226,240 +137,85 @@ internal fun WorkshopStaff(page: WorkshopPage, acceptsInput: () -> Boolean) {
 }
 
 @Composable
-internal fun WorkshopDecorations(page: WorkshopPage, acceptsInput: () -> Boolean) {
-    var selected by rememberSaveable { mutableStateOf("家具") }
-    val group = page.decorations.find { it.title == selected } ?: page.decorations.first()
+internal fun WorkshopDecorations(page: WorkshopPage, selected: String, onSelect: (String) -> Unit) {
+    val group = page.decorations.find { it.title == selected } ?: page.decorations.firstOrNull()
+    if (group == null) {
+        TacticalEmptyResults("暂无装修与收藏资料", Modifier.padding(16.dp))
+        return
+    }
     val states = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
-        WorkshopChoices(
-            page.decorations.map { it.title },
-            group.title,
-            Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-        ) { if (acceptsInput()) selected = it }
+        WorkshopChoices(page.decorations.map { it.title }, group.title, onSelect)
         states.SaveableStateProvider(group.title) {
-            LazyColumn(contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item("notes") { SectionNote(group.notes) }
-                items(group.cards, key = { "card:${it.name}" }) { WorkshopInfoRow(it) }
+            LazyColumn(contentPadding = WorkshopListPadding, verticalArrangement = WorkshopListSpacing) {
+                if (group.notes.isNotBlank()) item("notes") { WorkshopNoteCard { WorkshopCaption(group.notes) } }
+                if (group.cards.isEmpty()) item("empty") { TacticalEmptyResults("暂无${group.title}资料") }
+                items(group.cards, key = { "card:${it.name}" }) { WorkshopInfoCard(it) }
             }
         }
     }
 }
 
 @Composable
-internal fun WorkshopTitle(text: String) = Text(text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-
-@Composable
-internal fun WorkshopSheetActions(onOriginal: () -> Unit, onDismiss: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OutlinedButton(
-            onClick = onOriginal,
-            shape = smoothCornerShape(10.dp),
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f)),
-            modifier = Modifier.heightIn(min = 44.dp)
-        ) {
-            Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Wiki 原文")
-        }
-        FilledTonalButton(
-            onClick = onDismiss,
-            shape = smoothCornerShape(10.dp),
-            modifier = Modifier.heightIn(min = 44.dp)
-        ) { Text("关闭") }
-    }
-}
-
-@Composable
-internal fun WorkshopCaption(text: String) = Text(
+private fun WorkshopCardTitle(text: String) = Text(
     text,
-    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-    color = MaterialTheme.colorScheme.onSurfaceVariant
+    style = MaterialTheme.typography.titleMedium.tacticalTabular(),
+    fontWeight = FontWeight.SemiBold
 )
 
 @Composable
-internal fun WorkshopMicroBadge(text: String, highlighted: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = smoothCornerShape(6.dp),
-        color = if (highlighted) colors.primaryContainer.copy(alpha = 0.60f) else colors.surfaceContainerHigh,
-        border = BorderStroke(
-            1.dp,
-            if (highlighted) colors.primary.copy(alpha = 0.35f) else colors.outlineVariant.copy(alpha = 0.45f)
-        )
-    ) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (highlighted) colors.primary else colors.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun SectionNote(text: String) {
-    if (text.isBlank()) return
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(12.dp),
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Text(
-            text,
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = colors.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-internal fun WorkshopListHeader(count: String, action: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            count,
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = colors.onSurfaceVariant
-        )
-        Surface(
-            onClick = onClick,
-            modifier = Modifier.heightIn(min = 36.dp).semantics { role = Role.Button },
-            shape = smoothCornerShape(8.dp),
-            color = colors.surfaceContainerLow,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-        ) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    action,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.primary,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun WorkshopChoices(options: List<String>, selected: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FlowRow(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+private fun WorkshopChoices(options: List<String>, selected: String, onSelect: (String) -> Unit) {
+    WorkshopChoiceRow(WorkshopChoiceBarModifier) {
         options.forEach { option ->
-            val isSelected = selected == option
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(option) },
-                modifier = Modifier.minimumInteractiveComponentSize(),
-                shape = smoothCornerShape(8.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (isSelected) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.55f)
-                ),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = colors.primaryContainer.copy(alpha = 0.65f),
-                    selectedLabelColor = colors.onPrimaryContainer,
-                    containerColor = colors.surfaceContainerLow,
-                    labelColor = colors.onSurface
-                ),
-                label = { Text(option, style = MaterialTheme.typography.labelMedium) }
-            )
+            TacticalFilterChip(label = option, selected = selected == option, onClick = { onSelect(option) })
         }
     }
 }
 
 @Composable
-private fun WorkshopInfoRow(card: WorkshopCard) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(12.dp),
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    card.name,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (card.badge.isNotBlank()) {
-                    Box(Modifier.align(Alignment.CenterVertically)) {
-                        WorkshopMicroBadge(card.badge)
-                    }
-                }
+private fun WorkshopInfoCard(card: WorkshopCard) {
+    TacticalCard(compact = true) {
+        WorkshopInfoCardContent {
+            WorkshopLabels {
+                WorkshopCardTitle(card.name)
+                if (card.badge.isNotBlank()) TacticalBadge(card.badge, tabular = true)
             }
-            if (card.subtitle.isNotBlank()) {
-                WorkshopMicroBadge(card.subtitle, highlighted = true)
-            }
-            if (card.detail.isNotBlank()) {
-                Text(
-                    card.detail,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
-                )
-            }
+            if (card.subtitle.isNotBlank()) WorkshopCaption(card.subtitle)
+            if (card.detail.isNotBlank()) WorkshopBody(card.detail)
         }
     }
 }
+
+@Composable
+private fun WorkshopBody(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
 
 @Composable
 internal fun WorkshopMaterials(materials: List<WorkshopMaterial>, query: String = "") {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        materials.forEach { material ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(8.dp),
-                color = colors.surfaceContainerLow,
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {}
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        workshopMatchText(material.name, query),
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Surface(
-                        shape = smoothCornerShape(6.dp),
-                        color = colors.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.40f))
-                    ) {
-                        Text(
-                            "× ${material.quantity}",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.primary
-                        )
+    val density = LocalDensity.current
+    val typography = MaterialTheme.typography
+    val amountStyle = typography.labelLarge.tacticalTabular().copy(fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val gap = 12.dp
+    val minimumNameWidth = with(density) { typography.bodyMedium.fontSize.toDp() * 6 }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val availableWidth = maxWidth
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            materials.forEach { material ->
+                val name = workshopMatchText(material.name, query)
+                val amount = "×\u00A0${material.quantity}"
+                val amountWidth = with(density) {
+                    measurer.measure(amount, style = amountStyle, softWrap = false, maxLines = 1).size.width.toDp()
+                }
+                val row = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+                if (availableWidth >= minimumNameWidth + gap + amountWidth) {
+                    Row(row, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
+                        Text(name, Modifier.weight(1f), style = typography.bodyMedium.tacticalTabular())
+                        Text(amount, style = amountStyle, softWrap = false)
+                    }
+                } else {
+                    Column(row, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(name, style = typography.bodyMedium.tacticalTabular())
+                        Text(amount, modifier = Modifier.align(Alignment.End), style = amountStyle, softWrap = false)
                     }
                 }
             }

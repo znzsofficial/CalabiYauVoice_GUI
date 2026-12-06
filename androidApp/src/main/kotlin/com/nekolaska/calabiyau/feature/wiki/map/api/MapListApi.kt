@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.map.api
 
 import com.nekolaska.calabiyau.core.cache.CachedWikiApi
+import com.nekolaska.calabiyau.core.wiki.retainFailedWikiListGroups
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 import com.nekolaska.calabiyau.feature.wiki.map.parser.MapListParsers
 import com.nekolaska.calabiyau.feature.wiki.map.source.MapRemoteSource
@@ -41,6 +42,11 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi") {
         "炸弹派对" to "炸弹派对",
         "弦溯战线" to "弦溯战线",
     )
+
+    internal fun retainFailedModes(previous: List<GameModeData>, incoming: List<GameModeData>): List<GameModeData> =
+        retainFailedWikiListGroups(previous, incoming, GameModeData::templateName, { it.loadError != null }) { fresh, old ->
+            if (old.maps.isEmpty()) fresh else fresh.copy(maps = old.maps, offlineAgeMs = old.offlineAgeMs)
+        }
 
     suspend fun fetchAllModes(
         forceRefresh: Boolean = false,
@@ -117,7 +123,14 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi") {
                 return ApiResult.Error("未找到 $displayName 地图数据", kind = ErrorKind.NOT_FOUND)
             }
             ApiResult.Success(
-                GameModeData(displayName, templateName, maps),
+                GameModeData(
+                    displayName,
+                    templateName,
+                    maps,
+                    loadError = "刷新 $displayName 时未取得新的有效地图名单，已读取缓存"
+                        .takeIf { forceRefresh && sourceResult.isFromCache },
+                    offlineAgeMs = sourceResult.ageMs.takeIf { sourceResult.isFromCache }
+                ),
                 isOffline = sourceResult.isFromCache,
                 cacheAgeMs = sourceResult.ageMs
             )

@@ -203,4 +203,20 @@ class WeaponListImageTest {
         assertFalse(complete.isFromCache)
         assertEquals(ImageUrlBatch(fresh, true), decodeWeaponImageBatch(written.single()))
     }
+
+    @Test
+    fun successfulEmptyImageLookupKeepsOldArtworkWithoutReportingAnIncompleteBatch() = runBlocking {
+        val urls = mapOf("A" to "https://example.test/a.png")
+        val old = OfflineCache.CacheResult("""{"complete":true,"urls":{"A":"https://example.test/a.png"}}""", true, 400L)
+        val written = mutableListOf<String>()
+
+        val result = assertNotNull(loadWeaponImagePayload(true, false, { old }, { written.add(it) }) {
+            ImageUrlBatch(emptyMap(), complete = true)
+        })
+
+        assertEquals(ImageUrlBatch(urls, true), decodeWeaponImageBatch(result.payload))
+        assertTrue(result.isFromCache)
+        assertEquals(old.ageMs, result.ageMs)
+        assertTrue(written.isEmpty())
+    }
 }

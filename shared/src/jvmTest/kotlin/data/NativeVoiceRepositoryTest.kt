@@ -596,6 +596,26 @@ class NativeVoiceRepositoryTest {
         }
     }
 
+    @Test
+    fun replayRechecksTheSameLiteralFileAfterACachedMiss() = runBlocking {
+        withVoiceCache { directory ->
+            val file = "你好, 其一.mp3"
+            val requests = mutableListOf<Boolean>()
+            val repository = NativeVoiceRepository(directory) { url, force ->
+                assertEquals("File:$file", url.param("titles"))
+                requests += force
+                if (force) {
+                    """{"query":{"pages":[{"ns":6,"title":"File:$file","imageinfo":[{"url":"https://patchwiki.biligame.com/voice.mp3"}]}]}}"""
+                } else {
+                    """{"query":{"pages":[{"ns":6,"title":"File:$file","missing":true}]}}"""
+                }
+            }
+            assertFailsWith<WikiQueryFailure> { repository.audioUrl(file) }
+            assertEquals("https://patchwiki.biligame.com/voice.mp3", repository.audioUrl(file, forceRefresh = true))
+            assertEquals(listOf(false, true), requests)
+        }
+    }
+
     private suspend fun withVoiceCache(test: suspend (File) -> Unit) {
         val directory = Files.createTempDirectory("native-voice-test").toFile()
         try {

@@ -154,7 +154,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             val warnings = mutableListOf<String>()
             var result: ResourceDownloadResult? = null
             try {
-                val cleared = runResourceDownload(
+                runResourceDownload(
                     request,
                     persist = { value -> withContext(Dispatchers.IO) { AppPrefs.persistResourceDownload(value) } },
                     download = { active ->
@@ -166,6 +166,8 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                         }
                         result = downloaded
                         downloaded.failure?.let { throw it }
+                        // A failed journal cleanup does not make a completed download resumable in this session.
+                        _recoverableRequest.value = null
                         if (downloaded.completedFiles.isNotEmpty()) {
                             addLog("下载完成！共 ${downloaded.completedFiles.size} 个文件，保存至: ${target.directory.absolutePath}")
                             recordDownload(target, downloaded)
@@ -177,9 +179,8 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                         _noticeEvent.tryEmit(message)
                     }
                 )
-                if (cleared) _recoverableRequest.value = null
             } catch (e: CancellationException) {
-                addLog("下载已取消；已完成文件保留，可继续原任务")
+                if (_recoverableRequest.value != null) addLog("下载已取消；已完成文件保留，可继续原任务")
                 throw e
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
@@ -189,9 +190,11 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 }
                 UsageStats.result(UsageFeature.DOWNLOAD, if (transportFailure) Outcome.NETWORK else Outcome.OTHER)
                 val failedResult = ResourceDownloadResult(result?.completedFiles.orEmpty(), e)
-                val msg = downloadFailureMessage(warnings, detail, failedResult.completedFiles.size)
-                _errorEvent.tryEmit(ResourceDownloadFailure(msg, request))
-                addLog("[错误] $msg")
+                val savedCount = failedResult.completedFiles.size
+                val summary = result?.failureSummary ?: e.downloadStorageHint()
+                val message = downloadFailureMessage(warnings, summary, savedCount)
+                _errorEvent.tryEmit(ResourceDownloadFailure(message, request))
+                addLog("[错误] ${downloadFailureMessage(warnings, detail, savedCount)}")
                 recordDownload(target, failedResult)
             } finally {
                 downloadJob = null

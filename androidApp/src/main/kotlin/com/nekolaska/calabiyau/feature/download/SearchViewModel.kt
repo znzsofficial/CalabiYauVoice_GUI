@@ -158,7 +158,8 @@ class SearchViewModel : ViewModel {
     private var avatarRequestVersion = 0L
     private var categoryScanJob: Job? = null
     private var categoryScanVersion = 0L
-    private var resumeCategoryScan = false
+    private var categoryScanForceRefresh = false
+    private var interruptedCategoryForceRefresh: Boolean? = null
 
     /** 供 DownloadViewModel 追加日志 */
     var onLog: ((String) -> Unit)? = null
@@ -171,9 +172,9 @@ class SearchViewModel : ViewModel {
         isPageActive = isActive
         if (isDownloaderVisible) return
         isDownloaderVisible = true
-        if (resumeCategoryScan) {
-            resumeCategoryScan = false
-            _selectedGroup.value?.let { scanGroup(it) }
+        interruptedCategoryForceRefresh?.let { forceRefresh ->
+            interruptedCategoryForceRefresh = null
+            _selectedGroup.value?.let { scanGroup(it, forceRefresh) }
         }
         fileSelection.resume()
         val restartFileSearch = resumeFileSearch
@@ -195,8 +196,9 @@ class SearchViewModel : ViewModel {
         cancelSearch()
         renewSearchFailure()
         if (_isScanningTree.value) {
+            val forceRefresh = categoryScanForceRefresh
             cancelCategoryScan()
-            resumeCategoryScan = true
+            interruptedCategoryForceRefresh = forceRefresh
         } else {
             fileSelection.pause()
             _categoryScanFailure.value?.let { _categoryScanFailure.value = CategoryScanFailure(it.group, it.message) }
@@ -487,6 +489,7 @@ class SearchViewModel : ViewModel {
         val scanVersion = categoryScanVersion
         _subCategories.value = emptyList()
         _checkedCategories.value = emptyList()
+        categoryScanForceRefresh = forceRefresh
         _isScanningTree.value = true
         categoryScanJob = viewModelScope.launch {
             try {
@@ -496,7 +499,10 @@ class SearchViewModel : ViewModel {
                 _subCategories.value = cats
                 _checkedCategories.value = cats.toList()
             } catch (e: CancellationException) {
-                throw e
+                currentCoroutineContext().ensureActive()
+                if (ownsCategoryScan(scanVersion, group)) {
+                    _categoryScanFailure.value = CategoryScanFailure(group, "读取已中断，请重试")
+                }
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (ownsCategoryScan(scanVersion, group)) {
@@ -525,7 +531,7 @@ class SearchViewModel : ViewModel {
 
     private fun cancelCategoryScan() {
         categoryScanVersion++
-        resumeCategoryScan = false
+        interruptedCategoryForceRefresh = null
         fileSelection.close()
         categoryScanJob?.cancel()
         categoryScanJob = null

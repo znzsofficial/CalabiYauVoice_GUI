@@ -6,21 +6,37 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -108,6 +124,7 @@ fun TacticalCard(
     highlighted: Boolean = false,
     accentColor: Color? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    contentColor: Color = contentColorFor(containerColor),
     border: BorderStroke = TacticalStyle.cardBorder(
         highlighted = highlighted,
         accentColor = accentColor ?: MaterialTheme.colorScheme.primary
@@ -134,7 +151,7 @@ fun TacticalCard(
             modifier = modifier.fillMaxWidth(),
             shape = shape,
             color = containerColor,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            contentColor = contentColor,
             border = border,
             content = body
         )
@@ -143,7 +160,7 @@ fun TacticalCard(
             modifier = modifier.fillMaxWidth(),
             shape = shape,
             color = containerColor,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            contentColor = contentColor,
             border = border,
             content = body
         )
@@ -219,9 +236,8 @@ fun TacticalBadge(
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
 ) {
-    val textStyle = MaterialTheme.typography.labelSmall.copy(
-        fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-        fontFeatureSettings = if (tabular) "tnum" else null
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium
     )
     Surface(
         modifier = modifier,
@@ -234,20 +250,163 @@ fun TacticalBadge(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (dotColor != null) {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .background(dotColor, smoothCornerShape(2.dp))
-                )
-            }
+            if (dotColor != null) TacticalDot(dotColor)
             Text(
                 text = text,
-                style = textStyle,
+                style = if (tabular) labelStyle.tacticalTabular() else labelStyle,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+internal fun TacticalDot(color: Color) {
+    Box(Modifier.size(6.dp).background(color, smoothCornerShape(2.dp)))
+}
+
+@Composable
+internal fun TacticalFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colorDot: Color? = null
+) {
+    val colors = MaterialTheme.colorScheme
+    val borderColor = if (selected && enabled) colors.primary else colors.outlineVariant
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier.minimumInteractiveComponentSize(),
+        enabled = enabled,
+        shape = TacticalStyle.badgeShape,
+        border = BorderStroke(1.dp, borderColor.copy(alpha = if (enabled) 0.55f else 0.30f)),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = colors.surfaceContainerLow,
+            labelColor = colors.onSurface,
+            selectedContainerColor = colors.primaryContainer,
+            selectedLabelColor = colors.onPrimaryContainer
+        ),
+        leadingIcon = colorDot?.let { color ->
+            { TacticalDot(if (enabled) color else color.copy(alpha = 0.45f)) }
+        },
+        label = { Text(label, style = MaterialTheme.typography.labelMedium.tacticalTabular()) }
+    )
+}
+
+/** The row is the only click target; its radio or checkbox is a passive indicator. */
+@Composable
+internal fun TacticalSelectionRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    multiple: Boolean = false,
+    colorDot: Color? = null,
+    leading: (@Composable () -> Unit)? = null
+) {
+    val colors = MaterialTheme.colorScheme
+    val baseTextColor = if (selected) colors.onPrimaryContainer else colors.onSurface
+    val textColor = if (enabled || selected) baseTextColor else baseTextColor.copy(alpha = 0.38f)
+    val subtitleColor = when {
+        selected -> textColor
+        enabled -> colors.onSurfaceVariant
+        else -> colors.onSurfaceVariant.copy(alpha = 0.38f)
+    }
+    val rowBorder = if (!enabled && !selected) {
+        BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.25f))
+    } else {
+        TacticalStyle.cardBorder(highlighted = selected)
+    }
+    val selection = if (multiple) {
+        Modifier.toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+    } else {
+        Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = TacticalStyle.compactCardShape,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        contentColor = textColor,
+        border = rowBorder
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).then(selection)
+                .padding(horizontal = AppSpacing.large, vertical = AppSpacing.medium),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+        ) {
+            leading?.invoke()
+            if (colorDot != null) TacticalDot(if (enabled || selected) colorDot else colorDot.copy(alpha = 0.38f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                        color = subtitleColor
+                    )
+                }
+            }
+            if (multiple) {
+                Checkbox(
+                    checked = selected,
+                    enabled = enabled,
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = colors.onPrimaryContainer,
+                        checkmarkColor = colors.primaryContainer
+                    )
+                )
+            } else {
+                RadioButton(
+                    selected = selected,
+                    enabled = enabled,
+                    onClick = null,
+                    colors = RadioButtonDefaults.colors(
+                        selectedColor = colors.onPrimaryContainer
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TacticalEmptyResults(
+    message: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String = "清除筛选",
+    icon: ImageVector = Icons.Outlined.SearchOff,
+    onClear: (() -> Unit)? = null
+) {
+    TacticalCard(modifier, compact = true) {
+        Row(
+            Modifier.fillMaxWidth().padding(AppSpacing.xLarge),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.large)
+        ) {
+            TacticalFramedIcon(icon, size = TacticalStyle.compactIconFrameSize, iconSize = 17.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
+                Text(
+                    message,
+                    Modifier.padding(top = AppSpacing.xSmall),
+                    style = MaterialTheme.typography.bodyMedium.tacticalTabular()
+                )
+                if (onClear != null) {
+                    FilledTonalButton(
+                        onClick = onClear,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        shape = TacticalStyle.tileShape
+                    ) { Text(actionLabel) }
+                }
+            }
         }
     }
 }
@@ -263,27 +422,29 @@ fun TacticalSectionHeader(
     accentColor: Color = MaterialTheme.colorScheme.primary,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    Row(
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .size(6.dp)
-                .background(accentColor, smoothCornerShape(2.dp))
-        )
-        Text(
-            text = title,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
-            style = AppTextStyles.sectionTitle
-        )
-        if (countText != null) {
-            TacticalBadge(text = countText, tabular = true)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TacticalDot(accentColor)
+            Text(title, modifier = Modifier.semantics { heading() }, style = AppTextStyles.sectionTitle)
         }
-        trailing?.invoke()
+        if (countText != null || trailing != null) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                if (countText != null) TacticalBadge(text = countText, tabular = true)
+                trailing?.invoke()
+            }
+        }
     }
 }
 
@@ -299,62 +460,66 @@ fun TacticalSpecTile(
     tabular: Boolean = true,
     supportingText: String? = null,
     deltaText: String? = null,
-    deltaColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+    deltaColor: Color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     val colors = MaterialTheme.colorScheme
+    val labelColor = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant
     val valueStyle = MaterialTheme.typography.titleSmall.let {
         if (tabular) it.tacticalTabular() else it
     }
     val subStyle = MaterialTheme.typography.labelSmall.let {
         if (tabular) it.tacticalTabular() else it
     }
+    TacticalSpecTileFrame(modifier, highlighted) {
+        Text(
+            text = label,
+            style = subStyle,
+            color = labelColor,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal
+        )
+        Text(
+            text = value,
+            style = valueStyle,
+            fontWeight = if (highlighted) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (highlighted) colors.onPrimaryContainer else colors.onSurface
+        )
+        if (supportingText != null) {
+            Text(
+                text = supportingText,
+                style = subStyle,
+                color = labelColor
+            )
+        }
+        if (deltaText != null) {
+            Text(
+                text = deltaText,
+                style = subStyle,
+                fontWeight = FontWeight.SemiBold,
+                color = deltaColor
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TacticalSpecTileFrame(
+    modifier: Modifier,
+    highlighted: Boolean,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier,
         shape = TacticalStyle.tileShape,
-        color = if (highlighted) {
-            colors.primaryContainer.copy(alpha = 0.28f)
-        } else {
-            colors.surfaceContainer
-        },
+        color = if (highlighted) colors.primaryContainer else colors.surfaceContainer,
+        contentColor = if (highlighted) colors.onPrimaryContainer else colors.onSurface,
         border = TacticalStyle.tileBorder(highlighted = highlighted)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (highlighted) colors.primary else colors.onSurfaceVariant,
-                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value,
-                style = valueStyle,
-                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (highlighted) colors.primary else colors.onSurface
-            )
-            if (supportingText != null) {
-                Text(
-                    text = supportingText,
-                    style = subStyle,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (deltaText != null) {
-                Text(
-                    text = deltaText,
-                    style = subStyle,
-                    fontWeight = FontWeight.SemiBold,
-                    color = deltaColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            content = content
+        )
     }
 }

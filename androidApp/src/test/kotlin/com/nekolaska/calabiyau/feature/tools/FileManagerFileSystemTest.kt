@@ -60,6 +60,14 @@ class FileManagerFileSystemTest {
         assertFailsWith<IOException> { readManagedDirectory(root, denied) }
     }
 
+    @Test fun fileOperationDetailsKeepKnownReasonsAndDropUserPaths() {
+        val path = "/storage/emulated/0/Private/recording.wav"
+        assertEquals("同名文件已存在", fileOperationFailureMessage("重命名失败", IOException("同名文件已存在")))
+        assertEquals("目录不存在或已被移走", fileOperationFailureMessage("IOException", IOException("目录不存在或已被移走")))
+        assertEquals("IOException", fileOperationFailureMessage("IOException", IOException("Unable to read $path")))
+        assertEquals("删除未完成：没有存储权限", fileOperationFailureMessage("删除未完成", SecurityException(path)))
+    }
+
     @Test fun filePickerAndGalleryExcludeDirectoriesIncludingImageNamedOnes() = withDirectory { root ->
         File(root, "album.jpg").mkdirs()
         File(root, "image.png").writeText("image")

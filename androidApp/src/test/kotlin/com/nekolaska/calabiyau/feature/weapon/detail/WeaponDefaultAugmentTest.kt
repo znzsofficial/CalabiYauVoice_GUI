@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.weapon.detail
 
 import com.nekolaska.calabiyau.feature.weapon.detail.parser.WeaponPublishedSections
+import com.nekolaska.calabiyau.feature.weapon.detail.parser.WeaponArticleSections
 import java.io.File
 import org.jsoup.Jsoup
 import org.junit.Assume.assumeNotNull
@@ -20,7 +21,7 @@ class WeaponDefaultAugmentTest {
     private val declaration = mapOf("Parts1组1属性变化" to "{{ul|…}}")
 
     @Test fun onlyAnOmittedParameterUsesTheWikiDefault() {
-        val parser = WeaponPublishedSections(Jsoup.parse(html))
+        val parser = WeaponPublishedSections(WeaponArticleSections(Jsoup.parse(html)))
         val mode = parser.augmentations(sequenceOf(declaration)).single()
         assertEquals("爆破模式", mode.mode)
         val option = mode.groups.single().options.single()

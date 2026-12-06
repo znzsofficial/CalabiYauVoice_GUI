@@ -22,8 +22,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-private val QualityBadgeSurface = Color(0xCC141720)
-private val QualityBadgeRim = Color.White.copy(alpha = 0.14f)
+internal val FrostedOverlaySurface = Color(0xCC141720)
+internal val FrostedOverlayRim = Color.White.copy(alpha = 0.14f)
+
+@Composable
+internal fun FrostedOverlayPill(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val border = BorderStroke(0.5.dp, FrostedOverlayRim)
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = AppShapes.capsule,
+            color = FrostedOverlaySurface,
+            contentColor = Color.White,
+            border = border,
+            content = content
+        )
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = AppShapes.capsule,
+            color = FrostedOverlaySurface,
+            contentColor = Color.White,
+            border = border,
+            content = content
+        )
+    }
+}
 
 fun catalogQualityLabel(level: Int): String = when (level) {
     1 -> "初始"
@@ -61,9 +90,9 @@ fun BoxScope.CatalogQualityBadge(
             .align(Alignment.TopEnd)
             .padding(padding),
         shape = AppShapes.capsule,
-        color = QualityBadgeSurface,
+        color = FrostedOverlaySurface,
         contentColor = Color.White,
-        border = BorderStroke(0.5.dp, QualityBadgeRim)
+        border = BorderStroke(0.5.dp, FrostedOverlayRim)
     ) {
         Row(
             modifier = Modifier.padding(

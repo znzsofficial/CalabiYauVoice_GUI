@@ -3,11 +3,15 @@ package com.nekolaska.calabiyau.core.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,7 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,57 +50,62 @@ import kotlinx.coroutines.launch
 /**
  * Inline download progress surface shown by long-running file operations.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DownloadStatusBar(progress: Float, statusText: String, onCancel: (() -> Unit)? = null) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f),
-        modifier = Modifier.fillMaxWidth()
+    val colors = MaterialTheme.colorScheme
+    val boundedProgress = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    TacticalCard(
+        modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall),
+        compact = true,
+        accentColor = colors.primary
     ) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AppSpacing.cardContent, vertical = 14.dp)
+            modifier = Modifier.padding(horizontal = AppSpacing.large, vertical = AppSpacing.small),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
         ) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(AppSizes.iconXSmall),
-                        strokeWidth = AppSpacing.tiny,
-                        color = MaterialTheme.colorScheme.primary
+                TacticalFramedIcon(Icons.Outlined.Download, size = TacticalStyle.compactIconFrameSize)
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("下载中", style = MaterialTheme.typography.titleSmall)
+                    TacticalBadge(
+                        text = "${(boundedProgress * 100).toInt()}%",
+                        highlighted = true,
+                        tabular = true
                     )
-                    Spacer(Modifier.width(AppSpacing.itemGap))
-                    Text("下载中", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
-                if (onCancel != null) TextButton(onClick = onCancel) { Text("取消下载") }
-                Surface(color = MaterialTheme.colorScheme.primary, shape = AppShapes.chip) {
-                    Text(
-                        "${(progress * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
+                if (onCancel != null) {
+                    TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = TacticalStyle.tileShape,
+                        contentPadding = PaddingValues(horizontal = AppSpacing.itemGap, vertical = AppSpacing.xSmall)
+                    ) { Text("取消下载") }
                 }
             }
-            Spacer(Modifier.height(10.dp))
             LinearProgressIndicator(
-                progress = { progress },
+                progress = { boundedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
+                    .height(4.dp)
                     .clip(smoothCornerShape(4.dp)),
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                trackColor = colors.surfaceContainerHighest
             )
-            Spacer(Modifier.height(AppSpacing.small))
             Text(
                 text = statusText,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
+                style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.onSurfaceVariant
             )
         }
     }
@@ -126,8 +135,8 @@ fun LogsDialog(logs: List<String>, onDismiss: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("运行日志", style = AppTextStyles.dialogTitle)
-                    FilledTonalIconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Close, null, modifier = Modifier.size(18.dp))
+                    FilledTonalIconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭日志", modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.height(AppSpacing.large))
@@ -142,14 +151,14 @@ fun LogsDialog(logs: List<String>, onDismiss: () -> Unit) {
                         items(logs.reversed()) { log ->
                             val isError = log.startsWith("[错误]")
                             Surface(
-                                color = if (isError) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f) else Color.Transparent,
+                                color = if (isError) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
                                 shape = smoothCornerShape(8.dp)
                             ) {
                                 Text(
                                     text = log,
                                     style = AppTextStyles.monoLog,
                                     modifier = Modifier.padding(horizontal = AppSpacing.medium, vertical = AppSpacing.xSmall),
-                                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                    color = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -168,25 +177,7 @@ fun OfflineBanner(
     ageMs: Long,
     modifier: Modifier = Modifier
 ) {
-    val label = remember(ageMs) {
-        buildString {
-            append("离线数据")
-            if (ageMs > 0) {
-                val minutes = ageMs / 60_000
-                val hours = minutes / 60
-                val days = hours / 24
-                append(" · ")
-                append(
-                    when {
-                        days >= 1 -> "$days 天前"
-                        hours >= 1 -> "$hours 小时前"
-                        minutes >= 1 -> "$minutes 分钟前"
-                        else -> "刚刚"
-                    }
-                )
-            }
-        }
-    }
+    val label = remember(ageMs) { offlineDataLabel(ageMs) }
     Surface(
         color = MaterialTheme.colorScheme.tertiaryContainer,
         modifier = modifier.fillMaxWidth()
@@ -202,9 +193,23 @@ fun OfflineBanner(
                 tint = MaterialTheme.colorScheme.onTertiaryContainer
             )
             Spacer(Modifier.width(AppSpacing.itemGap))
-            Text(text = label, style = AppTextStyles.chipLabel, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            Text(text = label, style = AppTextStyles.chipLabel.tacticalTabular(), color = MaterialTheme.colorScheme.onTertiaryContainer)
         }
     }
+}
+
+internal fun offlineDataLabel(ageMs: Long): String {
+    if (ageMs <= 0) return "离线数据"
+    val minutes = ageMs / 60_000
+    val hours = minutes / 60
+    val days = hours / 24
+    val age = when {
+        days >= 1 -> "$days 天前"
+        hours >= 1 -> "$hours 小时前"
+        minutes >= 1 -> "$minutes 分钟前"
+        else -> "刚刚"
+    }
+    return "离线数据 · $age"
 }
 
 /**

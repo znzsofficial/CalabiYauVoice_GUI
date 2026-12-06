@@ -36,8 +36,8 @@ internal fun MobileRankedModeReader(ranked: MobileRankedSections, onOpenLink: (S
     val hasWallpaper = LocalHasWallpaper.current
     val colors = MaterialTheme.colorScheme
     val selectedColor = if (hasWallpaper) colors.onSurface else TabRowDefaults.primaryContentColor
-    val unselectedColor = if (hasWallpaper) colors.onSurfaceVariant else selectedColor
-    Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+    val unselectedColor = colors.onSurfaceVariant
+    Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(
             selectedTabIndex = panel.ordinal,
             containerColor = if (hasWallpaper) Color.Transparent else colors.surface

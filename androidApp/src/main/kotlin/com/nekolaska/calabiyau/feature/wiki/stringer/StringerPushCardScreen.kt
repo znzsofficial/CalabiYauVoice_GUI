@@ -8,7 +8,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
-import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 
 import androidx.compose.foundation.BorderStroke
@@ -22,15 +22,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,8 +54,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -60,15 +69,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.QualityFilterChips
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SimpleDropdownSelector
 import com.nekolaska.calabiyau.core.ui.TacticalBadge
 import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
 import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -162,7 +175,7 @@ fun StringerPushCardScreen(
                 title = { Text("超弦推进卡牌", fontWeight = FontWeight.Bold) },
                 navigationIcon = { BackNavButton(onClick = onBack) },
                 actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
+                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
                     OpenWikiActionButton(wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl)
                 }
             )
@@ -200,7 +213,7 @@ fun StringerPushCardScreen(
                         SearchBar(
                             modifier = Modifier.weight(1f), keyword = keyword,
                             onKeywordChange = { keyword = it }, onClear = { keyword = "" },
-                            isSearching = state.isLoading, placeholder = "搜索卡牌、效果或角色"
+                            isSearching = false, placeholder = "搜索卡牌、效果或角色"
                         )
                         FilledTonalIconButton(
                             onClick = { showFilters = true }, modifier = Modifier.size(48.dp), shape = TacticalStyle.iconFrameShape
@@ -218,10 +231,16 @@ fun StringerPushCardScreen(
 
                 if (filteredCards.isEmpty()) {
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                        CatalogEmptyResults(message = "没有匹配的卡牌", onClear = {
-                            keyword = ""
-                            resetFilters()
-                        })
+                        TacticalEmptyResults(
+                            message = "没有匹配的卡牌",
+                            actionLabel = "清除搜索与筛选",
+                            onClear = if (keyword.isNotEmpty() || conditions.isNotEmpty()) {
+                                {
+                                    keyword = ""
+                                    resetFilters()
+                                }
+                            } else null
+                        )
                     }
                 } else {
                     gridItems(filteredCards, key = { checkNotNull(cardKeys[it]) }, contentType = { "push-card" }) { card ->
@@ -234,20 +253,44 @@ fun StringerPushCardScreen(
         }
     }
 
-    if (showFilters) WikiScrollableSheet(onDismiss = { showFilters = false }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TacticalSectionHeader("筛选与排序")
-            SimpleDropdownSelector(label = "分类", options = categories, selected = category, onSelected = { category = it })
-            CharacterSelector(
-                label = "适用角色", options = roleOptions,
-                selectedName = role.takeUnless { it == "全部角色" },
-                onSelectedNameChange = { role = it ?: "全部角色" }, allLabel = "全部角色"
-            )
-            RarityChips(selectedRarity = rarity, onRarityChange = { rarity = it })
-            EnumDropdownSelector("排序", PushCardSortOption.entries, sortOption) { sortOption = it }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = ::resetFilters, enabled = conditions.isNotEmpty()) { Text("重置筛选") }
-                TextButton(onClick = { showFilters = false }) { Text("完成") }
+    if (showFilters) WikiSheetFrame(onDismiss = { showFilters = false }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TacticalSectionHeader("筛选与排序")
+                SimpleDropdownSelector(label = "分类", options = categories, selected = category, onSelected = { category = it })
+                CharacterSelector(
+                    label = "适用角色", options = roleOptions,
+                    selectedName = role.takeUnless { it == "全部角色" },
+                    onSelectedNameChange = { role = it ?: "全部角色" }, allLabel = "全部角色"
+                )
+                RarityChips(selectedRarity = rarity, onRarityChange = { rarity = it })
+                EnumDropdownSelector("排序", PushCardSortOption.entries, sortOption) { sortOption = it }
+            }
+            HorizontalDivider(color = TacticalStyle.dividerColor())
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = ::resetFilters,
+                    enabled = conditions.isNotEmpty(),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = TacticalStyle.tileShape
+                ) { Text("重置筛选") }
+                FilledTonalButton(
+                    onClick = { showFilters = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = TacticalStyle.tileShape
+                ) { Text("完成") }
             }
         }
     }
@@ -291,10 +334,13 @@ internal fun PushCardFilterSummary(count: Int, conditions: List<String>, onReset
 }
 
 @Composable
-private fun StringerPushCardSkeleton(minimumCardWidth: Dp, modifier: Modifier = Modifier) {
+private fun StringerPushCardSkeleton(minimumCardWidth: Dp, modifier: Modifier = Modifier) = ShimmerGroup {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minimumCardWidth),
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().clearAndSetSemantics {
+            contentDescription = "正在加载超弦推进卡牌"
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
         userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -307,7 +353,7 @@ private fun StringerPushCardSkeleton(minimumCardWidth: Dp, modifier: Modifier = 
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ShimmerBox(Modifier.weight(1f).height(52.dp), shape = smoothCornerShape(26.dp))
+                ShimmerBox(Modifier.weight(1f).height(AppSizes.searchMinHeight), shape = AppShapes.sheet)
                 ShimmerBox(Modifier.size(48.dp), shape = TacticalStyle.iconFrameShape)
             }
         }
@@ -369,16 +415,19 @@ internal fun ModeCardGridItem(
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
                     modifier = Modifier.size(56.dp)
                 ) {
+                    val imageUrl = card.imageUrl?.takeIf(String::isNotBlank)
+                    var imageFailed by remember(imageUrl) { mutableStateOf(false) }
                     Box(contentAlignment = Alignment.Center) {
-                        if (!card.imageUrl.isNullOrBlank()) {
+                        if (imageUrl != null && !imageFailed) {
                             AsyncImage(
-                                model = card.imageUrl,
+                                model = imageUrl,
                                 contentDescription = card.name,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                onError = { imageFailed = true }
                             )
                         } else {
-                            Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = rarityColor(card.rarity), modifier = Modifier.size(28.dp))
+                            Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
                         }
                     }
                 }
@@ -433,8 +482,11 @@ internal fun ModeCardGridItem(
 private fun PushCardRarityBadge(rarity: Int) {
     val color = rarityColor(rarity)
     TacticalBadge(
-        text = rarityLabel(rarity), dotColor = color,
-        containerColor = color.copy(alpha = 0.14f), borderColor = color.copy(alpha = 0.32f)
+        text = rarityLabel(rarity),
+        dotColor = color,
+        containerColor = color.copy(alpha = 0.14f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        borderColor = color.copy(alpha = 0.32f)
     )
 }
 
@@ -457,12 +509,23 @@ private fun EnumDropdownSelector(
 
 @Composable
 private fun RarityChips(selectedRarity: Int, onRarityChange: (Int) -> Unit) {
-    QualityFilterChips(
-        selectedLevel = selectedRarity.takeIf { it != 0 },
-        levels = listOf(2 to "精致", 3 to "卓越", 4 to "完美"),
-        onSelectedLevelChange = { onRarityChange(it ?: 0) },
-        colorForLevel = { level -> rarityColor(level) }
-    )
+    val levels = listOf(0 to "全部品质", 2 to "精致", 3 to "卓越", 4 to "完美")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("品质", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            levels.forEach { (level, label) ->
+                TacticalFilterChip(
+                    label = label,
+                    selected = selectedRarity == level,
+                    onClick = { onRarityChange(if (level != 0 && selectedRarity == level) 0 else level) },
+                    colorDot = if (level == 0) null else rarityColor(level)
+                )
+            }
+        }
+    }
 }
 
 private fun rarityLabel(rarity: Int): String = when (rarity) {
@@ -472,9 +535,13 @@ private fun rarityLabel(rarity: Int): String = when (rarity) {
     else -> "未知"
 }
 
-private fun rarityColor(rarity: Int): Color = when (rarity) {
-    2 -> Color(0xFF42A5F5)
-    3 -> Color(0xFFAB47BC)
-    4 -> Color(0xFFF59E0B)
-    else -> Color(0xFF9E9E9E)
+@Composable
+private fun rarityColor(rarity: Int): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when (rarity) {
+        2 -> if (dark) Color(0xFF64B5F6) else Color(0xFF1565C0)
+        3 -> if (dark) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
+        4 -> if (dark) Color(0xFFFBBF24) else Color(0xFF9E5600)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 }

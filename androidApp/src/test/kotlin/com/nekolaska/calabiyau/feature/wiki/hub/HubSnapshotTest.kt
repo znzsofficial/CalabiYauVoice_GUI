@@ -45,4 +45,21 @@ class HubSnapshotTest {
         gate.complete(ApiResult.Success(listOf(1))); old.await()
         assertEquals(listOf(2), published)
     }
+
+    @Test fun cancelledSnapshotReadCannotPublish() = runBlocking {
+        val result = CompletableDeferred<ApiResult<List<Int>>>()
+        var published: List<Int>? = listOf(1)
+        val work = launch(start = CoroutineStart.UNDISPATCHED) {
+            HubListDataSnapshot.capture(
+                "cancelled",
+                { withContext(NonCancellable) { result.await() } },
+                { true },
+                { published = it }
+            )
+        }
+        work.cancel()
+        result.complete(ApiResult.Success(listOf(2)))
+        work.join()
+        assertEquals(listOf(1), published)
+    }
 }

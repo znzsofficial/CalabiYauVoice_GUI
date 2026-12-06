@@ -91,6 +91,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,6 +132,7 @@ import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
 import com.nekolaska.calabiyau.core.ui.liquidGlass
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.wiki.CookieSessionGuard
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 import com.nekolaska.calabiyau.core.wiki.CustomProfileEditDialog
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
@@ -153,6 +155,7 @@ import com.nekolaska.calabiyau.feature.wiki.hub.decodeRoute
 import com.nekolaska.calabiyau.feature.wiki.hub.encode
 import com.nekolaska.calabiyau.feature.wiki.hub.WikiWebViewScreen
 import data.ApiResult
+import data.CustomUserProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -638,6 +641,13 @@ fun MainScreen(
 
 // ─────────────────────── 侧栏内容 ───────────────────────
 
+private class ProfileEditor(
+    val user: WikiUserApi.UserInfo,
+    val profile: CustomUserProfile?,
+    val session: CookieSessionGuard.Ticket,
+    val accountRevision: Int
+)
+
 @Composable
 private fun AppDrawerContent(
     currentDestination: DrawerDestination,
@@ -655,9 +665,9 @@ private fun AppDrawerContent(
     val wikiUserInfo = account.userInfo
     val customProfile = account.profile
     val isLoadingUserInfo = account.loading
+    val accountRevision = account.revision
     var showUserInfoSheet by remember { mutableStateOf(false) }
-    var showEditProfileDialog by remember { mutableStateOf(false) }
-    var editorProfile by remember { mutableStateOf<data.CustomUserProfile?>(null) }
+    var editor by remember { mutableStateOf<ProfileEditor?>(null) }
     var showLoginConfirmDialog by remember { mutableStateOf(false) }
     val drawerContentShape = smoothCornerShape(28.dp)
     val useHighReadability = liquidGlassEnabled && highReadabilityDrawer
@@ -741,10 +751,9 @@ private fun AppDrawerContent(
                 }
             }
         }
-        LaunchedEffect(account.revision) {
+        LaunchedEffect(accountRevision) {
             showUserInfoSheet = false
-            showEditProfileDialog = false
-            editorProfile = null
+            if (editor?.accountRevision != accountRevision) editor = null
         }
 
         // 打开用户信息弹窗时刷新自定义档案（同步其他端的修改）
@@ -885,25 +894,33 @@ private fun AppDrawerContent(
             profileReady = account.profileLoaded,
             profileLoading = account.loading,
             onEditProfile = {
-                if (account.profileLoaded && !account.loading) {
-                    editorProfile = customProfile
-                    showEditProfileDialog = true
-                } else account.refreshProfile()
+                if (showUserInfoSheet && account.revision == accountRevision && editor == null) {
+                    if (account.profileLoaded && !account.loading) {
+                        val session = WikiAuthHelper.getWikiCookies()?.let(WikiAuthHelper::beginCookieRequest)
+                        if (session != null && WikiAuthHelper.isCurrentRequest(session)) {
+                            editor = ProfileEditor(wikiUserInfo, account.profile, session, accountRevision)
+                        }
+                    } else account.refreshProfile()
+                }
             }
         )
     }
 
-    if (showEditProfileDialog) {
-        val dialogUserInfo = wikiUserInfo
-        if (dialogUserInfo != null) {
+    editor?.takeIf { it.accountRevision == accountRevision }?.let { dialog ->
+        key(dialog) {
+            val isOpen = { editor === dialog && account.revision == dialog.accountRevision }
             CustomProfileEditDialog(
-                currentProfile = editorProfile,
-                bid = dialogUserInfo.name,
-                wikiUserId = dialogUserInfo.id,
-                onDismiss = { showEditProfileDialog = false },
+                currentProfile = dialog.profile,
+                bid = dialog.user.name,
+                wikiUserId = dialog.user.id,
+                editorSession = dialog.session,
+                isOpen = isOpen,
+                onDismiss = { if (isOpen()) editor = null },
                 onSaved = { saved ->
-                    account.acceptSavedProfile(saved)
-                    showEditProfileDialog = false
+                    if (isOpen()) {
+                        account.acceptSavedProfile(saved)
+                        editor = null
+                    }
                 }
             )
         }

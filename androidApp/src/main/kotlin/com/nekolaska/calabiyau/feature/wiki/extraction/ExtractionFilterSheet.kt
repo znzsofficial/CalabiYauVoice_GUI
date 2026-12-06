@@ -1,21 +1,25 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
+import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
-import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionSort
 
 @Composable
 internal fun ExtractionFilterSheet(
@@ -24,135 +28,84 @@ internal fun ExtractionFilterSheet(
     onCategory: (String?) -> Unit, onQuality: (Int?) -> Unit, onMaterialTag: (String?) -> Unit,
     onSort: (ExtractionSort) -> Unit, onDescending: (Boolean) -> Unit, onClear: (() -> Unit)?, onDismiss: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    WikiSheetFrame(onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
-            LazyColumn(
-                Modifier.fillMaxWidth().weight(1f, fill = false),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item("title") {
-                    Text(
-                        "筛选与排序",
-                        Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                item("category") {
-                    val label = if (kind == ExtractionCatalogKind.ATTACHMENTS) "槽位" else "分类"
-                    FilterGroup(label) {
-                        FilterOption("全部$label", category == null) { onCategory(null) }
-                        categories.forEach { value ->
-                            FilterOption(value, value == category) { onCategory(if (value == category) null else value) }
-                        }
-                    }
-                }
-                if (qualities.isNotEmpty()) item("quality") {
-                    FilterGroup("品质") {
-                        FilterOption("全部品质", quality == null) { onQuality(null) }
-                        qualities.forEach { (code, label) ->
-                            FilterOption(
-                                label = label,
-                                selected = code == quality,
-                                dotColor = extractionDropQualityColor(code)
-                            ) { onQuality(if (code == quality) null else code) }
-                        }
-                    }
-                }
-                if (kind == ExtractionCatalogKind.LOOT && materialTags.isNotEmpty()) item("materialTags") {
-                    MaterialTagFilter(materialTags, materialTag, onMaterialTag)
-                }
-                if (sorts.size > 1) item("sort") {
-                    FilterGroup("排序") {
-                        sorts.forEach { FilterOption(it.label, it == sort) { onSort(it) } }
-                    }
-                }
-                if (sort != ExtractionSort.DEFAULT) item("direction") {
-                    FilterGroup("排序方向") {
-                        FilterOption("降序", descending) { onDescending(true) }
-                        FilterOption("升序", !descending) { onDescending(false) }
+    WikiSheetFrame(onDismiss) {
+        ExtractionFilterPanel(onClear, onDismiss) {
+            if (categories.isNotEmpty()) item("category") {
+                val label = if (kind == ExtractionCatalogKind.ATTACHMENTS) "槽位" else "分类"
+                ExtractionFilterGroup(label) {
+                    TacticalFilterChip("全部$label", category == null, onClick = { onCategory(null) })
+                    categories.forEach { value ->
+                        TacticalFilterChip(value, value == category, onClick = { onCategory(value.takeUnless { it == category }) })
                     }
                 }
             }
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.50f))
-            FlowRow(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TextButton(
-                    onClick = { onClear?.invoke() },
-                    enabled = onClear != null,
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                ) { Text("重置筛选与排序") }
-                FilledTonalButton(
-                    onClick = onDismiss,
-                    shape = smoothCornerShape(10.dp),
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                ) { Text("完成") }
+            if (qualities.isNotEmpty()) item("quality") {
+                ExtractionFilterGroup("品质") {
+                    TacticalFilterChip("全部品质", quality == null, onClick = { onQuality(null) })
+                    qualities.forEach { (code, label) ->
+                        val selected = code == quality
+                        TacticalFilterChip(
+                            label, selected, onClick = { onQuality(code.takeUnless { selected }) },
+                            colorDot = catalogQualityMark(code, extractionChoiceBackground(selected))
+                        )
+                    }
+                }
+            }
+            if (kind == ExtractionCatalogKind.LOOT && materialTags.isNotEmpty()) item("materialTags") {
+                MaterialTagFilter(materialTags, materialTag, onMaterialTag)
+            }
+            if (sorts.size > 1) item("sort") {
+                ExtractionFilterGroup("排序") {
+                    sorts.forEach { TacticalFilterChip(it.label, it == sort, onClick = { onSort(it) }) }
+                }
+            }
+            if (sort != ExtractionSort.DEFAULT) item("direction") {
+                ExtractionFilterGroup("排序方向") {
+                    TacticalFilterChip("降序", descending, onClick = { onDescending(true) })
+                    TacticalFilterChip("升序", !descending, onClick = { onDescending(false) })
+                }
             }
         }
+    }
+}
+
+@Composable
+internal fun ExtractionFilterPanel(onReset: (() -> Unit)?, onDismiss: () -> Unit, content: LazyListScope.() -> Unit) {
+    ExtractionSheetBody(footer = {
+        ExtractionSheetFooter("完成", onDismiss) {
+            TextButton(onClick = { onReset?.invoke() }, enabled = onReset != null,
+                modifier = Modifier.heightIn(min = 48.dp), shape = TacticalStyle.tileShape) { Text("重置") }
+        }
+    }) {
+        item("filter-title") {
+            Text("筛选与排序", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold)
+        }
+        content()
     }
 }
 
 @Composable
 internal fun MaterialTagFilter(options: List<String>, selected: String?, onSelect: (String?) -> Unit) {
-    FilterGroup("材料标签") {
-        FilterOption("全部标签", selected == null) { onSelect(null) }
-        options.forEach { tag -> FilterOption(tag, selected == tag) { onSelect(if (selected == tag) null else tag) } }
-    }
-}
-
-@Composable
-private fun FilterGroup(label: String, options: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(12.dp),
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                label,
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) { options() }
+    ExtractionFilterGroup("材料标签") {
+        TacticalFilterChip("全部标签", selected == null, onClick = { onSelect(null) })
+        options.forEach { tag ->
+            TacticalFilterChip(tag, selected == tag, onClick = { onSelect(tag.takeUnless { it == selected }) })
         }
     }
 }
 
 @Composable
-private fun FilterOption(label: String, selected: Boolean, dotColor: Color? = null, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        shape = smoothCornerShape(8.dp),
-        border = BorderStroke(
-            1.dp,
-            if (selected) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.55f)
-        ),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = colors.primaryContainer.copy(alpha = 0.65f),
-            selectedLabelColor = colors.onPrimaryContainer,
-            containerColor = colors.surfaceContainerLow,
-            labelColor = colors.onSurface
-        ),
-        leadingIcon = dotColor?.let { color ->
-            { Box(Modifier.size(6.dp).background(color, smoothCornerShape(2.dp))) }
-        },
-        label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-    )
+internal fun ExtractionFilterGroup(label: String, options: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TacticalSectionHeader(label)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            options()
+        }
+    }
+}
+
+@Composable
+internal fun extractionChoiceBackground(selected: Boolean) = MaterialTheme.colorScheme.let { colors ->
+    if (selected) colors.primaryContainer else colors.surfaceContainerLow
 }

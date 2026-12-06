@@ -5,6 +5,7 @@ import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import com.nekolaska.calabiyau.core.wiki.fetchBatchImageUrls
+import com.nekolaska.calabiyau.core.wiki.retainFailedWikiListGroups
 import com.nekolaska.calabiyau.core.wiki.wikiListHtml
 import data.ApiResult
 import data.ErrorKind
@@ -55,8 +56,14 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
     data class FactionData(
         val faction: String,
         val characters: List<CharacterInfo>,
-        val loadError: String? = null
+        val loadError: String? = null,
+        val offlineAgeMs: Long? = null
     )
+
+    internal fun retainFailedFactions(previous: List<FactionData>, incoming: List<FactionData>): List<FactionData> =
+        retainFailedWikiListGroups(previous, incoming, FactionData::faction, { it.loadError != null }) { fresh, old ->
+            if (old.characters.isEmpty()) fresh else fresh.copy(characters = old.characters, offlineAgeMs = old.offlineAgeMs)
+        }
 
     /**
      * 获取所有阵营的角色列表。
@@ -132,7 +139,12 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
             val resolved = withPortraits.mapNotNull { char -> char.portraitUrl?.let { char.name to it } }.toMap()
             if (resolved.isNotEmpty()) OfflineCache.put(portraitTicket, SharedJson.encodeToString(savedPortraits + resolved))
             ApiResult.Success(
-                FactionData(faction, withPortraits),
+                FactionData(
+                    faction,
+                    withPortraits,
+                    loadError = "刷新 $faction 时未取得新的有效角色名单，已读取缓存".takeIf { forceRefresh && result.isFromCache },
+                    offlineAgeMs = result.ageMs.takeIf { result.isFromCache }
+                ),
                 isOffline = result.isFromCache,
                 cacheAgeMs = result.ageMs
             )
@@ -162,7 +174,7 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
 
             val portraits = cachedPortraits(faction)
             ApiResult.Success(
-                FactionData(faction, characters.map { it.copy(portraitUrl = portraits[it.name]) }),
+                FactionData(faction, characters.map { it.copy(portraitUrl = portraits[it.name]) }, offlineAgeMs = entry.ageMs),
                 isOffline = true,
                 cacheAgeMs = entry.ageMs
             )

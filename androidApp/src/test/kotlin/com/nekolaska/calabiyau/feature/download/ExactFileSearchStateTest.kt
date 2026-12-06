@@ -131,6 +131,33 @@ class ExactFileSearchStateTest {
     }
 
     @Test
+    fun cancellingARefreshKeepsConfirmedMatchesMarkedAsPreviousUntilTheyAreQueriedAgain() = withSearchScope {
+        val entry = ExactFileEntry("a.mp3", ExactFileStatus.FOUND, url)
+        val previous = ExactFileLookupResult(listOf(entry))
+        val interrupted = CompletableDeferred<ExactFileLookupResult>()
+        var calls = 0
+        val search = ExactFileSearchState(this) { _, _ ->
+            if (++calls == 2) withContext(NonCancellable) { interrupted.await() } else previous
+        }
+        search.setInput(entry.name)
+        search.find(search.state.value, forceRefresh = false)
+        search.toggle(entry.name)
+        assertFalse(search.state.value.showingPreviousResults)
+
+        search.find(search.state.value, forceRefresh = true)
+        assertTrue(search.state.value.showingPreviousResults)
+        search.cancel()
+        interrupted.complete(ExactFileLookupResult(emptyList()))
+        assertTrue(search.state.value.showingPreviousResults)
+        assertEquals(previous, search.state.value.result)
+        assertEquals(listOf(entry.name to url), search.selectedTask()?.files)
+
+        search.find(search.state.value, forceRefresh = true)
+        assertFalse(search.state.value.showingPreviousResults)
+        assertEquals(3, calls)
+    }
+
+    @Test
     fun pauseResumesAnInterruptedFirstLookupButPreservesAnAlreadyUsableSelection() = withSearchScope {
         val entry = ExactFileEntry("a.mp3", ExactFileStatus.FOUND, url)
         val late = CompletableDeferred<ExactFileLookupResult>()
@@ -166,6 +193,7 @@ class ExactFileSearchStateTest {
 
         assertEquals(listOf(false, false, true), calls)
         assertEquals(listOf(entry.name to url), search.selectedTask()?.files)
+        assertTrue(search.state.value.showingPreviousResults)
     }
 
     private fun withSearchScope(block: CoroutineScope.() -> Unit) {

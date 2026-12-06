@@ -8,15 +8,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
 
 @Composable
-internal fun NavigationMenuSkeleton(modifier: Modifier = Modifier) {
+internal fun NavigationMenuSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
+    val subtitleHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
     LazyColumn(
-        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载 Wiki 导航" },
+        modifier = modifier.fillMaxSize().clearAndSetSemantics {
+            contentDescription = "正在加载 Wiki 导航"
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
+        userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = AppSpacing.large),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
     ) {
@@ -33,8 +44,8 @@ internal fun NavigationMenuSkeleton(modifier: Modifier = Modifier) {
                 ) {
                     ShimmerBox(Modifier.size(40.dp), AppShapes.sectionIcon)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-                        SkeletonTextLine(widthFraction = 0.55f, height = 20.dp)
-                        SkeletonTextLine(widthFraction = 0.3f, height = 16.dp)
+                        SkeletonTextLine(widthFraction = 0.55f, height = titleHeight)
+                        SkeletonTextLine(widthFraction = 0.3f, height = subtitleHeight)
                     }
                     ShimmerBox(Modifier.size(24.dp), AppShapes.chip)
                 }

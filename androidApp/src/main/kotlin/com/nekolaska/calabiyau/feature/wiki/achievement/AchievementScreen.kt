@@ -1,63 +1,52 @@
 package com.nekolaska.calabiyau.feature.wiki.achievement
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.MilitaryTech
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.HorizontalFilterChips
+import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
+import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.PreviewImage
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
-import com.nekolaska.calabiyau.core.ui.SearchBar
-import com.nekolaska.calabiyau.core.ui.ShimmerBox
-import com.nekolaska.calabiyau.core.ui.WikiIconBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.rememberSectionSelection
 import com.nekolaska.calabiyau.feature.wiki.achievement.api.AchievementApi
+import com.nekolaska.calabiyau.feature.wiki.achievement.model.ACHIEVEMENT_PAGE_NAME
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.ACHIEVEMENT_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.AchievementItem
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.AchievementPage
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.AchievementSection
+import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
+import com.nekolaska.calabiyau.feature.wiki.hub.hubReadableTint
 
-private const val ALL_CATEGORIES = "全部分类"
-private const val ALL_LEVELS = "全部等级"
+private data class AchievementEntry(val key: String, val item: AchievementItem)
+private data class AchievementGroup(val key: String, val category: String, val entries: List<AchievementEntry>)
 
 @Composable
 fun AchievementScreen(
@@ -65,96 +54,64 @@ fun AchievementScreen(
     onOpenWikiUrl: (String) -> Unit
 ) {
     val state = rememberLoadState(
-        initial = AchievementPage(title = "成就", wikiUrl = ACHIEVEMENT_PAGE_URL, sections = emptyList()),
+        initial = AchievementPage(title = ACHIEVEMENT_PAGE_NAME, wikiUrl = ACHIEVEMENT_PAGE_URL, sections = emptyList()),
         cachedPrefetchDelayMs = 500L,
         cachedFetch = { AchievementApi.fetch(cacheOnly = true) }
     ) { force ->
         AchievementApi.fetch(forceRefresh = force)
     }
-    var keyword by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(ALL_CATEGORIES) }
-    var selectedLevel by remember { mutableStateOf(ALL_LEVELS) }
-    var previewImage by remember { mutableStateOf<PreviewImage?>(null) }
+    AchievementPageLayout(state, onBack, onOpenWikiUrl)
+}
 
-    val page = state.data
-    val categories = remember(page.sections) { listOf(ALL_CATEGORIES) + page.sections.map { it.category } }
-    val levels = remember(page.sections) {
-        listOf(ALL_LEVELS) + page.sections
-            .flatMap { it.achievements }
-            .mapNotNull { it.level }
-            .distinct()
-    }
-    val filteredSections = remember(page.sections, keyword, selectedCategory, selectedLevel) {
-        page.sections.mapNotNull { section ->
-            if (selectedCategory != ALL_CATEGORIES && section.category != selectedCategory) return@mapNotNull null
-            val achievements = section.achievements.filter { achievement ->
-                val levelMatches = selectedLevel == ALL_LEVELS || achievement.level == selectedLevel
-                val keywordMatches = keyword.isBlank() || achievement.name.contains(keyword, true) ||
-                    achievement.flavorText.contains(keyword, true) || achievement.condition.contains(keyword, true) ||
-                    achievement.category.contains(keyword, true) || achievement.level.orEmpty().contains(keyword, true)
-                levelMatches && keywordMatches
-            }
-            if (achievements.isEmpty()) null else section.copy(achievements = achievements)
-        }
+@Composable
+internal fun AchievementPageLayout(
+    state: LoadState<AchievementPage>,
+    onBack: () -> Unit,
+    onOpenWikiUrl: (String) -> Unit
+) {
+    var previewImage by remember { mutableStateOf<PreviewImage?>(null) }
+    val colors = MaterialTheme.colorScheme
+    val wallpaper = LocalHasWallpaper.current
+    val background = remember(colors, wallpaper) {
+        if (wallpaper) hubReadableTint(colors.background, colors.onSurface, 0.86f, colors.onSurfaceVariant)
+        else colors.background
     }
 
     Scaffold(
+        containerColor = background,
+        contentColor = colors.onSurface,
         topBar = {
             TopAppBar(
-                title = { Text("成就", fontWeight = FontWeight.Bold) },
+                title = { Text(state.data.title, fontWeight = FontWeight.Bold) },
                 navigationIcon = { BackNavButton(onClick = onBack) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
+                ),
                 actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
-                    OpenWikiActionButton(wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl)
+                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
+                    OpenWikiActionButton(
+                        wikiUrl = state.data.wikiUrl,
+                        onOpenWikiUrl = onOpenWikiUrl,
+                        contentDescription = "查看 Wiki 原文"
+                    )
                 }
             )
         }
     ) { innerPadding ->
         ApiResourceContent(
             state = state,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding(),
             isDataEmpty = { it.sections.isEmpty() },
             enablePullToRefresh = false,
             loading = { mod -> AchievementSkeleton(modifier = mod) }
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    SearchBar(
-                        keyword = keyword,
-                        onKeywordChange = { keyword = it },
-                        onClear = { keyword = "" },
-                        isSearching = state.isLoading,
-                        placeholder = "搜索成就 / 获得方式 / 台词"
-                    )
-                }
-                item {
-                    HorizontalFilterChips(
-                        items = categories,
-                        selected = selectedCategory,
-                        label = { it },
-                        onSelected = { selectedCategory = it }
-                    )
-                }
-                item {
-                    HorizontalFilterChips(
-                        items = levels,
-                        selected = selectedLevel,
-                        label = { it },
-                        onSelected = { selectedLevel = it }
-                    )
-                }
-                items(filteredSections, key = { it.category }) { section ->
-                    AchievementSectionCard(
-                        section = section,
-                        onPreviewImage = { url, title -> previewImage = PreviewImage(url, title) }
-                    )
-                }
-                item { Spacer(Modifier.height(18.dp)) }
-            }
+        ) { page ->
+            AchievementResults(
+                sections = page.sections,
+                filtersAuthoritative = !state.isLoading && !state.isShowingCachedPrefetch &&
+                    !state.isOffline && state.error == null,
+                onPreviewImage = { url, title -> previewImage = PreviewImage(url, title) }
+            )
         }
     }
 
@@ -168,169 +125,154 @@ fun AchievementScreen(
 }
 
 @Composable
-private fun AchievementSkeleton(modifier: Modifier = Modifier) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        userScrollEnabled = false
-    ) {
-        item { ShimmerBox(Modifier.fillMaxWidth().height(52.dp), shape = smoothCornerShape(28.dp)) }
-        item { SkeletonChipRow(widths = listOf(88.dp, 76.dp, 92.dp, 70.dp)) }
-        item { SkeletonChipRow(widths = listOf(72.dp, 64.dp, 64.dp)) }
-        items(2) { AchievementSectionSkeleton() }
-    }
-}
-
-@Composable
-private fun AchievementSectionSkeleton() {
-    Card(shape = smoothCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ShimmerBox(Modifier.size(36.dp), shape = smoothCornerShape(14.dp))
-                Spacer(Modifier.width(12.dp))
-                ShimmerBox(Modifier.weight(1f).height(20.dp))
-                Spacer(Modifier.width(12.dp))
-                ShimmerBox(Modifier.width(46.dp).height(28.dp), shape = smoothCornerShape(12.dp))
-            }
-            repeat(2) { AchievementItemSkeleton() }
-        }
-    }
-}
-
-@Composable
-private fun AchievementItemSkeleton() {
-    Surface(
-        shape = smoothCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            ShimmerBox(Modifier.size(62.dp), shape = smoothCornerShape(18.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ShimmerBox(Modifier.weight(1f).height(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    ShimmerBox(Modifier.width(48.dp).height(26.dp), shape = smoothCornerShape(14.dp))
-                }
-                ShimmerBox(Modifier.fillMaxWidth().height(42.dp), shape = smoothCornerShape(16.dp))
-                ShimmerBox(Modifier.fillMaxWidth(0.82f).height(18.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SkeletonChipRow(widths: List<androidx.compose.ui.unit.Dp>) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        widths.forEach { width ->
-            ShimmerBox(Modifier.width(width).height(32.dp), shape = smoothCornerShape(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun AchievementSectionCard(
-    section: AchievementSection,
+private fun AchievementResults(
+    sections: List<AchievementSection>,
+    filtersAuthoritative: Boolean,
     onPreviewImage: (String, String) -> Unit
 ) {
-    Card(shape = smoothCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = smoothCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ) {
-                    Icon(Icons.Outlined.EmojiEvents, contentDescription = null, modifier = Modifier.padding(8.dp).size(20.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(section.category, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Text("${section.achievements.size} 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    var keyword by rememberSaveable { mutableStateOf("") }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val focus = LocalFocusManager.current
+    val groups = remember(sections) { achievementGroups(sections) }
+    val categories = remember(sections) { listOf(ALL_CATEGORIES) + sections.map { it.category }.distinct() }
+    val levels = remember(sections) { sections.achievementLevels(ALL_CATEGORIES) }
+    // Reconcile against the full, settled catalog only. A cached copy or a narrower category
+    // may temporarily omit the saved choice; only the effective filter falls back in that case.
+    val filtersReady = sections.isNotEmpty() && filtersAuthoritative
+    val category = rememberSectionSelection("achievement-category", categories.takeIf { filtersReady }.orEmpty())
+    val level = rememberSectionSelection("achievement-level", levels.takeIf { filtersReady }.orEmpty())
+    val selectedCategory = category.selectedKey?.takeIf { it in categories } ?: ALL_CATEGORIES
+    val availableLevels = remember(sections, selectedCategory) {
+        if (selectedCategory == ALL_CATEGORIES) levels else sections.achievementLevels(selectedCategory)
+    }
+    val selectedLevel = level.selectedKey?.takeIf { it in availableLevels } ?: ALL_LEVELS
+    val hasSavedFilters = (category.selectedKey ?: ALL_CATEGORIES) != ALL_CATEGORIES ||
+        (level.selectedKey ?: ALL_LEVELS) != ALL_LEVELS
+    val hasUnavailableFilter = (category.selectedKey ?: ALL_CATEGORIES) != selectedCategory ||
+        (level.selectedKey ?: ALL_LEVELS) != selectedLevel
+    val matchingGroups = remember(groups, keyword, selectedCategory, selectedLevel) {
+        groups.mapNotNull { group ->
+            if (selectedCategory != ALL_CATEGORIES && group.category != selectedCategory) return@mapNotNull null
+            val entries = group.entries.filter { (_, item) ->
+                (selectedLevel == ALL_LEVELS || item.level == selectedLevel) && item.matchesKeyword(keyword)
             }
-            section.achievements.forEach { item -> AchievementItemCard(item, onPreviewImage) }
+            group.copy(entries = entries).takeIf { entries.isNotEmpty() }
         }
+    }
+
+    fun updateKeyword(value: String) {
+        keyword = value
+        listState.requestScrollToItem(0)
+    }
+    fun resetFilters() {
+        category.select(ALL_CATEGORIES)
+        level.select(ALL_LEVELS)
+        listState.requestScrollToItem(0)
+    }
+    fun resetSearchAndFilters() {
+        keyword = ""
+        resetFilters()
+    }
+
+    AchievementList(
+        state = listState,
+        controls = { compact ->
+            AchievementControls(
+                resultCount = matchingGroups.sumOf { it.entries.size },
+                compact = compact,
+                keyword = keyword,
+                category = selectedCategory,
+                level = selectedLevel,
+                hasUnavailableFilter = hasUnavailableFilter,
+                onKeywordChange = ::updateKeyword,
+                onOpenFilters = {
+                    focus.clearFocus()
+                    showFilters = true
+                },
+                onReset = if (keyword.isNotEmpty() || hasSavedFilters) ::resetSearchAndFilters else null
+            )
+        }
+    ) { compact ->
+        if (matchingGroups.isEmpty()) item("empty") {
+            CatalogEmptyResults(
+                message = "没有匹配的成就",
+                onClear = if (keyword.isNotEmpty() || hasSavedFilters) ::resetSearchAndFilters else null
+            )
+        }
+        matchingGroups.forEach { group ->
+            item(key = "heading:${group.key}", contentType = "heading") {
+                AchievementHeading(category = group.category, count = group.entries.size)
+            }
+            items(group.entries, key = AchievementEntry::key, contentType = { "achievement" }) { entry ->
+                AchievementItemCard(entry.item, compact, onPreviewImage)
+            }
+        }
+    }
+
+    if (showFilters) AchievementFilterSheet(
+        categories = categories,
+        levels = availableLevels,
+        category = selectedCategory,
+        level = selectedLevel,
+        hasUnavailableFilter = hasUnavailableFilter,
+        onCategory = { nextCategory ->
+            category.select(nextCategory)
+            val nextLevels = if (nextCategory == ALL_CATEGORIES) levels else sections.achievementLevels(nextCategory)
+            val savedLevel = level.selectedKey
+            if (savedLevel != null && savedLevel != ALL_LEVELS && savedLevel !in nextLevels) {
+                level.select(ALL_LEVELS)
+            }
+            listState.requestScrollToItem(0)
+        },
+        onLevel = {
+            level.select(it)
+            listState.requestScrollToItem(0)
+        },
+        onReset = if (hasSavedFilters) ::resetFilters else null,
+        onDismiss = { showFilters = false }
+    )
+}
+
+private fun achievementGroups(sections: List<AchievementSection>): List<AchievementGroup> {
+    val sectionKeys = catalogKeys(sections, AchievementSection::category)
+    return sections.mapIndexed { index, section ->
+        val sectionKey = sectionKeys[index]
+        val entryKeys = catalogKeys(section.achievements) { item ->
+            listOf(item.name, item.level.orEmpty(), item.fileName.orEmpty()).joinToString("") { "${it.length}:$it" }
+        }
+        val entries = section.achievements.mapIndexed { entryIndex, item ->
+            AchievementEntry("entry:$sectionKey:${entryKeys[entryIndex]}", item)
+        }
+        AchievementGroup(sectionKey, section.category, entries)
     }
 }
 
+private fun List<AchievementSection>.achievementLevels(category: String): List<String> =
+    listOf(ALL_LEVELS) + asSequence()
+        .filter { category == ALL_CATEGORIES || it.category == category }
+        .flatMap { it.achievements.asSequence() }
+        .mapNotNull { it.level?.takeIf { label -> label.isNotBlank() && label != ALL_LEVELS } }
+        .distinct()
+        .toList()
+
+private fun AchievementItem.matchesKeyword(keyword: String): Boolean =
+    keyword.isBlank() || name.contains(keyword, true) || flavorText.contains(keyword, true) ||
+        condition.contains(keyword, true) || category.contains(keyword, true) || level.orEmpty().contains(keyword, true)
+
 @Composable
-private fun AchievementItemCard(item: AchievementItem, onPreviewImage: (String, String) -> Unit) {
-    Surface(
-        shape = smoothCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                WikiIconBox(
-                    imageUrl = item.imageUrl,
-                    fallbackIcon = Icons.Outlined.MilitaryTech,
-                    size = 62.dp,
-                    modifier = item.imageUrl?.let { Modifier.clickable { onPreviewImage(it, item.name) } } ?: Modifier
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        item.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    item.level?.let { LevelPill(it) }
-                }
-                if (item.flavorText.isNotBlank()) {
-                    Surface(shape = smoothCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Text(
-                            item.flavorText,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 21.sp
-                        )
-                    }
-                }
-                if (item.condition.isNotBlank()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(shape = smoothCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Text(
-                                "获得方式",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                        Text(item.condition, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
+private fun AchievementSkeleton(modifier: Modifier) = ShimmerGroup {
+    AchievementList(
+        modifier = modifier.clearAndSetSemantics {
+            contentDescription = "正在加载成就"
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
+        userScrollEnabled = false,
+        controls = { compact -> AchievementControls(resultCount = null, compact = compact) }
+    ) { compact ->
+        item("loading-heading", contentType = "heading") { AchievementHeading() }
+        items(4, key = { "loading-achievement:$it" }, contentType = { "achievement" }) {
+            AchievementItemCard(item = null, compact = compact)
         }
-    }
-}
-
-
-@Composable
-private fun LevelPill(level: String) {
-    Surface(shape = smoothCornerShape(14.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
-        Text(
-            level,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onTertiaryContainer
-        )
     }
 }

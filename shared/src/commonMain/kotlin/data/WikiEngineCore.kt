@@ -246,7 +246,7 @@ object WikiEngineCore {
 
     /**
      * 直接下载给定的文件列表。进度只统计通过完整性检查的文件；单项失败已结算时保留已完成清单。
-     * @throws ResourceDownloadBatchFailure 如果部分或全部文件失败，而且清单已结算。
+     * @throws ResourceDownloadBatchFailure 如果部分或全部文件失败（已验证的路径可从结果读取）。
      */
     suspend fun downloadSpecificFiles(
         files: List<Pair<String, String>>,
@@ -373,6 +373,7 @@ object WikiEngineCore {
                 }
             }
             var interrupted: Throwable? = null
+            var recordFailure: Exception? = null
             val outcomes = try {
                 jobs.awaitAll()
             } catch (failure: Throwable) {
@@ -391,9 +392,12 @@ object WikiEngineCore {
                     val original = interrupted
                     if (original == null) {
                         currentCoroutineContext().ensureActive()
-                        throw failure
+                        // Fingerprints are resume bookkeeping. Their write failing does not unsave verified files.
+                        recordFailure = failure
+                        onLog("[警告] 下载校验记录未保存，已保存的文件仍保留。")
+                    } else if (failure !== original) {
+                        original.addSuppressed(failure)
                     }
-                    if (failure !== original) original.addSuppressed(failure)
                 }
             }
             currentCoroutineContext().ensureActive()
@@ -405,7 +409,7 @@ object WikiEngineCore {
                 throw ResourceDownloadBatchFailure(
                     if (missingCount > 0) "$message · $missingCount 个源文件已不存在" else message,
                     failures.first(), completedFiles, failures.size, missingCount
-                )
+                ).also { error -> recordFailure?.let(error::addSuppressed) }
             }
             downloads.map { it.target }
         }

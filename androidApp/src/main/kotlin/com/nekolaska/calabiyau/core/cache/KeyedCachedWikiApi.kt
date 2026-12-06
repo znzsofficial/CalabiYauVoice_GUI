@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.core.cache
 
 import data.ApiResult
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Wiki API 的参数化缓存基类。
@@ -32,13 +34,19 @@ abstract class KeyedCachedWikiApi<K, T>(private val name: String) {
         cacheOnly: Boolean = false,
         allowMemoryCache: Boolean = true
     ): ApiResult<T> {
+        val context = currentCoroutineContext()
+        context.ensureActive()
         if (!forceRefresh && !cacheOnly && allowMemoryCache) {
             cache.get(key)?.let { return it }
         }
         val token = if (cacheOnly) null else cache.begin(key)
         val result = if (cacheOnly) fetchFromCache(key) else fetchFromNetwork(key, forceRefresh)
-        if (token != null && result is ApiResult.Success && !result.isOffline && shouldCache(result.value)) {
-            cache.publish(key, token, ApiResult.Success(result.value))
+        context.ensureActive()
+        if (token != null && result is ApiResult.Success) {
+            when {
+                !result.isOffline && shouldCache(result.value) -> cache.publish(key, token, ApiResult.Success(result.value))
+                shouldEvictUncacheableSuccess(result.value) -> cache.publish(key, token, null)
+            }
         }
         return result
     }
@@ -49,4 +57,7 @@ abstract class KeyedCachedWikiApi<K, T>(private val name: String) {
     protected abstract suspend fun fetchFromNetwork(key: K, forceRefresh: Boolean): ApiResult<T>
 
     protected open fun shouldCache(value: T): Boolean = true
+
+    /** Opt in when the primary data is fresh even though missing or cached dependencies prevent publication. */
+    protected open fun shouldEvictUncacheableSuccess(value: T): Boolean = false
 }

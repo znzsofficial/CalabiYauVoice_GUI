@@ -4,15 +4,29 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
+import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.ExactFileEntry
 import data.ExactFileStatus
 
@@ -28,122 +42,220 @@ internal fun ExactFileSearchPane(
     onToggleAll: () -> Unit
 ) {
     val entries = state.result?.entries.orEmpty()
-    val freshCount = entries.count { !it.stale && it.confirmedUrl != null }
-    val staleCount = entries.count { it.stale && it.confirmedUrl != null }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = AppSpacing.screen, end = AppSpacing.screen,
-            top = AppSpacing.itemGap, bottom = bottomContentPadding
-        ),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-                OutlinedTextField(
-                    value = state.input,
-                    onValueChange = onInputChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("完整文件名") },
-                    minLines = 2,
-                    maxLines = if (editingWithIme) 2 else 5,
-                    supportingText = if (!editingWithIme) {
-                        { Text("用逗号或换行分隔，可带 File: 或 文件:。文件名有分隔符时，用英文双引号括起。") }
-                    } else null
+    val error = state.error
+    val showingPreviousResults = state.showingPreviousResults
+    val previousCount = remember(entries, showingPreviousResults) {
+        entries.count { (showingPreviousResults || it.stale) && it.confirmedUrl != null }
+    }
+    val confirmedCount = state.confirmedFiles.size
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = editingWithIme || maxHeight < 300.dp
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = downloadListPadding(bottom = bottomContentPadding),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+        ) {
+            item(key = "query") {
+                ExactFileQueryCard(
+                    state = state,
+                    compact = compact,
+                    onInputChange = onInputChange,
+                    onFind = onFind,
+                    onCancel = onCancel
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
-                ) {
-                    Button(onClick = { onFind(state, false) }, enabled = state.input.isNotBlank() && !state.isSearching) {
-                        Text("查找文件")
-                    }
-                    when {
-                        state.isSearching -> TextButton(onClick = onCancel) { Text("取消查询") }
-                        state.error != null -> TextButton(onClick = { onFind(state, true) }) { Text("重试") }
-                        state.result != null && entries.isNotEmpty() -> TextButton(onClick = { onFind(state, true) }) {
-                            Text("刷新结果")
-                        }
-                    }
-                }
-                if (state.isSearching) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("正在查询文件…", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    state.error?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    }
-                    if (state.result != null && entries.isEmpty() && state.error == null) {
-                        Text("请输入至少一个完整的文件名。", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
             }
-        }
-        if (entries.isNotEmpty()) {
-            item {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
-                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
-                ) {
-                    Text(
-                        "本次找到 $freshCount / ${entries.size} 个文件" +
-                            if (staleCount > 0) " · 沿用上次 $staleCount 个" else "",
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                        style = MaterialTheme.typography.titleSmall
+            if (!state.isSearching && error != null) {
+                item(key = "query-error") {
+                    val title = when {
+                        showingPreviousResults && state.requestError != null -> "文件名查询失败，正在显示上次结果"
+                        showingPreviousResults -> "上次文件名查询未完成"
+                        previousCount > 0 && entries.none { it.status == ExactFileStatus.UNRESOLVED } -> "文件名查询包含上次结果"
+                        else -> "文件名查询未完成"
+                    }
+                    WikiListGroupError(
+                        message = wikiReadFailureDetails(error),
+                        loading = false,
+                        title = title,
+                        onRetry = { onFind(state, true) }
                     )
-                    if (state.confirmedFiles.isNotEmpty()) {
-                        TextButton(onClick = onToggleAll, enabled = !state.isSearching) {
-                            Text(if (state.selectedNames.size == state.confirmedFiles.size) "取消全选" else "全选")
+                }
+            } else if (!state.isSearching && entries.isEmpty()) {
+                item(key = "query-empty") {
+                    TacticalEmptyResults(
+                        message = if (state.result == null) "查找后可核对文件并勾选下载项。"
+                        else "没有可查询的文件名。请至少输入一个完整文件名。"
+                    )
+                }
+            }
+            if (entries.isNotEmpty()) {
+                item(key = "result-summary") {
+                    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
+                        TacticalSectionHeader(title = "查询结果", countText = "${entries.size} 项")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
+                        ) {
+                            if (!showingPreviousResults) {
+                                TacticalBadge(
+                                    text = "本次找到 ${confirmedCount - previousCount} 个",
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                    highlighted = confirmedCount > previousCount,
+                                    tabular = true
+                                )
+                            }
+                            if (showingPreviousResults || previousCount > 0) {
+                                TacticalBadge(
+                                    text = if (showingPreviousResults) "上次找到 $previousCount 个"
+                                    else "沿用上次 $previousCount 个",
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                    tabular = true,
+                                    dotColor = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                            if (confirmedCount > 0) {
+                                val allSelected = state.selectedNames.size == confirmedCount
+                                TacticalFilterChip(
+                                    label = if (allSelected) "取消全选" else "全选",
+                                    selected = allSelected,
+                                    onClick = onToggleAll,
+                                    enabled = !state.isSearching
+                                )
+                            }
                         }
                     }
                 }
-            }
-            items(entries) { entry ->
-                ExactFileResultRow(
-                    entry = entry,
-                    selected = entry.confirmedUrl != null && entry.name in state.selectedNames,
-                    enabled = !state.isSearching,
-                    onToggle = { onToggle(entry.name) }
-                )
+                items(entries, key = { "result:${it.name}" }, contentType = { "exact-file" }) { entry ->
+                    ExactFileResultRow(
+                        entry = entry,
+                        previousResult = showingPreviousResults || entry.stale,
+                        selected = entry.confirmedUrl != null && entry.name in state.selectedNames,
+                        enabled = !state.isSearching,
+                        onToggle = { onToggle(entry.name) }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ExactFileResultRow(entry: ExactFileEntry, selected: Boolean, enabled: Boolean, onToggle: () -> Unit) {
-    val selectable = entry.confirmedUrl != null
-    val status = when (entry.status) {
-        ExactFileStatus.FOUND -> when {
-            !selectable -> "查询未完成"
-            entry.stale -> "上次找到"
-            else -> "已确认"
+private fun ExactFileQueryCard(
+    state: ExactFileSearchUiState,
+    compact: Boolean,
+    onInputChange: (String) -> Unit,
+    onFind: (ExactFileSearchUiState, Boolean) -> Unit,
+    onCancel: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    TacticalCard(accentColor = colors.primary) {
+        Column(
+            modifier = Modifier.padding(AppSpacing.large),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+        ) {
+            if (!compact) TacticalSectionHeader(title = "精确查找")
+            OutlinedTextField(
+                value = state.input,
+                onValueChange = onInputChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("完整文件名") },
+                shape = TacticalStyle.tileShape,
+                textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
+                minLines = if (compact) 1 else 2,
+                maxLines = if (compact) 2 else 3,
+                // Preserve the return key: a newline is also a filename separator.
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                trailingIcon = if (state.input.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onInputChange("") }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Filled.Close, contentDescription = "清空文件名")
+                        }
+                    }
+                } else null
+            )
+            if (!compact) {
+                Text(
+                    "用逗号或换行分隔，支持 File: 和 文件: 前缀。文件名内有分隔符时，用英文双引号括起。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            if (state.isSearching || state.error == null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
+                ) {
+                    Button(
+                        onClick = { onFind(state, false) },
+                        enabled = state.input.isNotBlank() && !state.isSearching,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = TacticalStyle.tileShape
+                    ) {
+                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
+                        Spacer(Modifier.width(AppSpacing.itemGap))
+                        Text("查找文件")
+                    }
+                    when {
+                        state.isSearching -> FilledTonalButton(
+                            onClick = onCancel,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = TacticalStyle.tileShape
+                        ) { Text("取消查询") }
+                        state.result?.entries?.isNotEmpty() == true -> TextButton(
+                            onClick = { onFind(state, true) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = TacticalStyle.tileShape
+                        ) { Text("刷新结果") }
+                    }
+                }
+            }
+            if (state.isSearching) DownloadLookupProgress("正在查询文件…")
         }
-        ExactFileStatus.MISSING -> "未找到文件"
-        ExactFileStatus.INVALID -> "文件名无效"
-        ExactFileStatus.UNRESOLVED -> "查询未完成"
     }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = AppShapes.compactCard,
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+}
+
+@Composable
+private fun ExactFileResultRow(
+    entry: ExactFileEntry,
+    previousResult: Boolean,
+    selected: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit
+) {
+    val selectable = entry.confirmedUrl != null
+    val colors = MaterialTheme.colorScheme
+    val (status, dotColor) = when {
+        entry.status == ExactFileStatus.INVALID -> "文件名无效" to colors.error
+        entry.status == ExactFileStatus.MISSING && previousResult -> "上次未找到" to colors.tertiary
+        entry.status == ExactFileStatus.MISSING -> "未找到文件" to colors.onSurfaceVariant
+        !selectable -> "未查完" to colors.secondary
+        previousResult -> "上次找到" to colors.tertiary
+        else -> "本次找到" to colors.primary
+    }
+    val selection = if (selectable) {
+        Modifier.toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
+    } else Modifier.semantics(mergeDescendants = true) {}
+    TacticalCard(
+        compact = true,
+        highlighted = selected,
+        containerColor = if (selected) colors.primaryContainer else colors.surfaceContainerLow
     ) {
         Row(
             modifier = Modifier
-                .then(if (selectable) Modifier.toggleable(selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() }) else Modifier)
+                .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
+                .then(selection)
+                .padding(horizontal = AppSpacing.large, vertical = AppSpacing.medium),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(entry.name, style = MaterialTheme.typography.bodyMedium)
+            DownloadFileGlyph(name = entry.name, highlighted = selected)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
                 Text(
-                    status,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (entry.status == ExactFileStatus.INVALID) MaterialTheme.colorScheme.error else LocalContentColor.current
+                    entry.name,
+                    style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
+                    color = if (selected) colors.onPrimaryContainer else colors.onSurface
                 )
+                TacticalBadge(text = status, dotColor = dotColor, highlighted = selectable && !previousResult && !selected)
             }
             if (selectable) Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
         }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -45,10 +46,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.ErrorStateActions
 import data.ApiResult
 import data.CustomUserApi
 import data.CustomUserProfile
@@ -59,15 +65,32 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
+private enum class ProfileEditFailure(val title: String, val reopenEditor: Boolean = false) {
+    ACCOUNT_CHANGED("登录账号已变化，请重新打开资料编辑", reopenEditor = true),
+    SIGN_IN("请重新登录 Wiki", reopenEditor = true),
+    VERIFY_ACCOUNT("暂时无法确认登录身份"),
+    READ_IMAGE("无法读取所选图片"),
+    CROP_IMAGE("头像裁切失败，可重新选择图片"),
+    ENCODE_IMAGE("头像处理失败，可重新选择图片"),
+    IMAGE_TOO_LARGE("图片太大，请更换头像"),
+    UPLOAD_AVATAR("未能确认头像已上传"),
+    SAVE_PROFILE("未能确认资料已保存")
+}
+
+private data class ProfileEditIssue(val failure: ProfileEditFailure, val details: String = "")
+private data class UploadedProfileAvatar(val crop: Bitmap, val url: String)
+
 /**
  * 自定义资料编辑对话框（Android）。
  * 支持：选择本地图片上传头像 + 编辑昵称 / 徽章 / 签名。
  */
 @Composable
-fun CustomProfileEditDialog(
+internal fun CustomProfileEditDialog(
     currentProfile: CustomUserProfile?,
     bid: String,
     wikiUserId: Long,
+    editorSession: CookieSessionGuard.Ticket,
+    isOpen: () -> Boolean,
     onDismiss: () -> Unit,
     onSaved: (CustomUserProfile) -> Unit
 ) {
@@ -81,98 +104,126 @@ fun CustomProfileEditDialog(
     // 选图后进入裁切：cropSource 为待裁切原图，croppedAvatar 为确认后的方形结果
     var cropSource by remember { mutableStateOf<Bitmap?>(null) }
     var croppedAvatar by remember { mutableStateOf<Bitmap?>(null) }
+    var uploadedAvatar by remember { mutableStateOf<UploadedProfileAvatar?>(null) }
     var isBusy by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var issue by remember { mutableStateOf<ProfileEditIssue?>(null) }
     var imageJob by remember { mutableStateOf<Job?>(null) }
     var readingImage by remember { mutableStateOf(false) }
+
+    fun canContinue(): Boolean {
+        if (!isOpen() || issue?.failure?.reopenEditor == true) return false
+        if (WikiAuthHelper.isCurrentRequest(editorSession)) return true
+        uploadedAvatar = null
+        issue = ProfileEditIssue(ProfileEditFailure.ACCOUNT_CHANGED)
+        return false
+    }
+
+    fun reportIssue(error: ApiResult.Error, fallback: ProfileEditFailure) {
+        val failure = when {
+            error.apiCode == "IDENTITY_CHANGED" -> ProfileEditFailure.ACCOUNT_CHANGED
+            error.httpStatus == 401 -> ProfileEditFailure.SIGN_IN
+            else -> fallback
+        }
+        if (failure.reopenEditor) uploadedAvatar = null
+        issue = ProfileEditIssue(failure, error.message)
+    }
 
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !isBusy && canContinue()) {
             imageJob?.cancel()
             readingImage = true
             imageJob = scope.launch {
                 val decoded = withContext(Dispatchers.IO) { decodeSampledAvatar(context, uri) }
                 readingImage = false
-                if (decoded == null) errorMessage = "无法读取所选图片" else {
-                    errorMessage = null; cropSource = decoded
+                if (canContinue()) {
+                    if (decoded == null) issue = ProfileEditIssue(ProfileEditFailure.READ_IMAGE) else {
+                        issue = null
+                        cropSource = decoded
+                    }
                 }
             }
         }
     }
 
     fun submit() {
-        val cookies = WikiAuthHelper.getWikiCookies()
-        if (cookies.isNullOrBlank()) {
-            errorMessage = "尚未登录 Wiki"
-            return
-        }
+        if (isBusy || readingImage || cropSource != null || !canContinue()) return
+        val cookies = editorSession.cookies
         val finalName = customName.trim().ifBlank { null }
         val finalBio = bio.trim().ifBlank { null }
         val finalBadge = badge.trim().ifBlank { null }
         val cropped = croppedAvatar
         isBusy = true
-        errorMessage = null
+        issue = null
         scope.launch {
-            // The editor label is not authority. Verify its immutable owner before
-            // uploading anything, and send the same precondition to the backend.
-            when (val session = CustomUserApi.fetchSession(cookies, forceRefresh = true)) {
-                is ApiResult.Success -> if (session.value.wikiUserId != wikiUserId || WikiAuthHelper.getWikiCookies() != cookies) {
-                    errorMessage = "登录账号已变化，请重新打开资料编辑"
-                    isBusy = false
-                    return@launch
-                }
-                is ApiResult.Error -> {
-                    errorMessage = session.message
-                    isBusy = false
-                    return@launch
-                }
-            }
-            var avatarUrl: String? = currentProfile?.avatarUrl
-            if (cropped != null) {
-                // 裁切结果已是方形：限制 512px → WEBP 压缩
-                val encoded = withContext(Dispatchers.Default) {
-                    try { encodeSquareAvatar(cropped) }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { null }
-                }
-                if (encoded == null) {
-                    errorMessage = "图片处理失败"
-                    isBusy = false
-                    return@launch
-                }
-                if (encoded.size > 2 * 1024 * 1024) {
-                    errorMessage = "图片处理结果过大，请更换图片"
-                    isBusy = false
-                    return@launch
-                }
-                when (val upload = CustomUserApi.uploadAvatar(encoded, "image/webp", cookies)) {
-                    is ApiResult.Success -> avatarUrl = upload.value
+            try {
+                // The editor label is not authority. Verify its immutable owner before writing.
+                if (!canContinue()) return@launch
+                val session = CustomUserApi.fetchSession(cookies, forceRefresh = true)
+                if (!canContinue()) return@launch
+                when (session) {
+                    is ApiResult.Success -> if (session.value.wikiUserId != wikiUserId) {
+                        uploadedAvatar = null
+                        issue = ProfileEditIssue(ProfileEditFailure.ACCOUNT_CHANGED)
+                        return@launch
+                    }
                     is ApiResult.Error -> {
-                        errorMessage = upload.message
-                        isBusy = false
+                        reportIssue(session, ProfileEditFailure.VERIFY_ACCOUNT)
                         return@launch
                     }
                 }
-            }
-            when (val save = CustomUserApi.updateProfile(
-                customName = finalName,
-                avatarUrl = avatarUrl,
-                bio = finalBio,
-                badge = finalBadge,
-                wikiCookie = cookies,
-                expectedWikiUserId = wikiUserId
-            )) {
-                is ApiResult.Success -> {
-                    onSaved(save.value)
+                val savedUpload = uploadedAvatar?.takeIf { it.crop === cropped }
+                var avatarUrl = savedUpload?.url ?: currentProfile?.avatarUrl
+                if (cropped != null && savedUpload == null) {
+                    val encoded = withContext(Dispatchers.Default) {
+                        try { encodeSquareAvatar(cropped) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { null }
+                    }
+                    if (!canContinue()) return@launch
+                    if (encoded == null) {
+                        issue = ProfileEditIssue(ProfileEditFailure.ENCODE_IMAGE)
+                        return@launch
+                    }
+                    if (encoded.size > 2 * 1024 * 1024) {
+                        issue = ProfileEditIssue(ProfileEditFailure.IMAGE_TOO_LARGE)
+                        return@launch
+                    }
+                    val upload = CustomUserApi.uploadAvatar(encoded, "image/webp", cookies)
+                    if (!canContinue()) return@launch
+                    when (upload) {
+                        is ApiResult.Success -> {
+                            avatarUrl = upload.value
+                            uploadedAvatar = UploadedProfileAvatar(cropped, upload.value)
+                        }
+                        is ApiResult.Error -> {
+                            reportIssue(upload, ProfileEditFailure.UPLOAD_AVATAR)
+                            return@launch
+                        }
+                    }
                 }
-                is ApiResult.Error -> errorMessage = save.message
+                if (!canContinue()) return@launch
+                val save = CustomUserApi.updateProfile(
+                    customName = finalName,
+                    avatarUrl = avatarUrl,
+                    bio = finalBio,
+                    badge = finalBadge,
+                    wikiCookie = cookies,
+                    expectedWikiUserId = wikiUserId
+                )
+                if (!canContinue()) return@launch
+                when (save) {
+                    is ApiResult.Success -> onSaved(save.value)
+                    is ApiResult.Error -> reportIssue(save, ProfileEditFailure.SAVE_PROFILE)
+                }
+            } finally {
+                isBusy = false
             }
-            isBusy = false
         }
     }
 
+    val editorUsable = issue?.failure?.reopenEditor != true
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
         title = { Text("编辑自定义资料") },
@@ -222,8 +273,8 @@ fun CustomProfileEditDialog(
                     Spacer(Modifier.width(12.dp))
                     Column {
                         FilledTonalButton(
-                            onClick = { avatarPicker.launch("image/*") },
-                            enabled = !isBusy
+                            onClick = { if (!isBusy && canContinue()) avatarPicker.launch("image/*") },
+                            enabled = !isBusy && editorUsable
                         ) {
                             Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -270,13 +321,22 @@ fun CustomProfileEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                val displayError = errorMessage
-                if (!displayError.isNullOrBlank()) {
-                    Text(
-                        text = displayError,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                issue?.let { error ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = AppShapes.chip,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(
+                                error.failure.title,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            ErrorStateActions(title = error.failure.title, message = error.details, onRetry = null)
+                        }
+                    }
                 }
             }
         },
@@ -284,11 +344,11 @@ fun CustomProfileEditDialog(
             if (isBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             } else {
-                TextButton(onClick = { submit() }, enabled = !readingImage) { Text("保存") }
+                TextButton(onClick = { submit() }, enabled = !readingImage && editorUsable) { Text("保存") }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isBusy) { Text("取消") }
+            TextButton(onClick = { if (!isBusy) onDismiss() }, enabled = !isBusy) { Text("取消") }
         }
     )
 
@@ -298,12 +358,22 @@ fun CustomProfileEditDialog(
         AvatarCropDialog(
             source = pendingCrop,
             onConfirm = { cropped ->
-                croppedAvatar = cropped
-                cropSource = null
-                errorMessage = null
+                if (cropSource === pendingCrop) {
+                    cropSource = null
+                    if (canContinue()) {
+                        croppedAvatar = cropped
+                        uploadedAvatar = null
+                        issue = null
+                    }
+                }
             },
-            onFailure = { cropSource = null; errorMessage = "图片裁切失败" },
-            onDismiss = { cropSource = null }
+            onFailure = {
+                if (cropSource === pendingCrop) {
+                    cropSource = null
+                    if (canContinue()) issue = ProfileEditIssue(ProfileEditFailure.CROP_IMAGE)
+                }
+            },
+            onDismiss = { if (cropSource === pendingCrop) cropSource = null }
         )
     }
 }

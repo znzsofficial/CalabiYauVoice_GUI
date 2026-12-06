@@ -2,7 +2,7 @@ package com.nekolaska.calabiyau.feature.character.list
 
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cake
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,16 +32,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,27 +51,39 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
-import com.nekolaska.calabiyau.core.ui.WikiListGroupError
-import com.nekolaska.calabiyau.core.ui.rememberLoadState
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.WikiGroupedListContent
+import com.nekolaska.calabiyau.core.ui.WikiListGroupFeedback
+import com.nekolaska.calabiyau.core.ui.WikiListTabs
+import com.nekolaska.calabiyau.core.ui.isWikiListPending
+import com.nekolaska.calabiyau.core.ui.rememberGroupedWikiListState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
+import com.nekolaska.calabiyau.core.wiki.wikiPortraitUrl
 import com.nekolaska.calabiyau.feature.wiki.hub.HubPortraitPrefetch
 import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
+import com.nekolaska.calabiyau.feature.wiki.hub.hubReadableTint
 import java.util.Calendar
 
 // ════════════════════════════════════════════════════════
 //  角色列表页 —— 按阵营 Tab 展示角色卡片网格 (MD3 Expressive)
 // ════════════════════════════════════════════════════════
+
+private val CharacterCardRadius = 18.dp
+private val CharacterGridMaxWidth = 960.dp
+private const val CHARACTER_ARTWORK_RATIO = 5f / 8f
 
 @Composable
 fun CharacterListScreen(
@@ -86,21 +97,29 @@ fun CharacterListScreen(
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     isPageActive: Boolean = true
 ) {
-    // loadState 由 Hub 提升传入时跨路由存活：从详情返回不重建状态，
-    // 骨架屏不会抢占共享元素的返回落点
-    val localState = if (loadState == null) {
-        rememberLoadState(
-            initial = emptyList<CharacterListApi.FactionData>(),
-            cachedPrefetchDelayMs = 300L,
-            cachedFetch = { CharacterListApi.fetchAllFactions(cacheOnly = true) },
-            fetch = { force -> CharacterListApi.fetchAllFactions(forceRefresh = force) }
-        )
-    } else null
-    val state = loadState ?: localState!!
+    val state = loadState ?: rememberGroupedWikiListState(
+        initial = emptyList<CharacterListApi.FactionData>(),
+        isGroupIncomplete = { it.loadError != null },
+        mergeData = CharacterListApi::retainFailedFactions,
+        cachedFetch = { CharacterListApi.fetchAllFactions(cacheOnly = true) },
+        fetch = { force -> CharacterListApi.fetchAllFactions(forceRefresh = force, allowMemoryCache = false) }
+    )
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var showBirthdayDialog by remember { mutableStateOf(false) }
+    val selectedIndex = selectedTab.coerceIn(0, CharacterListApi.FACTIONS.lastIndex)
+    val factionName = CharacterListApi.FACTIONS[selectedIndex]
+    val factions = state.data
+    val currentFaction = factions.firstOrNull { it.faction == factionName }
+    val characters = currentFaction?.characters.orEmpty()
+    val isPending = state.isWikiListPending
+    val pageError = state.error
+    val hasContent = factions.any { it.characters.isNotEmpty() }
+    val retry = { if (isPageActive && !state.isWikiListPending) state.reload(forceRefresh = true) }
     val hasWallpaper = LocalHasWallpaper.current
-    val translucentSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+    val colors = MaterialTheme.colorScheme
+    val barSurface = remember(colors, hasWallpaper) {
+        if (hasWallpaper) hubReadableTint(colors.surface, colors.onSurface, 0.86f, colors.primary) else colors.surface
+    }
 
     Scaffold(
         containerColor = if (hasWallpaper) Color.Transparent else MaterialTheme.colorScheme.background,
@@ -115,66 +134,53 @@ fun CharacterListScreen(
                         Icon(Icons.Outlined.Cake, contentDescription = "角色生日")
                     }
                 },
-                colors = if (hasWallpaper) {
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = translucentSurface,
-                        scrolledContainerColor = translucentSurface
-                    )
-                } else TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = barSurface,
+                    scrolledContainerColor = barSurface
                 )
             )
         }
     ) { innerPadding ->
-        ApiResourceContent(
-            state = state,
+        WikiGroupedListContent(
             modifier = Modifier.padding(innerPadding),
-            loading = { mod -> CharacterListSkeleton(mod) }
-        ) { factions ->
-    // 数据缩水（阵营数变少）时回退选中 Tab，避免 TabRow 越界与内容空白
-    LaunchedEffect(factions) {
-        if (selectedTab > factions.lastIndex) selectedTab = factions.lastIndex.coerceAtLeast(0)
-    }
-            val safeSelectedTab = selectedTab.coerceIn(0, factions.lastIndex.coerceAtLeast(0))
-            // 阵营 Tab
-            if (factions.size > 1) {
-                Surface(color = if (hasWallpaper) translucentSurface else MaterialTheme.colorScheme.surface) {
-                    PrimaryTabRow(selectedTabIndex = safeSelectedTab, containerColor = Color.Transparent) {
-                        factions.forEachIndexed { index, faction ->
-                            Tab(
-                                selected = safeSelectedTab == index,
-                                onClick = {
-                                    selectedTab = index
-                                    onTabChanged?.invoke(index)
-                                },
-                                text = {
-                                    Text(
-                                        faction.faction,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            )
-                        }
+            hasContent = hasContent,
+            isPending = isPending,
+            pageError = pageError,
+            onRetry = retry
+        ) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                WikiListTabs(
+                    labels = CharacterListApi.FACTIONS,
+                    selected = selectedIndex,
+                    containerColor = barSurface
+                ) { index ->
+                    if (isPageActive) {
+                        selectedTab = index
+                        onTabChanged?.invoke(index)
                     }
                 }
-            }
-
-            // 角色网格
-            val currentFaction = factions.getOrNull(safeSelectedTab)
-            currentFaction?.loadError?.let { message ->
-                WikiListGroupError(message, state.isLoading) { state.reload(forceRefresh = true) }
-            }
-            if (currentFaction != null) {
-                CharacterGrid(
-                    characters = currentFaction.characters,
-                    onOpenCharacterDetail = onOpenCharacterDetail,
-                    gridState = gridState,
-                    prefetchEnabled = isPageActive && !showBirthdayDialog,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope
+                val issue = wikiListIssue("${factionName}角色", characters.isNotEmpty(), isPending, currentFaction?.loadError, pageError)
+                WikiListGroupFeedback(
+                    issue = issue,
+                    offlineAgeMs = currentFaction?.offlineAgeMs?.takeUnless { isPending },
+                    onRetry = retry,
+                    modifier = Modifier.widthIn(max = CharacterGridMaxWidth)
+                        .padding(horizontal = 12.dp, vertical = AppSpacing.small)
                 )
+                when {
+                    characters.isNotEmpty() -> CharacterGrid(
+                        characters = characters,
+                        onOpenCharacterDetail = onOpenCharacterDetail,
+                        gridState = gridState,
+                        prefetchEnabled = isPageActive && !showBirthdayDialog,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope
+                    )
+                    isPending -> CharacterGridSkeleton()
+                    issue == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("该阵营暂无角色", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }
@@ -331,7 +337,7 @@ private fun CharacterGrid(
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
             state = resolvedGridState,
-            modifier = Modifier.widthIn(max = 960.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = CharacterGridMaxWidth).fillMaxWidth(),
             columns = GridCells.Adaptive(minSize = 100.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -361,21 +367,12 @@ private fun CharacterCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
 ) {
-    val hasWallpaper = LocalHasWallpaper.current
-    val context = LocalContext.current
-    val portraitRequest = remember(context, character.portraitUrl, character.imageUrl) {
-        wikiPortraitRequest(context, character.portraitUrl ?: character.imageUrl)
-    }
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(12.dp),
+        shape = smoothCornerShape(CharacterCardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (hasWallpaper) 0.86f else 1f)
-        ),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -383,10 +380,10 @@ private fun CharacterCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(5f / 8f)
-                    .clip(smoothCornerShape(12.dp))
+                    .aspectRatio(CHARACTER_ARTWORK_RATIO)
+                    .clip(smoothCornerShape(CharacterCardRadius))
                     .then(
-                            if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                        if (sharedTransitionScope != null && animatedVisibilityScope != null) {
                             with(sharedTransitionScope) {
                                 Modifier.sharedElement(
                                     sharedContentState = rememberSharedContentState(key = "list-char-image-${character.name}"),
@@ -397,13 +394,7 @@ private fun CharacterCard(
                         } else Modifier
                     )
             ) {
-                AsyncImage(
-                    model = portraitRequest,
-                    contentDescription = character.name,
-                    contentScale = ContentScale.Crop,
-                    alignment = BiasAlignment(0f, -0.85f),
-                    modifier = Modifier.fillMaxSize()
-                )
+                CharacterListPortrait(character, Modifier.fillMaxSize())
             }
 
             // 角色名
@@ -413,7 +404,7 @@ private fun CharacterCard(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -424,61 +415,70 @@ private fun CharacterCard(
 }
 
 @Composable
-private fun CharacterListSkeleton(modifier: Modifier = Modifier) {
-    val hasWallpaper = LocalHasWallpaper.current
-    Column(modifier = modifier.fillMaxSize()) {
-        // 顶部阵营 Tab 占位：通栏 Surface + 等宽文本占位，与真实 PrimaryTabRow 形态一致
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = if (hasWallpaper) 0.86f else 1f)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(4) {
-                    ShimmerBox(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 18.dp)
-                            .height(14.dp),
-                        shape = smoothCornerShape(7.dp)
-                    )
-                }
-            }
+internal fun CharacterListPortrait(
+    character: CharacterListApi.CharacterInfo,
+    modifier: Modifier = Modifier,
+    crossfade: Boolean = true
+) {
+    val context = LocalContext.current
+    val urls = remember(character.portraitUrl, character.imageUrl) {
+        listOf(character.portraitUrl, character.imageUrl).mapNotNull(::wikiPortraitUrl).distinct()
+    }
+    var imageIndex by remember(urls) { mutableIntStateOf(0) }
+    val url = urls.getOrNull(imageIndex)
+    val request = remember(context, url, crossfade) { wikiPortraitRequest(context, url, crossfade) }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+        if (request != null) {
+            val attemptedIndex = imageIndex
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0f, -0.85f),
+                onError = { if (imageIndex == attemptedIndex) imageIndex++ },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                Icons.Outlined.Person,
+                contentDescription = null,
+                modifier = Modifier.size(28.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 100.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            userScrollEnabled = false
-        ) {
+    }
+}
+
+@Composable
+private fun CharacterGridSkeleton() = ShimmerGroup {
+    val labelHeight = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
+    LazyVerticalGrid(
+        modifier = Modifier.widthIn(max = CharacterGridMaxWidth).fillMaxSize(),
+        columns = GridCells.Adaptive(minSize = 100.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        userScrollEnabled = false
+    ) {
         items(9) {
             Card(
-                shape = smoothCornerShape(12.dp),
+                shape = smoothCornerShape(CharacterCardRadius),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (hasWallpaper) 0.86f else 1f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 )
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     ShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(5f / 8f),
-                        shape = smoothCornerShape(12.dp)
+                            .aspectRatio(CHARACTER_ARTWORK_RATIO),
+                        shape = smoothCornerShape(CharacterCardRadius)
                     )
                     Spacer(Modifier.height(8.dp))
-                    ShimmerBox(
-                        modifier = Modifier
-                            .fillMaxWidth(0.6f)
-                            .height(12.dp)
-                            .padding(horizontal = 4.dp)
-                    )
+                    ShimmerBox(Modifier.fillMaxWidth(0.6f).height(labelHeight))
                     Spacer(Modifier.height(8.dp))
                 }
             }
-        }
         }
     }
 }

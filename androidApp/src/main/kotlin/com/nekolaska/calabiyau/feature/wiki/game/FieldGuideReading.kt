@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -14,15 +15,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
 import com.nekolaska.calabiyau.core.ui.WikiRichText
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock.Kind
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideChapter
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideSection
@@ -55,11 +58,30 @@ internal fun FieldGuideChapterPage(chapter: FieldGuideChapter, onOpenLink: (Stri
         }
     }
     var showContents by remember(chapter.title) { mutableStateOf(false) }
-    Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen), verticalAlignment = Alignment.CenterVertically) {
-            Text(current?.label ?: chapter.title, Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sections.isNotEmpty()) TextButton(onClick = { showContents = true }) {
+    Column(Modifier.fillMaxSize()) {
+        val titleStyle = MaterialTheme.typography.titleLarge.tacticalTabular()
+        val titleLineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
+                Box(Modifier.height(titleLineHeight), contentAlignment = Alignment.Center) {
+                    Spacer(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                }
+                Text(
+                    current?.label ?: chapter.title,
+                    Modifier.semantics { heading() },
+                    style = titleStyle,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (sections.isNotEmpty()) TextButton(
+                onClick = { showContents = true },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Icon(Icons.AutoMirrored.Outlined.List, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp)); Text("章内目录")
             }
@@ -93,7 +115,7 @@ private fun FieldGuideContents(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (activeIndex - 1).coerceAtLeast(0))
     WikiSheetFrame(onDismiss) {
         Text("章内目录", Modifier.padding(horizontal = AppSpacing.screen).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall)
+            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 600.dp), state = listState,
             contentPadding = PaddingValues(AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
             sections.forEachIndexed { index, section ->
@@ -118,18 +140,45 @@ internal fun LazyListScope.fieldGuideContent(chapter: FieldGuideChapter, openLin
     items(chapter.blocks.size, contentType = { chapter.blocks[it].kind }) { index ->
         val block = chapter.blocks[index]
         when (block.kind) {
-            Kind.HEADING -> WikiRichText(block.content, openLink, Modifier.padding(top = 4.dp).semantics { heading() }, heading = true)
-            Kind.TEXT -> WikiRichText(block.content, openLink)
+            Kind.HEADING -> {
+                val headingStyle = MaterialTheme.typography.titleMedium.tacticalTabular()
+                val lineHeight = with(LocalDensity.current) { headingStyle.lineHeight.toDp() }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+                ) {
+                    Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
+                        Spacer(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                    }
+                    WikiRichText(
+                        block.content,
+                        openLink,
+                        Modifier.weight(1f).semantics { heading() },
+                        heading = true,
+                        style = headingStyle
+                    )
+                }
+            }
+            Kind.TEXT -> WikiRichText(
+                block.content,
+                openLink,
+                style = MaterialTheme.typography.bodyLarge.tacticalTabular()
+            )
             Kind.LINK -> TextButton(
                 onClick = { block.content.spans.single().url?.let(openLink) },
                 modifier = Modifier.heightIn(min = 48.dp),
                 shape = AppShapes.compactCard
             ) {
-                Text(block.content.text, Modifier.weight(1f, fill = false))
+                Text(block.content.text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.tacticalTabular())
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
             }
             Kind.RECORD -> Surface(shape = AppShapes.compactCard, color = MaterialTheme.colorScheme.surfaceContainer) {
-                WikiRichText(block.content, openLink, Modifier.fillMaxWidth().padding(14.dp))
+                WikiRichText(
+                    block.content,
+                    openLink,
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    style = MaterialTheme.typography.bodyLarge.tacticalTabular()
+                )
             }
         }
     }

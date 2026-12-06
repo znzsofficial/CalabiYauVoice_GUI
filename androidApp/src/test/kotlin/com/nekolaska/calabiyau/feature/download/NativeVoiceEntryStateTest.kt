@@ -121,6 +121,32 @@ class NativeVoiceEntryStateTest {
     }
 
     @Test
+    fun repeatedIdenticalSearchFailurePublishesTheNextRetryWithoutAcceptingTheOldAction() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        val queries = mutableListOf<String>()
+        val search = NativeVoiceSearchState(scope) { query, _ ->
+            queries += query
+            throw IOException("HTTP 503")
+        }
+        try {
+            search.setQuery("你好")
+            search.find(search.state.value)
+            val first = search.state.value
+            search.find(first)
+            val second = search.state.value
+            assertEquals(first.error, second.error)
+            assertTrue(first != second)
+
+            search.find(first)
+            assertEquals(listOf("你好", "你好"), queries)
+            search.find(second)
+            assertEquals(listOf("你好", "你好", "你好"), queries)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun hiddenLoadRetainsLastGoodDataAndRejectsACancelledRefreshAfterReturn() = runBlocking {
         val load = NativeVoiceLoadState(emptyList<String>())
         var visible = true

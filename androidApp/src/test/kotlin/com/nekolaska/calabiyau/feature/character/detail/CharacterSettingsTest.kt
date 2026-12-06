@@ -80,6 +80,25 @@ class CharacterSettingsTest {
         }
     }
 
+    @Test fun supplementFailureKeepsMatchingSettingsButACompleteEmptyResultDoesNotReuseThem() {
+        val article = assertNotNull(CharacterDetailApi.parseCharacterWikitext("米雪儿·李", "{{超弦体|定位=支援|简介=新简介}}"))
+        val known = CharacterSettingsParser.parse(fixture()).entries
+        val failure = ApiResult.Error("设定页超时")
+
+        val retained = CharacterDetailApi.mergeSettingsResult(article, failure, known)
+        assertEquals(article.summary, retained.summary)
+        assertTrue(retained.lifeInfo.any { it.label == "萌点" })
+        assertEquals(failure.message, retained.settingLoadError)
+
+        val other = CharacterDetailApi.mergeSettingsResult(article.copy(name = "无对应角色"), failure, known)
+        assertTrue(other.lifeInfo.isEmpty())
+        assertEquals(failure.message, other.settingLoadError)
+
+        val empty = CharacterDetailApi.mergeSettingsResult(article, ApiResult.Success(emptyMap()), known)
+        assertTrue(empty.lifeInfo.isEmpty())
+        assertNull(empty.settingLoadError)
+    }
+
     @Test fun failedAndOfflineSettingsRemainRetryableWhileSuccessfulRefreshReplacesMemory() = runBlocking {
         var calls = 0
         var next: OfflineCache.CacheResult? = null

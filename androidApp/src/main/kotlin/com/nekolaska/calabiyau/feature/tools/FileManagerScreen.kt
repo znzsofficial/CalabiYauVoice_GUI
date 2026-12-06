@@ -1,6 +1,9 @@
 package com.nekolaska.calabiyau.feature.tools
 
 import android.content.Context
+import android.system.ErrnoException
+import android.system.OsConstants
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +82,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,11 +107,14 @@ import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.FullscreenImageDialog
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.ZoomableImage
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -132,6 +139,9 @@ enum class FileManagerPickerMode {
     FILES
 }
 
+private data class DirectoryReadRequest(val directory: File, val generation: Int)
+private class DirectoryReadFailure(val request: DirectoryReadRequest, val message: String)
+
 /**
  * 内置文件管理器，支持：
  * - 浏览保存目录下的文件和子文件夹
@@ -152,6 +162,8 @@ fun FileManagerScreen(
     val context = LocalContext.current
     val showSnack = rememberSnackbarLauncher()
     val rootDir = remember(rootPath) { File(rootPath).absoluteFile.normalize() }
+    val location = rootPath to initialPath
+    val currentLocation by rememberUpdatedState(location)
     var currentDir by remember(rootPath, initialPath) {
         mutableStateOf(
             initialPath
@@ -163,12 +175,25 @@ fun FileManagerScreen(
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var entries by remember { mutableStateOf<List<ManagedFileEntry>>(emptyList()) }
     var metadataByPath by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var loadedDirectory by remember { mutableStateOf<File?>(null) }
+    var loadError by remember(location) { mutableStateOf<DirectoryReadFailure?>(null) }
+    var loadedRead by remember(location) { mutableStateOf<DirectoryReadRequest?>(null) }
     var isMutating by remember { mutableStateOf(false) }
     var refreshCounter by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val readRequest = DirectoryReadRequest(currentDir, refreshCounter)
+    val directoryError = loadError?.takeIf { it.request == readRequest }
+    val isLoading = loadedRead != readRequest && directoryError == null
+
+    fun ownsRead(request: DirectoryReadRequest) = currentLocation == location &&
+        request.directory == currentDir && request.generation == refreshCounter
+
+    fun hasCurrentSnapshot() = loadedRead == readRequest && ownsRead(readRequest)
+
+    fun navigateTo(directory: File) {
+        if (currentDir == directory) return
+        currentDir = directory
+        refreshCounter++
+    }
 
     // 选中文件的操作菜单
     var selectedFile by remember { mutableStateOf<File?>(null) }
@@ -201,30 +226,30 @@ fun FileManagerScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshCounter++ }
 
     // 加载当前目录文件列表
-    LaunchedEffect(currentDir, refreshCounter) {
-        isLoading = true
-        loadError = null
+    LaunchedEffect(location, readRequest) {
         try {
-            val directory = currentDir
             val snapshot = withContext(Dispatchers.IO) {
-                val rows = readManagedDirectory(rootDir, directory)
+                val rows = readManagedDirectory(rootDir, readRequest.directory)
                 val apks = rows.filter { !it.directory && it.file.isApkFile() }
                     .mapNotNull { row -> readApkFileInfo(context, row.file)?.let { row.file.absolutePath to it } }.toMap()
                 rows to rows.associate { it.file.absolutePath to fileMetaText(it, apks[it.file.absolutePath]) }
             }
+            if (!ownsRead(readRequest)) return@LaunchedEffect
             entries = snapshot.first
             files = entries.map { it.file }
             metadataByPath = snapshot.second
-            loadedDirectory = directory
+            loadedRead = readRequest
+            loadError = null
             selectedFiles = selectedFiles.intersect(files.map { it.absolutePath }.toSet())
             if (selectedFiles.isEmpty()) isSelectionMode = false
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (!ownsRead(readRequest)) return@LaunchedEffect
             files = emptyList(); entries = emptyList(); metadataByPath = emptyMap()
+            loadedRead = null
             selectedFiles = emptySet(); isSelectionMode = false
-            loadError = e.message ?: "无法读取目录，可能缺少存储权限"
-        } finally {
-            isLoading = false
+            loadError = DirectoryReadFailure(readRequest, fileOperationFailureMessage(e.javaClass.simpleName, e))
         }
     }
 
@@ -238,16 +263,21 @@ fun FileManagerScreen(
     val fileOnlyPaths = remember(entries) { entries.filter { !it.directory }.map { it.file.absolutePath }.toSet() }
 
     fun submitPickedFiles(selection: List<File>) {
-        if (isLoading || isMutating || loadError != null || loadedDirectory != currentDir) return
+        if (isMutating || !hasCurrentSnapshot()) return
         isMutating = true
         scope.launch {
             try {
                 val checked = withContext(Dispatchers.IO) {
                     validateManagedFileSelection(rootDir, selection, pickerConfig?.allowMultiSelect == true)
                 }
-                pickFiles?.invoke(checked)
+                if (hasCurrentSnapshot()) pickFiles?.invoke(checked)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { showSnack(e.message ?: "所选文件不可用"); refreshCounter++ }
+            catch (e: Exception) {
+                if (hasCurrentSnapshot()) {
+                    showSnack(fileOperationFailureMessage("所选文件不可用", e))
+                    refreshCounter++
+                }
+            }
             finally { isMutating = false }
         }
     }
@@ -280,7 +310,7 @@ fun FileManagerScreen(
         clearSelection()
     }
     BackHandler(enabled = !isAtRoot && !isSelectionMode) {
-        currentDir = currentDir.parentFile ?: currentDir
+        currentDir.parentFile?.let(::navigateTo)
     }
     BackHandler(enabled = isAtRoot && !isSelectionMode) { onBack() }
 
@@ -342,7 +372,7 @@ fun FileManagerScreen(
                     navigationIcon = {
                         BackNavButton(onClick = {
                             if (!isAtRoot) {
-                                currentDir = currentDir.parentFile ?: currentDir
+                                currentDir.parentFile?.let(::navigateTo)
                             } else {
                                 onBack()
                             }
@@ -362,8 +392,8 @@ fun FileManagerScreen(
                             )
                             Text(
                                 text = (when {
-                                    loadError != null -> "读取失败"
-                                    isLoading || loadedDirectory != currentDir -> "读取中…"
+                                    directoryError != null -> "读取失败"
+                                    isLoading -> "读取中…"
                                     else -> "${files.size} 项"
                                 }) + if (!isAtRoot) " · ${
                                     currentDir.relativePathWithin(rootDir).orEmpty()
@@ -397,10 +427,10 @@ fun FileManagerScreen(
                     config = pickerConfig!!,
                     currentDir = currentDir,
                     selectedFiles = selectedFileObjects.filter { it.absolutePath in fileOnlyPaths },
-                    enabled = !isLoading && !isMutating && loadError == null && loadedDirectory == currentDir,
+                    enabled = loadedRead == readRequest && !isMutating,
                     onPickCurrentDirectory = {
-                        if (!isLoading && !isMutating && loadError == null && loadedDirectory == currentDir) {
-                            val pickedDirectory = currentDir
+                        if (!isMutating && hasCurrentSnapshot()) {
+                            val pickedDirectory = readRequest.directory
                             isMutating = true
                             scope.launch {
                                 try {
@@ -408,9 +438,14 @@ fun FileManagerScreen(
                                         require(pickedDirectory.isDirectory && pickedDirectory.isWithinManagedRoot(rootDir)) { "当前目录不可用" }
                                         pickedDirectory
                                     }
-                                    pickDirectory?.invoke(directory)
+                                    if (hasCurrentSnapshot()) pickDirectory?.invoke(directory)
                                 } catch (e: CancellationException) { throw e }
-                                catch (e: Exception) { showSnack(e.message ?: "目录不可用"); refreshCounter++ }
+                                catch (e: Exception) {
+                                    if (hasCurrentSnapshot()) {
+                                        showSnack(fileOperationFailureMessage("目录不可用", e))
+                                        refreshCounter++
+                                    }
+                                }
                                 finally { isMutating = false }
                             }
                         }
@@ -420,16 +455,24 @@ fun FileManagerScreen(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                isLoading || loadedDirectory != currentDir && loadError == null -> {
+                isLoading -> {
                     FileListSkeleton()
                 }
-                loadError != null -> {
-                    Column(Modifier.fillMaxSize().padding(AppSpacing.screen),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center) {
-                        Text(loadError!!, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { refreshCounter++ }) { Text("重试读取") }
-                    }
+                directoryError != null -> {
+                    WikiErrorCard(
+                        message = directoryError.message,
+                        loading = false,
+                        title = "无法读取当前目录",
+                        supportingText = "请检查目录是否还在，以及应用是否有权访问。",
+                        modifier = Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
+                            .padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
+                        retryLabel = "重试读取",
+                        onRetry = {
+                            if (loadError === directoryError && ownsRead(directoryError.request) && !isMutating) {
+                                refreshCounter++
+                            }
+                        }
+                    )
                 }
                 files.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -472,14 +515,14 @@ fun FileManagerScreen(
                                 isSelectionMode = isSelectionMode,
                                 isSelected = isSelected,
                                 onClick = {
-                                    if (isMutating || loadedDirectory != currentDir) return@FileListItem
+                                    if (isMutating || !hasCurrentSnapshot()) return@FileListItem
                                     if (isSelectionMode) {
                                         // 多选模式下：点击切换选中
                                         if (isPickerMode && entry.directory) showSnack("文件夹不能作为文件选择")
                                         else toggleSelectedPath(file.absolutePath, isSelected)
                                     } else {
                                         if (entry.directory) {
-                                            currentDir = file
+                                            navigateTo(file)
                                         } else if (pickerMode == FileManagerPickerMode.DIRECTORY && isPickerMode) {
                                             showSnack("当前正在选择保存目录")
                                         } else if (canPickFiles) {
@@ -502,9 +545,9 @@ fun FileManagerScreen(
                                     }
                                 },
                                 onLongClick = {
-                                    if (isMutating || loadedDirectory != currentDir) return@FileListItem
+                                    if (isMutating || !hasCurrentSnapshot()) return@FileListItem
                                     if (isPickerMode && entry.directory) {
-                                        if (!isSelectionMode) currentDir = file
+                                        if (!isSelectionMode) navigateTo(file)
                                     } else if (canPickFiles) {
                                         if (pickerConfig?.allowMultiSelect == true) {
                                             isSelectionMode = true
@@ -523,7 +566,7 @@ fun FileManagerScreen(
                                     }
                                 },
                                 onMoreClick = {
-                                    selectedFile = file
+                                    if (!isMutating && hasCurrentSnapshot()) selectedFile = file
                                 }
                             )
                         }
@@ -663,16 +706,20 @@ fun FileManagerScreen(
     if (showRenameDialog && selectedFile != null) {
         val file = selectedFile!!
         var newName by remember(file.absolutePath) { mutableStateOf(file.name) }
+        var renameError by remember(file.absolutePath) { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
             title = { Text("重命名") },
             text = {
                 OutlinedTextField(
                     value = newName,
-                    onValueChange = { newName = it },
+                    onValueChange = { newName = it; renameError = null },
                     label = { Text("新名称") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    isError = renameError != null,
+                    supportingText = renameError?.let { message -> { Text(message) } },
+                    enabled = !isMutating,
                     shape = smoothCornerShape(16.dp)
                 )
             },
@@ -680,8 +727,9 @@ fun FileManagerScreen(
             confirmButton = {
                 FilledTonalButton(
                     onClick = {
-                        if (!isMutating) {
+                        if (!isMutating && hasCurrentSnapshot()) {
                             val requestedName = newName
+                            renameError = null
                             isMutating = true
                             scope.launch {
                                 try {
@@ -689,12 +737,12 @@ fun FileManagerScreen(
                                     showSnack("已重命名")
                                     selectedFile = null; showRenameDialog = false
                                 } catch (e: CancellationException) { throw e }
-                                catch (e: Exception) { showSnack(e.message ?: "重命名失败") }
+                                catch (e: Exception) { renameError = fileMutationFailureMessage("重命名失败", e) }
                                 finally { isMutating = false; refreshCounter++ }
                             }
                         }
                     },
-                    enabled = validManagedFileName(newName) && newName != file.name && !isMutating
+                    enabled = validManagedFileName(newName) && newName != file.name && !isMutating && hasCurrentSnapshot()
                 ) { Text(if (isMutating) "处理中…" else "确定") }
             },
             dismissButton = {
@@ -719,19 +767,20 @@ fun FileManagerScreen(
             confirmButton = {
                 FilledTonalButton(
                     onClick = {
-                        if (isMutating) return@FilledTonalButton
+                        if (isMutating || !hasCurrentSnapshot()) return@FilledTonalButton
                         isMutating = true
                         showDeleteDialog = false
                         selectedFile = null
                         scope.launch {
                             try {
                                 val success = withContext(Dispatchers.IO) { deleteManagedFile(rootDir, file, ::isAndroidFileLink) }
-                                showSnack(if (success) "已删除" else "部分文件未能删除，可能缺少存储权限")
+                                showSnack(if (success) "已删除" else "删除未完成，请检查文件列表和存储权限")
                             } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { showSnack(e.message ?: "删除失败") }
+                            catch (e: Exception) { showSnack(fileMutationFailureMessage("删除未完成", e)) }
                             finally { isMutating = false; refreshCounter++ }
                         }
                     },
+                    enabled = !isMutating && hasCurrentSnapshot(),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -769,7 +818,7 @@ fun FileManagerScreen(
             confirmButton = {
                 FilledTonalButton(
                     onClick = {
-                        if (isMutating) return@FilledTonalButton
+                        if (isMutating || !hasCurrentSnapshot()) return@FilledTonalButton
                         isMutating = true
                         showBatchDeleteDialog = false
                         // Selections are restricted to this directory, never ancestors and descendants together.
@@ -790,12 +839,13 @@ fun FileManagerScreen(
                                 }
                                 val msg = buildString {
                                     append("已删除 $successCount 项")
-                                    if (failCount > 0) append("，$failCount 项失败")
+                                    if (failCount > 0) append("，$failCount 项未完成")
                                 }
                                 showSnack(msg)
                             } finally { isMutating = false; refreshCounter++ }
                         }
                     },
+                    enabled = !isMutating && hasCurrentSnapshot(),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -1230,6 +1280,34 @@ private fun FileActionItem(
 }
 
 // ─────────────────────── 工具函数 ───────────────────────
+
+private fun fileMutationFailureMessage(fallback: String, error: Exception): String {
+    val errno = error.fileErrno()
+    Log.w("FileManager", "$fallback (${error.javaClass.simpleName}${errno?.let { ", errno=$it" }.orEmpty()})")
+    return fileOperationFailureMessage(fallback, error)
+}
+
+private fun Exception.fileErrno(): Int? = generateSequence<Throwable>(this) { it.cause }
+    .take(16).filterIsInstance<ErrnoException>().firstOrNull()?.errno
+
+/** Only app-defined reasons and known system codes may be displayed or copied. */
+internal fun fileOperationFailureMessage(fallback: String, error: Exception): String {
+    if (error is SecurityException) return "$fallback：没有存储权限"
+    return when (error.fileErrno()) {
+        OsConstants.EACCES, OsConstants.EPERM -> "$fallback：没有存储权限"
+        OsConstants.ENOSPC -> "$fallback：存储空间不足"
+        OsConstants.EROFS -> "$fallback：目录只读"
+        else -> when (val message = error.message) {
+            "同名文件已存在", "重命名失败，请检查文件状态和存储权限",
+            "名称不能为 .、..，也不能包含斜线或控制字符", "无法重命名根目录",
+            "文件不在允许的范围内", "目标必须在原目录内", "目录不在允许的范围内",
+            "目录不存在或已被移走", "无法读取目录，请检查存储权限", "当前目录不可用",
+            "请选择一个文件", "请选择至少一个文件", "所选文件已不存在或不在允许的范围内",
+            "不能删除管理根目录或范围外文件" -> message
+            else -> fallback
+        }
+    }
+}
 
 private fun File.normalizePath(): String = absolutePath.replace('\\', '/')
 

@@ -2,8 +2,8 @@ package com.nekolaska.calabiyau.feature.wiki.extraction
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,7 +30,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 
 /** Mirror the catalog header and cards; category/rarity filters remain in their sheet. */
@@ -46,31 +42,26 @@ internal fun ExtractionCatalogSkeleton(kind: ExtractionCatalogKind, modifier: Mo
     LazyVerticalGrid(
         columns = extractionItemGridCells(),
         modifier = loading.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         userScrollEnabled = false
     ) {
         item(key = "controls", span = { GridItemSpan(maxLineSpan) }) { ExtractionControlsSkeleton() }
         items(12, key = { "extraction-grid-skeleton-$it" }) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = TacticalStyle.compactCardShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                border = TacticalStyle.cardBorder()
+            val typ = MaterialTheme.typography
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val badgeHeight = extractionSkeletonLineHeight(typ.labelSmall) + 6.dp
+            ExtractionItemCardFrame(
+                accent = MaterialTheme.colorScheme.outlineVariant,
+                artwork = { ShimmerBox(Modifier.fillMaxSize().padding(8.dp), shape = TacticalStyle.badgeShape) },
+                badge = { ShimmerBox(Modifier.width(44.dp * fontScale).height(badgeHeight), shape = TacticalStyle.badgeShape) }
             ) {
-                ExtractionItemImageHeader(
-                    accent = MaterialTheme.colorScheme.outlineVariant,
-                    artwork = { ShimmerBox(Modifier.fillMaxSize().padding(10.dp), shape = smoothCornerShape(12.dp)) }
-                ) {
-                    ShimmerBox(Modifier.width(36.dp * LocalDensity.current.fontScale)
-                        .height(skeletonTextHeight(MaterialTheme.typography.labelSmall) + 6.dp), shape = smoothCornerShape(6.dp))
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SkeletonTextLine(widthFraction = 0.8f, height = skeletonTextHeight(MaterialTheme.typography.titleSmall))
-                    SkeletonTextLine(widthFraction = 0.55f, height = skeletonTextHeight(MaterialTheme.typography.labelSmall) + 4.dp)
+                SkeletonTextLine(widthFraction = 0.8f, height = extractionSkeletonLineHeight(typ.titleSmall))
+                if (kind == ExtractionCatalogKind.ATTACHMENTS) {
+                    ShimmerBox(Modifier.width(60.dp * fontScale).height(badgeHeight), shape = TacticalStyle.badgeShape)
+                } else {
+                    SkeletonTextLine(widthFraction = 0.55f, height = extractionSkeletonLineHeight(typ.labelMedium))
                 }
             }
         }
@@ -78,21 +69,22 @@ internal fun ExtractionCatalogSkeleton(kind: ExtractionCatalogKind, modifier: Mo
 }
 
 @Composable
-private fun ExtractionControlsSkeleton() {
-    val buttonHeight = skeletonTextHeight(MaterialTheme.typography.labelLarge) + 16.dp
-    val fontScale = LocalDensity.current.fontScale
+internal fun ExtractionControlsSkeleton() {
+    val buttonHeight = maxOf(48.dp, extractionSkeletonLineHeight(MaterialTheme.typography.labelLarge) + 16.dp)
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ShimmerBox(
-            Modifier.fillMaxWidth().height(maxOf(AppSizes.searchMinHeight, skeletonTextHeight(MaterialTheme.typography.bodyLarge) + 32.dp)),
-            shape = smoothCornerShape(AppShapes.sheetRadius)
+            Modifier.fillMaxWidth().height(maxOf(AppSizes.searchMinHeight, extractionSkeletonLineHeight(MaterialTheme.typography.bodyLarge) + 32.dp)),
+            shape = AppShapes.sheet
         )
         FlowRow(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalArrangement = Arrangement.SpaceBetween) {
-            ShimmerBox(Modifier.align(Alignment.CenterVertically).padding(end = 8.dp).width(40.dp * fontScale).height(skeletonTextHeight(MaterialTheme.typography.bodySmall)))
-            ShimmerBox(Modifier.align(Alignment.CenterVertically).width(46.dp + 66.dp * fontScale).height(buttonHeight), shape = AppShapes.chip)
+            ShimmerBox(Modifier.align(Alignment.CenterVertically).padding(end = 8.dp).width(56.dp * fontScale)
+                .height(extractionSkeletonLineHeight(MaterialTheme.typography.bodySmall)))
+            ShimmerBox(Modifier.align(Alignment.CenterVertically).width(46.dp + 66.dp * fontScale).height(buttonHeight), shape = TacticalStyle.badgeShape)
         }
     }
 }
 
 @Composable
-private fun skeletonTextHeight(style: TextStyle): Dp = with(LocalDensity.current) { style.lineHeight.toDp() }
+internal fun extractionSkeletonLineHeight(style: TextStyle): Dp = with(LocalDensity.current) { style.lineHeight.toDp() }

@@ -21,6 +21,7 @@ internal data class ExactFileSearchUiState(
     val selectedNames: Set<String> = emptySet(),
     val isSearching: Boolean = false,
     val requestError: String? = null,
+    val showingPreviousResults: Boolean = false,
     val generation: Long = 0
 ) {
     val confirmedFiles = result?.entries.orEmpty().mapNotNull { entry ->
@@ -54,7 +55,11 @@ internal class ExactFileSearchState(
         val current = _state.value
         if (!canUse(expected) || current.input.isBlank()) return
         // A cache hit can skip the loading emission. The completed state still needs a new generation.
-        val loading = current.copy(isSearching = true, generation = current.generation + 1)
+        val loading = current.copy(
+            isSearching = true,
+            showingPreviousResults = current.result?.entries?.isNotEmpty() == true,
+            generation = current.generation + 1
+        )
         _state.value = loading
         searchJob = scope.launch {
             try {
@@ -62,7 +67,10 @@ internal class ExactFileSearchState(
                 currentCoroutineContext().ensureActive()
                 if (!isCurrent(loading.generation)) return@launch
                 val resolved = loading.copy(
-                    isSearching = false, result = result.retainUnresolvedFrom(current.result), requestError = null
+                    isSearching = false,
+                    result = result.retainUnresolvedFrom(current.result),
+                    requestError = null,
+                    showingPreviousResults = false
                 )
                 val selectable = resolved.confirmedFiles.map { it.first }
                 _state.value = resolved.copy(selectedNames = current.selectedNames.intersect(selectable))

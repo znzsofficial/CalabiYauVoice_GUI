@@ -1,13 +1,11 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
@@ -17,8 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,7 +37,8 @@ internal fun ExtractionDropLookupList(
     loading: Boolean = false,
     loadFailed: Boolean = false,
     rates: LoadState<List<DropRate>>?, onShowRates: (Boolean) -> Unit,
-    canRefreshRates: Boolean = true,
+    onRefreshRates: (() -> Unit)? = null,
+    blockingError: (@Composable () -> Unit)? = null,
     status: @Composable () -> Unit = {}
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -64,14 +65,17 @@ internal fun ExtractionDropLookupList(
         }
     }
     val ratesListState = rememberLazyListState()
-    val qualities = remember(lookup) { lookup.keys.distinctBy { it.qualityLabel } }
-    val currentQuality = resolveDropQualityLabel(quality, qualities.map { it.qualityLabel })
+    val qualityCodes = remember(lookup) {
+        lookup.keys.groupBy { it.qualityLabel }.mapValues { (_, items) -> items.map { it.qualityCode }.distinct().singleOrNull() }
+    }
+    val currentQuality = resolveDropQualityLabel(quality, qualityCodes.keys)
     val results = remember(lookup, query, currentQuality) {
         lookup.keys.filter { it.name.contains(query.trim(), true) && (currentQuality == null || it.qualityLabel == currentQuality) }
     }
     val distinctNames = remember(results) { results.distinctBy { it.name }.size }
     val hits = selected?.let { lookup[it] }.orEmpty()
-    val categories = hits.map { it.source.filterCategory }.distinct()
+    val categories = remember(hits) { hits.map { it.source.filterCategory }.distinct() }
+    val duplicateNames = remember(hits) { duplicateDropSourceNames(hits.map { it.source }) }
     // Empty prefetches are not authoritative: retain the user's filters until data arrives.
     LaunchedEffect(lookup, selectedName, selectedQuality, filtersAuthoritative) {
         if (filtersAuthoritative && lookup.isNotEmpty()) {
@@ -81,8 +85,10 @@ internal fun ExtractionDropLookupList(
     }
     val shownHits = hits.filter { (includeZero || it.source.dropCountState != DropCountState.ZERO) &&
         (sourceCategory == null || it.source.filterCategory == sourceCategory) }
-    val hiddenZeroCount = hits.count { it.source.dropCountState == DropCountState.ZERO &&
+    val zeroCount = hits.count { it.source.dropCountState == DropCountState.ZERO &&
         (sourceCategory == null || it.source.filterCategory == sourceCategory) }
+    val loadingLookup = rates == null && loading && lookup.isEmpty()
+    val loadingRates = rates?.isWikiListPending == true && rateSelection?.rows?.isEmpty() == true
     val placeholderState = remember { LazyListState() }
     val visibleListState = when {
         selectedName == null && results.isNotEmpty() -> itemListState
@@ -90,90 +96,83 @@ internal fun ExtractionDropLookupList(
         selectedName != null && rates == null && shownHits.isNotEmpty() -> sourceListState
         else -> placeholderState
     }
+    if (blockingError != null) {
+        blockingError()
+        return
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         state = visibleListState,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = dropResultGap, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(dropResultGap),
+        userScrollEnabled = !loadingLookup && !loadingRates
     ) {
-        item("lookup-header") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (selectedName != null) {
-                    val label = selected?.qualityLabel ?: selectedQuality.orEmpty()
-                    val qCode = selectedCode ?: 0
-                    val qColor = extractionDropQualityColor(qCode)
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainerLow,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+        if (selectedName != null) {
+            item("lookup-item-header") {
+                val label = displayQuality.qualityLabel
+                val qCode = selectedCode ?: 0
+                TacticalCard(compact = true, accentColor = extractionDropQualityColor(qCode, label)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Box(Modifier.fillMaxWidth().height(2.dp).background(qColor))
-                            Row(
-                                Modifier.fillMaxWidth().padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                ExtractionDropThumbnail(qCode, artwork.imageFor(selectedName, label), Modifier.size(64.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        selectedName,
-                                        Modifier.semantics { heading() },
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    ExtractionDropQualityBadge(label, qCode)
-                                }
-                            }
+                        ExtractionDropThumbnail(
+                            qCode,
+                            artwork.imageFor(selectedName, label),
+                            Modifier.size(64.dp),
+                            qualityLabel = label
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(selectedName, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge.tacticalTabular(),
+                                fontWeight = FontWeight.Bold)
+                            ExtractionDropQualityBadge(label, qCode)
                         }
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = rates != null, onClick = { onShowRates(true) }, label = { Text("单件抽中率") })
-                        FilterChip(selected = rates == null, onClick = { onShowRates(false) }, label = { Text("候选容器") })
+                }
+            }
+            stickyHeader(key = "lookup-modes") {
+                Surface(color = colors.background) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TacticalFilterChip("单件抽中率", selected = rates != null,
+                            onClick = { if (rates == null) onShowRates(true) }, modifier = Modifier.semantics { role = Role.Tab })
+                        TacticalFilterChip("候选容器", selected = rates == null,
+                            onClick = { if (rates != null) onShowRates(false) }, modifier = Modifier.semantics { role = Role.Tab })
                     }
                 }
-                if (selectedName != null && rates == null) {
-                    val sourceFilterCount = (if (sourceCategory != null) 1 else 0) + (if (includeZero) 1 else 0)
+            }
+        }
+        if (rates == null) item("lookup-header") {
+            Column(verticalArrangement = Arrangement.spacedBy(dropResultGap)) {
+                if (selectedName != null) {
                     DropFilterBar(
-                        summary = if (loading && lookup.isEmpty()) "正在加载来源…"
-                        else if (loadFailed && lookup.isEmpty()) "候选来源"
-                        else if (hiddenZeroCount == 0) "${shownHits.size} 个候选来源"
-                        else "${shownHits.size} 个候选来源（${if (includeZero) "含" else "已隐藏"} $hiddenZeroCount 个零掉落来源）",
-                        label = sourceCategory ?: "筛选来源",
+                        summary = if (selected == null) "候选来源" else "${shownHits.size} 个候选来源",
+                        label = "筛选来源",
                         onClick = { showFilters = true },
                         enabled = selected != null,
-                        activeFilter = sourceFilterCount > 0,
-                        activeCount = sourceFilterCount
+                        conditions = listOfNotNull(
+                            sourceCategory?.let { ExtractionFilterCondition(it) { sourceCategory = null } },
+                            ExtractionFilterCondition("含零掉落来源") { includeZero = false }.takeIf { includeZero }
+                        )
                     )
                     if (shownHits.isNotEmpty()) {
                         Text(
-                            "件数概率不代表这件物品的掉率。",
-                            style = MaterialTheme.typography.bodySmall,
+                            if (!includeZero && zeroCount > 0) "件数概率不代表物品掉率。已隐藏 $zeroCount 个零掉落来源。"
+                            else "件数概率不代表物品掉率。",
+                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                             color = colors.onSurfaceVariant
                         )
                     }
                     if (selected == null && !loading && !loadFailed) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = smoothCornerShape(12.dp),
-                            color = colors.surfaceContainerLow,
-                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("暂未找到该品质物品的掉落来源", style = MaterialTheme.typography.bodyMedium)
-                                FilledTonalButton(
-                                    onClick = { onChooseItem(null) },
-                                    shape = smoothCornerShape(8.dp)
-                                ) { Text(backLabel) }
-                            }
-                        }
+                        TacticalEmptyResults("暂未找到该品质物品的掉落来源", actionLabel = backLabel,
+                            onClear = { onChooseItem(null) })
                     }
-                } else if (selectedName == null) {
+                } else {
                     SearchBar(
+                        modifier = Modifier.semantics { contentDescription = "搜索物品名称" },
                         keyword = query,
                         onKeywordChange = { query = it },
                         onClear = { query = "" },
@@ -181,48 +180,56 @@ internal fun ExtractionDropLookupList(
                         placeholder = "搜索物品名称"
                     )
                     DropFilterBar(
-                        summary = if (loading && lookup.isEmpty()) "正在加载物品…"
-                        else if (loadFailed && lookup.isEmpty()) "候选物品"
-                        else if (distinctNames == results.size) "$distinctNames 种物品"
-                        else "$distinctNames 种物品（按品质细分为 ${results.size} 项）",
-                        label = currentQuality ?: "筛选品质",
+                        summary = when {
+                            lookup.isEmpty() && (loading || loadFailed) -> "候选物品"
+                            distinctNames == results.size -> "$distinctNames 种物品"
+                            else -> "$distinctNames 种物品，${results.size} 条记录"
+                        },
+                        label = "筛选品质",
                         onClick = { focus.clearFocus(); showFilters = true },
                         enabled = lookup.isNotEmpty(),
-                        activeFilter = currentQuality != null,
-                        activeCount = if (currentQuality != null) 1 else 0
+                        conditions = listOfNotNull(currentQuality?.let {
+                            ExtractionFilterCondition(it.ifBlank { "品质未标注" }) { quality = null }
+                        })
                     )
                 }
-                if (rates == null) status()
+                status()
             }
         }
         if (rates != null && rateSelection != null) {
-            dropRateItems(rates, rateSelection, showLowRates, canRefresh = canRefreshRates,
-                unresolvedQuality = unresolvedQuality, onShowAll = { showLowRates = it })
-        } else if (loading && lookup.isEmpty()) {
-            items(6, key = { "lookup-skeleton:$it" }, contentType = { "skeleton" }) {
-                DropLookupRowSkeleton(Modifier.dropItemMotion(this), source = selectedName != null)
+            dropRateItems(rates, rateSelection, showLowRates, onRefresh = onRefreshRates,
+                qualityLabel = displayQuality.qualityLabel, unresolvedQuality = unresolvedQuality,
+                onShowAll = { showLowRates = it })
+        } else if (loadingLookup) {
+            item("lookup-skeleton") {
+                DropLoadingRows(if (selectedName == null) "正在加载物品" else "正在加载候选来源") {
+                    DropLookupRowSkeleton(source = selectedName != null)
+                }
             }
         } else if (selected != null) {
             if (shownHits.isEmpty()) item("no-source") {
-                ExtractionEmptyResults(
-                    message = if (!includeZero && hiddenZeroCount > 0)
-                        "仅有 $hiddenZeroCount 个零掉落来源" else "没有符合条件的来源",
-                    onShowZero = if (!includeZero && hiddenZeroCount > 0) ({ includeZero = true }) else null,
-                    onClearFilters = if (sourceCategory != null) ({ sourceCategory = null; includeZero = false }) else null
+                val onlyZero = !includeZero && zeroCount > 0
+                TacticalEmptyResults(
+                    message = if (onlyZero) "仅有 $zeroCount 个零掉落来源" else "没有符合条件的来源",
+                    actionLabel = if (onlyZero) "显示零掉落来源" else "清除筛选",
+                    onClear = when {
+                        onlyZero -> ({ includeZero = true })
+                        sourceCategory != null -> ({ sourceCategory = null })
+                        else -> null
+                    }
                 )
             }
             items(shownHits, key = { it.source.id }, contentType = { "hit" }) { hit ->
                 val isZero = hit.source.dropCountState == DropCountState.ZERO
-                Surface(
+                TacticalCard(
                     onClick = { onSource(hit.source) },
-                    modifier = Modifier.dropItemMotion(this).semantics { onClick(label = "查看来源详情", action = null) },
-                    shape = smoothCornerShape(12.dp),
-                    color = colors.surfaceContainerLow,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isZero) colors.error.copy(alpha = 0.45f)
-                        else colors.outlineVariant.copy(alpha = 0.55f)
-                    )
+                    modifier = Modifier.dropItemMotion(this).semantics {
+                        role = Role.Button
+                        onClick(label = "查看来源详情", action = null)
+                    },
+                    compact = true,
+                    highlighted = isZero,
+                    border = TacticalStyle.cardBorder(highlighted = isZero, accentColor = colors.error)
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(12.dp),
@@ -233,16 +240,14 @@ internal fun ExtractionDropLookupList(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 hit.source.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
+                                style = MaterialTheme.typography.titleMedium.tacticalTabular(),
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                listOfNotNull(dropCandidateSummary(hit.source, isContainer = true), hit.source.filterCategory).joinToString("，"),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                listOfNotNull(hit.source.filterCategory,
+                                    dropSourceIdentity(hit.source, duplicateNames),
+                                    dropCandidateSummary(hit.source, isContainer = true)).joinToString("，"),
+                                style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                 color = colors.onSurfaceVariant
                             )
                             DropCountStatus(hit.source)
@@ -258,19 +263,24 @@ internal fun ExtractionDropLookupList(
             }
         } else if (selectedName == null) {
             if (results.isEmpty() && !(loadFailed && lookup.isEmpty())) item("empty") {
-                ExtractionEmptyResults(
+                TacticalEmptyResults(
                     message = if (lookup.isEmpty()) "暂无候选物品" else "没有符合条件的物品",
-                    onClearQuery = if (query.isNotEmpty()) ({ query = "" }) else null,
-                    onClearFilters = if (currentQuality != null) ({ quality = null }) else null
+                    actionLabel = if (query.isNotEmpty()) "清除搜索" else "清除筛选",
+                    onClear = when {
+                        query.isNotEmpty() -> ({ query = "" })
+                        currentQuality != null -> ({ quality = null })
+                        else -> null
+                    }
                 )
             }
             items(results, key = { it.key }, contentType = { "lookup-item" }) { item ->
-                Surface(
+                TacticalCard(
                     onClick = { onChooseItem(item) },
-                    modifier = Modifier.dropItemMotion(this).semantics { onClick(label = "查看物品来源", action = null) },
-                    color = colors.surfaceContainerLow,
-                    shape = smoothCornerShape(12.dp),
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+                    modifier = Modifier.dropItemMotion(this).semantics {
+                        role = Role.Button
+                        onClick(label = "查看物品来源", action = null)
+                    },
+                    compact = true
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(12.dp),
@@ -279,12 +289,13 @@ internal fun ExtractionDropLookupList(
                     ) {
                         ExtractionDropThumbnail(
                             item.qualityCode ?: 0,
-                            artwork.imageFor(item.name, item.qualityLabel)
+                            artwork.imageFor(item.name, item.qualityLabel),
+                            qualityLabel = item.qualityLabel
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
                                 item.name,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.tacticalTabular(),
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -303,7 +314,7 @@ internal fun ExtractionDropLookupList(
                                         else -> "$count 个候选来源"
                                     },
                                     modifier = Modifier.align(Alignment.CenterVertically),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                     color = colors.onSurfaceVariant
                                 )
                             }
@@ -319,63 +330,28 @@ internal fun ExtractionDropLookupList(
             }
         }
     }
-    if (showFilters && isActive) {
-        WikiSelectionSheet(title = if (selectedName == null) "物品品质" else "筛选来源", onDismiss = { showFilters = false }) {
+    if (showFilters && isActive && rates == null) {
+        val active = rememberActiveExtractionCallbacks { isActive }
+        val dismiss = { if (active() && showFilters) showFilters = false }
+        WikiSheetFrame(onDismiss = dismiss) {
             if (selectedName == null) {
-                item("all-quality") {
-                    SelectionOptionRow(
-                        label = "全部品质",
-                        selected = currentQuality == null,
-                        onClick = { quality = null; showFilters = false }
-                    )
-                }
-                items(qualities, key = { "quality:${it.qualityLabel}" }) { item ->
-                    SelectionOptionRow(
-                        label = item.qualityLabel,
-                        selected = currentQuality == item.qualityLabel,
-                        onClick = { quality = item.qualityLabel; showFilters = false }
-                    )
-                }
-            } else {
-                item("zero-count") {
-                    Surface(
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                    ) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .toggleable(value = includeZero, role = Role.Switch, onValueChange = { includeZero = it })
-                                .heightIn(min = 48.dp)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                "显示零掉落来源",
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Switch(checked = includeZero, onCheckedChange = null)
-                        }
+                DropFilterSheetBody(
+                    title = "物品品质", allLabel = "全部品质", options = qualityCodes.keys.toList(),
+                    selected = currentQuality, onSelect = { if (active() && showFilters) quality = it }, onDismiss = dismiss,
+                    qualityDot = { label, isSelected ->
+                        catalogQualityMark(
+                            qualityCodes[label],
+                            if (isSelected) colors.primaryContainer else colors.surfaceContainerLow,
+                            label = label
+                        )
                     }
-                }
-                item("all-sources") {
-                    SelectionOptionRow(
-                        label = "全部来源类别",
-                        selected = sourceCategory == null,
-                        onClick = { sourceCategory = null; showFilters = false }
-                    )
-                }
-                items(categories, key = { "source:$it" }) { category ->
-                    SelectionOptionRow(
-                        label = category,
-                        selected = sourceCategory == category,
-                        onClick = { sourceCategory = category; showFilters = false }
-                    )
-                }
+                )
+            } else {
+                DropFilterSheetBody(
+                    title = "筛选来源", allLabel = "全部来源类别", options = categories,
+                    selected = sourceCategory, onSelect = { if (active() && showFilters) sourceCategory = it }, onDismiss = dismiss,
+                    includeZero = includeZero, onIncludeZero = { if (active() && showFilters) includeZero = it }
+                )
             }
         }
     }

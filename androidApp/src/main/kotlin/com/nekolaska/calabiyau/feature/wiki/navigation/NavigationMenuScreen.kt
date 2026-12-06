@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Article
@@ -18,6 +17,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,10 +31,12 @@ import com.nekolaska.calabiyau.feature.wiki.navigation.api.NavigationMenuApi
 import com.nekolaska.calabiyau.feature.wiki.navigation.model.NavItem
 import com.nekolaska.calabiyau.feature.wiki.navigation.model.NavSection
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 
 // ════════════════════════════════════════════════════════
 //  Wiki 导航页 —— 原生客户端版 (MD3 Expressive)
@@ -63,7 +66,12 @@ fun NavigationMenuScreen(
         fetch = { force -> NavigationMenuApi.fetchNavigationSections(forceRefresh = force) }
     )
     val sections = state.data
-    var expandedSections by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var expandedSections by rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(
+            save = { it.toList() },
+            restore = { it.toSet() }
+        )
+    ) { mutableStateOf(emptySet()) }
 
     Scaffold(
         topBar = {
@@ -185,7 +193,7 @@ private fun NavSectionCard(
                     )
                     Text(
                         text = "${section.items.size} 个条目",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -234,7 +242,7 @@ private fun NavNodeRow(
     val indent = (level * 16).dp
     val hasChildren = item.children.isNotEmpty()
     val isClickable = item.url != null
-    val itemShape = smoothCornerShape(14.dp)
+    val itemShape = AppShapes.chip
 
     Column(Modifier.fillMaxWidth()) {
         Surface(
@@ -248,14 +256,14 @@ private fun NavNodeRow(
             enabled = isClickable
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 层级指示圆点
                 if (level > 0) {
                     Surface(
                         modifier = Modifier.size(6.dp),
-                        shape = RoundedCornerShape(50),
+                        shape = AppShapes.capsule,
                         color = if (isClickable) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
                                 else MaterialTheme.colorScheme.outlineVariant
                     ) {}

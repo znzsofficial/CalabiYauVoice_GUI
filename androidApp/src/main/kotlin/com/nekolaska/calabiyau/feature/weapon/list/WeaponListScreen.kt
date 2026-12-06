@@ -1,11 +1,8 @@
 package com.nekolaska.calabiyau.feature.weapon.list
 
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -22,25 +19,40 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.nekolaska.calabiyau.core.ui.ApiResourceContent
-import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.LoadState
-import com.nekolaska.calabiyau.core.ui.WikiListGroupError
-import com.nekolaska.calabiyau.core.ui.ShimmerBox
-import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
-import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.nekolaska.calabiyau.core.ui.AppSpacing
+import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.LoadState
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.WikiGroupedListContent
+import com.nekolaska.calabiyau.core.ui.WikiListGroupFeedback
+import com.nekolaska.calabiyau.core.ui.WikiListIssue
+import com.nekolaska.calabiyau.core.ui.WikiListTabs
+import com.nekolaska.calabiyau.core.ui.isWikiListPending
+import com.nekolaska.calabiyau.core.ui.rememberGroupedWikiListState
+import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
+import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.ui.wikiListIssue
+import com.nekolaska.calabiyau.feature.weapon.detail.weaponSharedImage
+import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
+import com.nekolaska.calabiyau.feature.wiki.hub.hubReadableTint
+import data.ApiResult
 
 // ════════════════════════════════════════════════════════
 //  武器列表页 —— 按分类展示武器卡片网格 (MD3 Expressive)
 // ════════════════════════════════════════════════════════
+
+private val weaponCategoryLabels = WeaponListApi.WeaponCategory.entries.map { it.displayName }
+private val WeaponCardRadius = 18.dp
+private const val WEAPON_ARTWORK_RATIO = 16f / 10f
 
 @Composable
 fun WeaponListScreen(
@@ -51,20 +63,31 @@ fun WeaponListScreen(
     gridState: LazyGridState? = null,
     loadState: LoadState<List<WeaponListApi.WeaponCategoryData>>? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
+    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
+    isPageActive: Boolean = true
 ) {
-    val localState = if (loadState == null) {
-        rememberLoadState(
-            initial = emptyList<WeaponListApi.WeaponCategoryData>(),
-            cachedPrefetchDelayMs = 300L,
-            cachedFetch = { WeaponListApi.fetchAllCategories(cacheOnly = true) },
-            fetch = { force -> WeaponListApi.fetchAllCategories(forceRefresh = force) }
-        )
-    } else null
-    val state = loadState ?: localState!!
+    val state = loadState ?: rememberGroupedWikiListState(
+        initial = emptyList<WeaponListApi.WeaponCategoryData>(),
+        isGroupIncomplete = { !it.isComplete },
+        mergeData = WeaponListApi::retainFailedCategories,
+        cachedFetch = { WeaponListApi.fetchAllCategories(cacheOnly = true) },
+        fetch = { force -> WeaponListApi.fetchAllCategories(forceRefresh = force, allowMemoryCache = false) }
+    )
     var selectedTab by remember { mutableIntStateOf(initialTab) }
+    val selectedIndex = selectedTab.coerceIn(0, WeaponListApi.WeaponCategory.entries.lastIndex)
+    val category = WeaponListApi.WeaponCategory.entries[selectedIndex]
+    val categories = state.data
+    val currentCategory = categories.firstOrNull { it.category == category }
+    val weapons = currentCategory?.weapons.orEmpty()
+    val isPending = state.isWikiListPending
+    val pageError = state.error
+    val hasContent = categories.any { it.weapons.isNotEmpty() }
+    val retry = { if (isPageActive && !state.isWikiListPending) state.reload(forceRefresh = true) }
     val hasWallpaper = LocalHasWallpaper.current
-    val translucentSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+    val colors = MaterialTheme.colorScheme
+    val barSurface = remember(colors, hasWallpaper) {
+        if (hasWallpaper) hubReadableTint(colors.surface, colors.onSurface, 0.86f, colors.primary) else colors.surface
+    }
 
     Scaffold(
         containerColor = if (hasWallpaper) Color.Transparent else MaterialTheme.colorScheme.background,
@@ -75,68 +98,76 @@ fun WeaponListScreen(
                 navigationIcon = {
                     BackNavButton(onClick = onBack)
                 },
-                colors = if (hasWallpaper) {
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = translucentSurface,
-                        scrolledContainerColor = translucentSurface
-                    )
-                } else TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = barSurface,
+                    scrolledContainerColor = barSurface
                 )
             )
         }
     ) { innerPadding ->
-        ApiResourceContent(
-            state = state,
+        WikiGroupedListContent(
             modifier = Modifier.padding(innerPadding),
-            loading = { mod -> WeaponListSkeleton(modifier = mod, selectedTab = selectedTab.coerceIn(0, 3)) }
-        ) { categories ->
-    // 数据缩水（分类数变少）时回退选中 Tab，避免 TabRow 越界与内容空白
-    LaunchedEffect(categories) {
-         if (selectedTab > categories.lastIndex) selectedTab = categories.lastIndex.coerceAtLeast(0)
-    }
-            val safeSelectedTab = selectedTab.coerceIn(0, categories.lastIndex.coerceAtLeast(0))
-            // 分类 Tab
-            if (categories.size > 1) {
-                Surface(color = if (hasWallpaper) translucentSurface else MaterialTheme.colorScheme.surface) {
-                    PrimaryTabRow(selectedTabIndex = safeSelectedTab, containerColor = Color.Transparent) {
-                        categories.forEachIndexed { index, cat ->
-                            Tab(
-                                selected = safeSelectedTab == index,
-                                onClick = {
-                                    selectedTab = index
-                                    onTabChanged?.invoke(index)
-                                },
-                                text = {
-                                    Text(
-                                        cat.category.displayName,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            )
-                        }
+            hasContent = hasContent,
+            isPending = isPending,
+            pageError = pageError,
+            onRetry = retry
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                WikiListTabs(
+                    labels = weaponCategoryLabels,
+                    selected = selectedIndex,
+                    containerColor = barSurface
+                ) { index ->
+                    if (isPageActive) {
+                        selectedTab = index
+                        onTabChanged?.invoke(index)
+                    }
+                }
+                val issue = weaponListIssue(category, currentCategory, isPending, pageError)
+                WikiListGroupFeedback(
+                    issue = issue,
+                    offlineAgeMs = currentCategory?.offlineAgeMs?.takeUnless { isPending },
+                    onRetry = retry,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = AppSpacing.small)
+                )
+                when {
+                    weapons.isNotEmpty() -> WeaponGrid(
+                        weapons = weapons,
+                        onOpenWeaponDetail = onOpenWeaponDetail,
+                        gridState = gridState,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope
+                    )
+                    isPending -> WeaponGridSkeleton(category)
+                    issue == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("该分类暂无武器", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-
-            // 武器网格
-            val currentCategory = categories.getOrNull(safeSelectedTab)
-            currentCategory?.loadError?.let { message ->
-                WikiListGroupError(message, state.isLoading) { state.reload(forceRefresh = true) }
-            }
-            if (currentCategory != null) {
-                WeaponGrid(
-                    weapons = currentCategory.weapons,
-                    onOpenWeaponDetail = onOpenWeaponDetail,
-                    gridState = gridState,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope
-                )
-            }
         }
     }
+}
+
+internal fun weaponListIssue(
+    category: WeaponListApi.WeaponCategory,
+    data: WeaponListApi.WeaponCategoryData?,
+    isPending: Boolean,
+    pageError: ApiResult.Error? = null
+): WikiListIssue? {
+    if (isPending) return null
+    val weapons = data?.weapons.orEmpty()
+    val issue = wikiListIssue(category.displayName, weapons.isNotEmpty(), false, data?.loadError, pageError)
+    val imageError = data?.imageLoadError?.takeIf { weapons.isNotEmpty() && pageError == null }
+    if (issue != null) {
+        return if (imageError == null) issue else issue.copy(diagnostic = "${issue.diagnostic}\n$imageError")
+    }
+    if (imageError == null) return null
+    val title = if (weapons.any { it.imageUrl == null }) {
+        "部分武器图片加载失败"
+    } else {
+        "部分武器图片未能更新"
+    }
+    return WikiListIssue(title, imageError)
 }
 
 @Composable
@@ -177,18 +208,15 @@ private fun WeaponCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
 ) {
-    val hasWallpaper = LocalHasWallpaper.current
     val context = LocalContext.current
+    val imageUrl = weapon.imageUrl?.takeIf(String::isNotBlank)
+    var artworkReady by remember(imageUrl) { mutableStateOf<Boolean?>(null) }
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(16.dp),
+        shape = smoothCornerShape(WeaponCardRadius),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (hasWallpaper) 0.86f else 1f)
-        ),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
         Column {
@@ -196,50 +224,36 @@ private fun WeaponCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 10f)
-                    .clip(smoothCornerShape(16.dp))
-                    .then(
-                            if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                            with(sharedTransitionScope) {
-                                Modifier.sharedElement(
-                                    sharedContentState = rememberSharedContentState(key = "weapon-image-${weapon.name}"),
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                    boundsTransform = { _, _ -> tween(500) }
-                                )
-                            }
-                        } else Modifier
-                    ),
+                    .aspectRatio(WEAPON_ARTWORK_RATIO)
+                    .clip(smoothCornerShape(WeaponCardRadius))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
                 contentAlignment = Alignment.Center
             ) {
-                if (weapon.imageUrl != null) {
+                if (imageUrl != null) {
+                    val artworkBounds = Modifier.fillMaxSize().padding(8.dp)
                     AsyncImage(
-                        model = remember(context, weapon.imageUrl) {
+                        model = remember(context, imageUrl) {
                             ImageRequest.Builder(context)
-                                .data(weapon.imageUrl)
+                                .data(imageUrl)
                                 .crossfade(false)
                                 .build()
                         },
-                        contentDescription = weapon.name,
+                        contentDescription = null,
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(8.dp)
+                        onSuccess = { artworkReady = true },
+                        onError = { artworkReady = false },
+                        modifier = if (artworkReady == true) {
+                            artworkBounds.weaponSharedImage(weapon.name, sharedTransitionScope, animatedVisibilityScope)
+                        } else artworkBounds
                     )
-                } else {
-                    // 无图片占位
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.3f)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Outlined.GpsFixed,
-                                contentDescription = null,
-                                modifier = Modifier.size(36.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                            )
-                        }
-                    }
+                }
+                if (imageUrl == null || artworkReady == false) {
+                    Icon(
+                        Icons.Outlined.GpsFixed,
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -259,7 +273,7 @@ private fun WeaponCard(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = weapon.displayUsers,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -270,7 +284,7 @@ private fun WeaponCard(
                     Spacer(Modifier.height(2.dp))
                     Surface(
                         shape = smoothCapsuleShape(),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                        color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
                             text = weapon.type,
@@ -297,99 +311,41 @@ private fun WeaponCard(
 }
 
 @Composable
-private fun WeaponListSkeleton(modifier: Modifier = Modifier, selectedTab: Int = 0) {
-    val hasWallpaper = LocalHasWallpaper.current
-    val tabWeights = listOf(0.42f, 0.42f, 0.56f, 0.56f)
-    Column(modifier = modifier.fillMaxSize()) {
-        // 顶部分类 Tab 占位：对齐 PrimaryTabRow（48dp 高度 + 选中指示条 + 底部分割线）
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = if (hasWallpaper) 0.86f else 1f)
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(47.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    tabWeights.forEachIndexed { index, widthFraction ->
-                        Box(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ShimmerBox(
-                                modifier = Modifier
-                                    .fillMaxWidth(widthFraction)
-                                    .height(14.dp),
-                                shape = smoothCornerShape(7.dp)
-                            )
-                            if (index == selectedTab) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .width(28.dp)
-                                        .height(3.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                                            RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
-                                        )
-                                )
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 140.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            userScrollEnabled = false
-        ) {
-            items(6) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = smoothCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (hasWallpaper) 0.86f else 1f)
-                    ),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                ) {
-                    Column {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 10f)
-                                .padding(8.dp)
-                        ) {
-                            ShimmerBox(
-                                modifier = Modifier.fillMaxSize(),
-                                shape = smoothCornerShape(12.dp)
-                            )
-                        }
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                            // 武器名称（titleSmall ≈ 16dp 高）
-                            ShimmerBox(Modifier.fillMaxWidth(0.68f).height(16.dp))
-                            Spacer(Modifier.height(4.dp))
-                            if (selectedTab == 0) {
-                                // 主武器：使用者 + 武器类型胶囊
-                                ShimmerBox(Modifier.fillMaxWidth(0.48f).height(13.dp))
-                                Spacer(Modifier.height(4.dp))
-                                ShimmerBox(
-                                    Modifier.width(56.dp).height(20.dp),
-                                    shape = smoothCapsuleShape()
-                                )
-                            } else {
-                                // 副武器 / 近战 / 战术道具：最多两行简介
-                                ShimmerBox(Modifier.fillMaxWidth(0.92f).height(13.dp))
-                                Spacer(Modifier.height(4.dp))
-                                ShimmerBox(Modifier.fillMaxWidth(0.62f).height(13.dp))
-                            }
-                        }
+private fun WeaponGridSkeleton(category: WeaponListApi.WeaponCategory) = ShimmerGroup {
+    val density = LocalDensity.current
+    val type = MaterialTheme.typography
+    val titleHeight = with(density) { type.titleSmall.lineHeight.toDp() }
+    val bodyHeight = with(density) { type.bodySmall.lineHeight.toDp() }
+    val badgeHeight = with(density) { type.labelSmall.lineHeight.toDp() } + 4.dp
+    LazyVerticalGrid(
+        modifier = Modifier.fillMaxSize(),
+        columns = GridCells.Adaptive(minSize = 140.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        userScrollEnabled = false
+    ) {
+        items(6) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = smoothCornerShape(WeaponCardRadius),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(WEAPON_ARTWORK_RATIO), shape = smoothCornerShape(WeaponCardRadius))
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    ShimmerBox(Modifier.fillMaxWidth(0.68f).height(titleHeight))
+                    Spacer(Modifier.height(2.dp))
+                    if (category == WeaponListApi.WeaponCategory.PRIMARY) {
+                        ShimmerBox(Modifier.fillMaxWidth(0.48f).height(bodyHeight))
+                        Spacer(Modifier.height(2.dp))
+                        ShimmerBox(
+                            Modifier.width(56.dp * density.fontScale.coerceAtLeast(1f)).height(badgeHeight),
+                            shape = smoothCapsuleShape()
+                        )
+                    } else {
+                        ShimmerBox(Modifier.fillMaxWidth(0.92f).height(bodyHeight * 2))
                     }
                 }
             }

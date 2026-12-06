@@ -239,9 +239,9 @@ class NativeVoiceRepository internal constructor(
     }
 
     /** Resolve one literal filename when the player asks for it. Subtitle paths never call this. */
-    suspend fun audioUrl(fileName: String): String {
+    suspend fun audioUrl(fileName: String, forceRefresh: Boolean = false): String {
         if (fileName.isBlank() || fileName.length > 300) throw WikiQueryFailure("无效的语音文件名")
-        val result = WikiExactFileLookup.lookupLiteralFile(fileName) { readWiki(it, false) }
+        val result = WikiExactFileLookup.lookupLiteralFile(fileName) { readWiki(it, forceRefresh) }
         val entry = result.entries.singleOrNull()
         if (entry?.status == ExactFileStatus.FOUND && entry.url != null) return entry.url
         throw WikiQueryFailure(result.error ?: when (entry?.status) {

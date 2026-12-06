@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.game
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,28 +11,41 @@ import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
+import com.nekolaska.calabiyau.core.ui.AppTextStyles
+import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
+import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
+import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
+import com.nekolaska.calabiyau.core.ui.rememberLoadState
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.feature.wiki.game.api.GameModeApi
 import com.nekolaska.calabiyau.feature.wiki.game.model.GameModeDetail
 import com.nekolaska.calabiyau.feature.wiki.game.model.ModeEntry
-import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
-import com.nekolaska.calabiyau.core.ui.ApiResourceContent
-import com.nekolaska.calabiyau.core.ui.AppShapes
-import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
-import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
 import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import util.wikiPathEncode
-import androidx.compose.runtime.saveable.rememberSaveable
 
 // ════════════════════════════════════════════════════════
 //  战斗模式页 —— 原生客户端版 (MD3 Expressive)
@@ -55,6 +69,10 @@ fun GameModeScreen(
         fetch = { force -> GameModeApi.fetchModes(focusedMode, forceRefresh = force, allowMemoryCache = false) }
     )
     var expandedMode by rememberSaveable { mutableStateOf<String?>(null) }
+    val openMap: (String) -> Unit = { name ->
+        if (onOpenMapDetail != null) onOpenMapDetail(name, null)
+        else onOpenWikiUrl(modeMapUrl(name))
+    }
 
     WikiReadingScaffold(
         topBar = {
@@ -64,7 +82,10 @@ fun GameModeScreen(
                     BackNavButton(onClick = onBack)
                 },
                 actions = {
-                    if (focusedMode != null) RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
+                    RefreshActionButton(
+                        onClick = { state.reload(forceRefresh = true) },
+                        enabled = !state.isLoading && !state.isShowingCachedPrefetch
+                    )
                     OpenWikiActionButton(
                         wikiUrl = focusedMode?.articleUrl ?: extractionArticleUrl("战斗模式"),
                         onOpenWikiUrl = onOpenWikiUrl,
@@ -82,42 +103,49 @@ fun GameModeScreen(
             ApiResourceContent(
                 state = state,
                 modifier = Modifier.weight(1f),
-                loading = { mod -> if (focusedMode != null) ModeReaderSkeleton(mod) else GameModeSkeleton(mod) }
+                loading = { mod ->
+                    if (focusedMode != null) ModeReaderSkeleton(mod, focusedMode)
+                    else ModeDirectorySkeleton(mod)
+                }
             ) { modes ->
                 if (focusedMode != null) {
-                    modes.firstOrNull { it.name == focusedMode.displayName }?.let { mode ->
-                        ModeReader(mode, onMap = { name ->
-                            if (onOpenMapDetail != null) onOpenMapDetail(name, null)
-                            else onOpenWikiUrl("https://wiki.biligame.com/klbq/${name.wikiPathEncode()}")
-                        }, onOpenLink = { url ->
+                    val mode = modes.firstOrNull { it.name == focusedMode.displayName }
+                    if (mode != null) {
+                        ModeReader(mode, onMap = openMap, onOpenLink = { url ->
                             val map = mode.maps.firstOrNull { extractionArticleUrl(it) == url }
-                            if (map != null && onOpenMapDetail != null) onOpenMapDetail(map, null) else onOpenWikiUrl(url)
+                            if (map != null && onOpenMapDetail != null) onOpenMapDetail(map, null)
+                            else onOpenWikiUrl(url)
                         })
+                    } else {
+                        CatalogEmptyResults(message = "暂无此模式的介绍")
                     }
                     return@ApiResourceContent
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = modeDirectoryPadding,
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
                 ) {
+                    if (modes.isEmpty()) item("empty") { CatalogEmptyResults(message = "暂无战斗模式资料") }
                     items(modes, key = { it.name }) { mode ->
                         val openDetail = if (mode.name == GameModeApi.EXTRACTION_MODE.displayName) onOpenExtractionMode else null
                         GameModeCard(
                             mode = mode,
                             isExpanded = expandedMode == mode.name,
                             onToggle = { expandedMode = if (expandedMode == mode.name) null else mode.name },
-                            onOpenWikiUrl = onOpenWikiUrl,
-                            onOpenMapDetail = onOpenMapDetail,
+                            onOpenMap = openMap,
                             onReadMode = openDetail ?: { onOpenModeArticle(mode.wikiUrl) }
                         )
                     }
-                    item { Spacer(Modifier.height(16.dp)) }
                 }
             }
         }
     }
 }
+
+private fun modeMapUrl(name: String) = "https://wiki.biligame.com/klbq/${name.wikiPathEncode()}"
+
+private val modeDirectoryPadding = PaddingValues(start = AppSpacing.screen, end = AppSpacing.screen, top = 10.dp, bottom = 26.dp)
 
 @Composable
 private fun MobileModesDirectoryEntry(onOpen: () -> Unit) {
@@ -145,138 +173,142 @@ private fun GameModeCard(
     mode: GameModeDetail,
     isExpanded: Boolean,
     onToggle: () -> Unit,
-    onOpenWikiUrl: (String) -> Unit,
-    onOpenMapDetail: ((name: String, imageUrl: String?) -> Unit)?,
+    onOpenMap: (String) -> Unit,
     onReadMode: () -> Unit
 ) {
-    Card(
-        shape = smoothCornerShape(28.dp),
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            // 标题行（可点击展开/折叠）
-            Surface(
-                onClick = onToggle,
-                shape = smoothCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+    ModeCardFrame {
+        ModeCardHeader(
+            modifier = Modifier.clickable(
+                role = Role.Button,
+                onClickLabel = if (isExpanded) "收起模式介绍" else "展开模式介绍",
+                onClick = onToggle
+            ),
+            icon = {
+                Surface(
+                    shape = AppShapes.sectionIcon,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
-                    Surface(
-                        shape = smoothCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ) {
-                        Icon(
-                            gameModeIcon(mode.name),
-                            contentDescription = null,
-                            modifier = Modifier.padding(9.dp).size(22.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            mode.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (mode.mobileOnly) MobileOnlyBadge()
-                        if (mode.summary.isNotBlank()) {
-                            Text(
-                                mode.summary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = if (isExpanded) Int.MAX_VALUE else 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Surface(shape = smoothCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Icon(
-                            if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                            contentDescription = null,
-                            modifier = Modifier.padding(6.dp).size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Box(Modifier.size(modeIconSlotSize), contentAlignment = Alignment.Center) {
+                        Icon(gameModeIcon(mode.name), contentDescription = null, modifier = Modifier.size(22.dp))
                     }
                 }
+            },
+            trailing = {
+                Icon(
+                    if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(modeExpandIconSize),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-
-            // 展开内容
-            if (isExpanded) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                // 获胜条件
-                if (mode.winCondition.isNotBlank()) {
-                    ModeSectionTitle(Icons.Outlined.EmojiEvents, "获胜条件")
-                    InfoTextPanel(mode.winCondition)
-                }
-
-                // 模式设定
-                if (mode.settings.isNotBlank()) {
-                    ModeSectionTitle(Icons.Outlined.Settings, "模式设定")
-                    InfoTextPanel(mode.settings)
-                }
-
-                // 可用地图
+        ) {
+            Text(mode.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (mode.mobileOnly) MobileOnlyBadge()
+            if (mode.summary.isNotBlank()) {
+                Text(
+                    mode.summary,
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (isExpanded) {
+            Column(
+                Modifier.padding(start = AppSpacing.screen, end = AppSpacing.screen, bottom = AppSpacing.large),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)
+            ) {
+                if (mode.winCondition.isNotBlank()) ModeRuleSummary("获胜条件", mode.winCondition)
+                if (mode.settings.isNotBlank()) ModeRuleSummary("模式设定", mode.settings)
                 if (mode.maps.isNotEmpty()) {
-                    ModeSectionTitle(Icons.Outlined.Map, "可用地图")
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        mode.maps.forEach { mapName ->
-                            FilledTonalButton(
-                                onClick = {
-                                    if (onOpenMapDetail != null) {
-                                        onOpenMapDetail(mapName, null)
-                                    } else {
-                                        val enc = mapName.wikiPathEncode()
-                                        onOpenWikiUrl("https://wiki.biligame.com/klbq/$enc")
-                                    }
-                                },
-                                shape = smoothCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-                            ) {
-                                Text(mapName, style = MaterialTheme.typography.labelMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
+                        ModeSectionHeading("可用地图")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
+                        ) {
+                            mode.maps.forEach { name ->
+                                FilledTonalButton(
+                                    onClick = { onOpenMap(name) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shape = AppShapes.capsule,
+                                    contentPadding = PaddingValues(horizontal = AppSpacing.large, vertical = AppSpacing.small)
+                                ) { Text(name, style = MaterialTheme.typography.labelMedium) }
                             }
                         }
                     }
                 }
-
-                // 查看完整页面
-                Surface(
+                FilledTonalButton(
                     onClick = onReadMode,
-                    shape = smoothCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = AppShapes.capsule
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.Article, null,
-                            Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "查看完整说明",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                        )
+                    Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(AppSpacing.medium))
+                    Text("查看完整说明")
+                }
+            }
+        }
+    }
+}
+
+private val modeIconSlotSize = 40.dp
+private val modeExpandIconSize = 22.dp
+
+@Composable
+private fun ModeCardFrame(content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(content = content)
+    }
+}
+
+@Composable
+private fun ModeCardHeader(
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen, vertical = AppSpacing.large),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.large)
+    ) {
+        icon()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall), content = content)
+        trailing()
+    }
+}
+
+@Composable
+private fun ModeDirectorySkeleton(modifier: Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
+    val summaryHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
+    val badgeHeight = with(density) { typography.labelSmall.lineHeight.toDp() } + AppSpacing.xSmall * 2
+    LazyColumn(
+        modifier = modifier.fillMaxSize().clearAndSetSemantics {
+            contentDescription = "正在加载战斗模式"
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
+        userScrollEnabled = false,
+        contentPadding = modeDirectoryPadding,
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
+    ) {
+        items(GameModeApi.MODES.take(5), key = { it.pageName }) { mode ->
+            ModeCardFrame {
+                ModeCardHeader(
+                    icon = { ShimmerBox(Modifier.size(modeIconSlotSize), AppShapes.sectionIcon) },
+                    trailing = { ShimmerBox(Modifier.size(modeExpandIconSize), AppShapes.chip) }
+                ) {
+                    SkeletonTextLine(widthFraction = 0.45f, height = titleHeight)
+                    if (mode.mobileOnly) ShimmerBox(Modifier.fillMaxWidth(0.55f).height(badgeHeight), AppShapes.capsule)
+                    Column {
+                        SkeletonTextLine(widthFraction = 0.90f, height = summaryHeight)
+                        SkeletonTextLine(widthFraction = 0.64f, height = summaryHeight)
                     }
                 }
             }
@@ -285,38 +317,18 @@ private fun GameModeCard(
 }
 
 @Composable
-private fun ModeSectionTitle(icon: ImageVector, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(
-            shape = smoothCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-        ) {
-            Icon(icon, null, Modifier.padding(6.dp).size(17.dp))
-        }
-        Text(
-            title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary
-        )
+internal fun ModeSectionHeading(title: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, AppShapes.capsule))
+        Text(title, Modifier.semantics { heading() }, style = AppTextStyles.sectionTitle)
     }
 }
 
 @Composable
-private fun InfoTextPanel(text: String) {
-    Surface(
-        shape = smoothCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 22.sp
-        )
+private fun ModeRuleSummary(title: String, text: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
+        ModeSectionHeading(title)
+        ModeRuleText(text)
     }
 }
 

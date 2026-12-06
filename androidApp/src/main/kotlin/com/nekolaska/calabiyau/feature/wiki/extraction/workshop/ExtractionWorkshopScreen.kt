@@ -1,7 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -9,9 +7,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionDetailField
+import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionDetailHeader
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.api.WorkshopApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.*
@@ -33,6 +36,8 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
     val focus = LocalFocusManager.current
     val active = isActive()
     var query by rememberSaveable { mutableStateOf("") }
+    var staffGroup by rememberSaveable { mutableStateOf(WORKSHOP_STAFF_ROSTER) }
+    var decorGroup by rememberSaveable { mutableStateOf(WORKSHOP_DECOR_FURNITURE) }
     // The Web overlay removes the modal window, not its selected tier or reading position.
     var panel by rememberSaveable(tab) { mutableStateOf<WorkshopPanel?>(null) }
     var selectedId by rememberSaveable(tab) { mutableStateOf<String?>(null) }
@@ -56,7 +61,7 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
     // live tab with it: remounting the same saveable key in a new branch resets its controls.
     val keepTab = remember { movableContentOf<@Composable () -> Unit> { content -> content() } }
     val colors = MaterialTheme.colorScheme
-    Scaffold(topBar = {
+    Scaffold(containerColor = colors.background, topBar = {
         Column {
             TopAppBar(
                 title = { Text("工坊", fontWeight = FontWeight.Bold) },
@@ -68,25 +73,11 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
                 actions = {
                     RefreshActionButton(onClick = { if (acceptsInput()) state.reload(forceRefresh = true) }, enabled = active && !state.isLoading)
                     OpenWikiActionButton(wikiUrl = wikiUrl, onOpenWikiUrl = { openOriginal() }, contentDescription = "查看 Wiki 原文")
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background, scrolledContainerColor = colors.background)
             )
-            SecondaryScrollableTabRow(
-                selectedTabIndex = tab.ordinal,
-                edgePadding = 12.dp,
-                divider = { HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f)) }
-            ) {
-                WorkshopTab.entries.forEach { choice ->
-                    Tab(
-                        selected = tab == choice,
-                        onClick = { if (acceptsInput()) { focus.clearFocus(); tab = choice } },
-                        text = {
-                            Text(
-                                choice.title,
-                                fontWeight = if (tab == choice) FontWeight.SemiBold else FontWeight.Normal
-                            )
-                        }
-                    )
-                }
+            WorkshopTabs(tab) { choice ->
+                if (acceptsInput()) { focus.clearFocus(); tab = choice }
             }
         }
     }) { padding ->
@@ -95,7 +86,7 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
             Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             isDataEmpty = { it.recipes.isEmpty() },
             enablePullToRefresh = active,
-            loading = { WorkshopSkeleton(tab, it) }
+            loading = { WorkshopSkeleton(tab, it, staffGroup = staffGroup, decorGroup = decorGroup) }
         ) { page ->
             keepTab {
                 tabStates.SaveableStateProvider(tab.name) {
@@ -114,8 +105,8 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
                             onNotes = { openPanel(WorkshopPanel.NOTES) },
                             onRoom = { openPanel(WorkshopPanel.DETAIL, it.overview.name) }
                         )
-                        WorkshopTab.STAFF -> WorkshopStaff(page, ::acceptsInput)
-                        WorkshopTab.DECOR -> WorkshopDecorations(page, ::acceptsInput)
+                        WorkshopTab.STAFF -> WorkshopStaff(page, staffGroup) { if (acceptsInput()) staffGroup = it }
+                        WorkshopTab.DECOR -> WorkshopDecorations(page, decorGroup) { if (acceptsInput()) decorGroup = it }
                     }
                 }
             }
@@ -131,46 +122,7 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
     LaunchedEffect(active, removed, selectedId) { if (removed && active) dismissPanel() }
     if (active && panel != null && page.recipes.isNotEmpty()) panelStates.SaveableStateProvider("panel") {
         when (panel) {
-            WorkshopPanel.NOTES -> WikiScrollableSheet(onDismiss = ::dismissPanel) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
-                        color = colors.surfaceContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Box(Modifier.fillMaxWidth().height(2.dp).background(colors.primary))
-                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                WorkshopTitle(if (tab == WorkshopTab.RECIPES) "配方说明" else "舱室说明")
-                                Text(
-                                    if (tab == WorkshopTab.RECIPES) page.recipeNotes else page.intro,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-                    }
-                    if (tab != WorkshopTab.RECIPES) {
-                        val notes = listOf("舱室用途" to page.roomNotes, "升级规则" to page.upgradeNotes).filter { it.second.isNotBlank() }
-                        if (notes.isNotEmpty()) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = smoothCornerShape(12.dp),
-                                color = colors.surfaceContainer,
-                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.50f))
-                            ) {
-                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    notes.forEachIndexed { index, (label, value) ->
-                                        if (index > 0) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.40f))
-                                        DetailField(label = label, value = value)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    WorkshopSheetActions(::openOriginal, ::dismissPanel)
-                }
-            }
+            WorkshopPanel.NOTES -> WorkshopNotesSheet(page, tab, ::openOriginal, ::dismissPanel)
             WorkshopPanel.DETAIL -> when {
                 recipe != null -> {
                     val tier = recipe.tiers.find { it.quality == quality } ?: recipe.tiers.first()
@@ -185,6 +137,65 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
                 else -> Unit
             }
             null -> Unit
+        }
+    }
+}
+
+@Composable
+internal fun WorkshopTabs(tab: WorkshopTab, onSelect: (WorkshopTab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    SecondaryTabRow(
+        selectedTabIndex = tab.ordinal,
+        containerColor = colors.background,
+        indicator = {
+            TabRowDefaults.SecondaryIndicator(
+                Modifier.tabIndicatorOffset(tab.ordinal),
+                height = TacticalStyle.accentBarHeight,
+                color = colors.primary
+            )
+        },
+        divider = { HorizontalDivider(color = TacticalStyle.dividerColor()) }
+    ) {
+        WorkshopTab.entries.forEach { choice ->
+            Tab(
+                selected = tab == choice,
+                onClick = { onSelect(choice) },
+                text = {
+                    val label = if (choice == WorkshopTab.DECOR) "装修" else choice.title
+                    Text(
+                        label,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = choice.title },
+                        fontWeight = if (tab == choice) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                selectedContentColor = colors.primary,
+                unselectedContentColor = colors.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkshopNotesSheet(page: WorkshopPage, tab: WorkshopTab, onOriginal: () -> Unit, onDismiss: () -> Unit) {
+    val recipes = tab == WorkshopTab.RECIPES
+    val title = if (recipes) WORKSHOP_RECIPE_NOTES_LABEL else WORKSHOP_ROOM_NOTES_LABEL
+    val overview = if (recipes) page.recipeNotes else page.intro
+    WorkshopSheet(onOriginal, onDismiss) {
+        item("overview") {
+            ExtractionDetailHeader(title, MaterialTheme.colorScheme.primary) {
+                Text(overview, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+            }
+        }
+        if (!recipes && (page.roomNotes.isNotBlank() || page.upgradeNotes.isNotBlank())) item("room-notes") {
+            TacticalCard(compact = true) {
+                WorkshopInfoCardContent {
+                    if (page.roomNotes.isNotBlank()) ExtractionDetailField("舱室用途", page.roomNotes)
+                    if (page.upgradeNotes.isNotBlank()) ExtractionDetailField("升级规则", page.upgradeNotes)
+                }
+            }
         }
     }
 }

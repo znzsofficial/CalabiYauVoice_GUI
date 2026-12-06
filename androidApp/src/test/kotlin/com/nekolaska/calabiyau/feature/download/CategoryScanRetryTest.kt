@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.download
 
 import data.CharacterGroup
 import data.SearchMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,24 @@ class CategoryScanRetryTest {
         assertEquals(categories, vm.checkedCategories.value)
         assertEquals(a, vm.selectedGroup.value)
         assertEquals("语音", vm.searchKeyword.value)
+    }
+
+    @Test
+    fun upstreamInterruptionLeavesACategoryRetryWhileThePageIsActive() = withScanScope {
+        val calls = mutableListOf<Pair<List<String>, Boolean>>()
+        val vm = SearchViewModel(this, scanCategoryTrees = { roots, force ->
+            calls += roots to force
+            if (calls.size == 1) throw CancellationException("upstream")
+            roots
+        })
+        val seeds = listOf(a.rootCategory) + a.subCategories
+        vm.onSelectGroup(a)
+        assertFalse(vm.isScanningTree.value)
+        assertTrue(vm.checkedCategories.value.isEmpty())
+        vm.retryCategoryScan(assertNotNull(vm.categoryScanFailure.value))
+
+        assertEquals(listOf(seeds to false, seeds to true), calls)
+        assertEquals(seeds, vm.checkedCategories.value)
     }
 
     @Test
@@ -131,6 +150,33 @@ class CategoryScanRetryTest {
         assertEquals(listOf(seeds, seeds), calls)
         assertEquals(a, vm.selectedGroup.value)
         assertEquals(seeds, vm.subCategories.value)
+    }
+
+    @Test
+    fun returningToAnInterruptedCategoryRetryStillBypassesTheCache() = withScanScope {
+        val late = CompletableDeferred<List<String>>()
+        val calls = mutableListOf<Pair<List<String>, Boolean>>()
+        val seeds = listOf(a.rootCategory) + a.subCategories
+        val vm = SearchViewModel(this, scanCategoryTrees = { roots, force ->
+            calls += roots to force
+            when (calls.size) {
+                1 -> error("HTTP 503")
+                2 -> withContext(NonCancellable) { late.await() }
+                else -> roots
+            }
+        })
+        vm.onSearchKeywordChange("")
+        vm.ensureLoaded()
+        vm.onSelectGroup(a)
+        val failure = assertNotNull(vm.categoryScanFailure.value)
+        vm.retryCategoryScan(failure)
+        vm.onDownloaderHidden()
+        late.complete(listOf("分类:过期结果"))
+        vm.ensureLoaded()
+        vm.retryCategoryScan(failure)
+
+        assertEquals(listOf(seeds to false, seeds to true, seeds to true), calls)
+        assertEquals(seeds, vm.checkedCategories.value)
     }
 
     private fun withScanScope(block: CoroutineScope.() -> Unit) {

@@ -54,6 +54,7 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonChipRow
 import com.nekolaska.calabiyau.core.ui.SkeletonSectionTitle
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
@@ -95,12 +96,12 @@ fun CharacterDetailScreen(
     val sharedElementKey = remember(source, characterName) {
         if (source == "home") "home-char-image-$characterName" else "list-char-image-$characterName"
     }
-    val state = rememberLoadState<CharacterDetail?>(
-        null,
-        key = characterName
-    ) { force ->
-        CharacterDetailApi.fetchCharacterDetail(characterName, force)
+    val state = key(characterName) {
+        rememberLoadState<CharacterDetail?>(null) { force ->
+            CharacterDetailApi.fetchCharacterDetail(characterName, force)
+        }
     }
+    val refresh = { if (!state.isLoading) state.reload(forceRefresh = true) }
     val wikiUrl = remember(characterName) {
         "https://wiki.biligame.com/klbq/${characterName.wikiPathEncode()}"
     }
@@ -125,7 +126,7 @@ fun CharacterDetailScreen(
                 },
                 actions = {
                     RefreshActionButton(
-                        onClick = { state.reload(forceRefresh = true) },
+                        onClick = refresh,
                         enabled = !state.isLoading
                     )
                     OpenWikiActionButton(wikiUrl = wikiUrl, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "在浏览器中打开")
@@ -156,6 +157,9 @@ fun CharacterDetailScreen(
                     portraitUrl = portraitUrl,
                     sharedElementKey = sharedElementKey,
                     onOpenWikiUrl = onOpenWikiUrl,
+                    isRefreshing = state.isLoading,
+                    showSettingLoadError = state.error == null,
+                    onRefresh = refresh,
                     onOpenCostumes = onOpenCostumes,
                     onOpenWeaponSkins = onOpenWeaponSkins,
                     onOpenWeaponDetail = onOpenWeaponDetail,
@@ -178,6 +182,9 @@ private fun CharacterDetailContent(
     portraitUrl: String?,
     sharedElementKey: String = "char-image-${detail.name}",
     onOpenWikiUrl: (String) -> Unit,
+    isRefreshing: Boolean,
+    showSettingLoadError: Boolean,
+    onRefresh: () -> Unit,
     onOpenCostumes: ((String) -> Unit)? = null,
     onOpenWeaponSkins: ((String) -> Unit)? = null,
     onOpenWeaponDetail: ((String) -> Unit)? = null,
@@ -270,12 +277,20 @@ private fun CharacterDetailContent(
             Box(Modifier.padding(horizontal = 16.dp)) { AttributesCard(detail = detail) }
         }
 
-        if (
-            detail.settingLoadError != null || detail.settingSummary.isNotBlank() ||
-            detail.settingObserverQuote.isNotBlank() ||
-            detail.relations.isNotEmpty() ||
-            detail.lifeInfo.isNotEmpty()
-        ) {
+        val hasSettings = detail.settingSummary.isNotBlank() || detail.settingObserverQuote.isNotBlank() ||
+            detail.relations.isNotEmpty() || detail.lifeInfo.isNotEmpty()
+        detail.settingLoadError?.takeIf { showSettingLoadError }?.let { message ->
+            item(key = "setting_error") {
+                WikiListGroupError(
+                    message = message,
+                    loading = isRefreshing,
+                    title = if (hasSettings) "设定补充未能更新，仍显示上次内容" else "设定补充加载失败",
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    onRetry = onRefresh
+                )
+            }
+        }
+        if (hasSettings) {
             item(key = "setting_extra") {
                 Box(Modifier.padding(horizontal = 16.dp)) { SettingExtraCard(detail = detail) }
             }
@@ -1041,11 +1056,6 @@ private fun SettingExtraCard(detail: CharacterDetail) {
                 icon = Icons.AutoMirrored.Outlined.Article,
                 title = "设定补充"
             )
-            detail.settingLoadError?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error)
-            }
             Spacer(Modifier.height(8.dp))
             Text("来源：Wiki「超弦体设定」", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

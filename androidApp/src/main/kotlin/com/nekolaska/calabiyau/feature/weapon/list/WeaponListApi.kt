@@ -6,9 +6,13 @@ import com.nekolaska.calabiyau.core.network.NetworkMonitor.Route
 import com.nekolaska.calabiyau.core.wiki.ImageUrlBatch
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
+import com.nekolaska.calabiyau.core.wiki.retainFailedWikiListGroups
 import data.ApiResult
 import data.ErrorKind
 import data.SharedJson
+import data.WikiMetadataApiFailure
+import data.WikiMetadataCooldown
+import data.WikiQueryFailure
 import data.toErrorKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
+import util.HttpStatusFailure
 import util.buildWikiUrl
 import util.wikiPathEncode
 
@@ -29,11 +34,13 @@ import util.wikiPathEncode
  */
 object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<WeaponListApi.WeaponCategoryData>>("WeaponListApi") {
 
-    override fun shouldCache(value: List<WeaponCategoryData>): Boolean = value.all { it.loadError == null }
+    override fun shouldCache(value: List<WeaponCategoryData>): Boolean = value.all { it.isComplete }
+    override fun shouldEvictUncacheableSuccess(value: List<WeaponCategoryData>): Boolean =
+        value.any { it.weapons.isNotEmpty() && it.offlineAgeMs == null }
 
     private const val API = "https://wiki.biligame.com/klbq/api.php"
     private const val WIKI_BASE = "https://wiki.biligame.com/klbq/"
-    private const val INCOMPLETE_IMAGES = "武器图片未全部加载，请重试"
+    private const val INCOMPLETE_IMAGES = "部分武器图片索引未完成查询"
 
     /** 武器分类 */
     enum class WeaponCategory(val displayName: String, val smwCategory: String) {
@@ -66,8 +73,37 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
     data class WeaponCategoryData(
         val category: WeaponCategory,
         val weapons: List<WeaponInfo>,
-        val loadError: String? = null
-    )
+        val loadError: String? = null,
+        val imageLoadError: String? = null,
+        val offlineAgeMs: Long? = null
+    ) {
+        internal val isComplete: Boolean get() = loadError == null && imageLoadError == null
+    }
+
+    internal fun retainFailedCategories(
+        previous: List<WeaponCategoryData>,
+        incoming: List<WeaponCategoryData>
+    ): List<WeaponCategoryData> =
+        retainFailedWikiListGroups(previous, incoming, WeaponCategoryData::category, { !it.isComplete }) { fresh, old ->
+            if (fresh.weapons.isEmpty()) {
+                if (fresh.loadError == null || old.weapons.isEmpty()) fresh
+                else fresh.copy(weapons = old.weapons, offlineAgeMs = old.offlineAgeMs)
+            } else {
+                val useOldRoster = fresh.loadError != null && old.weapons.isNotEmpty()
+                val roster = if (useOldRoster) old.weapons else fresh.weapons
+                val freshWeapons = fresh.weapons.associateBy(WeaponInfo::name)
+                val oldImages = old.weapons.associate { it.name to it.imageUrl }
+                fresh.copy(
+                    weapons = roster.map { weapon ->
+                        val updated = freshWeapons[weapon.name] ?: return@map weapon
+                        // A completed lookup can confirm that a weapon has no image.
+                        val retainedImage = oldImages[weapon.name].takeIf { fresh.imageLoadError != null }
+                        weapon.copy(imageUrl = updated.imageUrl ?: retainedImage)
+                    },
+                    offlineAgeMs = if (useOldRoster) old.offlineAgeMs else fresh.offlineAgeMs
+                )
+            }
+        }
 
     data class WeaponListKey(val includeImages: Boolean)
 
@@ -98,8 +134,9 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
     /** 内部：带缓存元数据的分类结果 */
     private data class CategoryResult(
         val data: WeaponCategoryData,
-        val isFromCache: Boolean,
-        val ageMs: Long
+        val isFromCache: Boolean = false,
+        val ageMs: Long = 0L,
+        val error: ApiResult.Error? = null
     )
 
     override suspend fun fetchFromCache(key: WeaponListKey): ApiResult<List<WeaponCategoryData>> =
@@ -139,18 +176,15 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
                     async { fetchCategory(category, forceRefresh, includeImages) }
                 }.awaitAll()
 
-                val data = results.filterNotNull()
-                if (data.isEmpty()) {
-                    ApiResult.Error("获取武器列表失败", kind = ErrorKind.NETWORK)
+                if (results.none { it.data.weapons.isNotEmpty() }) {
+                    val diagnostic = results.joinToString("\n") { "${it.data.category.displayName}：${it.data.loadError}" }
+                    val kind = results.mapNotNull { it.error?.kind }.distinct().singleOrNull() ?: ErrorKind.UNKNOWN
+                    ApiResult.Error(diagnostic, kind)
                 } else {
-                    val isOffline = data.any { it.isFromCache }
-                    val maxAge = data.maxOfOrNull { it.ageMs } ?: 0L
                     ApiResult.Success(
-                        WeaponCategory.entries.mapIndexed { index, category ->
-                            results[index]?.data ?: WeaponCategoryData(category, emptyList(), "该分类加载失败，请重试")
-                        },
-                        isOffline = isOffline,
-                        cacheAgeMs = maxAge
+                        results.map { it.data },
+                        isOffline = results.any { it.isFromCache },
+                        cacheAgeMs = results.maxOf { it.ageMs }
                     )
                 }
             } catch (e: CancellationException) {
@@ -167,24 +201,50 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
         category: WeaponCategory,
         forceRefresh: Boolean,
         includeImages: Boolean
-    ): CategoryResult? {
+    ): CategoryResult {
         return try {
-            // 统一查询所有属性
+            var readError: ApiResult.Error? = null
             val cacheResult = OfflineCache.fetchWithCache(
                 type = OfflineCache.Type.WEAPON_LIST,
                 key = "category_${category.name}",
                 forceRefresh = forceRefresh,
                 validatePayload = WeaponListSource::isValidPayload
             ) {
-                WeaponListSource.fetchAll { offset ->
-                    val query = "[[分类:${category.smwCategory}]]|?使用者|?类型|?武器介绍|limit=100|offset=$offset"
-                    WikiEngine.safeGet(buildWikiUrl(API, "action" to "ask", "query" to query, "format" to "json"), forceRefresh)
+                try {
+                    val payload = WeaponListSource.fetchAll { offset ->
+                        val query = "[[分类:${category.smwCategory}]]|?使用者|?类型|?武器介绍|limit=100|offset=$offset"
+                        val url = buildWikiUrl(API, "action" to "ask", "query" to query, "format" to "json")
+                        try {
+                            WikiEngine.readPublicWiki(url, forceRefresh)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            readError = weaponRosterReadError(e, offset)
+                            null
+                        }
+                    }
+                    if (payload != null && !WeaponListSource.isValidPayload(payload)) {
+                        readError = ApiResult.Error("武器名单未通过完整性校验", ErrorKind.PARSE)
+                        null
+                    } else {
+                        payload
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    readError = ApiResult.Error(e.message ?: "武器分页结构无法解析", ErrorKind.PARSE)
+                    null
                 }
-            } ?: return null
+            } ?: return failedCategory(
+                category,
+                readError ?: ApiResult.Error("没有可读取的武器名单或有效缓存", ErrorKind.NETWORK)
+            )
             val body = cacheResult.payload
 
             val weapons = parseWeapons(body)
-            if (weapons.isEmpty()) return null
+            if (weapons.isEmpty()) {
+                return failedCategory(category, ApiResult.Error("查询未返回可识别的武器条目", ErrorKind.NOT_FOUND))
+            }
 
             val imageCache = if (includeImages) {
                 try { fetchWeaponImages(weapons, category, forceRefresh) }
@@ -197,16 +257,37 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
                 data = WeaponCategoryData(
                     category = category,
                     weapons = imageBatch?.let { batch -> weapons.map { it.copy(imageUrl = batch.urls[it.name]) } } ?: weapons,
-                    loadError = INCOMPLETE_IMAGES.takeIf { includeImages && imageBatch?.complete != true }
+                    loadError = if (forceRefresh && cacheResult.isFromCache) {
+                        readError?.message ?: "刷新未取得新的有效武器名单，已读取缓存"
+                    } else null,
+                    imageLoadError = INCOMPLETE_IMAGES.takeIf { includeImages && imageBatch?.complete != true },
+                    offlineAgeMs = cacheResult.ageMs.takeIf { cacheResult.isFromCache }
                 ),
                 isFromCache = cacheResult.isFromCache || imageCache?.isFromCache == true,
                 ageMs = maxOf(cacheResult.ageMs, imageCache?.ageMs ?: 0L)
             )
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            failedCategory(category, ApiResult.Error("${e::class.java.simpleName}: ${e.message.orEmpty()}", e.toErrorKind()))
         }
+    }
+
+    private fun failedCategory(category: WeaponCategory, error: ApiResult.Error) =
+        CategoryResult(WeaponCategoryData(category, emptyList(), loadError = error.message), error = error)
+
+    internal fun weaponRosterReadError(error: Exception, offset: Int): ApiResult.Error {
+        val status = (error as? HttpStatusFailure)?.status
+        val code = (error as? WikiMetadataApiFailure)?.code
+        val kind = when {
+            error is WikiMetadataCooldown || status in setOf(403, 429, 503, 567) -> ErrorKind.CDN_BLOCKED
+            status == 404 -> ErrorKind.NOT_FOUND
+            status == 408 || status == 504 -> ErrorKind.TIMEOUT
+            error is WikiQueryFailure || error is WikiMetadataApiFailure -> ErrorKind.PARSE
+            else -> error.toErrorKind()
+        }
+        val reason = code ?: status?.let { "HTTP $it" } ?: error.message ?: error.javaClass.simpleName
+        return ApiResult.Error("武器名单查询 offset=$offset：$reason", kind, httpStatus = status, apiCode = code)
     }
 
     private suspend fun loadCachedCategory(
@@ -232,7 +313,8 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
                 data = WeaponCategoryData(
                     category = category,
                     weapons = images?.let { batch -> weapons.map { it.copy(imageUrl = batch.urls[it.name]) } } ?: weapons,
-                    loadError = INCOMPLETE_IMAGES.takeIf { includeImages && images?.complete != true }
+                    imageLoadError = INCOMPLETE_IMAGES.takeIf { includeImages && images?.complete != true },
+                    offlineAgeMs = entry.ageMs
                 ),
                 isFromCache = true,
                 ageMs = maxOf(entry.ageMs, imageCache?.ageMs ?: 0L)
@@ -378,7 +460,8 @@ internal suspend fun loadWeaponImagePayload(
     }
     val cached = if (online) read() else null
     val retained = cached?.payload?.let(::decodeWeaponImageBatch)?.urls.orEmpty().filterKeys { it !in fresh.urls }
-    val payload = encodeWeaponImageBatch(ImageUrlBatch(retained + fresh.urls, fresh.complete && retained.isEmpty()))
+    // A completed lookup may confirm no filenames. Keep old artwork without reporting a failed lookup.
+    val payload = encodeWeaponImageBatch(ImageUrlBatch(retained + fresh.urls, fresh.complete))
     return OfflineCache.CacheResult(payload, retained.isNotEmpty(), if (retained.isNotEmpty()) cached?.ageMs ?: 0L else 0L)
 }
 

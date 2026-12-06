@@ -37,6 +37,67 @@ class WeaponSupplementaryDataParsingTest {
         assertEquals("独立说明", sections.last().values.single().value)
     }
 
+    @Test fun normalModeKeepsItsDiagramsMechanicsAndUpgradesWithSameNamedExtractionSections() {
+        val source = """
+            == 弦溯战线模式 ==
+            === 武器数据 ===
+            {{弦溯战线武器|射速=999}}
+            === 弦能增幅网络 ===
+            {{弦能增幅网络3/武器|模式=爆破模式|Parts1组1属性变化=另一模式}}
+            == 常规模式 ==
+            === 武器数据 ===
+            {{武器|类型=狙击步枪|射速=39}}
+            === 弦能增幅网络 ===
+            {{弦能增幅网络3/武器|模式=爆破模式|Parts1组1属性变化=射速：39→42}}
+        """.trimIndent()
+        fun mode(title: String, timeline: String, fireRate: String, change: String): String {
+            val id = "mc_collapse-爆破模式Parts1Group1Change"
+            return """
+                <h2><span class="mw-headline">$title</span></h2>
+                <h3><span class="mw-headline">武器数据</span></h3>
+                <p><a class="image" href="/klbq/文件:$timeline.svg"><img alt="$timeline.svg" width="200" height="100"
+                    src="https://patchwiki.biligame.com/images/klbq/thumb/a/a1/cycle.svg/200px-cycle.svg.png"></a></p>
+                <ul><li>单发射速：$fireRate</li></ul>
+                <h3><span class="mw-headline">弦能增幅网络</span></h3>
+                <div class="growth3"><div class="upgrade-group"><div class="upgrade-top"><span class="upgrade-name">核心</span></div>
+                <div class="upgrade-options"><div class="upgrade-row-weapon" data-target="#$id"><span class="upgrade-text">提升射速</span></div>
+                <div class="panel-collapse" id="$id">$change</div></div></div></div>
+            """.trimIndent()
+        }
+        val html = mode("弦溯战线模式", "另一模式时间轴", "999", "另一模式") + mode("常规模式", "单发开火时间轴", "39", "射速：39→42")
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("测试武器", source, renderedHtml = html))
+        assertEquals("39", detail.fireRate)
+        assertEquals("单发开火时间轴", detail.diagrams.single().title)
+        assertEquals("39", detail.mechanics.single().values.single().value)
+        assertEquals("射速：39→42", detail.augmentations.single().groups.single().options.single().changes)
+    }
+
+    @Test fun sameNamedDetailedSectionsCannotSupplyValuesFromExtractionMode() {
+        val source = """
+            == 弦溯战线模式 ==
+            === 武器详细数据 ===
+            {{武器详细数据|快速换弹=9}}
+            == 常规模式 ==
+            === 武器数据 ===
+            {{武器-副武器|获得方式=自动获得}}
+            === 武器详细数据 ===
+            {{武器详细数据|快速换弹=1}}
+        """.trimIndent()
+        fun detailSection(title: String, suffix: String, damage: Int, reload: Int) = """
+            <h2>$title</h2>
+            <h3><span class="mw-headline" id="武器详细数据$suffix">武器详细数据</span></h3>
+            <table class="klbqtable"><tr><th>10米</th><td>$damage</td><td>$damage</td><td>$damage</td></tr></table>
+            <table class="klbqtable"><tr><th>空仓换弹</th><td>$reload 秒</td></tr></table>
+            <table class="klbqtable"><tr><th>武器部位伤害系数</th></tr><tr><th>基础伤害</th><td>$damage</td></tr></table>
+        """.trimIndent()
+        val html = detailSection("弦溯战线模式", "", 99, 9) + detailSection("常规模式", "_2", 20, 2)
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("测试副武器", source, renderedHtml = html))
+        assertEquals("20", detail.damageTable.single().head)
+        assertEquals("20", detail.baseDamage)
+        assertEquals(listOf("空仓换弹" to "2 秒", "快速换弹" to "1"),
+            detail.performanceData.flatMap { it.values }.map { it.label to it.value })
+    }
+
     @Test fun renderedStatAliasesAndBlankDamageOverridesDoNotDuplicateOrEraseData() {
         val sections = WeaponSupplementaryDataParser.performance("""
             <h2><span class="mw-headline">武器详细数据</span></h2><table class="klbqtable">

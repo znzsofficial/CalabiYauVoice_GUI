@@ -1,8 +1,11 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import com.nekolaska.calabiyau.core.wiki.WikiWriteOwner
+import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
 import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareCodecs
 import data.ApiResult
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -114,5 +117,33 @@ class BioDeckEditorStateTest {
         assertEquals(1, writes)
         assertFalse(state.isSubmitting)
         assertEquals(2, invalidations)
+    }
+
+    @Test fun aChangedSessionBeforeTheEditIsDistinctFromAnUnconfirmedEdit() = runBlocking {
+        val options = cards()
+        val payload = editor(options).payload(options, true, false)
+        val cardMap = mapOf(payload.faction to options)
+        suspend fun publish(changeSession: Boolean): ApiResult<SubmitDeckResult> {
+            var currentSession = true
+            return BioDeckShareApi.submit(
+                payload, cardMap,
+                getCookies = { "test" },
+                capture = { WikiWriteOwner { currentSession } },
+                getToken = {
+                    currentSession = !changeSession
+                    "test-token"
+                },
+                send = {
+                    assertFalse(changeSession, "A changed session cannot start the edit")
+                    throw SocketTimeoutException("No edit receipt")
+                }
+            )
+        }
+
+        val notSent = assertIs<ApiResult.Error>(publish(changeSession = true))
+        assertEquals(BioDeckShareApi.EDIT_NOT_SENT, notSent.apiCode)
+        val unconfirmed = assertIs<ApiResult.Error>(publish(changeSession = false))
+        assertNull(unconfirmed.apiCode)
+        assertEquals("No edit receipt", unconfirmed.message)
     }
 }

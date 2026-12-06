@@ -1,24 +1,27 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,224 +55,196 @@ fun ExtractionCatalogScreen(
     var materialTag by rememberSaveable(kind) { mutableStateOf<String?>(null) }
     var showFilters by rememberSaveable(kind) { mutableStateOf(false) }
     var selectedId by rememberSaveable(kind) { mutableStateOf<String?>(null) }
+    val modalState = key(kind) { rememberSaveableStateHolder() }
+    val listState = key(kind) { rememberLazyGridState() }
+    val active = rememberActiveExtractionCallbacks(isActive)
     val categories = remember(entries) { entries.map { it.filterCategory }.distinct() }
-    val materialTags = remember(entries, kind) { if (kind == ExtractionCatalogKind.LOOT) availableMaterialTags(entries) else emptyList() }
-    val qualities = remember(entries) { entries.mapNotNull { e -> e.quality?.let { it to e.qualityLabel } }.distinctBy { it.first }.sortedBy { it.first } }
+    val materialTags = remember(entries, kind) {
+        if (kind == ExtractionCatalogKind.LOOT) availableMaterialTags(entries) else emptyList()
+    }
+    val qualities = remember(entries) {
+        entries.mapNotNull { entry -> entry.quality?.let { it to entry.qualityLabel.ifBlank { "Q$it" } } }
+            .distinctBy { it.first }.sortedBy { it.first }
+    }
     val sorts = remember(entries) { ExtractionSort.entries.filter { s -> s == ExtractionSort.DEFAULT || entries.any { s in it.numericValues } } }
+    fun resetSort() {
+        sort = ExtractionSort.DEFAULT
+        descending = true
+    }
+    fun clearFilters() {
+        category = null
+        quality = null
+        materialTag = null
+    }
     LaunchedEffect(entries, state.isShowingCachedPrefetch) {
         if (entries.isNotEmpty() && !state.isShowingCachedPrefetch) {
             if (category !in categories) category = null
             if (qualities.none { it.first == quality }) quality = null
             if (materialTag !in materialTags) materialTag = null
-            if (sort !in sorts) sort = ExtractionSort.DEFAULT
+            if (sort !in sorts) resetSort()
         }
     }
     val filtered = remember(entries, query, category, quality, materialTag, sort, descending) {
         filterExtractionEntries(entries, query, category, quality, materialTag, sort, descending)
     }
     val focus = LocalFocusManager.current
-    val conditions = listOfNotNull(
-        category,
-        qualities.find { it.first == quality }?.second,
-        materialTag,
-        sort.takeUnless { it == ExtractionSort.DEFAULT }?.let {
-            "${it.label}${if (descending) "降序" else "升序"}"
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun leaveSearch() { focus.clearFocus(); keyboard?.hide() }
+    val conditions = buildList {
+        category?.let { add(ExtractionFilterCondition(it) { if (active()) category = null }) }
+        quality?.let { code ->
+            val label = qualities.find { it.first == code }?.second ?: "Q$code"
+            add(ExtractionFilterCondition(label) { if (active()) quality = null })
         }
-    )
-    fun clearFilters() { category = null; quality = null; materialTag = null }
-    fun resetOptions() { clearFilters(); sort = ExtractionSort.DEFAULT; descending = true }
+        materialTag?.let { add(ExtractionFilterCondition(it) { if (active()) materialTag = null }) }
+        if (sort != ExtractionSort.DEFAULT) {
+            add(ExtractionFilterCondition("${sort.label}${if (descending) "降序" else "升序"}") { if (active()) resetSort() })
+        }
+    }
     val wikiUrl = extractionArticleUrl(kind.pageName)
     val subject = if (kind == ExtractionCatalogKind.LOOT) "物资" else "配件"
-    Scaffold(topBar = {
+    val background = MaterialTheme.colorScheme.background
+    Scaffold(containerColor = background, topBar = {
         TopAppBar(
             title = { Text(kind.title, fontWeight = FontWeight.Bold) },
-            navigationIcon = { BackNavButton(onClick = onBack) },
+            navigationIcon = { BackNavButton(onClick = { if (active()) onBack() }) },
             actions = {
-                RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
-                OpenWikiActionButton(wikiUrl = wikiUrl, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "查看 Wiki 原文")
-            }
+                RefreshActionButton(onClick = { if (active()) state.reload(forceRefresh = true) }, enabled = !state.isLoading)
+                OpenWikiActionButton(wikiUrl = wikiUrl, onOpenWikiUrl = { if (active()) { leaveSearch(); onOpenWikiUrl(it) } },
+                    contentDescription = "查看 Wiki 原文")
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = background)
         )
     }) { padding ->
         ApiResourceContent(
             state,
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+            enablePullToRefresh = active(),
             loading = { ExtractionCatalogSkeleton(kind = kind, modifier = it) }
         ) {
             LazyVerticalGrid(
                 columns = extractionItemGridCells(),
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SearchBar(
-                            keyword = query,
-                            onKeywordChange = { query = it },
-                            onClear = { query = "" },
-                            isSearching = false,
-                            placeholder = "搜索$subject"
-                        )
-                        DropFilterBar(
-                            summary = if (filtered.size == entries.size) "${entries.size} 项$subject"
-                                else "${filtered.size} / ${entries.size} 项$subject",
-                            label = "筛选与排序",
-                            activeFilter = conditions.isNotEmpty(),
-                            activeCount = conditions.size,
-                            onClick = { focus.clearFocus(); showFilters = true }
-                        )
-                        if (conditions.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                conditions.forEach { condition ->
-                                    Surface(
-                                        shape = smoothCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                                    ) {
-                                        Text(
-                                            condition,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (filtered.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                    ExtractionEmptyResults(
-                        message = if (entries.isEmpty()) "暂无$subject" else "没有符合条件的$subject",
-                        onClearQuery = if (query.isNotEmpty()) ({ query = "" }) else null,
-                        onClearFilters = if (category != null || quality != null || materialTag != null) ::clearFilters else null
+                    ExtractionBrowseControls(
+                        query = query,
+                        onQueryChange = { if (active()) query = it },
+                        placeholder = "搜索$subject",
+                        summary = if (filtered.size == entries.size) "${entries.size} 项$subject"
+                            else "${filtered.size} / ${entries.size} 项$subject",
+                        conditions = conditions,
+                        onOpenFilters = { if (active()) { leaveSearch(); showFilters = true } },
+                        filtersEnabled = entries.isNotEmpty()
                     )
                 }
-                gridItems(filtered, key = { it.id }) { entry ->
-                    ExtractionItemCard(kind, entry) { focus.clearFocus(); selectedId = entry.id }
+                if (filtered.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                    val hasFilters = category != null || quality != null || materialTag != null
+                    val onClear: (() -> Unit)? = when {
+                        hasFilters -> ({ if (active()) clearFilters() })
+                        query.isNotEmpty() -> ({ if (active()) query = "" })
+                        else -> null
+                    }
+                    TacticalEmptyResults(
+                        message = if (entries.isEmpty()) "暂无$subject" else "没有符合条件的$subject",
+                        actionLabel = if (hasFilters) "清除筛选" else "清除搜索",
+                        onClear = onClear
+                    )
+                }
+                items(filtered, key = { it.id }, contentType = { "catalog-item" }) { entry ->
+                    ExtractionItemCard(kind, entry) {
+                        if (active()) { leaveSearch(); selectedId = entry.id }
+                    }
                 }
             }
         }
     }
-    if (showFilters && isActive()) ExtractionFilterSheet(
-        kind, categories, qualities, materialTags, sorts, category, quality, materialTag, sort, descending,
-        onCategory = { category = it }, onQuality = { quality = it }, onMaterialTag = { materialTag = it },
-        onSort = { sort = it }, onDescending = { descending = it },
-        onClear = if (conditions.isNotEmpty()) ::resetOptions else null,
-        onDismiss = { showFilters = false }
-    )
-    if (isActive()) entries.firstOrNull { it.id == selectedId }?.let { entry ->
-        ExtractionItemDetailSheet(entry, kind) { selectedId = null }
+    if (active()) modalState.SaveableStateProvider("catalog-dialogs") {
+        if (showFilters && entries.isNotEmpty()) {
+            val filterActive = rememberActiveExtractionCallbacks { active() && showFilters }
+            ExtractionFilterSheet(
+                kind, categories, qualities, materialTags, sorts, category, quality, materialTag, sort, descending,
+                onCategory = { if (filterActive()) category = it },
+                onQuality = { if (filterActive()) quality = it },
+                onMaterialTag = { if (filterActive()) materialTag = it },
+                onSort = { if (filterActive()) { if (it == ExtractionSort.DEFAULT) resetSort() else sort = it } },
+                onDescending = { if (filterActive()) descending = it },
+                onClear = if (conditions.isNotEmpty()) ({ if (filterActive()) { clearFilters(); resetSort() } }) else null,
+                onDismiss = { if (filterActive()) showFilters = false }
+            )
+        }
+        entries.firstOrNull { it.id == selectedId }?.let { entry ->
+            key(entry.id) {
+                val detailActive = rememberActiveExtractionCallbacks { active() && selectedId == entry.id }
+                ExtractionItemDetailSheet(entry, kind,
+                    onOpenOriginal = { if (detailActive()) onOpenWikiUrl(wikiUrl) },
+                    onDismiss = { if (detailActive()) selectedId = null }
+                )
+            }
+        }
     }
 }
 
 @Composable
-internal fun extractionItemGridCells() = GridCells.Adaptive(120.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f))
+internal fun extractionItemGridCells() = GridCells.Adaptive(120.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
 
 /** Square in a compact cell; cap only the height if large text leaves the grid with one wide column. */
-internal fun Modifier.extractionItemImageSlot() = fillMaxWidth().layout { measurable, constraints ->
+private fun Modifier.extractionItemImageSlot() = fillMaxWidth().layout { measurable, constraints ->
     val height = minOf(constraints.maxWidth, 164.dp.roundToPx()).coerceIn(constraints.minHeight, constraints.maxHeight)
     val image = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
     layout(image.width, image.height) { image.placeRelative(0, 0) }
 }
 
 @Composable
-internal fun ColumnScope.ExtractionItemImageHeader(
+internal fun ExtractionItemCardFrame(
     accent: Color,
     artwork: @Composable () -> Unit,
-    badge: @Composable () -> Unit
+    badge: @Composable () -> Unit,
+    onClick: (() -> Unit)? = null,
+    details: @Composable ColumnScope.() -> Unit
 ) {
-    Spacer(Modifier.fillMaxWidth().height(TacticalStyle.accentBarHeight).background(accent))
-    Box(Modifier.extractionItemImageSlot().background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        contentAlignment = Alignment.Center) {
-        artwork()
-        Box(Modifier.align(Alignment.TopStart).padding(6.dp)) { badge() }
+    TacticalCard(compact = true, accentColor = accent, onClick = onClick) {
+        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier.extractionItemImageSlot().clip(TacticalStyle.badgeShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                artwork()
+                Box(Modifier.align(Alignment.TopStart).padding(6.dp)) { badge() }
+            }
+            details()
+        }
     }
 }
 
 @Composable
-private fun ExtractionItemCard(kind: ExtractionCatalogKind, entry: ExtractionEntry, onClick: () -> Unit) {
-    val quality = entry.quality?.takeIf { it in 1..5 } ?: -1
-    val qualityColor = extractionDropQualityColor(quality)
+internal fun ExtractionCatalogQualityBadge(label: String, code: Int?) {
     val colors = MaterialTheme.colorScheme
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = TacticalStyle.compactCardShape,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
-        border = TacticalStyle.cardBorder()
+    TacticalBadge(label, tabular = true, dotColor = catalogQualityMark(code, colors.surfaceContainerHighest),
+        containerColor = colors.surfaceContainerHighest, contentColor = colors.onSurface)
+}
+
+@Composable
+internal fun ExtractionItemCard(kind: ExtractionCatalogKind, entry: ExtractionEntry, onClick: () -> Unit) {
+    ExtractionItemCardFrame(
+        accent = catalogQualityMark(entry.quality, MaterialTheme.colorScheme.surfaceContainerLow),
+        artwork = { ExtractionCatalogArtwork(entry, Modifier.fillMaxSize().padding(8.dp)) },
+        badge = { if (entry.qualityLabel.isNotBlank()) ExtractionCatalogQualityBadge(entry.qualityLabel, entry.quality) },
+        onClick = onClick
     ) {
-        ExtractionItemImageHeader(
-            accent = qualityColor,
-            artwork = { ExtractionCatalogArtwork(entry, Modifier.fillMaxSize().padding(10.dp)) }
-        ) {
-            if (entry.qualityLabel.isNotBlank()) {
-                ExtractionDropQualityBadge(label = entry.qualityLabel, code = quality, surfaceBacked = true)
-            }
-        }
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                entry.name,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (kind == ExtractionCatalogKind.ATTACHMENTS) {
-                if (entry.category.isNotBlank()) {
-                    Surface(
-                        shape = smoothCornerShape(6.dp),
-                        color = colors.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                    ) {
-                        Text(
-                            entry.category,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            } else {
-                val valueText = entry.fields.firstOrNull { it.label == "价值" && it.value.isNotBlank() }?.value
-                if (valueText != null) {
-                    Surface(
-                        shape = smoothCornerShape(6.dp),
-                        color = colors.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "价值",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant
-                            )
-                            Text(
-                                valueText,
-                                style = MaterialTheme.typography.labelSmall.tacticalTabular(),
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
+        Text(entry.name, style = MaterialTheme.typography.titleSmall.tacticalTabular(), fontWeight = FontWeight.SemiBold,
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (kind == ExtractionCatalogKind.ATTACHMENTS) {
+            if (entry.category.isNotBlank()) TacticalBadge(entry.category, tabular = true)
+        } else {
+            val value = entry.fields.firstOrNull { it.label == "价值" && it.value.isNotBlank() }?.value
+            Text("价值 ${value ?: "未公布"}", style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

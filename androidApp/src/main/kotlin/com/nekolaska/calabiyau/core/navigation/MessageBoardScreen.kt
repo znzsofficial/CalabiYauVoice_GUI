@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Delete
@@ -52,6 +54,7 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
@@ -413,6 +416,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
     if (showNotifications) {
         NotificationsSheet(
             notifications,
+            isOpen = { showNotifications },
             onDismiss = { showNotifications = false },
             onOpen = { rootId, commentId ->
                 if (showNotifications) {
@@ -750,9 +754,13 @@ private fun BoardEmpty(title: String, subtitle: String) {
 @Composable
 private fun NotificationsSheet(
     state: BoardNotificationsState,
+    isOpen: () -> Boolean,
     onDismiss: () -> Unit,
     onOpen: (Long, Long) -> Unit
 ) {
+    val owner = state.listOwner
+    val issue = state.issue
+    val pageIssue = state.pageIssue
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -772,30 +780,14 @@ private fun NotificationsSheet(
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
-                    onClick = { state.markRead() },
-                    enabled = !state.loading && state.unread > 0,
+                    onClick = { if (isOpen()) state.markRead(owner) },
+                    enabled = state.canMarkRead && state.unread > 0,
                     shape = smoothCornerShape(10.dp)
                 ) { Text("全部已读") }
                 IconButton(
                     onClick = state::refresh,
                     enabled = !state.loading
                 ) { Icon(Icons.Outlined.Refresh, contentDescription = "刷新通知") }
-            }
-            AnimatedVisibility(visible = state.stale, enter = fadeIn(), exit = fadeOut()) {
-                Text(
-                    "刷新未完成，未读数及列表为上次成功获取的结果。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-            AnimatedVisibility(visible = state.error != null, enter = fadeIn(), exit = fadeOut()) {
-                Text(
-                    state.error.orEmpty(),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
             }
             LazyColumn(
                 Modifier.weight(1f),
@@ -807,16 +799,24 @@ private fun NotificationsSheet(
                     bottom = 24.dp
                 )
             ) {
+                if (issue != null) item(key = "notification-issue") {
+                    NotificationIssueCard(
+                        issue = issue,
+                        retainingItems = state.stale && state.items.isNotEmpty(),
+                        loading = state.loading,
+                        onDismiss = onDismiss,
+                        onRecover = { state.recover(issue) }
+                    )
+                }
                 items(state.items, key = { it.id }) { item ->
                     NotificationItem(item, enabled = !state.loading) {
-                        if (state.canOpenCurrentAccount() && item.status == "available") onOpen(
-                            item.rootId,
-                            item.commentId
-                        )
-                        if (!item.read) state.markRead(item)
+                        if (isOpen() && state.canOpen(owner, item)) {
+                            if (item.status == "available") onOpen(item.rootId, item.commentId)
+                            if (!item.read) state.markRead(owner, item)
+                        }
                     }
                 }
-                if (state.loading) item {
+                if (state.loading && issue == null && pageIssue == null) item {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -824,7 +824,7 @@ private fun NotificationsSheet(
                         horizontalArrangement = Arrangement.Center
                     ) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp) }
                 }
-                if (!state.loading && state.items.isEmpty() && state.error == null) item {
+                if (!state.loading && state.items.isEmpty() && issue == null) item {
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -848,9 +848,17 @@ private fun NotificationsSheet(
                         )
                     }
                 }
-                if (state.nextCursor != null) item {
+                if (pageIssue != null) item(key = "notification-page-issue") {
+                    NotificationIssueCard(
+                        issue = pageIssue,
+                        retainingItems = false,
+                        loading = state.loading,
+                        onDismiss = onDismiss,
+                        onRecover = { state.recover(pageIssue) }
+                    )
+                } else if (state.nextCursor != null) item(key = "notification-more") {
                     TextButton(
-                        onClick = state::more,
+                        onClick = { state.more(owner) },
                         enabled = !state.loading,
                         modifier = Modifier.fillMaxWidth(),
                         shape = smoothCornerShape(12.dp)
@@ -859,6 +867,31 @@ private fun NotificationsSheet(
             }
         }
     }
+}
+
+@Composable
+internal fun NotificationIssueCard(
+    issue: NotificationIssue,
+    retainingItems: Boolean,
+    loading: Boolean,
+    onDismiss: () -> Unit,
+    onRecover: () -> Unit
+) {
+    val failure = issue.failure
+    val action = when (failure) {
+        NotificationFailure.SIGN_IN -> "关闭"
+        NotificationFailure.MORE -> "重试"
+        else -> "刷新通知"
+    }
+    WikiErrorCard(
+        message = issue.details,
+        loading = loading,
+        title = failure.title,
+        modifier = Modifier,
+        retryLabel = action,
+        supportingText = "仍显示上次结果".takeIf { retainingItems },
+        onRetry = if (failure == NotificationFailure.SIGN_IN) onDismiss else onRecover
+    )
 }
 
 @Composable
@@ -1152,21 +1185,35 @@ private fun CommentItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () -> Unit) {
-    var profile by remember(bid) { mutableStateOf<CustomUserProfile?>(null) }
-    var loading by remember(bid) { mutableStateOf(true) }
-    var likes by remember(bid) { mutableStateOf<Int?>(null) }
-    var error by remember(bid) { mutableStateOf<String?>(null) }
-    var retry by remember { mutableIntStateOf(0) }
+    var profile by remember(bid, wikiId) { mutableStateOf<CustomUserProfile?>(null) }
+    var profileLoaded by remember(bid, wikiId) { mutableStateOf(false) }
+    var loading by remember(bid, wikiId) { mutableStateOf(true) }
+    var likes by remember(bid, wikiId) { mutableStateOf<Int?>(null) }
+    var profileError by remember(bid, wikiId) { mutableStateOf<ApiResult.Error?>(null) }
+    var likesError by remember(bid, wikiId) { mutableStateOf<ApiResult.Error?>(null) }
+    var retry by remember(bid, wikiId) { mutableIntStateOf(0) }
     LaunchedEffect(bid, wikiId, retry) {
-        loading = true; error = null
+        loading = true
+        val priorLikesBid = profile?.bid ?: bid
         try {
-            when (val result = CustomUserApi.fetchProfile(bid = bid, wikiId = wikiId)) {
-                is ApiResult.Success -> profile = result.value
-                is ApiResult.Error -> error = result.message
+            if (!profileLoaded || profileError != null) {
+                profileError = null
+                when (val result = CustomUserApi.fetchProfile(bid = bid, wikiId = wikiId)) {
+                    is ApiResult.Success -> {
+                        profile = result.value
+                        profileLoaded = true
+                    }
+                    is ApiResult.Error -> profileError = result
+                }
             }
-            when (val result = CustomUserApi.fetchLikes(bid = profile?.bid ?: bid)) {
-                is ApiResult.Success -> likes = result.value.count
-                is ApiResult.Error -> error = result.message
+            val likesBid = profile?.bid ?: bid
+            if (likesBid != priorLikesBid) likes = null
+            if (likes == null || likesError != null) {
+                likesError = null
+                when (val result = CustomUserApi.fetchLikes(bid = likesBid)) {
+                    is ApiResult.Success -> likes = result.value.count
+                    is ApiResult.Error -> likesError = result
+                }
             }
         } finally {
             loading = false
@@ -1180,11 +1227,12 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (loading && profile == null) {
+            if (loading && !profileLoaded && likes == null) {
                 // 首载骨架：避免空白面板+小转圈的空洞感
                 Box(
                     Modifier
@@ -1277,13 +1325,19 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
                     overflow = TextOverflow.Ellipsis
                 )
                 if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                error?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
+                if (!loading && (profileError != null || likesError != null)) {
+                    val title = when {
+                        profileError != null && likesError != null -> "暂时无法读取用户资料和获赞数"
+                        profileError != null -> "暂时无法读取用户资料"
+                        else -> "暂时无法读取获赞数"
+                    }
+                    WikiErrorCard(
+                        title = title,
+                        message = listOfNotNull(profileError?.message, likesError?.message).distinct().joinToString("\n"),
+                        modifier = Modifier,
+                        loading = false,
+                        onRetry = { retry++ }
                     )
-                    TextButton(onClick = { retry++ }, enabled = !loading) { Text("重试") }
                 }
             }
         }

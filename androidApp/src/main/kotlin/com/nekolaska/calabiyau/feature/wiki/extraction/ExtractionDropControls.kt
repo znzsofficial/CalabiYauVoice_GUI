@@ -2,27 +2,36 @@ package com.nekolaska.calabiyau.feature.wiki.extraction
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalSelectionRow
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 
 /** One predictable action row below search, shared by both tasks and pool details. */
@@ -32,14 +41,19 @@ internal fun DropFilterBar(
     label: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    activeFilter: Boolean = false,
-    activeCount: Int = 0
+    conditions: List<ExtractionFilterCondition> = emptyList()
 ) {
     val colors = MaterialTheme.colorScheme
+    val selected = conditions.isNotEmpty()
+    val ink = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.38f)
+        selected -> colors.onPrimaryContainer
+        else -> colors.onSurface
+    }
     FlowRow(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp),
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
             summary,
@@ -52,43 +66,35 @@ internal fun DropFilterBar(
             enabled = enabled,
             modifier = Modifier
                 .align(Alignment.CenterVertically)
-                .heightIn(min = 38.dp)
+                .minimumInteractiveComponentSize()
                 .semantics {
                     role = Role.Button
                     this.onClick(label = "查看筛选选项", action = null)
                 },
-            shape = smoothCornerShape(10.dp),
-            color = if (activeFilter) colors.primaryContainer.copy(alpha = 0.55f) else colors.surfaceContainerLow,
-            border = BorderStroke(
-                1.dp,
-                if (activeFilter) colors.primary.copy(alpha = 0.65f) else colors.outlineVariant.copy(alpha = 0.55f)
-            )
+            shape = TacticalStyle.badgeShape,
+            color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+            contentColor = ink,
+            border = TacticalStyle.cardBorder(highlighted = selected && enabled)
         ) {
             Row(
                 Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    Icons.Outlined.Tune,
-                    null,
-                    Modifier.size(16.dp),
-                    tint = if (activeFilter) colors.primary else colors.onSurfaceVariant
-                )
+                Icon(Icons.Outlined.Tune, null, Modifier.size(16.dp))
                 Text(
                     label,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (activeFilter) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (activeFilter) colors.primary else colors.onSurface
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 )
-                if (activeFilter && activeCount > 0) {
+                if (selected) {
                     Surface(
-                        shape = smoothCornerShape(5.dp),
+                        shape = TacticalStyle.pillShape,
                         color = colors.primary,
                         contentColor = colors.onPrimary
                     ) {
                         Text(
-                            activeCount.toString(),
+                            conditions.size.toString(),
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                             style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                             fontWeight = FontWeight.Bold
@@ -98,54 +104,59 @@ internal fun DropFilterBar(
             }
         }
     }
+    if (conditions.isNotEmpty()) FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        conditions.forEach { ExtractionActiveFilter(it.label, it.onRemove) }
+    }
 }
 
-/** Each action clears only what its label names. In particular, a quality change preserves the search. */
 @Composable
-internal fun ExtractionEmptyResults(
-    message: String,
-    onClearQuery: (() -> Unit)? = null,
-    onClearFilters: (() -> Unit)? = null,
-    onShowZero: (() -> Unit)? = null
+internal fun DropFilterSheetBody(
+    title: String,
+    allLabel: String,
+    options: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit,
+    qualityDot: @Composable (String, Boolean) -> Color? = { _, _ -> null },
+    includeZero: Boolean? = null,
+    onIncludeZero: (Boolean) -> Unit = {}
 ) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        shape = TacticalStyle.compactCardShape,
-        color = colors.surfaceContainerLow,
-        border = TacticalStyle.tileBorder()
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                message,
-                style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
-                color = colors.onSurfaceVariant
+    val hasFilters = selected != null || includeZero == true
+    ExtractionSheetBody(footer = {
+        ExtractionSheetFooter(label = "完成", onClick = onDismiss, secondary = {
+            TextButton(
+                onClick = { onSelect(null); if (includeZero == true) onIncludeZero(false) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                enabled = hasFilters,
+                shape = TacticalStyle.tileShape
+            ) { Text("重置") }
+        })
+    }) {
+        item("title") {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold)
+        }
+        if (includeZero != null) item("zero-count") {
+            TacticalSelectionRow(
+                title = "显示零掉落来源",
+                selected = includeZero,
+                multiple = true,
+                onClick = { onIncludeZero(!includeZero) }
             )
-            if (onShowZero != null || onClearQuery != null || onClearFilters != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (onShowZero != null) FilledTonalButton(
-                        onClick = onShowZero,
-                        shape = smoothCornerShape(8.dp)
-                    ) { Text("显示零掉落来源") }
-                    if (onClearQuery != null) OutlinedButton(
-                        onClick = onClearQuery,
-                        shape = smoothCornerShape(8.dp),
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
-                    ) { Text("清除搜索") }
-                    if (onClearFilters != null) OutlinedButton(
-                        onClick = onClearFilters,
-                        shape = smoothCornerShape(8.dp),
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
-                    ) { Text("清除筛选") }
-                }
-            }
+        }
+        item("all") {
+            TacticalSelectionRow(title = allLabel, selected = selected == null, onClick = { onSelect(null) })
+        }
+        items(options, key = { "option:$it" }) { option ->
+            TacticalSelectionRow(
+                title = option.ifBlank { "品质未标注" },
+                selected = option == selected,
+                colorDot = qualityDot(option, option == selected),
+                onClick = { onSelect(option) }
+            )
         }
     }
 }
@@ -166,19 +177,33 @@ internal fun Modifier.dropItemMotion(scope: LazyItemScope): Modifier = with(scop
     )
 }
 
+internal val dropResultGap = 8.dp
+
+/** The search and task controls stay live while only the results use a shared skeleton clock. */
+@Composable
+internal fun DropLoadingRows(label: String, count: Int = 4, row: @Composable () -> Unit) = ShimmerGroup {
+    Column(
+        Modifier.fillMaxWidth().clearAndSetSemantics {
+            contentDescription = label
+            liveRegion = LiveRegionMode.Polite
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        },
+        verticalArrangement = Arrangement.spacedBy(dropResultGap)
+    ) {
+        repeat(count) { row() }
+    }
+}
+
 /** Mirrors the artwork, title and metadata line(s) of an item or source result. */
 @Composable
-internal fun DropLookupRowSkeleton(modifier: Modifier = Modifier, source: Boolean = false) {
+internal fun DropLookupRowSkeleton(source: Boolean = false) {
     val typography = MaterialTheme.typography
-    val titleHeight = with(LocalDensity.current) { typography.titleMedium.lineHeight.toDp() }
-    val bodyHeight = with(LocalDensity.current) { typography.bodySmall.lineHeight.toDp() }
-    val badgeHeight = with(LocalDensity.current) { typography.labelSmall.lineHeight.toDp() } + 6.dp
-    Surface(
-        modifier.clearAndSetSemantics {},
-        shape = TacticalStyle.compactCardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = TacticalStyle.tileBorder()
-    ) {
+    val density = LocalDensity.current
+    val fontScale = density.fontScale.coerceAtLeast(1f)
+    val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
+    val bodyHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
+    val badgeHeight = with(density) { typography.labelSmall.lineHeight.toDp() } + 6.dp
+    TacticalCard(compact = true) {
         Row(
             Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -186,59 +211,57 @@ internal fun DropLookupRowSkeleton(modifier: Modifier = Modifier, source: Boolea
         ) {
             ShimmerBox(
                 Modifier.size(if (source) 40.dp else 56.dp),
-                shape = smoothCornerShape(10.dp)
+                shape = TacticalStyle.iconFrameShape
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (source) 4.dp else 5.dp)) {
                 SkeletonTextLine(widthFraction = 0.65f, height = titleHeight)
                 if (source) {
                     SkeletonTextLine(widthFraction = 0.8f, height = bodyHeight)
                     SkeletonTextLine(
                         widthFraction = 0.65f,
-                        height = with(LocalDensity.current) { typography.labelMedium.lineHeight.toDp() } + 6.dp
+                        height = badgeHeight
                     )
-                } else ShimmerBox(Modifier.width(128.dp).height(badgeHeight), shape = smoothCornerShape(6.dp))
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ShimmerBox(Modifier.width(58.dp * fontScale).height(badgeHeight), shape = TacticalStyle.badgeShape)
+                        ShimmerBox(Modifier.width(96.dp * fontScale).height(bodyHeight).align(Alignment.CenterVertically))
+                    }
+                }
             }
-            Spacer(Modifier.size(20.dp))
+            Spacer(Modifier.size(18.dp))
         }
     }
 }
 
 /** Source heading, metadata and a single candidate preview; the tab and search remain live. */
 @Composable
-internal fun DropSourceCardSkeleton(modifier: Modifier = Modifier) {
+internal fun DropSourceCardSkeleton(withCandidateArt: Boolean = true) {
     val typography = MaterialTheme.typography
     val titleHeight = with(LocalDensity.current) { typography.titleMedium.lineHeight.toDp() }
     val bodyHeight = with(LocalDensity.current) { typography.bodySmall.lineHeight.toDp() }
-    Surface(
-        modifier.clearAndSetSemantics {},
-        shape = TacticalStyle.compactCardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = TacticalStyle.tileBorder()
-    ) {
+    TacticalCard(compact = true) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ShimmerBox(Modifier.size(40.dp), shape = TacticalStyle.iconFrameShape)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     SkeletonTextLine(widthFraction = 0.65f, height = titleHeight)
                     SkeletonTextLine(widthFraction = 0.4f, height = bodyHeight)
                 }
-                Spacer(Modifier.size(20.dp))
+                Spacer(Modifier.size(18.dp))
             }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = TacticalStyle.badgeShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                border = TacticalStyle.tileBorder()
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ShimmerBox(Modifier.size(36.dp), shape = smoothCornerShape(8.dp))
-                    SkeletonTextLine(
-                        widthFraction = 0.6f,
-                        height = with(LocalDensity.current) { typography.bodySmall.lineHeight.toDp() }
-                    )
+                    if (withCandidateArt) ShimmerBox(Modifier.size(36.dp), shape = TacticalStyle.iconFrameShape)
+                    SkeletonTextLine(widthFraction = 0.6f, height = bodyHeight)
                 }
             }
         }

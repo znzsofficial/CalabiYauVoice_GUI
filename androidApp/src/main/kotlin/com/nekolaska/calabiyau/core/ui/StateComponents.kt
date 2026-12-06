@@ -1,26 +1,29 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -38,14 +41,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import data.ApiResult
 import data.ErrorKind
+import data.toErrorKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -56,8 +65,8 @@ import kotlin.time.Duration.Companion.milliseconds
 // ════════════════════════════════════════════════════════
 
 /**
- * Centered empty placeholder. When [errorMessage] is supplied it switches to an error treatment and
- * can show a retry button.
+ * Centered empty placeholder. A failed load uses the shared error treatment, with [errorMessage]
+ * available as diagnostic detail.
  */
 @Composable
 fun EmptyState(
@@ -66,41 +75,38 @@ fun EmptyState(
     errorMessage: String? = null,
     onRetry: (() -> Unit)? = null
 ) {
+    if (errorMessage != null) {
+        ErrorState(message = errorMessage, onRetry = onRetry)
+        return
+    }
+
+    val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = AppSpacing.xxxLarge)
         ) {
-            val isError = errorMessage != null
-            androidx.compose.material3.Surface(
+            Surface(
                 modifier = Modifier.size(80.dp),
                 shape = CircleShape,
-                color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                color = colors.surfaceContainerHigh
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        if (isError) Icons.Outlined.WifiOff else icon,
+                        icon,
                         null,
                         modifier = Modifier.size(AppSizes.buttonMedium),
-                        tint = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        tint = colors.onSurfaceVariant.copy(alpha = 0.6f)
                     )
                 }
             }
             Spacer(Modifier.height(AppSpacing.sectionGap))
             Text(
-                errorMessage ?: message,
-                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                message,
+                color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center
             )
-            if (isError && onRetry != null) {
-                Spacer(Modifier.height(AppSpacing.sectionGap))
-                FilledTonalButton(onClick = onRetry) {
-                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(AppSizes.iconSmall))
-                    Spacer(Modifier.width(AppSpacing.itemGap))
-                    Text("重试")
-                }
-            }
         }
     }
 }
@@ -115,67 +121,47 @@ fun ErrorState(
     onRetry: (() -> Unit)? = null,
     kind: ErrorKind = ErrorKind.UNKNOWN
 ) {
-    val icon = when (kind) {
-        ErrorKind.NETWORK -> Icons.Outlined.WifiOff
-        ErrorKind.TIMEOUT -> Icons.Outlined.Timer
-        ErrorKind.CDN_BLOCKED -> Icons.Outlined.Shield
-        ErrorKind.PARSE -> Icons.Outlined.BrokenImage
-        ErrorKind.NOT_FOUND -> Icons.Outlined.SearchOff
-        ErrorKind.UNKNOWN -> Icons.Outlined.ErrorOutline
+    val (title, icon) = when (kind) {
+        ErrorKind.NETWORK -> "无法连接到服务器" to Icons.Outlined.WifiOff
+        ErrorKind.TIMEOUT -> "请求超时" to Icons.Outlined.Timer
+        ErrorKind.CDN_BLOCKED -> "站点暂时限制访问" to Icons.Outlined.Shield
+        ErrorKind.PARSE -> "资料暂时无法读取" to Icons.Outlined.ErrorOutline
+        ErrorKind.NOT_FOUND -> "未找到所需资料" to Icons.Outlined.SearchOff
+        ErrorKind.UNKNOWN -> "加载失败" to Icons.Outlined.ErrorOutline
     }
-    val friendlyTitle = when (kind) {
-        ErrorKind.NETWORK -> "无法连接网络"
-        ErrorKind.TIMEOUT -> "请求超时"
-        ErrorKind.CDN_BLOCKED -> "访问被拦截"
-        ErrorKind.PARSE -> "资料暂时无法显示"
-        ErrorKind.NOT_FOUND -> "未找到数据"
-        ErrorKind.UNKNOWN -> "加载失败"
-    }
-    val friendlyHint = when (kind) {
-        ErrorKind.NETWORK -> "网络或服务器暂时不可用"
-        ErrorKind.TIMEOUT -> "服务器响应时间过长"
-        ErrorKind.CDN_BLOCKED -> "站点暂时限制了本次访问"
-        ErrorKind.PARSE -> "暂时无法读取完整资料"
-        ErrorKind.NOT_FOUND -> "没有可展示的内容"
-        ErrorKind.UNKNOWN -> "暂时无法完成加载"
-    }
-
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = AppSpacing.xxxLarge)
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier.fillMaxSize().padding(horizontal = AppSpacing.screen, vertical = AppSpacing.medium),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+            shape = AppShapes.card,
+            color = colors.surfaceContainerLow,
+            contentColor = colors.onSurface
         ) {
-            androidx.compose.material3.Surface(
-                modifier = Modifier.size(80.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.errorContainer
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(AppSpacing.xLarge),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
-                }
-            }
-            Spacer(Modifier.height(AppSpacing.cardContent))
-            Text(friendlyTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(AppSpacing.small))
-            Text(friendlyHint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            if (kind == ErrorKind.UNKNOWN && message.isNotBlank()) {
-                Spacer(Modifier.height(AppSpacing.itemGap))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(AppSizes.iconLarge), tint = colors.error)
                 Text(
-                    message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    title,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = AppTextStyles.cardTitle,
+                    textAlign = TextAlign.Center
                 )
-            }
-            if (onRetry != null) {
-                Spacer(Modifier.height(AppSpacing.cardContent))
-                FilledTonalButton(onClick = onRetry, shape = AppShapes.capsule) {
-                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(AppSpacing.itemGap))
-                    Text("重试")
-                }
+                ErrorStateActions(
+                    title,
+                    message,
+                    onRetry,
+                    modifier = Modifier.fillMaxWidth(),
+                    alignment = Alignment.CenterHorizontally
+                )
             }
         }
     }
@@ -215,7 +201,10 @@ class LoadState<T> internal constructor(
     private val fetchRef: State<suspend (forceRefresh: Boolean) -> ApiResult<T>>,
     private val cachedFetchRef: State<(suspend () -> ApiResult<T>)?> = mutableStateOf(null),
     private val cachedPrefetchDelayMs: Long = 0L,
-    startLoading: Boolean = true
+    startLoading: Boolean = true,
+    private val mergeData: (previous: T, incoming: T) -> T = { _, incoming -> incoming },
+    private val shouldPrefetch: (T) -> Boolean = { true },
+    private val needsCachedFallback: (T) -> Boolean = { false }
 ) {
     private var activeRequestJob: Job? = null
     private var requestVersion: Long = 0L
@@ -237,68 +226,91 @@ class LoadState<T> internal constructor(
      */
     fun reload(forceRefresh: Boolean = false) {
         val currentVersion = ++requestVersion
-        activeRequestJob?.cancel()
-        activeRequestJob = scope.launch {
+        val previousRequest = activeRequestJob
+        val request = scope.launch(start = CoroutineStart.LAZY) {
             isLoading = true
             error = null
             isShowingCachedPrefetch = false
 
             try {
-            // Convert upstream cancellation into a retryable result only while this reader is active.
-            suspend fun readSafely(read: suspend () -> ApiResult<T>): ApiResult<T> = try { read() }
-                catch (e: kotlinx.coroutines.CancellationException) {
-                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    ApiResult.Error("读取已中断，请重试")
-                } catch (e: Exception) { ApiResult.Error(e.message ?: "加载失败，请重试") }
-            val cachedFetch = cachedFetchRef.value
-            var networkSettled = false
-            var networkSucceeded = false
-            val prefetch = if (!forceRefresh && cachedFetch != null) launch {
-                when (val cached = readSafely { cachedFetch() }) {
-                    is ApiResult.Success -> {
-                        if (!networkSettled && cachedPrefetchDelayMs > 0L) delay(cachedPrefetchDelayMs.milliseconds)
-                        if (currentVersion == requestVersion && !networkSucceeded) {
-                            data = cached.value
-                            isOffline = true
-                            isShowingCachedPrefetch = !networkSettled
-                            cacheAgeMs = cached.cacheAgeMs
-                            isLoading = false
+                val cachedFetch = cachedFetchRef.value
+                val cachedRead = if (!forceRefresh && cachedFetch != null && shouldPrefetch(data)) {
+                    async { readResource(cachedFetch) as? ApiResult.Success<T> }
+                } else null
+                val preview = cachedRead?.let { read ->
+                    launch {
+                        val cached = read.await()
+                        if (cached != null) {
+                            if (cachedPrefetchDelayMs > 0L) delay(cachedPrefetchDelayMs.milliseconds)
+                            ensureActive()
+                            if (currentVersion == requestVersion) {
+                                showCachedData(cached)
+                                isShowingCachedPrefetch = true
+                                isLoading = false
+                            }
                         }
                     }
-                    is ApiResult.Error -> {}
                 }
-            } else null
 
-            val result = readSafely { fetchRef.value(forceRefresh) }
-            networkSettled = true
-            when (result) {
-                is ApiResult.Success -> {
-                    if (currentVersion != requestVersion) return@launch
-                    networkSucceeded = true
-                    prefetch?.cancel()
-                    data = result.value
-                    isOffline = result.isOffline
-                    isShowingCachedPrefetch = false
-                    cacheAgeMs = result.cacheAgeMs
+                val result = readResource { fetchRef.value(forceRefresh) }
+                preview?.cancel()
+                // Partial results can still use disk data. The preview delay must not delay the merge.
+                val needsFallback = when (result) {
+                    is ApiResult.Success -> needsCachedFallback(result.value)
+                    is ApiResult.Error -> true
                 }
-                is ApiResult.Error -> {
-                    // Resolve any disk fallback before exposing the full-screen error on a cold entry.
-                    prefetch?.join()
-                    if (currentVersion != requestVersion) return@launch
-                    isShowingCachedPrefetch = false
-                    error = result
-                    isLoading = false
+                val fallback = if (needsFallback) {
+                    cachedRead?.await()
+                } else {
+                    cachedRead?.cancel()
+                    null
                 }
-            }
+                ensureActive()
+                if (currentVersion != requestVersion) return@launch
+                when (result) {
+                    is ApiResult.Success -> {
+                        val previous = if (fallback == null) data else fallback.value
+                        data = mergeData(previous, result.value)
+                        isOffline = result.isOffline
+                        cacheAgeMs = result.cacheAgeMs
+                    }
+                    is ApiResult.Error -> {
+                        if (fallback != null) showCachedData(fallback)
+                        error = result
+                    }
+                }
             } finally {
-            if (currentVersion == requestVersion) {
-                isLoading = false
-                isShowingCachedPrefetch = false
-                activeRequestJob = null
-            }
+                if (currentVersion == requestVersion) {
+                    isLoading = false
+                    isShowingCachedPrefetch = false
+                    activeRequestJob = null
+                }
             }
         }
+        activeRequestJob = request
+        previousRequest?.cancel()
+        request.start()
     }
+
+    private fun showCachedData(cached: ApiResult.Success<T>) {
+        data = cached.value
+        isOffline = true
+        cacheAgeMs = cached.cacheAgeMs
+    }
+}
+
+private suspend fun <T> readResource(read: suspend () -> ApiResult<T>): ApiResult<T> {
+    val result = try {
+        read()
+    } catch (e: CancellationException) {
+        // An interrupted upstream read is retryable only while this reader is still active.
+        ApiResult.Error("读取已中断，请重试")
+    } catch (e: Exception) {
+        val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+        ApiResult.Error(detail, e.toErrorKind())
+    }
+    currentCoroutineContext().ensureActive()
+    return result
 }
 
 /**
@@ -350,8 +362,8 @@ fun <T> rememberLoadState(
 /**
  * Standard wrapper for API-backed screens.
  *
- * It handles initial loading, empty error, offline cache banner, and optional pull-to-refresh while
- * leaving the actual success content to the caller.
+ * It handles initial loading and failure, retained-content refresh failures, offline cache status,
+ * and optional pull-to-refresh while leaving success content to the caller.
  */
 @Composable
 fun <T> ApiResourceContent(
@@ -360,34 +372,48 @@ fun <T> ApiResourceContent(
     isDataEmpty: (T) -> Boolean = ::defaultIsDataEmpty,
     enablePullToRefresh: Boolean = true,
     loading: @Composable (Modifier) -> Unit = { mod -> LoadingState(modifier = mod) },
-    retainedErrorMessage: (ApiResult.Error) -> String = { it.message },
+    retainedErrorMessage: (ApiResult.Error) -> String = ::retainedWikiPageError,
     content: @Composable (T) -> Unit
 ) {
-    val dataEmpty = isDataEmpty(state.data)
+    val data = state.data
+    val dataEmpty = isDataEmpty(data)
+    val prefetching = state.isShowingCachedPrefetch
+    val pending = state.isLoading || prefetching
+    val failure = if (pending) null else state.error
+    val retry = { state.reload(forceRefresh = true) }
     when {
-        state.isLoading && dataEmpty -> loading(modifier)
-        state.error != null && dataEmpty -> {
-            val err = state.error!!
+        dataEmpty && pending -> loading(modifier)
+        dataEmpty && failure != null -> {
             ErrorState(
-                message = err.message,
-                kind = err.kind,
-                onRetry = { state.reload(forceRefresh = true) },
+                message = failure.message,
+                kind = failure.kind,
+                onRetry = retry,
                 modifier = modifier
             )
         }
         else -> {
             val body: @Composable () -> Unit = {
                 Column(Modifier.fillMaxSize()) {
-                    if (state.isOffline && !state.isShowingCachedPrefetch) OfflineBanner(ageMs = state.cacheAgeMs)
-                    state.error?.let { WikiListGroupError(retainedErrorMessage(it), state.isLoading) { state.reload(forceRefresh = true) } }
-                    content(state.data)
+                    if (failure != null) {
+                        WikiErrorCard(
+                            message = failure.message,
+                            loading = false,
+                            title = retainedErrorMessage(failure),
+                            modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
+                            supportingText = if (state.isOffline) offlineDataLabel(state.cacheAgeMs) else null,
+                            onRetry = retry
+                        )
+                    } else if (state.isOffline && !prefetching) {
+                        OfflineBanner(ageMs = state.cacheAgeMs)
+                    }
+                    content(data)
                 }
             }
 
             if (enablePullToRefresh) {
                 PullToRefreshBox(
                     isRefreshing = state.isLoading,
-                    onRefresh = { state.reload(forceRefresh = true) },
+                    onRefresh = retry,
                     state = rememberPullToRefreshState(),
                     modifier = modifier.fillMaxSize()
                 ) {
@@ -402,13 +428,13 @@ fun <T> ApiResourceContent(
     }
 }
 
-/** For article screens with an existing readable page; initial errors still use [ErrorState]. */
+/** Refresh failure copy for screens already showing previously loaded data. */
 internal fun retainedWikiPageError(error: ApiResult.Error): String = when (error.kind) {
-    ErrorKind.PARSE -> "新资料不完整，正在显示上次内容"
+    ErrorKind.PARSE -> "新资料无法读取，正在显示上次内容"
     ErrorKind.TIMEOUT -> "刷新超时，正在显示上次内容"
     ErrorKind.CDN_BLOCKED -> "Wiki 暂时限制访问，正在显示上次内容"
     ErrorKind.NETWORK -> "暂时无法连接 Wiki，正在显示上次内容"
-    ErrorKind.NOT_FOUND -> "Wiki 页面未找到，正在显示上次内容"
+    ErrorKind.NOT_FOUND -> "未找到所需资料，正在显示上次内容"
     ErrorKind.UNKNOWN -> "刷新失败，正在显示上次内容"
 }
 

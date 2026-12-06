@@ -1,9 +1,8 @@
 package com.nekolaska.calabiyau.feature.weapon.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,12 +25,8 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SportsMartialArts
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,12 +38,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSizes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
+import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
+import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi
 import com.nekolaska.calabiyau.feature.weapon.skin.WeaponSkinFilterApi
 
@@ -83,83 +90,28 @@ fun WeaponCategorySelector(
     showSubTypes: Boolean = true
 ) {
     var showSheet by remember { mutableStateOf(false) }
-    val selectedOption = remember(options, selectedCategory) {
-        options.firstOrNull { it.category == selectedCategory }
-    }
-
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        onClick = { showSheet = true },
-        shape = smoothCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    ) {
-        Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            WeaponCategoryIcon(
-                category = selectedOption?.category,
-                modifier = Modifier.size(42.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    selectedOption?.category ?: allLabel,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val meta = selectedOption?.let { option ->
-                    weaponOptionMeta(option, showSubTypes, maxSubTypes = 4)
-                }.orEmpty()
-                if (meta.isNotBlank()) {
-                    Text(
-                        meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Icon(
-                Icons.Outlined.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    WeaponFilterTrigger(
+        label, selectedCategory ?: allLabel, hasFilter = selectedCategory != null,
+        modifier = modifier, onClick = { showSheet = true }
+    )
 
     if (showSheet) {
-        com.nekolaska.calabiyau.core.ui.WikiSelectionSheet(title = label, onDismiss = { showSheet = false }) {
-                    item(key = "__all") {
-                        WeaponCategoryRow(
-                            option = null,
-                            label = allLabel,
-                            selected = selectedCategory == null,
-                            onClick = {
-                                onSelectedCategoryChange(null)
-                                showSheet = false
-                            }
-                        )
+        WikiSelectionSheet(title = label, onDismiss = { showSheet = false }) {
+            item(key = "__all") {
+                SelectionOptionRow(
+                    label = allLabel,
+                    selected = selectedCategory == null,
+                    onClick = {
+                        onSelectedCategoryChange(null)
+                        showSheet = false
                     }
-                    item(key = "__divider") {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                    }
-                    item(key = "__options_grid") {
-                        androidx.compose.foundation.layout.FlowRow(
+                )
+            }
+            item(key = "__options_grid") {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val useTwoColumns = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 240.dp
+                    if (useTwoColumns) {
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -169,9 +121,28 @@ fun WeaponCategorySelector(
                                 WeaponCategoryGridItem(
                                     modifier = Modifier.weight(1f),
                                     option = option,
-                                    label = option.category,
                                     selected = option.category == selectedCategory,
                                     showSubTypes = showSubTypes,
+                                    reserveMetaLine = true,
+                                    onClick = {
+                                        onSelectedCategoryChange(option.category)
+                                        showSheet = false
+                                    }
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            options.forEach { option ->
+                                WeaponCategoryGridItem(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    option = option,
+                                    selected = option.category == selectedCategory,
+                                    showSubTypes = showSubTypes,
+                                    reserveMetaLine = false,
                                     onClick = {
                                         onSelectedCategoryChange(option.category)
                                         showSheet = false
@@ -180,6 +151,42 @@ fun WeaponCategorySelector(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeaponFilterTrigger(
+    label: String,
+    selection: String,
+    hasFilter: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics {
+            role = Role.Button
+            contentDescription = "按${label}筛选：$selection"
+        },
+        shape = AppShapes.capsule,
+        color = if (hasFilter) colors.secondaryContainer else colors.surfaceContainerHigh,
+        contentColor = if (hasFilter) colors.onSecondaryContainer else colors.onSurfaceVariant
+    ) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = AppSpacing.large),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
+        ) {
+            Text(
+                selection, Modifier.weight(1f, fill = false).clearAndSetSemantics {},
+                style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(AppSizes.iconXSmall))
         }
     }
 }
@@ -187,116 +194,49 @@ fun WeaponCategorySelector(
 @Composable
 private fun WeaponCategoryGridItem(
     modifier: Modifier = Modifier,
-    option: WeaponCategorySelectorOption?,
-    label: String,
+    option: WeaponCategorySelectorOption,
     selected: Boolean,
     showSubTypes: Boolean = true,
+    reserveMetaLine: Boolean = true,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier
-            .clip(smoothCornerShape(20.dp))
-            .clickable(onClick = onClick),
-        shape = smoothCornerShape(20.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+        onClick = onClick,
+        modifier = modifier.semantics { this.selected = selected },
+        shape = AppShapes.compactCard,
+        color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                WeaponCategoryIcon(category = option?.category, modifier = Modifier.size(42.dp))
+                WeaponCategoryIcon(category = option.category, modifier = Modifier.size(AppSizes.buttonMedium))
                 Spacer(Modifier.weight(1f))
                 if (selected) {
-                    Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                    }
+                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(AppSizes.iconMedium))
                 }
             }
-            
+
             Column {
                 Text(
-                    label,
+                    option.category,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontWeight = FontWeight.Bold
                 )
-                val meta = option?.let { value ->
-                    weaponOptionMeta(value, showSubTypes, maxSubTypes = 2)
-                }.orEmpty()
+                val meta = weaponOptionMeta(option, showSubTypes, maxSubTypes = 2)
                 if (meta.isNotBlank()) {
                     Text(
                         meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                        color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
                     )
-                } else {
-                    Spacer(Modifier.height(16.dp))
+                } else if (reserveMetaLine) {
+                    val metaLineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+                    Spacer(Modifier.height(metaLineHeight))
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeaponCategoryRow(
-    option: WeaponCategorySelectorOption?,
-    label: String,
-    selected: Boolean,
-    showSubTypes: Boolean = true,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(smoothCornerShape(20.dp))
-            .clickable(onClick = onClick),
-        shape = smoothCornerShape(20.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Outlined.Widgets,
-                contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(Modifier.width(16.dp))
-            Text(
-                label,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.weight(1f))
-            if (selected) {
-                Icon(
-                    Icons.Outlined.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
             }
         }
     }
@@ -308,7 +248,7 @@ private fun weaponOptionMeta(
     maxSubTypes: Int = Int.MAX_VALUE
 ): String {
     return buildList {
-        if (option.skinCount > 0) add("${option.skinCount} 个外观")
+        if (option.skinCount > 0) add("${option.skinCount}\u00A0个外观")
         if (showSubTypes && option.subTypes.isNotEmpty()) {
             add(option.subTypes.take(maxSubTypes).joinToString(" · "))
         }
@@ -320,12 +260,12 @@ private fun WeaponCategoryIcon(category: String?, modifier: Modifier = Modifier)
     val icon = weaponCategoryIcon(category)
     Surface(
         modifier = modifier,
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.sectionIcon,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         contentColor = MaterialTheme.colorScheme.primary
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(AppSizes.iconMedium))
         }
     }
 }
@@ -362,60 +302,25 @@ fun WeaponSelector(
     allLabel: String = "全部武器"
 ) {
     var showSheet by remember { mutableStateOf(false) }
-    var sheetCategory by remember(selectedCategory) {
-        mutableStateOf(selectedCategory ?: weaponCategoryOrder.first())
-    }
-    val selectedOption = remember(weapons, selectedWeapon) {
-        weapons.firstOrNull { it.weapon == selectedWeapon }
-    }
     val categories = remember(weapons) {
         weaponCategoryOrder.filter { category -> weapons.any { it.category == category } }
     }
-
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        onClick = { showSheet = true },
-        shape = smoothCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    ) {
-        Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    selectedOption?.weapon ?: selectedCategory ?: allLabel,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val meta = buildList {
-                    selectedOption?.category?.takeIf { it.isNotBlank() }?.let(::add)
-                    selectedOption?.type?.takeIf { it.isNotBlank() }?.let(::add)
-                    selectedOption?.skinCount?.takeIf { it > 0 }?.let { add("$it 个外观") }
-                }.joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    Text(
-                        meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    var sheetCategory by remember(selectedCategory, categories) {
+        mutableStateOf(
+            listOfNotNull(selectedCategory, weaponCategoryOrder.firstOrNull())
+                .firstOrNull { it in categories }
+                ?: categories.firstOrNull()
+        )
     }
 
+    val selectedLabel = selectedWeapon ?: selectedCategory ?: allLabel
+    WeaponFilterTrigger(
+        label, selectedLabel, hasFilter = selectedWeapon != null || selectedCategory != null,
+        modifier = modifier, onClick = { showSheet = true }
+    )
+
     if (showSheet) {
-        com.nekolaska.calabiyau.core.ui.WikiSheetFrame(onDismiss = { showSheet = false }) {
+        WikiSheetFrame(onDismiss = { showSheet = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -425,67 +330,14 @@ fun WeaponSelector(
             ) {
                 Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(smoothCornerShape(20.dp))
-                        .clickable {
-                            onSelected(null, null)
-                            showSheet = false
-                        },
-                    shape = smoothCornerShape(20.dp),
-                    color = if (selectedCategory == null && selectedWeapon == null) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    border = if (selectedCategory == null && selectedWeapon == null) {
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-                    } else {
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                SelectionOptionRow(
+                    label = allLabel,
+                    selected = selectedCategory == null && selectedWeapon == null,
+                    onClick = {
+                        onSelected(null, null)
+                        showSheet = false
                     }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                allLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selectedCategory == null && selectedWeapon == null) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                            Text(
-                                "显示所有武器外观",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (selectedCategory == null && selectedWeapon == null) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                        if (selectedCategory == null && selectedWeapon == null) {
-                            Surface(
-                                shape = androidx.compose.foundation.shape.CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.padding(4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                )
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -496,8 +348,9 @@ fun WeaponSelector(
                             selected = sheetCategory == category,
                             onClick = { sheetCategory = category },
                             label = { Text(weaponCategoryShortName(category)) },
-                            shape = smoothCornerShape(12.dp),
-                            colors = weaponFilterChipColors()
+                            shape = AppShapes.capsule,
+                            colors = weaponFilterChipColors(),
+                            border = null
                         )
                     }
                 }
@@ -536,7 +389,7 @@ fun WeaponSelector(
                             }
                         }
                     } else {
-                        item(key = "grid-$sheetCategory") {
+                        item(key = "grid-${sheetCategory.orEmpty()}") {
                             WeaponOptionGrid(
                                 options = currentWeapons,
                                 selectedWeapon = selectedWeapon,
@@ -582,51 +435,36 @@ private fun WeaponOptionCard(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier
-            .clip(smoothCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        shape = smoothCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+        onClick = onClick,
+        modifier = modifier.semantics { this.selected = selected },
+        shape = AppShapes.compactCard,
+        color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurface
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).widthIn(min = 72.dp),
+            modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 96.dp).padding(horizontal = AppSpacing.large, vertical = AppSpacing.itemGap),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny, Alignment.CenterVertically)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = option.weapon,
+                    modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontWeight = FontWeight.Bold
                 )
                 if (selected) {
-                    Spacer(Modifier.width(6.dp))
-                    Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(2.dp)
-                        )
-                    }
+                    Spacer(Modifier.width(AppSpacing.small))
+                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(AppSizes.iconXSmall))
                 }
             }
             if (option.skinCount > 0) {
                 Text(
-                    text = "${option.skinCount} 款",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    text = "${option.skinCount}\u00A0款",
+                    style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                    color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
                 )
             }
         }
@@ -638,8 +476,8 @@ private fun weaponFilterChipColors() = FilterChipDefaults.filterChipColors(
     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
     selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
     selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-    labelColor = MaterialTheme.colorScheme.onSurface
+    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
 )
 
 private fun weaponCategoryShortName(category: String): String = when (category) {

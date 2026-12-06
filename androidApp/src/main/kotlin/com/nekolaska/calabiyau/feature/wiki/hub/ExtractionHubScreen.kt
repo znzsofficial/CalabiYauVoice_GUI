@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Article
@@ -34,6 +33,8 @@ import com.kyant.backdrop.Backdrop
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.TacticalDot
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
@@ -164,20 +165,11 @@ private fun DropLookupHeroCard(
                         modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() },
                         style = AppTextStyles.sectionTitle
                     )
-                    Surface(
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                        shape = TacticalStyle.pillShape,
-                        color = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer,
-                        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.25f))
-                    ) {
-                        Text(
-                            "维里昂裂隙",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    TacticalBadge(
+                        "维里昂裂隙",
+                        highlighted = true,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val minTile = 120.dp * fontScale
@@ -326,6 +318,7 @@ private fun EquipmentModuleGridSection(
                             link = link,
                             backdrop = backdrop,
                             modifier = Modifier.fillMaxWidth(),
+                            horizontal = true,
                             open = { open(link) }
                         )
                     }
@@ -356,6 +349,7 @@ private fun EquipmentModuleCard(
     link: TopicLink,
     backdrop: Backdrop,
     modifier: Modifier,
+    horizontal: Boolean = false,
     open: () -> Unit
 ) {
     val shape = TacticalStyle.cardShape
@@ -368,6 +362,31 @@ private fun EquipmentModuleCard(
         tintPlainGlass = true
     )
     val dotColor = equipmentModuleAccent(link.route)
+    val icon: @Composable () -> Unit = {
+        TacticalFramedIcon(
+            icon = topicIcon(link.route),
+            iconSize = 20.dp,
+            borderColor = colors.outlineVariant.copy(alpha = 0.55f)
+        )
+    }
+    val labels: @Composable (Modifier) -> Unit = { textModifier ->
+        Column(textModifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                link.label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                equipmentModuleSubtitle(link.route),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
     Surface(
         onClick = open,
         modifier = modifier
@@ -378,42 +397,36 @@ private fun EquipmentModuleCard(
         contentColor = colors.onSurface,
         border = TacticalStyle.cardBorder()
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        if (horizontal) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TacticalFramedIcon(
-                    icon = topicIcon(link.route),
-                    iconSize = 20.dp,
-                    borderColor = colors.outlineVariant.copy(alpha = 0.55f)
-                )
-                Box(
-                    Modifier
-                        .padding(top = 2.dp, end = 2.dp)
-                        .size(7.dp)
-                        .background(dotColor, CircleShape)
+                icon()
+                labels(Modifier.weight(1f))
+                TacticalDot(dotColor)
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    null,
+                    Modifier.size(18.dp),
+                    tint = colors.onSurfaceVariant
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    link.label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    equipmentModuleSubtitle(link.route),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    icon()
+                    Box(Modifier.padding(top = 2.dp, end = 2.dp)) { TacticalDot(dotColor) }
+                }
+                labels(Modifier)
             }
         }
     }

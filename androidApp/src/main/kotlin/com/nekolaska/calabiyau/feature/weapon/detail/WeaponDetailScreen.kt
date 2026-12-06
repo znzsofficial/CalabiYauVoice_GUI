@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.weapon.detail
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,14 +10,15 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,12 +55,11 @@ import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,13 +67,19 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -82,19 +90,34 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSizes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextColors
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.FrostedOverlayPill
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.InfoChip
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
@@ -104,8 +127,11 @@ import com.nekolaska.calabiyau.core.ui.SectionTitle
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonChipRow
-import com.nekolaska.calabiyau.core.ui.SkeletonSectionTitle
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
+import com.nekolaska.calabiyau.core.ui.TacticalBadge
+import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
+import com.nekolaska.calabiyau.core.ui.TacticalSpecTileFrame
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -126,19 +152,28 @@ private val WeaponMediaInset = 16.dp
 private val WeaponHeaderInset = 20.dp
 private val WeaponDetailSidePadding = 16.dp
 private val WeaponDetailTopPadding = 14.dp
-private val WeaponFrostedSurface = Color(0xCC141720)
-private val WeaponFrostedRim = Color.White.copy(alpha = 0.14f)
 
 @Composable
-private fun weaponCardShape() = smoothCornerShape(WeaponCardRadius)
+internal fun weaponCardShape() = smoothCornerShape(WeaponCardRadius)
 
 @Composable
 private fun weaponMediaShape() = smoothCornerShape(WeaponMediaRadius)
 
 @Composable
-private fun weaponCardColors() = CardDefaults.cardColors(
+internal fun weaponCardColors() = CardDefaults.cardColors(
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
 )
+
+@Composable
+private fun Modifier.weaponArtworkStage(): Modifier = fillMaxWidth().height(WeaponMediaHeight).clip(weaponMediaShape())
+    .background(
+        Brush.verticalGradient(
+            listOf(
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
+            )
+        )
+    )
 
 @Composable
 fun WeaponDetailScreen(
@@ -150,13 +185,15 @@ fun WeaponDetailScreen(
     onOpenCharacter: ((String) -> Unit)? = null,
     canOpenCharacter: (String) -> Boolean = { false },
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val state = rememberLoadState<WeaponDetail?>(
-        null,
-        key = weaponName
-    ) { force ->
-        WeaponDetailApi.fetchWeaponDetail(weaponName, force)
+    val listImageUrl = remember(imageUrl) { weaponImageUrl(imageUrl) }
+    val loadedArtwork = remember(weaponName) { mutableStateOf<Painter?>(null) }
+    var imageRetry by remember(weaponName) { mutableIntStateOf(0) }
+    val state = key(weaponName) {
+        rememberLoadState<WeaponDetail?>(null) { force ->
+            WeaponDetailApi.fetchWeaponDetail(weaponName, force).also { if (force) imageRetry++ }
+        }
     }
     val wikiUrl = remember(weaponName) {
         "https://wiki.biligame.com/klbq/${weaponName.wikiPathEncode()}"
@@ -187,6 +224,10 @@ fun WeaponDetailScreen(
                     )
                     OpenWikiActionButton(wikiUrl = wikiUrl, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "在浏览器中打开")
                 },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface
+                ),
                 scrollBehavior = scrollBehavior
             )
         }
@@ -200,10 +241,11 @@ fun WeaponDetailScreen(
                 loading = { mod ->
                     WeaponDetailSkeleton(
                         modifier = mod,
-                        imageUrl = imageUrl,
+                        imageUrl = listImageUrl,
                         weaponName = weaponName,
                         sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        loadedArtwork = loadedArtwork
                     )
                 }
             ) { detail ->
@@ -214,49 +256,102 @@ fun WeaponDetailScreen(
                     onOpenCharacter = onOpenCharacter,
                     canOpenCharacter = canOpenCharacter,
                     sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    listImageUrl = listImageUrl,
+                    imageRetry = imageRetry,
+                    loadedArtwork = loadedArtwork
                 )
             }
         }
     }
 }
 
-private enum class WeaponSection(val label: String) { OVERVIEW("概览"), DATA("数据"), UPGRADES("增幅") }
+internal enum class WeaponSection(val label: String) { OVERVIEW("概览"), DATA("数据"), UPGRADES("增幅"), EXTRACTION("弦溯") }
 
 @Composable
 private fun WeaponSectionTabs(
     sections: List<WeaponSection>, current: WeaponSection, onSelect: ((WeaponSection) -> Unit)? = null
 ) {
     val loading = onSelect == null
-    val placeholder = if (loading) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier
-    Box {
-        PrimaryTabRow(selectedTabIndex = sections.indexOf(current), modifier = placeholder) {
-            sections.forEach { tab ->
-                Tab(
-                    selected = current == tab,
-                    enabled = !loading && sections.size > 1,
-                    onClick = { onSelect?.invoke(tab) },
-                    text = { Text(tab.label) }
+    val selectedIndex = sections.indexOf(current)
+    PrimaryTabRow(
+        selectedTabIndex = selectedIndex,
+        modifier = if (loading) Modifier.clearAndSetSemantics {} else Modifier,
+        containerColor = MaterialTheme.colorScheme.surface,
+        indicator = {
+            if (!loading) {
+                TabRowDefaults.PrimaryIndicator(
+                    Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = true), width = Dp.Unspecified
                 )
             }
         }
-        if (loading) ShimmerBox(Modifier.align(Alignment.Center).width(52.dp).height(16.dp), AppShapes.capsule)
+    ) {
+        sections.forEach { tab ->
+            Tab(
+                selected = !loading && current == tab,
+                enabled = !loading,
+                onClick = { onSelect?.invoke(tab) },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = {
+                    if (loading) {
+                        // Only 概览 is guaranteed; reserve the tab strip without implying a final tab count.
+                        Box {
+                            Text(tab.label, Modifier.alpha(0f))
+                            ShimmerBox(Modifier.matchParentSize(), AppShapes.capsule)
+                        }
+                    } else {
+                        Text(tab.label)
+                    }
+                }
+            )
+        }
     }
 }
 
 @Composable
-private fun Modifier.weaponSharedImageModifier(
+internal fun Modifier.weaponSharedImage(
     name: String,
     sharedScope: SharedTransitionScope?,
-    visibilityScope: androidx.compose.animation.AnimatedVisibilityScope?
+    visibilityScope: AnimatedVisibilityScope?
 ): Modifier {
-    val imageBounds = fillMaxSize().padding(WeaponMediaInset)
     return if (sharedScope != null && visibilityScope != null) with(sharedScope) {
-        imageBounds.sharedElement(
+        this@weaponSharedImage.sharedElement(
             rememberSharedContentState(key = "weapon-image-$name"), visibilityScope,
             boundsTransform = { _, _ -> tween(500) }
         )
-    } else imageBounds
+    } else this
+}
+
+@Composable
+private fun WeaponArtworkImage(
+    painter: Painter,
+    name: String,
+    sharedScope: SharedTransitionScope?,
+    visibilityScope: AnimatedVisibilityScope?
+) {
+    Image(
+        painter = painter,
+        contentDescription = name,
+        modifier = Modifier.fillMaxSize().padding(WeaponMediaInset).weaponSharedImage(name, sharedScope, visibilityScope),
+        contentScale = ContentScale.Fit
+    )
+}
+
+@Composable
+private fun LoadWeaponArtwork(url: String, onError: () -> Unit = {}, onLoaded: (Painter) -> Unit) {
+    val context = LocalContext.current
+    val request = remember(context, url) { ImageRequest.Builder(context).data(url).crossfade(false).build() }
+    // Keep decoding at the same size as the visible image; only the decoded painter is shared.
+    AsyncImage(
+        model = request,
+        modifier = Modifier.fillMaxSize().padding(WeaponMediaInset),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        alpha = 0f,
+        onSuccess = { onLoaded(it.painter) },
+        onError = { onError() }
+    )
 }
 
 @Composable
@@ -267,21 +362,35 @@ internal fun WeaponDetailContent(
     onOpenCharacter: ((String) -> Unit)? = null,
     canOpenCharacter: (String) -> Boolean = { false },
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    listImageUrl: String? = null,
+    imageRetry: Int = 0,
+    loadedArtwork: MutableState<Painter?> = remember(detail.name) { mutableStateOf(null) },
+    initialSection: WeaponSection = WeaponSection.OVERVIEW
 ) {
     var previewImage by remember(detail.name) { mutableStateOf<PreviewImage?>(null) }
+    val images = remember(detail.imageUrl, detail.imageThumbnailUrl, listImageUrl) { weaponDisplayImages(detail, listImageUrl) }
+    val imageIndex = remember(detail.name, images, imageRetry) { mutableIntStateOf(0) }
 
     val stats = remember(detail) { weaponStats(detail) }
     val distanceRows = remember(detail) { detail.damageTable.filter { it.distance.contains("米") &&
         (it.upper.isNotBlank() || it.lower.isNotBlank() || it.head.isNotBlank()) } }
     val simpleRows = remember(detail) { detail.damageTable.filter { !it.distance.contains("米") && it.upper.isBlank() && it.lower.isBlank() } }
+    val multipliers = remember(detail) {
+        mapOf(
+            "PC" to WeaponDamageCoefficients(detail.baseDamage, detail.headMultiplier, detail.upperMultiplier, detail.lowerMultiplier),
+            "移动端" to detail.mobileDamageCoefficients
+        ).mapValues { (_, coefficients) -> coefficients?.displayValues().orEmpty() }
+    }
+    val hasDamage = distanceRows.isNotEmpty() || multipliers.values.any { it.isNotEmpty() }
     val sections = buildList {
         add(WeaponSection.OVERVIEW)
-        if (stats.isNotEmpty() || detail.baseDamage.isNotBlank() || distanceRows.isNotEmpty() || simpleRows.isNotEmpty() ||
+        if (stats.isNotEmpty() || hasDamage || simpleRows.isNotEmpty() ||
             detail.damageDescription.isNotBlank() || detail.cooldowns.isNotEmpty() || detail.performanceData.isNotEmpty()) add(WeaponSection.DATA)
         if (detail.augmentations.isNotEmpty()) add(WeaponSection.UPGRADES)
+        if (detail.extraction != null) add(WeaponSection.EXTRACTION)
     }
-    var selected by rememberSaveable(detail.name) { mutableStateOf(WeaponSection.OVERVIEW) }
+    var selected by rememberSaveable(detail.name) { mutableStateOf(initialSection) }
     val current = selected.takeIf { it in sections } ?: WeaponSection.OVERVIEW
     val pages = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
@@ -296,9 +405,18 @@ internal fun WeaponDetailContent(
                 when (current) {
                     WeaponSection.OVERVIEW -> {
                         item("header") {
-                            WeaponHeaderCard(detail, onPreviewImage = { previewImage = it }, onOpenCharacter = onOpenCharacter,
-                                canOpenCharacter = canOpenCharacter, sharedTransitionScope = sharedTransitionScope,
-                                animatedVisibilityScope = animatedVisibilityScope)
+                            WeaponHeaderCard(
+                                detail = detail,
+                                onPreviewImage = { previewImage = it },
+                                onOpenCharacter = onOpenCharacter,
+                                canOpenCharacter = canOpenCharacter,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                images = images,
+                                imageIndex = imageIndex,
+                                listImageUrl = listImageUrl,
+                                loadedArtwork = loadedArtwork
+                            )
                         }
                         if (detail.itemEffect.isNotBlank()) item("item_effect") { WeaponDescriptionCard(detail.itemEffect, "道具效果") }
                         if (detail.mechanics.isNotEmpty() || detail.diagrams.isNotEmpty()) item("weapon_mechanics") {
@@ -308,38 +426,22 @@ internal fun WeaponDetailContent(
                             }
                         }
                         if (onOpenSkins != null) item("skins") {
-                            FilledTonalButton(
-                                onClick = { onOpenSkins(detail.name) },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                                shape = smoothCornerShape(18.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f),
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            ) {
-                                Icon(Icons.Outlined.Palette, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("查看武器外观", fontWeight = FontWeight.SemiBold)
-                            }
+                            WeaponDetailAction(Icons.Outlined.Palette, "查看武器外观") { onOpenSkins(detail.name) }
                         }
                         if (detail.subPages.isNotEmpty()) item("sub_pages") { WeaponSubPagesCard(detail.subPages, onOpenWikiUrl) }
                     }
                     WeaponSection.DATA -> {
-                        if (detail.baseDamage.isNotBlank() || distanceRows.isNotEmpty()) item("damage") { WeaponDamageCard(detail, distanceRows) }
-                        if (detail.damageDescription.isNotBlank()) item("damage_description") { WeaponDescriptionCard(detail.damageDescription, "伤害说明") }
+                        if (hasDamage) item("damage") { WeaponDamageCard(detail.name, distanceRows, multipliers) }
                         if (simpleRows.isNotEmpty()) item("simple_damage") { WeaponSimpleDamageCard(simpleRows) }
+                        if (detail.damageDescription.isNotBlank()) item("damage_description") { WeaponDescriptionCard(detail.damageDescription, "伤害说明") }
                         if (detail.cooldowns.isNotEmpty()) item("cooldowns") { WeaponCooldownCard(detail.cooldowns) }
                         if (stats.isNotEmpty()) item("stats") { WeaponStatsCard(stats) }
                         if (detail.performanceData.isNotEmpty()) item("reference") { WeaponSupplementaryCard("详细性能（Wiki 参考）", detail.performanceData) }
                     }
+                    WeaponSection.EXTRACTION -> detail.extraction?.let { weaponExtractionItems(it, onOpenWikiUrl) }
                     WeaponSection.UPGRADES -> detail.augmentations.forEach { network ->
                         item("mode:${network.mode}") {
-                            Text(
-                                network.mode,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-                            )
+                            SectionTitle(Icons.Outlined.FlashOn, network.mode)
                         }
                         network.groups.forEachIndexed { index, group ->
                             item("group:${network.mode}:$index") {
@@ -351,13 +453,13 @@ internal fun WeaponDetailContent(
                                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Text(
                                             group.title,
-                                            style = MaterialTheme.typography.titleMedium,
+                                            style = MaterialTheme.typography.titleMedium.tacticalTabular(),
                                             fontWeight = FontWeight.Bold
                                         )
                                         group.options.forEach { option ->
                                             Surface(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                shape = smoothCornerShape(16.dp),
+                                                shape = weaponMediaShape(),
                                                 color = MaterialTheme.colorScheme.surfaceContainer
                                             ) {
                                                 Column(
@@ -370,21 +472,21 @@ internal fun WeaponDetailContent(
                                                     ) {
                                                         Text(
                                                             option.title,
-                                                            style = MaterialTheme.typography.titleSmall,
+                                                            style = MaterialTheme.typography.titleSmall.tacticalTabular(),
                                                             fontWeight = FontWeight.SemiBold,
                                                             modifier = Modifier.align(Alignment.CenterVertically)
                                                         )
                                                         option.energyCost?.let { cost ->
                                                             Surface(
                                                                 shape = AppShapes.capsule,
-                                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                                                 modifier = Modifier.align(Alignment.CenterVertically)
                                                             ) {
                                                                 Text(
-                                                                    "$cost 能量点",
-                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    "$cost\u00A0能量点",
+                                                                    style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                                                                     fontWeight = FontWeight.SemiBold,
-                                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                                                 )
                                                             }
@@ -392,7 +494,7 @@ internal fun WeaponDetailContent(
                                                     }
                                                     Text(
                                                         option.changes,
-                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
@@ -418,6 +520,19 @@ internal fun WeaponDetailContent(
     }
 }
 
+@Composable
+internal fun WeaponDetailAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shape = weaponMediaShape()
+    ) {
+        Icon(icon, null, Modifier.size(AppSizes.iconSmall))
+        Spacer(Modifier.width(AppSpacing.itemGap))
+        Text(label, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 // ────────────────────────────────────────────
 //  头部卡片
 // ────────────────────────────────────────────
@@ -425,15 +540,23 @@ internal fun WeaponDetailContent(
 @Composable
 private fun WeaponHeaderCard(
     detail: WeaponDetail,
-    onPreviewImage: ((PreviewImage) -> Unit)? = null,
+    onPreviewImage: (PreviewImage) -> Unit,
     onOpenCharacter: ((String) -> Unit)?,
     canOpenCharacter: (String) -> Boolean,
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    images: List<WeaponDisplayImage>,
+    imageIndex: MutableIntState,
+    listImageUrl: String?,
+    loadedArtwork: MutableState<Painter?>
 ) {
-    var imageFailed by remember(detail.imageUrl) { mutableStateOf(false) }
-    val showImage = detail.imageUrl != null && !imageFailed
-    val stageShape = weaponMediaShape()
+    val activeIndex by rememberUpdatedState(imageIndex)
+    val index = imageIndex.intValue
+    val image = images.getOrNull(index)
+    var currentArtworkReady by remember(imageIndex, index) { mutableStateOf(false) }
+    val visibleArtwork = loadedArtwork.value
+    val previewUrl = image?.takeIf { currentArtworkReady && it.isOriginal }?.url
+    val hasArtwork = images.isNotEmpty() || visibleArtwork != null
     Card(
         shape = weaponCardShape(),
         colors = weaponCardColors(),
@@ -441,69 +564,21 @@ private fun WeaponHeaderCard(
     ) {
         Column(Modifier.padding(WeaponHeaderInset)) {
             // 武器图片（支持点击放大预览与失败占位；sharedElement 仅附着在图片上，避免拉伸缩放提示徽标）
-            if (detail.imageUrl != null) {
+            if (hasArtwork) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(WeaponMediaHeight)
-                        .clip(stageShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
-                                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
-                                )
-                            )
-                        )
+                    modifier = Modifier.weaponArtworkStage()
                         .let { mod ->
-                            if (showImage && onPreviewImage != null) {
-                                mod.clickable(onClickLabel = "查看大图") {
-                                    onPreviewImage(PreviewImage(detail.imageUrl, detail.name))
+                            if (previewUrl != null) {
+                                mod.clickable(onClickLabel = "查看大图", role = Role.Button) {
+                                    onPreviewImage(PreviewImage(previewUrl, detail.name))
                                 }
                             } else mod
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (showImage) {
-                        AsyncImage(
-                            model = detail.imageUrl,
-                            contentDescription = detail.name,
-                            contentScale = ContentScale.Fit,
-                            onError = { imageFailed = true },
-                            modifier = Modifier.weaponSharedImageModifier(
-                                detail.name, sharedTransitionScope, animatedVisibilityScope
-                            )
-                        )
-                        if (onPreviewImage != null) {
-                            Surface(
-                                shape = AppShapes.capsule,
-                                color = WeaponFrostedSurface,
-                                border = BorderStroke(0.5.dp, WeaponFrostedRim),
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.ZoomIn,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(13.dp),
-                                        tint = Color.White
-                                    )
-                                    Text(
-                                        "查看大图",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    } else {
+                    if (visibleArtwork != null) {
+                        WeaponArtworkImage(visibleArtwork, detail.name, sharedTransitionScope, animatedVisibilityScope)
+                    } else if (image == null) {
                         Icon(
                             Icons.Outlined.GpsFixed,
                             contentDescription = null,
@@ -511,12 +586,57 @@ private fun WeaponHeaderCard(
                             modifier = Modifier.size(40.dp)
                         )
                     }
+                    if (image != null) {
+                        key(imageIndex, index) {
+                            LoadWeaponArtwork(image.url, onError = {
+                                if (activeIndex === imageIndex && imageIndex.intValue == index) imageIndex.intValue++
+                            }) { painter ->
+                                if (activeIndex === imageIndex && imageIndex.intValue == index) {
+                                    loadedArtwork.value = painter
+                                    currentArtworkReady = true
+                                }
+                            }
+                        }
+                    }
+                    // The body can arrive before the skeleton decodes the list image (including on a memory hit).
+                    if (visibleArtwork == null && listImageUrl != null && image != null && image.url != listImageUrl) {
+                        key(listImageUrl) {
+                            LoadWeaponArtwork(listImageUrl) { painter ->
+                                if (loadedArtwork.value == null) loadedArtwork.value = painter
+                            }
+                        }
+                    }
+                    if (previewUrl != null) {
+                        FrostedOverlayPill(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp)
+                                .clearAndSetSemantics {}
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.ZoomIn,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    "查看大图",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             val hasChips = detail.type.isNotBlank() || detail.fireMode.isNotBlank()
             if (hasChips) {
-                if (detail.imageUrl != null) Spacer(Modifier.height(14.dp))
+                if (hasArtwork) Spacer(Modifier.height(14.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -590,7 +710,7 @@ private fun WeaponDescriptionCard(description: String, title: String = "武器�
             Spacer(Modifier.height(10.dp))
             Text(
                 description,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -608,30 +728,45 @@ private fun WeaponStatsCard(stats: List<Pair<String, String>>) {
         colors = weaponCardColors(),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
             SectionTitle(Icons.Outlined.BarChart, "武器数据")
-            Spacer(Modifier.height(14.dp))
+            WeaponSpecGrid(stats.map { (label, value) -> label to statValueWithUnit(label, value) })
+        }
+    }
+}
 
-            val rows = stats.chunked(2)
-            rows.forEachIndexed { rowIndex, row ->
-                if (rowIndex > 0) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                    )
-                }
+private val BareStatNumber = Regex("""[0-9]+(?:\.[0-9]+)?""")
+
+private fun statValueWithUnit(label: String, value: String): String {
+    // The other base fields can be scores or free text; keep their published notation.
+    val unit = when (label) {
+        "射速", "移动端射速" -> "发/分"
+        "弹匣容量", "移动端弹匣", "最大备弹数" -> "发"
+        else -> return value
+    }
+    return if (BareStatNumber.matches(value)) "$value\u00A0$unit" else value
+}
+
+@Composable
+internal fun WeaponSpecGrid(specs: List<Pair<String, String>>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Leave room for the longest base label (移动端后坐力控制) plus the tile insets.
+        val readableWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = when {
+            readableWidth >= 376.dp -> 3
+            readableWidth >= 240.dp -> 2
+            else -> 1
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+            specs.chunked(columns).forEach { row ->
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
                 ) {
                     row.forEach { (label, value) ->
-                        Column(Modifier.weight(1f)) {
-                            Text(label, style = AppTextStyles.statLabel, color = AppTextColors.muted)
-                            Spacer(Modifier.height(3.dp))
-                            Text(value, style = AppTextStyles.statValue)
-                        }
+                        TacticalSpecTile(label, value, Modifier.weight(1f).fillMaxHeight())
                     }
-                    if (row.size < 2) Spacer(Modifier.weight(1f))
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -663,30 +798,37 @@ private fun WeaponSupplementaryCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(AppShapes.chip)
-                    .clickable { expanded = !expanded }
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) "收起" else "展开") { expanded = !expanded }
+                    .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(Modifier.weight(1f)) {
-                    SectionTitle(Icons.Outlined.Info, title)
-                }
-                Surface(
-                    shape = AppShapes.capsule,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
                 ) {
-                    Text(
-                        text = "$itemCount 项",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
+                    Box(Modifier.align(Alignment.CenterVertically)) { SectionTitle(Icons.Outlined.Info, title) }
+                    Surface(
+                        shape = AppShapes.capsule,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    ) {
+                        Text(
+                            text = "$itemCount\u00A0项",
+                            style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
                 }
                 Icon(
                     imageVector = Icons.Outlined.ExpandMore,
-                    contentDescription = if (expanded) "收起" else "展开",
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.rotate(chevronRotation)
                 )
@@ -699,7 +841,7 @@ private fun WeaponSupplementaryCard(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     diagrams()
                     sections.forEach { section ->
-                        Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(section.title, style = MaterialTheme.typography.titleSmall.tacticalTabular(), fontWeight = FontWeight.SemiBold)
                         if (section.notice.isNotBlank()) {
                             Surface(
                                 shape = smoothCornerShape(14.dp),
@@ -707,7 +849,7 @@ private fun WeaponSupplementaryCard(
                             ) {
                                 Text(
                                     section.notice,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
@@ -715,8 +857,8 @@ private fun WeaponSupplementaryCard(
                         }
                         section.values.forEach { stat ->
                             Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                                Text(stat.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(stat.value, style = MaterialTheme.typography.bodyMedium)
+                                Text(stat.label, style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stat.value, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
                             }
                         }
                     }
@@ -731,7 +873,7 @@ private fun WeaponDiagramPreview(diagram: WeaponDiagram, onPreview: (PreviewImag
     var failed by remember(diagram.previewUrl) { mutableStateOf(false) }
     Surface(
         onClick = { onPreview(PreviewImage(diagram.previewUrl, "${diagram.title}（PNG 预览）")) },
-        shape = smoothCornerShape(16.dp),
+        shape = weaponMediaShape(),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -764,216 +906,126 @@ private fun WeaponDiagramPreview(diagram: WeaponDiagram, onPreview: (PreviewImag
 // ────────────────────────────────────────────
 
 @Composable
-private fun WeaponDamageCard(detail: WeaponDetail, distanceRows: List<WeaponDetailApi.DamageRow>) {
-    var selectedPlatform by rememberSaveable(detail.name) { mutableStateOf("PC") }
+private fun WeaponDamageCard(
+    weaponName: String,
+    distanceRows: List<WeaponDetailApi.DamageRow>,
+    multipliers: Map<String, List<Pair<String, String>>>
+) {
+    var selectedPlatform by rememberSaveable(weaponName) { mutableStateOf("PC") }
     val groupedTables = remember(distanceRows) {
         distanceRows.groupBy { row ->
             if (row.distance.startsWith("移动端·")) "移动端" else "PC"
         }
     }
-    val platforms = listOf("PC", "移动端").filter { groupedTables.containsKey(it) }
-    val effectivePlatform = selectedPlatform.takeIf { it in platforms } ?: platforms.firstOrNull() ?: "PC"
-    val coefficients = if (effectivePlatform == "移动端") detail.mobileDamageCoefficients else WeaponDamageCoefficients(
-        detail.baseDamage, detail.headMultiplier, detail.upperMultiplier, detail.lowerMultiplier
-    )
+    val platforms = multipliers.keys.filter { it in groupedTables || multipliers[it].orEmpty().isNotEmpty() }
+    val effectivePlatform = selectedPlatform.takeIf { it in platforms } ?: platforms.first()
 
     Card(
         shape = weaponCardShape(),
         colors = weaponCardColors(),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(20.dp)) {
-            Row(
+        Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.large, Alignment.Start),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.align(Alignment.CenterVertically).semantics(mergeDescendants = true) { heading() }) {
                     SectionTitle(Icons.Outlined.GpsFixed, "武器伤害")
                 }
-
                 if (platforms.size > 1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        Modifier.align(Alignment.CenterVertically),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+                    ) {
                         platforms.forEach { platform ->
                             FilterChip(
                                 selected = effectivePlatform == platform,
                                 onClick = { selectedPlatform = platform },
-                                label = { Text(platform, maxLines = 1) },
-                                shape = AppShapes.capsule
+                                label = { Text(platform) },
+                                shape = AppShapes.capsule,
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
                             )
                         }
                     }
-                }
-            }
-
-            // 倍率信息胶囊
-            if (coefficients != null && coefficients.baseDamage.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (coefficients.baseDamage.isNotBlank()) {
-                        DamageMultiplierBadge(
-                            text = "基础 ${coefficients.baseDamage}",
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                    if (coefficients.head.isNotBlank()) {
-                        DamageMultiplierBadge(
-                            text = "头部 ×${coefficients.head}",
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
-                    if (coefficients.upper.isNotBlank()) {
-                        DamageMultiplierBadge(
-                            text = "上肢 ×${coefficients.upper}",
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    }
-                    if (coefficients.lower.isNotBlank()) {
-                        DamageMultiplierBadge(
-                            text = "下肢 ×${coefficients.lower}",
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                } else if (effectivePlatform == "移动端") {
+                    Text(
+                        effectivePlatform, modifier = Modifier.align(Alignment.CenterVertically),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
             val rows = groupedTables[effectivePlatform].orEmpty()
-            val pelletOnly = rows.isNotEmpty() && rows.all { it.upper.isBlank() && it.lower.isBlank() }
-            if (rows.isNotEmpty()) {
-                val numericStyle = MaterialTheme.typography.bodyMedium.tacticalTabular()
-                Spacer(Modifier.height(16.dp))
+            if (rows.isNotEmpty()) WeaponDistanceTable(rows)
 
-                Surface(
-                    shape = smoothCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-                    modifier = Modifier.fillMaxWidth()
+            val specs = multipliers[effectivePlatform].orEmpty()
+            if (specs.isNotEmpty()) WeaponSpecGrid(specs)
+        }
+    }
+}
+
+private fun WeaponDamageCoefficients.displayValues(): List<Pair<String, String>> = buildList {
+    if (!baseDamage.isMissingDamage()) add("基础伤害" to baseDamage)
+    listOf("头部倍率" to head, "上肢倍率" to upper, "下肢倍率" to lower).forEach { (label, value) ->
+        if (!value.isMissingDamage()) add(label to if (BareStatNumber.matches(value)) "×$value" else value)
+    }
+}
+
+@Composable
+private fun WeaponDistanceTable(rows: List<WeaponDetailApi.DamageRow>) {
+    val pelletOnly = rows.all { it.upper.isBlank() && it.lower.isBlank() }
+    val labels = if (pelletOnly) listOf("总弹丸伤害") else listOf("头部", "上肢", "下肢")
+    val (chargedRows, normalRows) = remember(rows) { rows.partition { "蓄力" in it.distance } }
+    val hasCharged = chargedRows.isNotEmpty()
+    val groupedCharged = normalRows.isNotEmpty() && hasCharged
+    val colors = MaterialTheme.colorScheme
+    val headingStyle = MaterialTheme.typography.labelMedium
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val readableWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columnThreshold = when {
+            pelletOnly -> 190.dp
+            hasCharged -> 260.dp
+            else -> 240.dp
+        }
+        val useColumns = readableWidth >= columnThreshold
+        TacticalSpecTileFrame(Modifier.fillMaxWidth(), highlighted = false) {
+            if (useColumns) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = AppSpacing.xSmall),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
                 ) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-                        Text(
-                            "距离",
-                            Modifier.weight(1.35f),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (pelletOnly) {
-                            Text(
-                                "总弹丸伤害",
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                        } else {
-                            Text(
-                                "头部",
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                "上肢",
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                "下肢",
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                    Text("距离", Modifier.weight(1.25f), style = headingStyle, color = colors.onSurfaceVariant)
+                    labels.forEach { label ->
+                        Text(label, Modifier.weight(1f), style = headingStyle, color = colors.onSurfaceVariant, textAlign = TextAlign.End)
                     }
                 }
-
-                Spacer(Modifier.height(4.dp))
-
+            }
+            if (groupedCharged) {
+                normalRows.forEachIndexed { index, row ->
+                    if (useColumns || index > 0) HorizontalDivider(color = TacticalStyle.dividerColor())
+                    WeaponDistanceRow(row, labels, pelletOnly, useColumns, isCharged = false, stripCharged = false)
+                }
+                HorizontalDivider(color = TacticalStyle.dividerColor())
+                TacticalBadge("蓄力", modifier = Modifier.padding(top = AppSpacing.xSmall, bottom = AppSpacing.tiny))
+                chargedRows.forEach { row ->
+                    WeaponDistanceRow(row, labels, pelletOnly, useColumns, isCharged = true, stripCharged = true)
+                }
+            } else {
                 rows.forEachIndexed { index, row ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                        )
+                    val isCharged = "蓄力" in row.distance
+                    if ((useColumns && index == 0) || (!isCharged && index > 0)) {
+                        HorizontalDivider(color = TacticalStyle.dividerColor())
                     }
-                    val isChargeRow = row.distance.contains("蓄力")
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            // 蓄力行浅色底纹，与普通行形成视觉分组（如狙击枪谢幕曲的开镜蓄力伤害）
-                            .clip(smoothCornerShape(10.dp))
-                            .background(
-                                if (isChargeRow) MaterialTheme.colorScheme.surfaceContainer
-                                else Color.Transparent
-                            )
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FlowRow(
-                            Modifier.weight(1.35f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                normalizeDistanceLabel(row.distance).substringBefore("·蓄力"),
-                                style = numericStyle,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.align(Alignment.CenterVertically)
-                            )
-                            if (isChargeRow) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                                    shape = AppShapes.capsule,
-                                    modifier = Modifier.align(Alignment.CenterVertically)
-                                ) {
-                                    Text(
-                                        "蓄力",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                        }
-                        if (pelletOnly) {
-                            Text(
-                                row.head,
-                                Modifier.weight(1f),
-                                style = numericStyle,
-                                textAlign = TextAlign.Center
-                            )
-                        } else {
-                            Text(
-                                row.head,
-                                Modifier.weight(1f),
-                                style = numericStyle,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Text(
-                                row.upper,
-                                Modifier.weight(1f),
-                                style = numericStyle,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                row.lower,
-                                Modifier.weight(1f),
-                                style = numericStyle,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    WeaponDistanceRow(row, labels, pelletOnly, useColumns, isCharged = isCharged, stripCharged = false)
                 }
             }
         }
@@ -981,24 +1033,60 @@ private fun WeaponDamageCard(detail: WeaponDetail, distanceRows: List<WeaponDeta
 }
 
 @Composable
-private fun DamageMultiplierBadge(
-    text: String,
-    containerColor: Color,
-    contentColor: Color
+private fun WeaponDistanceRow(
+    row: WeaponDetailApi.DamageRow,
+    labels: List<String>,
+    pelletOnly: Boolean,
+    useColumns: Boolean,
+    isCharged: Boolean,
+    stripCharged: Boolean
 ) {
-    Surface(
-        shape = AppShapes.capsule,
-        color = containerColor
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = contentColor,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
-        )
+    val colors = MaterialTheme.colorScheme
+    val headingStyle = MaterialTheme.typography.labelMedium
+    val valueStyle = MaterialTheme.typography.bodyMedium.tacticalTabular()
+    val values = if (pelletOnly) listOf(row.head) else listOf(row.head, row.upper, row.lower)
+    val distanceLabel = damageDistance(row.distance, stripCharged = stripCharged)
+    val rowModifier = if (isCharged) {
+        Modifier.fillMaxWidth()
+            .background(colors.surfaceContainerHigh, TacticalStyle.tileShape)
+            .padding(horizontal = 8.dp, vertical = AppSpacing.small)
+    } else {
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = AppSpacing.small)
+    }
+    if (useColumns) {
+        Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(AppSpacing.xSmall), verticalAlignment = Alignment.CenterVertically) {
+            Text(distanceLabel, Modifier.weight(1.25f), style = valueStyle, fontWeight = FontWeight.SemiBold)
+            values.forEach { value ->
+                Text(
+                    value.ifDamageMissing(), Modifier.weight(1f), style = valueStyle, textAlign = TextAlign.End,
+                    color = if (value.isMissingDamage()) colors.onSurfaceVariant else colors.onSurface
+                )
+            }
+        }
+    } else {
+        Column(rowModifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
+            Text(distanceLabel, style = valueStyle, fontWeight = FontWeight.SemiBold)
+            labels.zip(values).forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                    Text(label, Modifier.weight(1f), style = headingStyle, color = colors.onSurfaceVariant)
+                    Text(
+                        value.ifDamageMissing(), Modifier.weight(1f), style = valueStyle, textAlign = TextAlign.End,
+                        color = if (value.isMissingDamage()) colors.onSurfaceVariant else colors.onSurface
+                    )
+                }
+            }
+        }
     }
 }
+
+private fun damageDistance(distance: String, stripCharged: Boolean = false): String = distance
+    .removePrefix("移动端·")
+    .let { if (stripCharged) it.removeSuffix("·蓄力") else it.replace("·蓄力", " 蓄力") }
+    .replace("米", "\u2060米")
+
+private fun String.isMissingDamage(): Boolean = isBlank() || trim() in listOf("-", "—", "–", "未公布")
+
+private fun String.ifDamageMissing(): String = if (isMissingDamage()) "未公布" else this
 
 private data class SimpleDamageDisplayRow(
     val sectionTitle: String,
@@ -1031,7 +1119,7 @@ private fun WeaponSimpleDamageCard(simpleRows: List<WeaponDetailApi.DamageRow>) 
                     ) {
                         Text(
                             text = row.sectionTitle,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -1045,55 +1133,32 @@ private fun WeaponSimpleDamageCard(simpleRows: List<WeaponDetailApi.DamageRow>) 
                 if (row.groupTitle != null && row.groupTitle != lastGroupTitle) {
                     Text(
                         text = row.groupTitle,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
                     )
                     lastGroupTitle = row.groupTitle
                 }
 
-                Surface(
-                    shape = smoothCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (row.actionTitle == "补充" || row.value.length > 20) {
-                        // 如果是长文本补充说明，改为垂直排列
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                row.actionTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                row.value,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                if (row.actionTitle == "补充" || row.value.length > 20) {
+                    Surface(
+                        shape = weaponMediaShape(),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(row.actionTitle, style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(AppSpacing.xSmall))
+                            Text(row.value, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
                         }
-                    } else {
-                        // 短数值普通排列
-                        Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                row.actionTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                row.value,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    }
+                } else {
+                    TacticalSpecTileFrame(Modifier.fillMaxWidth(), highlighted = false) {
+                        Text(row.actionTitle, style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(row.value.ifDamageMissing(), style = MaterialTheme.typography.titleSmall.tacticalTabular(),
+                            fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -1126,10 +1191,6 @@ private fun parseSimpleDamageRow(row: WeaponDetailApi.DamageRow): SimpleDamageDi
             value = row.head
         )
     }
-}
-
-private fun normalizeDistanceLabel(label: String): String {
-    return label.removePrefix("移动端·")
 }
 
 private fun normalizeSimpleSectionTitle(title: String): String {
@@ -1184,14 +1245,14 @@ private fun WeaponSubPagesCard(
                         Surface(
                             modifier = Modifier.size(34.dp),
                             shape = smoothCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     icon,
                                     null,
-                                    Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.primary
+                                    Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -1224,38 +1285,19 @@ private fun WeaponCooldownCard(cooldowns: Map<String, Int>) {
         colors = weaponCardColors(),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
             SectionTitle(Icons.Outlined.Timer, "冷却时间")
-            Spacer(Modifier.height(4.dp))
-
-            cooldowns.entries.forEach { (mode, seconds) ->
-                Surface(
-                    shape = smoothCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            TacticalSpecTileFrame(Modifier.fillMaxWidth(), highlighted = false) {
+                cooldowns.entries.forEachIndexed { index, (mode, seconds) ->
+                    if (index > 0) HorizontalDivider(color = TacticalStyle.dividerColor())
                     Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().padding(vertical = AppSpacing.small),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            mode,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Surface(
-                            shape = AppShapes.capsule,
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                "${seconds}秒",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                            )
-                        }
+                        Text(mode, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+                        Text("${seconds}\u2060秒", style = MaterialTheme.typography.titleSmall.tacticalTabular(),
+                            fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1269,63 +1311,68 @@ internal fun WeaponDetailSkeleton(
     imageUrl: String? = null,
     weaponName: String = "",
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    loadedArtwork: MutableState<Painter?> = remember(weaponName) { mutableStateOf(null) }
 ) = ShimmerGroup {
     val cardShape = weaponCardShape()
     val cardColors = weaponCardColors()
     val stageShape = weaponMediaShape()
+    val density = LocalDensity.current
+    val typography = MaterialTheme.typography
+    val descriptionLine = with(density) { typography.bodyLarge.lineHeight.toDp() }
+    val sectionLine = with(density) { typography.titleMedium.lineHeight.toDp() }
     Column(
         modifier = modifier
             .fillMaxSize()
             .navigationBarsPadding()
+            .clearAndSetSemantics { contentDescription = "正在加载武器详情" }
     ) {
         WeaponSectionTabs(listOf(WeaponSection.OVERVIEW), WeaponSection.OVERVIEW)
         Box(Modifier.padding(start = WeaponDetailSidePadding, end = WeaponDetailSidePadding, top = WeaponDetailTopPadding)) {
             Card(shape = cardShape, colors = cardColors, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(WeaponHeaderInset)) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(WeaponMediaHeight)
-                            .clip(stageShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier.weaponArtworkStage(),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (imageUrl != null) {
-                            AsyncImage(
-                                model = imageUrl,
-                                contentDescription = weaponName,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.weaponSharedImageModifier(
-                                    weaponName, sharedTransitionScope, animatedVisibilityScope
-                                )
-                            )
+                        val artwork = loadedArtwork.value
+                        if (artwork != null) {
+                            WeaponArtworkImage(artwork, weaponName, sharedTransitionScope, animatedVisibilityScope)
                         } else {
                             ShimmerBox(
                                 modifier = Modifier.fillMaxSize(),
                                 shape = stageShape
                             )
+                            if (imageUrl != null) {
+                                key(imageUrl) {
+                                    LoadWeaponArtwork(imageUrl) { painter ->
+                                        if (loadedArtwork.value == null) loadedArtwork.value = painter
+                                    }
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(14.dp))
                     SkeletonChipRow(count = 2)
                     Spacer(Modifier.height(12.dp))
-                    SkeletonTextLine(widthFraction = 0.9f)
+                    SkeletonTextLine(widthFraction = 0.9f, height = descriptionLine)
                     Spacer(Modifier.height(4.dp))
-                    SkeletonTextLine(widthFraction = 0.62f)
+                    SkeletonTextLine(widthFraction = 0.62f, height = descriptionLine)
                 }
             }
         }
         // Overview initially shows the published mechanics, not the off-screen data table.
         Box(Modifier.padding(start = WeaponDetailSidePadding, end = WeaponDetailSidePadding, top = 14.dp)) {
             Card(shape = cardShape, colors = cardColors, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp)) {
-                    SkeletonSectionTitle()
-                    Spacer(Modifier.height(12.dp))
-                    repeat(2) {
-                        SkeletonTextLine(widthFraction = 0.8f)
-                        Spacer(Modifier.height(8.dp))
+                Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.iconGap)
+                    ) {
+                        ShimmerBox(Modifier.size(AppSizes.iconMedium + AppSpacing.medium * 2), AppShapes.sectionIcon)
+                        SkeletonTextLine(widthFraction = 0.5f, height = sectionLine)
                     }
+                    repeat(2) { SkeletonTextLine(widthFraction = 0.8f, height = descriptionLine) }
                 }
             }
         }

@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import data.ApiResult
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Hub 列表数据的进程级快照：
@@ -33,10 +35,12 @@ internal object HubListDataSnapshot {
     /** Only complete online successes can suppress reload on a later Hub entry. */
     suspend fun <T> capture(key: String, fetch: suspend () -> ApiResult<List<T>>, complete: (List<T>) -> Boolean,
                             publish: (List<T>?) -> Unit): ApiResult<List<T>> {
-        val ticket = generation
-        val request = synchronized(lock) { (++requestId).also { requests[key] = it } }
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        val (ticket, request) = synchronized(lock) { generation to (++requestId).also { requests[key] = it } }
         val result = fetch()
         synchronized(lock) {
+            context.ensureActive()
             if (generation == ticket && requests[key] == request) {
                 publish(if (result is ApiResult.Success && !result.isOffline && complete(result.value)) result.value else null)
             }

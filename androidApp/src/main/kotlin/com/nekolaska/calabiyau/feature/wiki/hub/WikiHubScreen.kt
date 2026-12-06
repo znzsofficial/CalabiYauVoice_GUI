@@ -54,7 +54,8 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
 import com.nekolaska.calabiyau.core.ui.SeekablePredictiveBackHandler
-import com.nekolaska.calabiyau.core.ui.rememberLoadState
+import com.nekolaska.calabiyau.core.ui.isWikiListPending
+import com.nekolaska.calabiyau.core.ui.rememberGroupedWikiListState
 import com.nekolaska.calabiyau.core.ui.rememberPredictiveBackTransition
 import com.nekolaska.calabiyau.feature.character.costume.CostumeFilterScreen
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailScreen
@@ -260,11 +261,12 @@ fun WikiHubScreen(
     val shouldLoadCharacterList = backStack.any {
         it is WikiRoute.Characters || it is WikiRoute.Home || it is WikiRoute.WeaponDetail
     }
-    val characterState = rememberLoadState(
+    val characterState = rememberGroupedWikiListState(
         initial = restoredFactions ?: emptyList<CharacterListApi.FactionData>(),
         key = snapshotGeneration,
         enabled = shouldLoadCharacterList,
-        cachedPrefetchDelayMs = 300L,
+        isGroupIncomplete = { it.loadError != null },
+        mergeData = CharacterListApi::retainFailedFactions,
         cachedFetch = { CharacterListApi.fetchAllFactions(cacheOnly = true) },
         fetch = { force -> HubListDataSnapshot.capture("factions",
             { CharacterListApi.fetchAllFactions(forceRefresh = force, allowMemoryCache = false) },
@@ -273,11 +275,12 @@ fun WikiHubScreen(
         initiallyLoaded = restoredFactions != null,
         reloadOnEnter = restoredFactions == null
     )
-    val mapState = rememberLoadState(
+    val mapState = rememberGroupedWikiListState(
         initial = restoredModes ?: emptyList<GameModeData>(),
         key = snapshotGeneration,
         enabled = backStack.any { it is WikiRoute.Home || it is WikiRoute.Maps || it is WikiRoute.ModeMaps || it is WikiRoute.GameModes || it is WikiRoute.Navigation },
-        cachedPrefetchDelayMs = 300L,
+        isGroupIncomplete = { it.loadError != null },
+        mergeData = MapListApi::retainFailedModes,
         cachedFetch = { MapListApi.fetchAllModes(cacheOnly = true) },
         fetch = { force -> HubListDataSnapshot.capture("maps",
             { MapListApi.fetchAllModes(forceRefresh = force, allowMemoryCache = false) },
@@ -287,23 +290,24 @@ fun WikiHubScreen(
         reloadOnEnter = restoredModes == null
     )
     val shouldLoadWeaponList = backStack.any { it is WikiRoute.Weapons }
-    val weaponState = rememberLoadState(
+    val weaponState = rememberGroupedWikiListState(
         initial = restoredWeapons ?: emptyList<WeaponListApi.WeaponCategoryData>(),
         key = snapshotGeneration,
         enabled = shouldLoadWeaponList,
-        cachedPrefetchDelayMs = 300L,
+        isGroupIncomplete = { !it.isComplete },
+        mergeData = WeaponListApi::retainFailedCategories,
         cachedFetch = { WeaponListApi.fetchAllCategories(cacheOnly = true) },
         fetch = { force -> HubListDataSnapshot.capture("weapons",
             { WeaponListApi.fetchAllCategories(forceRefresh = force, allowMemoryCache = false) },
-            { it.isNotEmpty() && it.all { group -> group.loadError == null } },
+            { it.isNotEmpty() && it.all { group -> group.isComplete } },
             { HubListDataSnapshot.weaponCategories = it }) },
         initiallyLoaded = restoredWeapons != null,
         reloadOnEnter = restoredWeapons == null
     )
     val factions = characterState.data
-    val isLoadingCharacters = characterState.isLoading
+    val isLoadingCharacters = characterState.isWikiListPending
     val gameModes = mapState.data
-    val isLoadingMaps = mapState.isLoading
+    val isLoadingMaps = mapState.isWikiListPending
 
     val liquidGlassEnabled = LocalLiquidGlassEnabled.current.value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val effectiveGlass = remember(liquidGlassEnabled) { mutableStateOf(liquidGlassEnabled) }
@@ -464,12 +468,16 @@ fun WikiHubScreen(
                     },
                     factions = factions,
                     isLoadingCharacters = isLoadingCharacters,
+                    characterListError = characterState.error,
+                    onRetryCharacters = { if (isPageInteractive() && !characterState.isWikiListPending) characterState.reload(forceRefresh = true) },
                     gameModes = gameModes,
                     isLoadingMaps = isLoadingMaps,
+                    mapListError = mapState.error,
+                    onRetryMaps = { if (isPageInteractive() && !mapState.isWikiListPending) mapState.reload(forceRefresh = true) },
                     selectedHomeFaction = homeFactionTab,
-                    onHomeFactionChanged = { homeFactionTab = it },
+                    onHomeFactionChanged = { if (isPageInteractive()) homeFactionTab = it },
                     selectedHomeMapMode = homeMapModeTab,
-                    onHomeMapModeChanged = { homeMapModeTab = it },
+                    onHomeMapModeChanged = { if (isPageInteractive()) homeMapModeTab = it },
                     isPageActive = isPageInteractive(),
                     backdrop = hubBackdrop,
                     sharedTransitionScope = this@SharedTransitionLayout,
@@ -484,7 +492,7 @@ fun WikiHubScreen(
                         navigateTo(WikiRoute.CharDetail(name, portrait))
                     },
                     initialTab = characterListTab,
-                    onTabChanged = { characterListTab = it },
+                    onTabChanged = { if (isPageInteractive()) characterListTab = it },
                     gridState = characterGridState,
                     loadState = characterState,
                     isPageActive = isPageInteractive(),
@@ -522,9 +530,10 @@ fun WikiHubScreen(
                         navigateTo(WikiRoute.WeaponDetail(name, imageUrl))
                     },
                     initialTab = weaponListTab,
-                    onTabChanged = { weaponListTab = it },
+                    onTabChanged = { if (isPageInteractive()) weaponListTab = it },
                     gridState = weaponGridState,
                     loadState = weaponState,
+                    isPageActive = isPageInteractive(),
                     sharedTransitionScope = this@SharedTransitionLayout,
                     animatedVisibilityScope = this@AnimatedContent
                 )
@@ -536,9 +545,20 @@ fun WikiHubScreen(
                         .flatMap { it.characters.asSequence() }
                         .associateBy { it.name }
                 }
+                val listedWeapons = weaponState.data
+                val detailImage = remember(route, listedWeapons) {
+                    route.imageUrl?.takeIf(String::isNotBlank) ?: listedWeapons.asSequence()
+                        .flatMap { it.weapons.asSequence() }
+                        .filter { it.name == route.name }
+                        .mapNotNull { it.imageUrl?.takeIf(String::isNotBlank) }
+                        .distinct()
+                        .take(2)
+                        .toList()
+                        .singleOrNull()
+                }
                 WeaponDetailScreen(
                     weaponName = route.name,
-                    imageUrl = route.imageUrl,
+                    imageUrl = detailImage,
                     onBack = { popBackStack() },
                     onOpenWikiUrl = ::openCurrentWiki,
                     onOpenWeaponSkins = { weaponName ->
@@ -568,12 +588,15 @@ fun WikiHubScreen(
                     isLoading = isLoadingMaps,
                     error = mapState.error,
                     isPageActive = isPageInteractive(),
-                    offlineAge = mapState.cacheAgeMs.takeIf { mapState.isOffline && !mapState.isShowingCachedPrefetch },
-                    onRetry = { mapState.reload(forceRefresh = true) },
+                    onRetry = { if (isPageInteractive() && !mapState.isWikiListPending) mapState.reload(forceRefresh = true) },
                     selectedTab = if (route is WikiRoute.ModeMaps) gameModes.indexOfFirst { it.templateName == template } else mapListTab,
                     onTabChanged = { index ->
                         if (isPageInteractive()) {
-                            if (route is WikiRoute.ModeMaps) template = gameModes[index].templateName else mapListTab = index
+                            if (route is WikiRoute.ModeMaps) {
+                                gameModes.getOrNull(index)?.let { template = it.templateName }
+                            } else {
+                                mapListTab = index
+                            }
                         }
                     },
                     sharedTransitionScope = this@SharedTransitionLayout,
@@ -818,8 +841,15 @@ fun WikiHubScreen(
             }
 
             is WikiRoute.Mechanics -> {
+                val portraitByName = remember(factions) {
+                    factions.asSequence()
+                        .flatMap { it.characters.asSequence() }
+                        .associate { it.name to it.portraitUrl?.takeIf(String::isNotBlank) }
+                }
                 MechanicsScreen(kind = route.kind, onBack = { popBackStack() }, onOpenWikiUrl = ::openCurrentWiki,
-                    onOpenCharacter = { name, portrait -> navigateTo(WikiRoute.CharDetail(name, portrait)) })
+                    onOpenCharacter = { name, _ ->
+                        navigateTo(WikiRoute.CharDetail(name, portraitByName[name]))
+                    })
             }
 
             WikiRoute.BalanceData, is WikiRoute.BalanceTrend -> {

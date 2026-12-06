@@ -99,6 +99,7 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.DetailField
+import com.nekolaska.calabiyau.core.ui.ErrorStateActions
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.PreviewImage
@@ -109,6 +110,7 @@ import com.nekolaska.calabiyau.core.ui.SimpleDropdownSelector
 import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
@@ -118,6 +120,7 @@ import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.usage.CardVisit
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioCardApi
+import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
 import com.nekolaska.calabiyau.feature.wiki.bio.model.CardPageData
 import com.nekolaska.calabiyau.feature.wiki.bio.model.CardRefreshProbability
 import com.nekolaska.calabiyau.feature.wiki.bio.model.DeckCardOption
@@ -127,6 +130,7 @@ import com.nekolaska.calabiyau.feature.wiki.bio.model.SharedDeck
 import com.nekolaska.calabiyau.feature.wiki.bio.model.SubmitDeckPayload
 import com.nekolaska.calabiyau.feature.wiki.hub.hasWikiLoginCookie
 import data.ApiResult
+import data.ErrorKind
 import kotlinx.coroutines.launch
 import com.nekolaska.calabiyau.feature.wiki.bio.model.BioCatalogTab as BioCardTab
 
@@ -141,9 +145,9 @@ fun BioCardScreen(
     var selectedTab by rememberSaveable(initialTab) {
         mutableStateOf(when (initialTab) { 1 -> BioCardTab.MOBILE; 2 -> BioCardTab.DECK; else -> BioCardTab.PC })
     }
-    val state = key(selectedTab) {
+    val tab = selectedTab
+    val state = key(tab) {
         val visit = remember { CardVisit() }
-        val tab = selectedTab
         rememberLoadState(
             initial = CardPageData(
                 pcCards = emptyList(),
@@ -153,7 +157,7 @@ fun BioCardScreen(
                 mobileWikiUrl = "",
                 deckWikiUrl = ""
             ),
-            key = selectedTab
+            key = tab
         ) { force ->
             if (tab == BioCardTab.DECK) BioCardApi.fetchTab(tab, force)
             else visit.load(force) { BioCardApi.fetchTab(tab, force) }
@@ -163,10 +167,14 @@ fun BioCardScreen(
     val copyText = rememberPlainTextClipboardCopier { showSnack("已复制分享码") }
     var isWikiLoggedIn by remember { mutableStateOf(hasWikiLoginCookie()) }
     val submission = remember { BioDeckSubmissionState() }
+    var publicationError by remember { mutableStateOf<ApiResult.Error?>(null) }
     // Own the draft outside lazy/conditional content: tabs, loading and errors may remove that subtree.
     val deckEditor = rememberSaveable(saver = BioDeckEditorState.Saver) { BioDeckEditorState() }
+    val refreshCurrentTab = {
+        if (selectedTab == tab && !state.isLoading) state.reload(forceRefresh = true)
+    }
     val refreshPublishedDeck by rememberUpdatedState(newValue = {
-        if (selectedTab == BioCardTab.DECK) state.reload(forceRefresh = true)
+        if (tab == BioCardTab.DECK && selectedTab == tab) state.reload(forceRefresh = true)
     })
     val isSubmittingDeck = submission.isSubmitting
 
@@ -270,7 +278,7 @@ fun BioCardScreen(
                         },
                         actions = {
                             RefreshActionButton(
-                                onClick = { state.reload(forceRefresh = true) },
+                                onClick = refreshCurrentTab,
                                 enabled = !state.isLoading
                             )
                             OpenWikiActionButton(
@@ -457,12 +465,13 @@ fun BioCardScreen(
                                     onShowCardSelectorChange = { showCardSelector = it },
                                     isLoggedIn = isWikiLoggedIn,
                                     isSubmitting = isSubmittingDeck,
-                                     cardMap = data.deckCardMap,
+                                    publicationError = publicationError,
+                                    cardMap = data.deckCardMap,
                                     pcCards = data.pcCards,
                                     mobileCards = data.mobileCards,
                                     isLoadingCardMap = state.isLoading,
                                     cardMapError = data.deckEditorError,
-                                    onReloadCardMap = { state.reload(forceRefresh = true) },
+                                    onReloadCardMap = refreshCurrentTab,
                                     onOpenLogin = {
                                         onOpenWikiUrl("https://wiki.biligame.com/wiki/Special:UserLogin?returnto=%E6%99%B6%E6%BA%90%E6%84%9F%E6%9F%93%E5%8D%A1%E7%BB%84%E5%88%86%E4%BA%AB")
                                     },
@@ -470,7 +479,9 @@ fun BioCardScreen(
                                     onShowMessage = showSnack,
                                     onSubmit = { payload ->
                                         scope.launch {
-                                             when (val result = submission.publish(payload, data.deckCardMap)) {
+                                            if (selectedTab != tab || submission.isSubmitting) return@launch
+                                            publicationError = null
+                                            when (val result = submission.publish(payload, data.deckCardMap)) {
                                                 is ApiResult.Success -> {
                                                     showSnack(
                                                         if (result.value.isPending) "发布成功，已进入审核队列"
@@ -478,7 +489,10 @@ fun BioCardScreen(
                                                     )
                                                     refreshPublishedDeck()
                                                 }
-                                                is ApiResult.Error -> showSnack(result.message)
+                                                is ApiResult.Error -> {
+                                                    publicationError = result
+                                                    showSnack(deckPublicationTitle(result))
+                                                }
                                                 null -> Unit
                                             }
                                             isWikiLoggedIn = hasWikiLoginCookie()
@@ -990,6 +1004,13 @@ private fun BioDeckItem(
     }
 }
 
+private fun deckPublicationTitle(error: ApiResult.Error): String = when {
+    error.apiCode == BioDeckShareApi.EDIT_NOT_SENT -> "本次未提交卡组"
+    error.apiCode == "articleexists" || error.apiCode == "assertuserfailed" || error.kind == ErrorKind.NOT_FOUND -> error.message
+    error.apiCode != null -> "Wiki 拒绝了本次卡组发布"
+    else -> "上次卡组发布结果待确认，请先查看 Wiki"
+}
+
 @Composable
 private fun DeckShareComposerCard(
     editor: BioDeckEditorState,
@@ -999,6 +1020,7 @@ private fun DeckShareComposerCard(
     onShowCardSelectorChange: (Boolean) -> Unit,
     isLoggedIn: Boolean,
     isSubmitting: Boolean,
+    publicationError: ApiResult.Error?,
     cardMap: Map<String, List<DeckCardOption>>,
     pcCards: List<PcCard>,
     mobileCards: List<MobileCard>,
@@ -1108,30 +1130,14 @@ private fun DeckShareComposerCard(
 
                         if (isLoadingCardMap) {
                             Text("正在加载卡牌数据…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-
-                        if (!cardMapError.isNullOrBlank()) {
-                            Surface(
-                                shape = AppShapes.chip,
-                                color = MaterialTheme.colorScheme.errorContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        cardMapError,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    FilledTonalButton(onClick = onReloadCardMap, shape = AppShapes.capsule) { Text("重试") }
-                                }
-                            }
+                        } else if (cardMapError != null) {
+                            WikiListGroupError(
+                                message = cardMapError,
+                                loading = false,
+                                title = "卡组编辑所需的卡牌资料加载失败",
+                                modifier = Modifier,
+                                onRetry = onReloadCardMap
+                            )
                         }
 
                         OutlinedTextField(
@@ -1279,13 +1285,21 @@ private fun DeckShareComposerCard(
                             }
                         }
 
+                        publicationError?.let { error ->
+                            Column {
+                                val title = deckPublicationTitle(error)
+                                Text(title, style = MaterialTheme.typography.titleSmall)
+                                ErrorStateActions(title = title, message = error.message, onRetry = null)
+                            }
+                        }
+
                         FilledTonalButton(
                             onClick = {
                                 runCatching { payload(cards, isLoggedIn, allowCardListOnly) }
                                     .onSuccess(onSubmit)
                                     .onFailure { statusText = it.message ?: "无法发布卡组" }
                             },
-                            enabled = !isSubmitting && !isLoadingCardMap && cardMapError.isNullOrBlank() &&
+                            enabled = !isSubmitting && !isLoadingCardMap && cardMapError == null &&
                                 (unindexedCards.isEmpty() || allowCardListOnly),
                             shape = AppShapes.capsule,
                             modifier = Modifier.fillMaxWidth()

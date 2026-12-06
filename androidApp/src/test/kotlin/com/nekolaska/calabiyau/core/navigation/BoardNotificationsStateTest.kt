@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.core.navigation
 
+import com.nekolaska.calabiyau.core.wiki.CookieSessionGuard
 import data.ApiResult
 import data.ErrorKind
 import data.ReplyNotification
@@ -53,20 +54,171 @@ class BoardNotificationsStateTest {
             state.refresh()
             for (failure in listOf(ApiResult.Error("offline", ErrorKind.NETWORK), ApiResult.Error("busy", httpStatus = 503))) {
                 result = failure
-                state.more()
+                state.more(state.listOwner)
                 assertEquals(3, state.unread)
                 assertEquals(9L, state.items.single().id)
                 assertEquals("8", state.nextCursor)
                 assertTrue(state.stale)
             }
-            state.markRead()
+            state.markRead(state.listOwner)
             assertEquals(9L, boundary)
             assertEquals(0, state.unread)
+            assertEquals(NotificationFailure.MORE, state.pageIssue?.failure)
             result = ApiResult.Error("expired", httpStatus = 401)
             state.refresh()
             assertTrue(state.items.isEmpty())
             assertEquals(0, state.unread)
             assertFalse(state.stale)
+            assertEquals(NotificationFailure.SIGN_IN, state.issue?.failure)
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun recoveryKeepsTheFailedPageAndNeverRepeatsAMarkReadRequest() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            val pages = mutableListOf<String?>()
+            var cookie = "account-a"
+            var pageAvailable = false
+            var firstPageAvailable = true
+            var readRequests = 0
+            val state = BoardNotificationsState(
+                scope,
+                cookies = { cookie },
+                fetch = { _, before ->
+                    pages += before
+                    when {
+                        before == null && !firstPageAvailable -> ApiResult.Error("refresh timeout", ErrorKind.TIMEOUT)
+                        before == null -> ApiResult.Success(ReplyNotificationsResponse(
+                            notifications = listOf(ReplyNotification(9, 1, 2)), latestId = 9, nextCursor = "8"
+                        ))
+                        !pageAvailable -> ApiResult.Error("timeout", ErrorKind.TIMEOUT)
+                        before == "8" -> ApiResult.Success(ReplyNotificationsResponse(
+                            notifications = listOf(ReplyNotification(8, 1, 3)), latestId = 12, nextCursor = "7"
+                        ))
+                        else -> ApiResult.Success(ReplyNotificationsResponse(notifications = listOf(ReplyNotification(7, 1, 4))))
+                    }
+                },
+                read = { _, id, boundary ->
+                    assertEquals(null, id)
+                    assertEquals(9L, boundary)
+                    readRequests++
+                    ApiResult.Error("receipt missing", ErrorKind.NETWORK)
+                }
+            )
+            state.refresh()
+            state.more(state.listOwner)
+            assertEquals(NotificationFailure.MORE, state.pageIssue?.failure)
+            pageAvailable = true
+            state.recover(requireNotNull(state.pageIssue))
+            assertEquals(listOf(null, "8", "8"), pages)
+            assertEquals(listOf(9L, 8L), state.items.map { it.id })
+
+            state.markRead(state.listOwner)
+            assertEquals(NotificationFailure.MARK_READ, state.issue?.failure)
+            assertEquals(listOf(9L, 8L), state.items.map { it.id })
+            state.markRead(state.listOwner)
+            state.markRead(state.listOwner, state.items.first())
+            assertEquals(1, readRequests)
+            assertTrue(state.canOpen(state.listOwner, state.items.first()))
+            state.more(state.listOwner)
+            assertEquals(listOf(9L, 8L, 7L), state.items.map { it.id })
+            firstPageAvailable = false
+            state.recover(requireNotNull(state.issue))
+            assertEquals(NotificationFailure.MARK_READ, state.issue?.failure)
+            assertEquals("receipt missing", state.issue?.details)
+            assertFalse(state.canMarkRead)
+            firstPageAvailable = true
+            state.recover(requireNotNull(state.issue))
+            assertEquals(listOf(null, "8", "8", "7", null, null), pages)
+            assertEquals(1, readRequests)
+            assertEquals(null, state.issue)
+
+            pageAvailable = false
+            state.more(state.listOwner)
+            cookie = "account-b"
+            state.recover(requireNotNull(state.pageIssue))
+            assertEquals(listOf(null, "8", "8", "7", null, null, "8", null), pages)
+            assertEquals(1, readRequests)
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun staleRowAndReadAllCallbacksCannotActOnAnotherAccount() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            var cookie = "account-a"
+            val original = ReplyNotification(9, 1, 2)
+            val writes = mutableListOf<Triple<String, Long?, Long?>>()
+            val state = BoardNotificationsState(
+                scope,
+                cookies = { cookie },
+                fetch = { account, _ -> ApiResult.Success(ReplyNotificationsResponse(
+                    notifications = listOf(if (account == "account-a") original else original.copy()),
+                    latestId = if (account == "account-a") 9 else 12
+                )) },
+                read = { login, id, boundary ->
+                    writes += Triple(login, id, boundary)
+                    ApiResult.Success(ReplyNotificationsResponse(success = true))
+                }
+            )
+            state.refresh()
+            val oldList = state.listOwner
+            cookie = "account-b"
+            state.markRead(oldList, original)
+            state.refresh()
+            assertFalse(state.canOpen(oldList, original))
+            state.markRead(oldList, original)
+            state.markRead(oldList)
+            assertTrue(writes.isEmpty())
+            state.markRead(state.listOwner)
+            assertEquals(listOf(Triple<String, Long?, Long?>("account-b", null, 12L)), writes)
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun logoutInvalidatesTheInFlightWriteEvenIfTheSameCookieReappears() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            val guard = CookieSessionGuard()
+            val cookie = "account-a"
+            val writeReceipt = CompletableDeferred<ApiResult<ReplyNotificationsResponse>>()
+            val page = ReplyNotificationsResponse(notifications = listOf(ReplyNotification(9, 1, 2)), latestId = 9, unreadCount = 1)
+            var acknowledged = false
+            val state = BoardNotificationsState(
+                scope, { cookie }, { _, _ -> ApiResult.Success(page) }, { _, _, _ -> writeReceipt.await() },
+                captureSession = {
+                    val ticket = guard.capture(it, cookie)
+                    val isCurrent = { guard.isCurrent(ticket, cookie) }
+                    isCurrent
+                }
+            )
+            state.refresh()
+            state.markRead(state.listOwner) { acknowledged = true }
+            guard.invalidate()
+            writeReceipt.complete(ApiResult.Success(ReplyNotificationsResponse(success = true)))
+            assertFalse(acknowledged)
+            assertFalse(state.loading)
+            assertTrue(state.items.isEmpty())
+            assertEquals(NotificationFailure.ACCOUNT_CHANGED, state.issue?.failure)
+            state.refresh()
+            assertEquals(1, state.unread)
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun aSuccessfulHttpResponseWithoutAWriteReceiptLeavesItemsUnchanged() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            val item = ReplyNotification(9, 1, 2)
+            val state = BoardNotificationsState(scope, { "account-a" }, { _, _ ->
+                ApiResult.Success(ReplyNotificationsResponse(notifications = listOf(item), latestId = 9, unreadCount = 1))
+            }, { _, _, _ -> ApiResult.Success(ReplyNotificationsResponse()) })
+            state.refresh()
+            state.markRead(state.listOwner)
+            assertEquals(NotificationFailure.MARK_READ, state.issue?.failure)
+            assertFalse(state.items.single().read)
+            assertEquals(1, state.unread)
         } finally { scope.cancel() }
     }
 

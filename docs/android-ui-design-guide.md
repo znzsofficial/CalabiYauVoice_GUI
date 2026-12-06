@@ -1,127 +1,227 @@
 # Android 视觉与组件设计规范
 
-本文定义 Android 客户端已确认的视觉语言、分区归属和组件红线。改动首页、设置、弦溯战线（搜打撤）及各类图鉴／详情页的 UI 前先读本文；公共组件行为边界见[公共 UI 与状态](android-wiki-ui-architecture.md)，页面状态与导航见[导航与页面状态](android-navigation-followup.md)。
+> [!IMPORTANT]
+> **修改授权约束**：本文为已定版的 Android 视觉规范基线。修改本文中的视觉语域划分、设计 Token、组件约定或设计红线前，**必须先征得用户明确授权**，禁止在开发或文档整理过程中擅自修改。
 
-## 1. 整体气质：两套明确分工的视觉语域
+本文是 Android 客户端视觉语言、语域归属、公共原语与设计红线的现行规范。改动首页、图鉴、详情、阅读页、数据页、设置或下载工具 UI 前先读本文；公共状态与业务编排见[公共 UI 与状态](android-wiki-ui-architecture.md)，页面恢复与导航见[导航与页面状态](android-navigation-followup.md)，真机待验项见[设备验收清单](device-acceptance.md)。
 
-客户端以 **Material 3 Expressive（Material Kolor 动态色）+ G2 连续圆角（`smoothCornerShape`）+ 液态玻璃（`kyant.backdrop`）** 为共同底座，不额外引入第二套 UI 框架，也绝不硬编码破坏深浅色或 AMOLED 模式的背景／文字色。
+---
 
-不同页面按使用场景分为两套视觉语域，**同类页面必须保持同一语域，不得混拼或半途切换风格**：
+## 1. 视觉体系与页面语域归属
 
-| 语域 | 适用范围 | 核心气质与视觉特征 |
+客户端以 **Material 3 Expressive（Material Kolor 动态色）+ G2 连续圆角（`smoothCornerShape`）+ 液态玻璃（`kyant.backdrop`）** 为共同底座，不引入第二套 UI 框架，也不硬编码破坏深浅色或 AMOLED 模式的背景／文字色。
+
+页面按核心任务划分为两套视觉语域，**同类页面及同页多页签必须保持同一语域，不得混拼或半途切风**：
+
+| 语域 | 核心气质 | 容器与层级特征 |
 | --- | --- | --- |
-| **A · 柔光画册**（MD3 Expressive 立体层级） | Wiki Hub 首页、二级聚合页、地图一览、各类图鉴页（道具、时装、武器外观、玩家装饰、活动）与详情页（角色、武器、地图、图鉴弹层） | **无硬边框**；靠 `surfaceContainerLow` → `surfaceContainer` → `surfaceContainerHigh` 柔和色阶和 `18dp–24dp` G2 大圆角建立层次；让壁纸、立绘和图鉴原画成为视觉主角。 |
-| **B · 战术情报**（卡丘科幻精工终端） | 设置全套（首页与全部子页）、弦溯战线（搜打撤）全套（专题入口、掉落查询、物资／配件、枪械／防具、工坊及其详情弹层）、**平衡数据**、**PC 游戏设置** | **利落线框与数值秩序**；统一 `12dp–14dp` 紧凑连续圆角、`1dp` 克制细线边框（`outlineVariant` ~55%）、Hero 与重点推荐卡顶部 **`2dp` 强调顶线**、统一 `10dp` 细框图标底与等宽数字（`tnum`）。 |
+| **A · 柔光画册**（MD3 Expressive 立体层级） | 呼吸感、图文展台、立绘与原画为主角 | **无硬边框**；以 `surfaceContainerLow` → `surfaceContainer` → `surfaceContainerHigh` 柔和色阶和 `18dp–24dp` G2 大圆角建立层次。 |
+| **B · 战术情报**（卡丘科幻精工终端） | 利落线框、数值秩序、高频比对与操作 | 统一 `12dp–14dp` 紧凑连续圆角、`1dp` 克制细线边框（`outlineVariant` ~55%）、Hero 与重点卡顶部 **`2dp` 强调顶线**、`10dp` 细框图标底与等宽数字（`tnum`）。 |
 
-### 1.1 视觉语域拓展原则（新页面选型与局部借用）
+### 1.1 全站页面归属矩阵
 
-- **整页采用 B「战术情报」**：当玩家的唯一或核心任务是**查数值排名、比对参数档位、调开关或算配卡点数**，且页面没有大幅原画需要展示时（如设置、搜打撤、平衡数据、PC 游戏设置；后续可按同标准拓展到生化／推进卡牌构筑页）。
-- **整页保持 A「柔光画册」**：当页面以**壁纸、角色立绘、皮肤原画、地图插画或剧情长文**为主角时（如首页、角色／地图一览与详情、时装／武器外观、玩家装饰、活动详情），禁止整页套用 `1dp` 细框或 `2dp` 顶线，以免破坏画册呼吸感。
-- **A 语域详情页内局部借用 B 语域规格表**：图文混合详情页（如武器详情的伤害衰减表、弦能增幅网络、玩家等级经验表）外层继续保持 A 语域的柔和画册卡片，但内部的**纯数值矩阵或键值对网格**可直接复用 `TacticalSpecTile` 与 `tacticalTabular()` 等宽数字。
+| 页面／功能区 | 主语域 | 局部借用 | 底面与壁纸策略 |
+| --- | :---: | --- | --- |
+| Wiki Hub 首页、二级聚合页 | **A** | 无 | Hub 壁纸 + `rememberHubPanelMaterial` / `hubPanelGlass` |
+| 角色／武器／地图一览、图鉴（道具、时装、武器外观、玩家装饰、活动）、成就 | **A** | 计数与等级开启 `tnum` | Hub 壁纸透明底或统一浅透底板（见 §2.3） |
+| 角色详情、武器详情（含弦溯页签）、地图详情、图鉴详情弹层、超弦体天赋 | **A** | 武器基础参数／伤害表／弦溯参数借用 `TacticalSpecTile` 与 `tnum` | 常规主题实底（顶图保留画册展台或满宽立绘） |
+| 原生阅读页（新人指南、玩法系统、弦化、超弦体定位、弦能增幅网络、玩家等级、游戏 Tips、喵言喵语、战斗模式／移动端战斗模式） | **A** | 弦能增幅网络能量表、玩家等级经验表借用 `TacticalSpecTile` 与 `tnum` | 统一 `WikiReadingScaffold` 通栏渐隐底（见 §2.3） |
+| 设置全套（首页与全部子页） | **B** | 无 | 非壁纸区，顶栏与主体统一 `background` |
+| 弦溯战线（专题入口、掉落查询、物资／配件、枪械／防具、工坊及详情弹层） | **B** | 无 | 专题 Hub 保留壁纸与玻璃终端；其余子页走 B 语域实底 |
+| 平衡数据（排名与趋势） | **B** | 无 | 顶栏、页签与主体统一主题底色 |
+| PC 游戏设置 | **B** | 无 | `WikiReadingScaffold(reference = true)` 通栏阅读底 |
+| 生化卡牌与卡组、超弦推进卡牌 | **B** | 保留卡牌原画展台 | 透明 Scaffold + 同层顶栏／Tab 底板适配壁纸 |
+| 资源下载（分类、文件搜索、精确文件名查询、角色台词、下载历史） | **B** | 仅「立绘」Tab 保持 **A** 柔光画册 | 非壁纸区，顶栏与主体统一 `background` |
+| 素材工具、文件管理 | 见 §4.7 | 遵循既有回退边界，不引入 Mesh 或顶栏遮罩 | 非壁纸区，保持简洁 `background` 底面 |
+
+### 1.2 选型与局部借用原则
+
+- **整页采用 B「战术情报」**：核心任务是查数值排名、比对参数档位、配卡算点、开关配置或高频检索下载，且页面不以大幅原画为主角时采用。
+- **整页保持 A「柔光画册」**：以壁纸、角色立绘、皮肤原画、地图插画、勋章展台或剧情长文为主角时采用，禁止整页套用 `1dp` 硬边框或 `2dp` 顶线破坏画册呼吸感。
+- **A 内局部借用 B 规格表**：图文混合详情页或资料页外层保持 A 语域柔光卡片，内部的纯数值矩阵或键值对网格（如武器伤害／参数、弦能增幅网络能量表、玩家等级经验表）直接复用 `TacticalSpecTile` 与 `tacticalTabular()`。
 
 ---
 
-## 2. 语域 A：柔光画册（Hub 首页、图鉴与详情）
+## 2. 跨语域共用底座与基础规则
 
-### 2.1 Wiki Hub 首页与聚合页
+以下规则同时适用于语域 A 与语域 B，新增或重构任意页面均须遵守。
 
-首页当前的排版与材质是已确认的视觉基线。优化流畅度先减少主线程工作和滚动中的重复布局，不以滚动时关闭玻璃、降低图片清晰度或改动折叠曲线换取帧率。性能对照方法见[设备验收清单](device-acceptance.md)。
+### 2.1 形状、色阶与对比度
 
-- **顶栏与壁纸呼吸**：首页使用可折叠 `LargeTopAppBar`（`WikiHomeTopBar`）；有壁纸时，**页首展开及折叠前 8% 必须完全透明**，不可给整条顶栏加常驻保护底色，右上角不放「完整导航」。
-- **玻璃与可读性**：所有首页和二级聚合卡统一经由 `rememberHubPanelMaterial` + `hubPanelGlass` 计算材质；无壁纸不录制窗口，有壁纸时按实际主副文字色保护 4.5:1 对比，避免卡片底色与玻璃绘制层双重叠加。
+- **统一 G2 连续圆角**：卡片、图槽、芯片、输入框、弹层与胶囊统一使用 `smoothCornerShape`、`AppShapes` 或 `TacticalStyle`，**禁止新增原生 `RoundedCornerShape`**（头像、下拉框、芯片均包含在内）。
+- **禁止破坏主题的硬编码色**：不得写死纯白／纯黑背景或固定浅色文字导致深色、AMOLED 或动态配色失真；确需覆盖亮／暗图的角标（如大图预览关闭钮、磨砂品质胶囊）统一使用公共暗色磨砂样式并保证可读性。
+- **成对使用容器色与前景色**：高亮胶囊、选中态标签或强调条使用 `primaryContainer` / `secondaryContainer` / `tertiaryContainer` 时，前景文字必须配对使用 `onPrimaryContainer` / `onSecondaryContainer` / `onTertiaryContainer`，**禁止用 `primary` 直接叠在半透明 `primaryContainer` 上**（动态种子色或 AMOLED 下对比度不足）。
+- **品质色独立且分深浅明度**：各模式品质体系不跨图鉴强行换算；在浅色／深色模式下为品质顶线、色点与标签提供经过明度校准的色值，避免浅色底上出现低对比刺眼高亮色。
+
+### 2.2 排版、等宽数字与窄屏大字号
+
+- **数值一律开启 `tnum`**：所有胜率、KD、伤害、倍率、价格、冷却秒数、百分比、进度、计数、等级、经验值、版本号、文件大小、时间与槽位序号均使用 `TextStyle.tacticalTabular()`（`fontFeatureSettings = "tnum"`），不再各处手写 `copy(fontFeatureSettings = "tnum")`。
+- **禁止硬编码固定 `sp` 行高**：正文与说明文字跟随主题行高或使用 `em` 相对行高，防止系统 `fontScale = 1.5f` 时多行文本上下粘连。
+- **320dp 窄屏与大字号（`1.5×`）降级**：
+  - 网格与多列瓦片按 `maxWidth / fontScale` 动态降列（2 列网格或双列价格阈值留足余量，避免 `320dp / 1.5` 仍强行挤成两列导致频繁拆字或省略号截断数值）。
+  - 标题行含附加开关、计数或筛选按钮时使用 `FlowRow` 或自然换行，禁止固定 `Row` 把长标题压成竖条。
+  - 长单行信息优先自然语句或换行，少用中点硬拼；数值与单位（如 `12.5%`、`800 发/分`）作为一个整体换行，不拆开数字与 `%`。
+
+### 2.3 顶栏、页签、底面与转场
+
+- **非壁纸页底色统一**：设置、资源下载、下载历史等非 Hub 壁纸页面，`Scaffold` 与 `TopAppBar` 统一使用 `MaterialTheme.colorScheme.background`，消除顶栏、底部操作条与正文间的生硬灰带。
+- **阅读底面（`WikiReadingScaffold`）**：PC 游戏设置、玩家等级、新人指南、玩法系统、弦化／超弦体定位／弦能增幅网络、游戏 Tips、喵言喵语及战斗模式共用 `WikiReadingScaffold`：
+  - 手机端阅读底必须**通栏**；有壁纸时壁纸在顶栏下整宽可见，从实测顶栏高度自然淡入正文，禁止在手机端套桌面式居中衬底挤出两侧狭长壁纸条。
+  - 宽屏可收正文行宽（常规 `720dp`、参考数据页 `reference = true` 为 `780dp`），正文区不额外叠一层更窄的 `widthIn` 导致与顶栏左右错位。
+  - 无壁纸走同一主题实底；有壁纸时按最不利壁纸亮度保护 4.5:1 对比，实底偏淡的主题强调色回退至可读正文色。
+- **跨页签（Tab）视觉一致**：同页多个 Tab 切换时，顶栏底色、Tab 容器底色、指示器样式与页面水平外边距必须保持一致，不得切 Tab 发生色带、边距或指示器跳变；未选中 Tab 文字使用 `onSurfaceVariant`，与选中态 `primary` 明确区分主次。
+- **共享元素转场**：仅图像节点自身参与 `sharedElement` 转场，列表页与详情页必须挂载在同等语义的图像节点上（避免一端挂带背景圆角容器、另一端挂裸图片引起动画末尾跳闪）。
+
+### 2.4 弹层、筛选、热区与虚拟化
+
+- **公共弹层外壳**：所有底部弹层优先复用 `core/ui/WikiSheetComponents.kt` 的 `WikiSheetFrame`、`WikiScrollableSheet`、`WikiContentSheet` 与 `WikiSelectionSheet`，不零散手写 `ModalBottomSheet` 导致圆角或 `tonalElevation` 不一。
+- **弹层收口规范**：筛选或详情弹层底部使用固定分隔线 + 紧凑 `FilledTonalButton` 或双动作栏（「重置／完成」「Wiki 原文／关闭」等），**禁止突兀的全宽裸 `TextButton("关闭")`**，长筛选弹层的底部动作栏固定在滚动区外。
+- **触控热区与无障碍语义**：
+  - 独立可点击图标按钮与操作胶囊保持至少 `48dp` 触控目标（紧凑视觉控件用 `minimumInteractiveComponentSize()` 兜底），禁止把收藏、关闭或操作按钮硬压至 `28dp–36dp`。
+  - 带 `Switch` 或 `Checkbox` 的选项行在整行挂唯一 `toggleable(role = Role.Switch / Role.Checkbox)`，内部控件设 `onCheckedChange = null`，避免双重点击语义。
+- **列表逐项虚拟化**：`LazyColumn` / `LazyVerticalGrid` 按条目或行懒加载，**禁止把整组几十条带图卡片用 `forEach` 塞进单个 `item`**；列表项使用数据层稳定键（`CatalogKeys` 等），不用过滤后索引或 `hashCode`。
+
+### 2.5 加载骨架、空态与错误边界
+
+- **加载到正文平滑过渡**：骨架屏与真实正文共用容器、圆角、边框、内边距、列数断点和主要控件位置，外层包裹 `ShimmerGroup` 共用动画时钟，列表骨架设 `userScrollEnabled = false` 与无障碍加载语义；文本骨架行高随 `LocalDensity` 缩放，真实内容到达后随加载布局一起释放。
+- **已有内容仍可继续使用**：带缓存重新进入时先展示可读内容，仅缺内容区块用骨架，稳定后的失败才提示；局部刷新失败使用中性主题底的状态卡，错误色仅标识小图标，同一位置只保留一个恢复入口（同时发生多项失败时合并为单卡，不上下双卡夹击内容），技术诊断收进「错误详情」。写入结果未确认时按实际动作写「刷新」或「核对」。
+- **首开无资料与空搜索分离**：首开无任何可读资料时使用公共全屏错误态并保留返回与恢复操作；空搜索结果、表单校验与数值涨跌保持各自语义，不套网络错误样式。筛选页空结果统一复用对应语域的公共空结果组件（并写准确动作文案，无筛选功能时不写「清除搜索与筛选」）。
+
+---
+
+## 3. 语域 A · 柔光画册（Hub、图鉴、成就、详情与阅读）
+
+### 3.1 核心 Token 与组件原语
+
+集中定义于 [`AppShapes.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/AppShapes.kt)、[`AppSpacing.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/AppSpacing.kt)、[`AppSizes.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/AppSizes.kt)、[`CatalogQuality.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/CatalogQuality.kt) 与 [`CatalogDetailComponents.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/CatalogDetailComponents.kt)：
+
+- 圆角层级收敛：`AppShapes.card (24dp)` / 全屏详情主卡 `22dp` / 展台与内嵌图卡 `18dp–20dp` / `AppShapes.compactCard (16dp)` / `AppShapes.sectionIcon (14dp，仅图标底槽，不用于文字胶囊)` / `AppShapes.chip (12dp)` / `AppShapes.capsule`。同页不混用超过 4 档相近圆角；内嵌图槽遵循同心圆角（如 `18dp` 外卡配 `12dp–14dp` 内槽）。
+- 层次完全依靠 `surfaceContainerLow` → `surfaceContainer` → `surfaceContainerHigh` 色阶区分，不额外描 `1dp` 硬框；叠在图片角落的深色磨砂胶囊统一复用 `FrostedOverlayPill`。
+
+### 3.2 Wiki Hub 首页与聚合页
+
+首页当前排版与材质为已确认基线。流畅度优化优先减少主线程工作与滚动中重复布局，不以关闭玻璃、降低图片清晰度或改动折叠曲线换取帧率。
+
+- **顶栏与壁纸呼吸**：使用可折叠 `LargeTopAppBar`（`WikiHomeTopBar`）；有壁纸时，**页首展开及折叠前 8% 必须完全透明**，不可给整条顶栏加常驻保护底色，右上角不放「完整导航」。
+- **玻璃与可读性**：所有首页和二级聚合卡统一经由 `rememberHubPanelMaterial` + `hubPanelGlass` 计算材质；无壁纸不录制窗口，有壁纸按实际主副文字色保护 4.5:1 对比，避免底色与玻璃层双重叠加。
 - **首页信息节奏**：
-  1. 胶囊玻璃搜索栏（左侧淡色图标徽章，展开结果行用柔和圆角高亮，不用枯燥纯文字行）。
-  2. 快捷入口：网格模式保留内嵌顶行「快捷入口 + 编辑胶囊」，图标配 `38dp / 13dp` 柔光主题色徽章，去掉呆板十字网格硬分割线；六按钮模式使用同款图标徽章。
-  3. **弦溯战线专题入口**：用 `primaryContainer` 柔光玻璃卡显示专题名、内容摘要和进入箭头，整卡只打开专题。首页帮助玩家选资料栏目；进入弦溯的「掉落查询」后才选「按物品」或「按来源」，不在首页重复这两个按钮。
-  4. 核心数据（平衡数据、武器一览）与底部直达（生化卡牌、活动、公告、完整导航）：无硬边框柔光双列 Bento，窄屏自动切紧凑横向行。
-  5. **资料预览**：禁止「标题行 + 全宽 SegmentedButton + 厚重灰色下拉框」三层堆叠；顶行左放紧凑胶囊切换器（角色／地图）、右放简洁「全部 ›」动作；角色用紧凑阵营胶囊（带阵营色点），地图用单行紧凑 `MapModePicker`（点击弹出可搜索纵向列表，绝不退回 14 个横滑 Chip）。角色立绘保留阵营渐变，地图卡保留底部黑渐变与长名称换行，仅图片参与共享转场。
-  6. **更多资料**：使用 **2×2 柔光玻璃 Bento 卡片**（窄屏单列横向行），以 `primaryContainer` / `secondaryContainer` / `tertiaryContainer` 克制区分图标徽章；不退回“设置风 4 行列表”。副标题写 2–3 个代表词，避免 320dp 大字号下出现孤字掉行。
+  1. **胶囊玻璃搜索栏**：左侧淡色图标徽章，展开结果行用柔和圆角高亮，不用枯燥纯文字行。
+  2. **快捷入口**：网格模式保留内嵌顶行「快捷入口 + 编辑胶囊」，图标配 `38dp / 13dp` 柔光主题色徽章，去掉十字硬分割线；六按钮模式使用同款图标徽章。
+  3. **弦溯战线专题入口**：`primaryContainer` 柔光玻璃卡显示专题名、摘要与箭头，整卡直达专题；进入「掉落查询」后再选「按物品／按来源」，不在首页重复这两个按钮。
+  4. **核心数据与底部直达**：无硬边框柔光双列 Bento，窄屏自动切紧凑横向行。
+  5. **资料预览**：顶行左放紧凑胶囊切换器（角色／地图）、右放简洁「全部 ›」动作，禁止「标题行 + 全宽分段按钮 + 厚重下拉框」三层堆叠；角色用紧凑阵营色点胶囊与阵营渐变立绘，地图用单行紧凑 `MapModePicker`（可搜索纵向列表，绝不退回 14 个横滑 Chip）与底部黑渐变。
+  6. **更多资料**：2×2 柔光玻璃 Bento（窄屏单列横向行），以 `primaryContainer` / `secondaryContainer` / `tertiaryContainer` 克制区分图标徽章，不退回“设置风 4 行列表”；副标题写 2–3 个代表词防窄屏孤字掉行。
 
-### 2.2 公共图鉴页与详情页
+### 3.3 图鉴、成就与展台卡片
 
-- **紧凑筛选头**：搜索栏 + 筛选触发按钮尽量合在首行（已激活筛选时用 `BadgedBox` 指示），品质／已选条件紧随其后；**禁止**在首屏堆叠多层大卡片式下拉框和标题挤占半屏空间。
-- **无硬边框柔光展台卡（`CatalogGridCard` / `DecorationCatalogCard`）**：
+- **紧凑筛选头**：搜索栏 + 筛选触发按钮尽量合在首行（已激活筛选时用 `BadgedBox` 指示），已选条件／计数胶囊紧随其后；**禁止**在首屏堆叠多层大卡片式下拉框或三层厚重筛选行挤占半屏空间。本地即时筛选页 `SearchBar.isSearching` 固定为 `false`，不把整页刷新态误传成搜索转圈。
+- **无硬边框柔光展台卡（`CatalogGridCard` / `DecorationCatalogCard` / 立绘网格）**：
   - 使用 `18dp` 连续圆角、`surfaceContainerLow` 卡片底，**禁止**加 `1dp` 彩色粗硬线框。
-  - 图片展台铺设极轻柔的品质氛围光晕渐变（`qualityColor.copy(alpha = 0.14f)` → 透明），衬托原画但不喧宾夺主。
-  - 品质胶囊（`CatalogQualityBadge`）使用深色半透磨砂底 + `6dp` 品质色圆点 + 纯白文字，在亮图／暗图上均清晰克制，不使用刺眼的纯高饱和实心大胶囊压过图片。
-- **柔光画册详情弹层与全屏详情（`CatalogDetailSheet` / `DecorationDetailSheet` / 角色·武器·地图详情）**：
-  - 图鉴详情头图使用内嵌 `22dp` 圆角画册展台 + 轻柔品质光晕，不用贴边灰框加生硬 `100dp` 灰色渐变条；放大提示用图片角落轻盈磨砂胶囊，不在图片下方追加沉重色带栏。
-  - `ExpandableCatalogDescription` 必须通过 `onTextLayout` 判断实际溢出，**文本未截断时不显示「展开」**。
-  - 详情属性行（`CatalogDetailRow`）使用 `36dp / 12dp` 柔和主题色图标底与弹性排版，不用死板固定 `80dp` 标签列。
-  - 全屏详情页（角色、武器、地图）统一卡片圆角（`22dp`，内嵌图卡 `18dp`）与 `surfaceContainerLow` → `surfaceContainer` 柔光色阶；保留已否决旧方案边界（角色详情不恢复 `440dp` 全宽裁切立绘与 `28dp` 语录引号图标）。
+  - 图片展台铺设极轻柔品质氛围光晕渐变（`qualityColor.copy(alpha = 0.14f)` → 透明），图片补齐淡入、加载中与加载失败占位图标。
+  - 品质胶囊（`CatalogQualityBadge`）使用深色半透磨砂底 + `6dp` 品质色圆点 + 纯白文字，在亮／暗图上均清晰克制。
+- **成就列表**：按分组标题 `item` + 逐条扁平柔光卡片 `items` 渲染（拆除外层套娃分组大卡，不把整组塞进单 `item`）；成就分级以 `6dp` 阶梯色点 + 柔和底色区分不同档位并配勋章轻光晕，台词与获得方式保持清晰主次。
+- **柔光画册详情弹层（`CatalogDetailSheet` / `DecorationDetailSheet`）**：
+  - 头图采用内嵌 `22dp` 圆角画册展台 + 轻柔品质光晕，无图时不留空图片头；放大提示用图片角落轻盈磨砂胶囊，不在图下追加沉重色带。
+  - `ExpandableCatalogDescription` 通过 `onTextLayout` 判断实际溢出，未截断时不显示「展开」。
+  - 属性行（`CatalogDetailRow`）使用 `36dp / 12dp` 柔和图标底与弹性排版，不用固定 `80dp` 标签列。
+
+### 3.4 全屏详情页与超弦体天赋
+
+- **统一画册卡片骨架**：角色、武器、地图全屏详情页统一主卡 `22dp`、内嵌图卡 `18dp` 与 `surfaceContainerLow` → `surfaceContainer` 柔光色阶；卡片标题复用统一的图标槽 `SectionTitle`，避免同页跨 Tab 标题风格分裂。
+- **角色详情已确认基线**（见[角色详情专题](character-detail-presentation.md)）：保留满宽 `440dp` `Crop` 偏上对齐立绘与底部 `60dp` 渐隐衔接、保留 `28dp` 语录引号图标与半透明 `secondaryContainer` 卡片；**禁止恢复角色页 Mesh 装饰**；技能置前、逐项 lazy 并保存展开态。
+- **武器详情（常规 + 弦溯页签）**：
+  - 外层与概览 CTA 沿用 A 语域 `22dp / 18dp` 柔光卡与 `SectionTitle`。
+  - 常规「武器数据」与伤害衰减表（按距离、部位及蓄力分组）和「弦溯」页签的品质伤害、价格、基础参数均局部借用 `TacticalSpecTile` 与 `tacticalTabular()`；可用配件收拢进主卡内嵌可动画折叠项，配件清单用 `FlowRow` 紧凑胶囊呈现，不平铺大段顿号纯文本。
+- **超弦体天赋**：首屏直接从天赋分组开始（不放重复顶部统计卡），分组与图标沿用柔光布局，等级徽标与逐级效果开启 `tacticalTabular()`。
+
+### 3.5 原生阅读页与玩法机制
+
+适用于挂载在 `WikiReadingScaffold` 上的指南与机制页（新人入坑指南、弦化、超弦体定位、弦能增幅网络、玩家等级、玩法系统、战斗模式等）：
+
+- 长文直接在连续通栏底面上阅读；顶栏已提供「Wiki 原文」入口时，正文顶部不再重复写「来自卡拉彼丘 Wiki」（仅特定作者署名栏如「常见问题」按需保留）；章节标题前置 `6dp` 主题色圆点锚点（禁止粗左侧竖条），无序列表用行高居中圆点而非文本符号，≥ 3 个小节的长章提供轻量章内跳转（弹层复用 `WikiSelectionSheet` + `SelectionOptionRow`）。
+- **结构化块差异化呈现**：
+  - 角色名录（如「超弦体定位」）将连续角色聚合成 2–3 列柔光画册卡（同心圆角立绘槽 + 加载／缺图区分占位，窄屏大字号回退单列横卡并补右箭头）；点进角色详情时只传真正立绘 `portraitUrl`（无则传 `null` 走详情页立绘骨架），不把小头像短暂塞进 440dp 满宽立绘位。
+  - 纯数值对照表（如「弦能增幅网络」能量表、「玩家等级」经验表）在柔光卡内局部借用等高 `TacticalSpecTile` 与 `tacticalTabular()`，避免超长竖排纯文本堆叠、同表样式突变或旧版定宽 `AlertDialog`。
+  - 配图与外部视频（如 B 站演示）分别采用带 `surfaceContainer` 底槽的 `18dp` 展台卡与通栏媒体入口卡，不放孤立裸图或左上角孤立文字按钮。
 
 ---
 
-## 3. 语域 B：战术情报（设置页与搜打撤）
+## 4. 语域 B · 战术情报（设置、搜打撤、数据、卡牌与资源下载）
 
-### 3.1 设置页（首页与全部子页 100% 统一）
+### 4.1 核心 Token 与共享原语（`TacticalStyle`）
 
-- **禁止首页与子页分裂**：首页与外观、配色、壁纸、下载、存储、Wiki、快捷入口编辑器全部共用 `SettingsComponents.kt` 中的统一原语：
-  - `SettingsCard`：`14dp` 连续圆角、`surfaceContainerLow`、`1dp` `outlineVariant`（55%）细线边框；重点概览卡（首页壁纸 Hero、存储总览、壁纸预览）顶部加 **`2dp` 主色强调顶线**。
-  - `SettingsFramedIcon`：`36dp`、`10dp` 圆角、`surfaceContainerHigh` + `1dp` 细框 + `19dp` 主色图标，取代“首页裸图标 / 子页大灰圆”的割裂。
-  - `SettingsGroupHeader`：`labelMedium` `SemiBold`、`0.6sp` 字距、主色，与卡片左缘齐平（不缩进 `32dp`）。
-  - 开关行整行唯一 `toggleable(role = Role.Switch)` + 内部 `Switch(onCheckedChange = null)`。
-- **壁纸优先与实时可见**：
-  - 壁纸是高频个性化入口，位于设置首页最上方，采用**战术分栏 Hero 卡**（左侧实时缩略图窗口、右侧状态与快捷「换一张」按钮，整卡点击直达壁纸页，返回直接回首页）。
-  - 壁纸子页顶部必须保留 **16:9 实时壁纸预览卡**（可点按放大），不退回只有三行纯文字的盲操页面。
-- **高辨识摘要与语义图标**：
-  - 下载「保存位置」行内显示父目录与末级名（如 `下载 › CalabiYauVoice`），窄屏按实测宽度退回完整末级名，不在窄屏用 `/storage/emulated/0/` 挤掉目录名。
-  - 外观页「主题模式」「配色细节」「图标」分别使用不同轮廓图标（明暗半圆 / 调色盘 / 启动器图标轮廓），不在同屏重复同一图标。
-  - 版本号、并发数、字节用量、槽位序号等数值使用 `fontFeatureSettings = "tnum"` 等宽数字。
+B 语域公共样式与组件集中于 [`core/ui/TacticalStyle.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/TacticalStyle.kt)，所有 B 语域页面优先直接复用，**禁止在各业务模块反复手写圆角、线框、`tnum` 和重复卡片**：
 
-### 3.2 弦溯战线（搜打撤全套）
-
-- **专题入口（`ExtractionHubScreen`）**：保留 Hub 壁纸与液态玻璃采样；顶部为带 `2dp` 主色顶线的「掉落查询」终端 Hero 卡（主色实底「按物品」+ 细框浅底「按来源」）；中间「物资与装备」采用 **2×2 战术模块网格**（窄屏自动单列），含精框图标、语义色点与简短领域副标题，不退回 4 行设置风列表；下方「玩法资料」保持紧凑细框玻璃卡与「原文 ↗」窄栏适配。
-- **拒绝裸 ListView 分割线列表**：枪械、防具、工坊（配方／舱室／派驻／装修）及掉落列表统一使用 `12dp` 精工细框卡片（`Arrangement.spacedBy(8.dp)`），配精框图槽与属性小胶囊，**禁止**退回直接铺在页面背景上的 `Row + HorizontalDivider`。
-- **共用 Compose 样式**：弦溯专题、掉落来源卡和物资／配件卡及对应骨架从 `TacticalStyle` 取圆角、细框与顶线尺寸，图标框复用 `TacticalFramedIcon`，数值文本使用 `tacticalTabular()`。专题保留自己的壁纸采样和文字对比度计算；品质色、零掉落警示和命中高亮由实际内容决定。
-- **品质识别与数值表**：
-  - 物资／配件标本卡、掉落物品头和装备／详情头使用 **`2dp` 顶部品质色强调线** 与精炼品质标签（`ExtractionDropQualityBadge` / `EquipmentQualityLabel`），不跨图鉴乱换算品质名。
-   - 掉落卡将候选预览图与摘要收进柔和 `8dp` 预览舱内；装备对比与工坊材料统一放入 `12dp` 细框规格表／指标瓦片，数值一律 `tnum` 对齐，对比差异用主色高亮。
-   - 比较多条掉落概率时，来源在左、百分比在行末对齐，池和品质留在次行。若字号或来源名使同一行放不下，百分比整体换行，不截断来源名，也不拆开数字与 `%`。窄屏与深色对照可用 `DropRateLayoutPreview`。
-  - 详情弹层底部使用紧凑 `FilledTonalButton` 或双动作栏收口，不用突兀的全宽裸 `TextButton("关闭")`。
-
-### 3.3 平衡数据与 PC 游戏设置（以及 `TacticalStyle` 共享 Compose 原语）
-
-B 语域已抽离为公共 Compose 样式与组件包 [`core/ui/TacticalStyle.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/TacticalStyle.kt)，新工具页或数据表可直接套用，不在各模块重复手写圆角、线框与 `tnum` 样式：
-
-| 原语 / Token | 作用与视觉规格 |
+| 原语 / Token | 规格与职责 |
 | --- | --- |
-| `TacticalStyle` | 集中定义 `cardRadius (14dp)`、`compactCardRadius (12dp)`、`tileRadius (10dp)`、`iconFrameRadius (10dp)`、`badgeRadius (8dp)`、`accentBarHeight (2dp)`，以及 `cardBorder(highlighted)`、`tileBorder(highlighted)`、`dividerColor()`。 |
-| `TextStyle.tacticalTabular()` | 为胜率、KD、伤害、帧率、渲染比例、版本号等开启 `fontFeatureSettings = "tnum"` 等宽数字。 |
-| `TacticalCard` | B 语域标准容器：支持 `compact`（`12dp`/`14dp`）、`highlighted` 描边、`accentColor`（非空时自动绘制顶部 `2dp` 强调色线）及可选 `onClick`。`SettingsCard` 直接委托此组件。 |
-| `TacticalFramedIcon` | `36dp`（可调尺寸）+ `10dp` 圆角 + `surfaceContainerHigh` + `1dp` 细框图标槽，`SettingsFramedIcon` 直接委托此组件。 |
-| `TacticalBadge` | 带 `1dp` 细框的紧凑胶囊，支持前置色点、`highlighted` 主色容器与 `tabular` 等宽数字。 |
-| `TacticalSectionHeader` | `6dp` 圆角主色方点 + 粗体标题 + 右侧计数胶囊／动作，取代被禁止的 `4dp × 20dp` 左侧竖条。 |
-| `TacticalSpecTile` | `10dp` 细框规格瓦片（`surfaceContainer` + `1dp` 细框），用于展示「标签 + `tnum` 数值 + 可选对比基线／涨跌差值」。 |
+| `TacticalStyle` | 集中定义 `cardRadius (14dp)`、`compactCardRadius (12dp)`、`tileRadius (10dp)`、`iconFrameRadius (10dp)`、`badgeRadius (8dp)`、`pillRadius (6dp)`、`accentBarHeight (2dp)`，以及 `cardBorder(highlighted)`、`tileBorder(highlighted)`、`dividerColor()`。 |
+| `TextStyle.tacticalTabular()` | 为数值开启 `fontFeatureSettings = "tnum"` 等宽数字。 |
+| `TacticalCard` | 标准细框容器：支持 `compact`（`12dp`/`14dp`）、`highlighted` 描边、自动联动 `contentColorFor(containerColor)`、非空 `accentColor` 自动绘制顶部 `2dp` 强调线及 `onClick`。`SettingsCard` 直接委托此组件。 |
+| `TacticalFramedIcon` | `36dp`（可调）+ `10dp` 圆角 + `surfaceContainerHigh` + `1dp` 细框图标槽。`SettingsFramedIcon` 直接委托此组件。 |
+| `TacticalDot` | `6dp / 2dp` 圆角方点，供分区标题、徽标、筛选芯片、选项行与模块状态共用，取代 `CircleShape` 圆点。 |
+| `TacticalBadge` | `8dp` 细框紧凑胶囊，支持前置 `TacticalDot`、`highlighted` 主色容器与 `tabular` 等宽数字。 |
+| `TacticalFilterChip` | `8dp` 细框筛选芯片（`>= 48dp` 触控区、可选前置 `TacticalDot`、`primaryContainer`/`onPrimaryContainer` 选中态、`tnum` 标签）。 |
+| `TacticalSelectionRow` | `12dp` 细框单选／多选弹层行（整行唯一 `selectable`/`toggleable`、成对 `onPrimaryContainer` 控件色、禁用态自动降对比度）。 |
+| `TacticalEmptyResults` | B 语域紧凑细框空态卡（自定义语义图标、`tnum` 文案与 `tileShape` 操作钮），不混用 A 语域胶囊空态。 |
+| `TacticalSectionHeader` | `TacticalDot` + 粗体标题 + `FlowRow` 右侧计数胶囊／动作，取代被禁止的左侧竖条。 |
+| `TacticalSpecTile` | `10dp` 细框规格瓦片（`surfaceContainer` + `1dp` 细框），展示「标签 + `tnum` 数值 + 可选对比基线／涨跌差值」。 |
+| `WikiErrorCard(tactical = true)` | 位于 [`WikiListGroupError.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/WikiListGroupError.kt)，为 B 语域局部失败卡提供 `12dp` 细框与 `tileShape` 动作钮。 |
 
-- **平衡数据（`BalanceDataScreen` / `BalanceHeroCard`）**：顶部「统计范围」摘要卡使用带 `2dp` 主色顶线的 `TacticalCard` 与 `TacticalFramedIcon`；前三名角色卡带 `2dp` 主色顶线与高亮 `#1–#3` 徽标，其余名次用中性细顶线；胜率主读数与下方四项指标（选取率、KD、场均伤害、表现分）全部使用 `tacticalTabular()` 与 `TacticalSpecTile` 对齐，赛季对比差值在瓦片内直接成组展示。筛选弹层使用 `WikiSheetFrame`、细框分组卡与底部紧凑双动作栏。
-- **PC 游戏设置（`PcGameSettingsScreen` / `PcGameSettingsComponents`）**：分区标题统一使用 `TacticalSectionHeader`（移除旧版左侧 `4dp` 竖条）；推荐速查项（`isQuickReference`）使用带 `2dp` 主色顶线的 `TacticalCard` 与高亮「Wiki 建议」徽标；技术参考表（如超分渲染比例）使用 `TacticalSpecTile` 双列规格网格；详情弹层中的默认值、附加字段与本节说明全部统一为 `12dp` 细框战术卡。
-- **平衡数据窄屏收尾**：「统计范围」的条件独占一行并允许自然换行，对比赛季留在标题旁；排序栏常驻当前指标与升降序，点指标打开纵向菜单，点方向直接切换，避免把选项藏在横滑列表里。
-- **平衡趋势**：保留选定测算板的紧凑筛选、图板顶线、淡横网格和右对齐读数。页面、图板、页签、控件、游标和数值标签取当前主题，标签用主题的成对前景／底色，涨跌沿用平衡数据的 `tertiary`／`error`。只有折线及其图中节点使用固定系列色，深浅色采用同色系不同明度；图下用主题色的对应形状识别角色。图内只直标主线的选中值与最低值；胜率 `50%` 和 K/D `1.00` 仅落在坐标范围内时画基准虚线。改版时用相同的双角色、六赛季示例和 App 的动态配色生成器，核对不同主题的原生画面，同时覆盖深色、AMOLED 和 320dp 大字号。
+### 4.2 设置页（首页与全部子页 100% 统一）
+
+- 首页与外观、配色、壁纸、下载、存储、Wiki、快捷入口编辑器全部共用 `SettingsComponents.kt`（底层委托 `TacticalStyle`），杜绝首页裸图标／子页大灰圆的割裂；`SettingsGroupHeader` 与卡片左缘齐平（不缩进 `32dp`）。
+- **壁纸优先与实时可见**：壁纸位于设置首页最上方，采用带 `2dp` 主色顶线的战术分栏 Hero 卡（左实时缩略图、右状态与「换一张」，整卡直达壁纸页）；壁纸子页顶部保留 16:9 实时预览卡（可点按放大）。
+- **高辨识摘要与语义图标**：下载「保存位置」行内显示父目录与末级名（如 `下载 › CalabiYauVoice`），窄屏退回末级名不被 `/storage/emulated/0/` 挤掉；外观页「主题模式／配色细节／图标」各自使用独立轮廓图标，同屏不重复。
+
+### 4.3 弦溯战线（搜打撤全套）
+
+- **专题入口（`ExtractionHubScreen`）**：保留 Hub 壁纸与液态玻璃采样；顶部带 `2dp` 主色顶线的「掉落查询」终端 Hero 卡（主色实底「按物品」+ 细框浅底「按来源」）；中间「物资与装备」用 **2×2 战术模块网格**（窄屏单列时切为紧凑横向行，不竖排拉长页面）；下方「玩法资料」保持紧凑细框玻璃卡与「原文 ↗」窄栏适配。
+- **拒绝裸 ListView 分割线列表**：枪械、防具、工坊（配方／舱室／派驻／装修）、掉落及**对应骨架屏**统一使用 `12dp` 细框卡片（`Arrangement.spacedBy(8.dp)`），禁止退回 `Row + HorizontalDivider`。
+- **品质、概率与子页一致化**：
+  - 物资／配件、掉落头、装备／工坊详情头统一 `2dp` 顶部品质色强调线、`TacticalDot` 与深浅双明度品质标签（`ExtractionTacticalUi` 保持汇总池「臻藏」数据层 `qualityCode == null` 语义，仅在视觉层统一映射到槽位 `8` 暖橙红，避免与「优秀」撞灰白）；候选预览图与摘要收进柔和 `8dp` 预览舱。
+  - 掉落概率对比：来源在左、百分比行末对齐，池与品质留次行；放不下时百分比整体换行不截来源名、不拆数字与 `%`（以 `DropRateLayoutPreview` 核对）；摘要条与「显示全部」合为单行 `FlowRow(SpaceBetween)`，加载骨架同步占位避免下跳。
+  - 五个子页统一筛选条、可单点移除的已选条件胶囊、固定底栏的 `WikiSheetFrame` 筛选弹层、B 语域空态及详情底部动作栏（保留必要「Wiki 原文」与「关闭」，避免卡片内多层套框与丢失成品图）。
+
+### 4.4 平衡数据与趋势
+
+- **排名页（`BalanceDataScreen` / `BalanceHeroCard`）**：顶部「统计范围」卡使用带 `2dp` 主色顶线的 `TacticalCard` 与 `TacticalFramedIcon`，条件独占一行可自然换行，对比赛季以 `TacticalBadge(tabular = true)` 置于标题旁；前三名角色卡带 `2dp` 主色顶线与高亮 `#1–#3` 徽标；排序栏常驻当前指标与升降序，攻守视角相连互斥直切；胜率主读数与下方四项指标全部走 `tacticalTabular()` + `TacticalSpecTile`（对比态留足 `tileTextWidth` 防 320dp 1.5× 单行截断）。筛选弹层用 `WikiSheetFrame`、细框分组卡、`TacticalStyle.tileShape` 输入框与固定底部双动作栏。
+- **趋势页（`BalanceTrendPanel` / `BalanceTrendChart`）**：
+  - 与排名页共用同一套顶栏底色、Tab 样式与水平边距；筛选控件使用 `TacticalStyle.tileShape`（非 `CircleShape`）与充足触控高度，攻防一键直切，选人弹层统一 `SearchBar` + 细框选项行 + 固定底栏。
+  - 页面、图板、控件、游标与读数取当前主题，涨跌沿用 `tertiary` / `error`；**仅折线、主线柔和面积渐变与图中节点使用固定系列色**（深浅色同色系不同明度；面积渐变仅用于主线且在缺值处断开），图下用主题色几何形状识别角色。
+  - 选中赛季采用微透聚焦柱带 + 虚线中轴 + 三层节点（外淡光晕 + `board` 底色描边 + 实心几何标）；图内仅直标主线的选中值与最低值（`6dp` 圆角气泡 + `board` 外描边）；胜率 `50%` 与 K/D `1.00` 仅落在坐标范围内时画基准虚线并在右端补半透读数角标；图板支持单指横向拖动（scrub）+ 切换触感反馈，同时保留逐列点击与读屏语义。
+  - 改版时用双角色、六赛季示例和动态配色生成器核对浅色、深色、AMOLED 与 320dp 大字号画面。
+
+### 4.5 PC 游戏设置
+
+- 基于 `WikiReadingScaffold(reference = true)`，分区标题统一 `TacticalSectionHeader`；推荐速查项（`isQuickReference`）用带 `2dp` 主色顶线的 `TacticalCard` 与高亮「Wiki 建议」徽标；技术参考表（如超分渲染比例）用 `TacticalSpecTile` 双列网格；详情弹层字段统一 `12dp` 细框卡。
+
+### 4.6 生化卡牌、卡组与超弦推进卡牌
+
+- **生化卡牌与卡组**：保留原画与品质／阵营色，使用 `TacticalCard` + 品质顶线 + `TacticalBadge`；窄屏先读卡名再读品质与效果，筛选摘要可换行。卡组编辑与选卡弹层共用品质达标统计（`TacticalSpecTile`，单品质上限另列，窄屏按字号降列），选卡保持可搜索纵向列表与缺分享索引提示。
+- **超弦推进卡牌**：搜索行右侧进入「筛选与排序」纵向弹层，列表上方用可换行徽标显示结果数与已选条件，重置筛选保留搜索词；保留卡图、`TacticalCard`/`TacticalBadge`/`tacticalTabular()` 与自适应网格，无适用角色时不预留空条。
+
+### 4.7 资源下载与工具区
+
+- **资源下载（`feature/download/`）**：
+  - 主壳层、语音／全部分类、关键词文件搜索、按文件名精确查询、原生角色台词与下载历史统一归属 **语域 B**，与同属非壁纸工具／系统区的设置页保持一致：`Scaffold` 与 `TopAppBar` 统一 `background` 底色，列表行、进度条、台词卡、历史记录与精确查询区全面采用 `TacticalCard`、`TacticalFramedIcon`、`TacticalBadge`、`TacticalSectionHeader`、`TacticalEmptyResults` 与 `tacticalTabular()`；分类列表中已加载的圆形角色头像使用透明 `CircleShape`（不套方形圆角底框），与纯文字分类的 `10dp` 方形首字精框清晰区分。
+  - 浮动工具栏统一经由 `Modifier.liquidGlass(...)` 渲染并提供清晰的当前模式选中态；经典底栏使用 `NavigationBar`；Snackbar 统一经由 `DownloadSnackbarHost`；下载历史清空等破坏性操作必须有二次确认；`AudioPlayButton` 提供缓冲转圈、暂停保留进度、播放进度环、`>= 48dp` 热区与细描边。
+  - **「立绘」Tab 局部保持语域 A（柔光画册）**：使用 `18dp` 无边框柔光卡片、`smoothCornerShape` 内嵌自适应比例头像与响应式网格（不写死 `Fixed(3)` + 固定像素头像），详情复用 `WikiSheetFrame` 与画册磨砂角标。
+- **素材工具（`feature/tools/`）**：尊重 [2.1.27 视觉回退记录](tools-mesh-tab-surfaces.md) 边界，保持原生简洁标题栏与内容顺序，不添加 Mesh 动画、顶部装饰横幅或标题栏遮罩。
 
 ---
 
-### 3.4 生化卡牌与卡组
+## 5. 禁止回退的设计红线与改后核验
 
-- 卡牌列表保留原画和品质／阵营色；细框卡使用 `TacticalCard`，品质顶线和 `TacticalBadge` 由卡牌资料提供。窄屏先读卡名，再读品质和效果；筛选摘要可换行。
-- 卡组编辑与选卡弹层共用同一块品质统计：分别显示已选张数、最低要求、当前是否达标，单品质上限另列。使用 `TacticalSpecTile`；窄屏按字号减少列数。选择候选卡仍使用可搜索的纵向列表，整行切换一次，缺分享索引的卡保留提示。
-- 弦溯枪械／防具列表、工坊配方和单件率也复用相同的顶线尺寸、细框或等宽数字。各自的品质色、数值语义及交互留在页面内。
+### 设计红线（改 UI 前必查）
 
-### 3.5 超弦推进卡牌
-
-- 搜索行右侧进入「筛选与排序」，分类、适用角色、品质与排序在弹层内纵向浏览，列表上方用可换行的徽标显示结果数和已选条件。重置筛选保留搜索词。
-- 卡图保留，品质顶线、徽标和效果数值使用 `TacticalCard`、`TacticalBadge` 与 `tacticalTabular()`。宽屏用网格，窄屏大字号减少列数；无适用角色标签时不预留空条。推进页是资料图鉴，沿用已有筛选与排序。
-
-### 3.6 资料页局部借用
-
-- **阅读页与壁纸**：PC 游戏设置、玩家等级，以及新人指南、玩法系统、游戏 Tips、喵言喵语、战斗模式和移动端战斗模式，共用 `WikiReadingScaffold`。手机阅读底必须通栏；壁纸在顶栏下整宽可见，从实测顶栏高度自然淡入正文，禁止把桌面式居中衬底套到手机、在两侧挤出狭长壁纸条。宽屏可收正文行宽，背景仍通栏。无壁纸用同一主题实底，不依赖玻璃或实时采样。参数页保留项目卡与表格；长文直接在连续底面上阅读。正文、次要说明、主题强调和链接的实际文字色按最不利的壁纸亮度保护 4.5:1；实底上仍偏淡的主题色回退到可读正文色。
-- **超弦体天赋**：首屏直接从天赋分组开始。分组标题已带条目数，每张卡已标解锁和满级，省去重复的顶部统计卡。分组与图标沿用柔光布局，等级徽标和逐级效果使用等宽数字。
-- **武器详情**：只在伤害表使用等宽数字，继续按距离、部位及蓄力状态分组，保留头图与共享转场布局。
-
-## 4. 禁止回退的设计红线（改 UI 前必查）
-
-1. **禁止粗左侧彩条装饰**（`border-left` / `4dp × 16dp` 左侧竖条）；需要品质或主色强调时，B 语域用 `2dp` **顶线**，A 语域用轻柔氛围底色或 `6dp` 色点。
-2. **禁止套娃卡片与多层重 Chrome**：避免卡片里再套一层粗边框卡片，避免首屏筛选或预览头堆叠超过两行控件。
-3. **禁止在首页展开的壁纸大标题上加常驻底色块**。
-4. **禁止把图鉴、搜打撤专题或首页「更多资料」退化成千篇一律的“设置行 + 分割线”**。
-5. **禁止用纯代码审查代替看画面**：改完 UI 后优先用 `androidApp/src/debug/` 下的原生 Compose Preview（Studio Layoutlib）渲染浅色／深色与窄屏大字号（320dp）实图核对层级与换行；涉及真机模糊折射、共享转场、手势和 TalkBack 的项目记入[设备验收清单](device-acceptance.md)。
+1. **禁止粗左侧彩条装饰**（`border-left` / `4dp × 16dp` 左侧竖条）；需要强调时，B 语域用 `2dp` 顶线或 `6dp / 2dp` 圆角方点，A 语域用轻柔氛围底色或 `6dp` 色点。
+2. **禁止套娃卡片、多层重 Chrome 与整组非虚拟化**：避免卡片套卡片再套边框，避免首屏筛选或预览头堆叠超过两行控件，禁止用 `forEach` 将整组长列表塞进单个 `LazyColumn` item。
+3. **禁止裸列表分割线与原生硬圆角**：图鉴、搜打撤（含骨架屏）、首页「更多资料」与资源下载列表不退化成 `Row + HorizontalDivider`；禁止新增原生 `RoundedCornerShape`。
+4. **禁止混拼 A/B 语域与割裂跨 Tab 样式**：不在同一页面或弹层内混排有框 B 语域卡与无框 A 语域选项行，不让同页不同 Tab 在底色、指示器与外边距上跳变。
+5. **禁止在首页展开的壁纸大标题上加常驻底色块**，禁止在手机端 `WikiReadingScaffold` 两侧挤出狭长壁纸条，禁止在角色详情与工具页重新引入 Mesh。
+6. **禁止硬编码低对比色与 `<48dp` 触控热区**：不写死破坏深浅色／AMOLED 的颜色，不用 `primary` 叠半透 `primaryContainer`，不把独立按钮压至 `28dp–36dp`，不制造双重可点击 `Switch`/`Checkbox`。
+7. **禁止用纯代码审查代替看画面**：UI 改动优先通过 `androidApp/src/debug/` 原生 Compose Preview（Layoutlib）核对以下 4 种必查画面，再把真机模糊折射、共享转场、手势与 TalkBack 记入[设备验收清单](device-acceptance.md)：
+   - 浅色模式（默认字号）
+   - 深色模式与 AMOLED 纯黑模式
+   - 窄屏大字号（`320dp`、`fontScale = 1.5f`）
+   - 含壁纸页面另查高对比亮／暗壁纸下的文字可读性

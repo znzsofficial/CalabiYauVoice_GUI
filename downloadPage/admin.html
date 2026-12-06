@@ -4,165 +4,1375 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>用户档案管理 · 卡拉彼丘Wiki助手</title>
+    <title>用户系统管理 · 卡拉彼丘Wiki助手</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <style>
       :root {
-        --bg: #f4f6fb;
-        --card: #ffffff;
-        --border: #e2e8f0;
-        --text: #1e293b;
-        --muted: #64748b;
-        --accent: #00acc1;
-        --danger: #e57373;
+        color-scheme: light dark;
+        --bg: oklch(0.975 0.003 255);
+        --surface: oklch(1 0 0);
+        --surface-subtle: oklch(0.962 0.004 255);
+        --surface-hover: oklch(0.945 0.005 255);
+        --border: oklch(0.892 0.006 255);
+        --border-strong: oklch(0.805 0.009 255);
+        --ink: oklch(0.165 0.008 255);
+        --muted: oklch(0.465 0.01 255);
+        --primary: oklch(0.215 0.01 255);
+        --primary-hover: oklch(0.29 0.012 255);
+        --primary-ink: oklch(0.985 0 0);
+        --accent: oklch(0.50 0.115 220);
+        --accent-soft: oklch(0.50 0.115 220 / 0.11);
+        --accent-ink: oklch(0.36 0.105 220);
+        --success: oklch(0.45 0.12 152);
+        --success-bg: oklch(0.55 0.12 152 / 0.12);
+        --warn: oklch(0.49 0.12 72);
+        --warn-bg: oklch(0.66 0.13 78 / 0.16);
+        --danger: oklch(0.49 0.175 24);
+        --danger-bg: oklch(0.55 0.18 24 / 0.10);
+        --danger-hover: oklch(0.55 0.18 24 / 0.17);
+        --ring: oklch(0.50 0.115 220);
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+        --z-sticky: 20;
+        --z-topbar: 40;
+        --z-toast: 60;
       }
+
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #0f172a;
-          --card: #1e293b;
-          --border: #334155;
-          --text: #f1f5f9;
-          --muted: #94a3b8;
-          --accent: #38bdf8;
-          --danger: #f87171;
+          --bg: oklch(0.13 0.006 255);
+          --surface: oklch(0.172 0.007 255);
+          --surface-subtle: oklch(0.205 0.008 255);
+          --surface-hover: oklch(0.235 0.009 255);
+          --border: oklch(0.275 0.009 255);
+          --border-strong: oklch(0.365 0.011 255);
+          --ink: oklch(0.96 0.004 255);
+          --muted: oklch(0.685 0.01 255);
+          --primary: oklch(0.96 0.004 255);
+          --primary-hover: oklch(0.88 0.006 255);
+          --primary-ink: oklch(0.155 0.007 255);
+          --accent: oklch(0.75 0.11 215);
+          --accent-soft: oklch(0.75 0.11 215 / 0.16);
+          --accent-ink: oklch(0.84 0.095 215);
+          --success: oklch(0.76 0.125 152);
+          --success-bg: oklch(0.72 0.12 152 / 0.16);
+          --warn: oklch(0.80 0.125 78);
+          --warn-bg: oklch(0.78 0.12 78 / 0.16);
+          --danger: oklch(0.74 0.155 22);
+          --danger-bg: oklch(0.66 0.16 22 / 0.16);
+          --danger-hover: oklch(0.66 0.16 22 / 0.24);
+          --ring: oklch(0.75 0.11 215);
         }
       }
+
       * { box-sizing: border-box; }
-      body {
+      [hidden] { display: none !important; }
+
+      html, body {
         margin: 0;
-        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+        min-height: 100%;
+      }
+
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
         background: var(--bg);
-        color: var(--text);
-        min-height: 100vh;
+        color: var(--ink);
+        line-height: 1.5;
+        font-size: 14px;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
       }
-      .container { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
-      h1 { font-size: 1.3rem; margin: 0 0 4px; }
-      .subtitle { color: var(--muted); font-size: 0.85rem; margin: 0 0 20px; }
-      .card {
-        background: var(--card);
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 16px;
-      }
-      .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
-      input, button {
+
+      /* ── Shared controls ── */
+      button, input, textarea {
         font: inherit;
-        border-radius: 8px;
+        color: inherit;
+      }
+
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 34px;
+        padding: 0 12px;
+        border-radius: var(--radius-md);
         border: 1px solid var(--border);
-        background: var(--card);
-        color: var(--text);
-        padding: 8px 12px;
+        background: var(--surface);
+        color: var(--ink);
+        font-size: 0.84rem;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
       }
-      input { flex: 1; min-width: 200px; }
-      input:focus { outline: 2px solid var(--accent); border-color: transparent; }
-      button { cursor: pointer; }
-      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-      button.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
-      button:disabled { opacity: 0.5; cursor: not-allowed; }
-      table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-      th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-      th { color: var(--muted); font-weight: 600; white-space: nowrap; }
-      td .bio { color: var(--muted); display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      button:hover:not(:disabled) {
+        background: var(--surface-hover);
+        border-color: var(--border-strong);
+      }
+
+      button:active:not(:disabled) {
+        transform: translateY(0.5px);
+      }
+
+      button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+      }
+
+      button:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+      }
+
+      button.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: var(--primary-ink);
+        font-weight: 600;
+      }
+
+      button.primary:hover:not(:disabled) {
+        background: var(--primary-hover);
+        border-color: var(--primary-hover);
+      }
+
+      button.ghost {
+        background: transparent;
+        border-color: transparent;
+        color: var(--muted);
+      }
+
+      button.ghost:hover:not(:disabled) {
+        background: var(--surface-hover);
+        color: var(--ink);
+        border-color: transparent;
+      }
+
+      button.danger {
+        background: var(--danger-bg);
+        border-color: color-mix(in oklch, var(--danger) 35%, transparent);
+        color: var(--danger);
+      }
+
+      button.danger:hover:not(:disabled) {
+        background: var(--danger-hover);
+        border-color: color-mix(in oklch, var(--danger) 55%, transparent);
+      }
+
+      button.danger-solid {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: oklch(0.99 0 0);
+        font-weight: 600;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        button.danger-solid {
+          color: oklch(0.15 0.02 22);
+        }
+      }
+
+      button.danger-solid:hover:not(:disabled) {
+        opacity: 0.9;
+      }
+
+      button.sm {
+        min-height: 28px;
+        padding: 0 9px;
+        font-size: 0.78rem;
+        border-radius: var(--radius-sm);
+      }
+
+      input, textarea {
+        min-height: 36px;
+        padding: 7px 11px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--ink);
+        font-size: 0.875rem;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+
+      input::placeholder, textarea::placeholder {
+        color: var(--muted);
+        opacity: 0.88;
+      }
+
+      input:hover:not(:disabled), textarea:hover:not(:disabled) {
+        border-color: var(--border-strong);
+      }
+
+      input:focus, textarea:focus {
+        border-color: var(--ring);
+      }
+
+      textarea {
+        min-height: 82px;
+        resize: vertical;
+        line-height: 1.5;
+      }
+
+      .icon {
+        width: 15px;
+        height: 15px;
+        flex-shrink: 0;
+      }
+
+      /* ── Login view ── */
+      .login-shell {
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px 16px;
+      }
+
+      #loginCard {
+        width: min(400px, 100%);
+        padding: 28px 24px 24px;
+      }
+
+      .login-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+
+      .brand-mark {
+        width: 34px;
+        height: 34px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border);
+        background: var(--surface-subtle);
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+
+      .brand-mark img {
+        width: 20px;
+        height: 20px;
+        display: block;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .brand-mark img { filter: invert(1); }
+      }
+
+      .login-brand h1 {
+        margin: 0;
+        font-size: 1.125rem;
+        line-height: 1.25;
+        letter-spacing: -0.01em;
+      }
+
+      .login-brand p {
+        margin: 2px 0 0;
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+
+      .field-label {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.8rem;
+        font-weight: 500;
+        color: var(--muted);
+        margin: 14px 0 6px;
+      }
+
+      .field-count {
+        font-size: 0.74rem;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .password-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+
+      .password-wrap input {
+        width: 100%;
+        padding-right: 40px;
+      }
+
+      .password-toggle {
+        position: absolute;
+        right: 4px;
+        min-height: 28px;
+        width: 30px;
+        padding: 0;
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      #loginCard .login-submit {
+        width: 100%;
+        min-height: 38px;
+        margin-top: 14px;
+      }
+
+      /* ── Admin shell & sticky topbar ── */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: var(--z-topbar);
+        background: color-mix(in oklch, var(--surface) 92%, transparent);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .topbar-inner {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 10px 20px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .topbar-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        flex-shrink: 0;
+      }
+
+      .topbar-brand .brand-mark {
+        width: 30px;
+        height: 30px;
+      }
+
+      .topbar-brand .brand-mark img {
+        width: 17px;
+        height: 17px;
+      }
+
+      .topbar-title {
+        margin: 0;
+        font-size: 0.94rem;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+      }
+
+      .topbar-sub {
+        font-size: 0.75rem;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .nav-tabs {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 2px;
+        border-radius: var(--radius-md);
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+      }
+
+      .nav-tabs::-webkit-scrollbar { display: none; }
+
+      .nav-tab {
+        min-height: 30px;
+        padding: 0 11px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 0.82rem;
+        font-weight: 500;
+        border-radius: var(--radius-sm);
+      }
+
+      .nav-tab:hover:not(:disabled) {
+        background: var(--surface-hover);
+        color: var(--ink);
+        border-color: transparent;
+      }
+
+      .nav-tab.primary {
+        background: var(--surface);
+        color: var(--ink);
+        border-color: var(--border);
+        font-weight: 600;
+        box-shadow: 0 1px 2px oklch(0 0 0 / 0.05);
+      }
+
+      .nav-tab.primary:hover:not(:disabled) {
+        background: var(--surface);
+        border-color: var(--border-strong);
+      }
+
+      .nav-tab.primary .icon {
+        color: var(--accent);
+      }
+
+      .topbar-actions {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      /* ── Main layout & panels ── */
+      .main-container {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 22px 20px 56px;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: 18px 20px;
+      }
+
+      .panel-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .panel-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+
+      .panel-header h2 {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+
+      .panel-header .hint {
+        margin: 3px 0 0;
+      }
+
+      .panel-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+
+      .search-box {
+        position: relative;
+        flex: 1;
+        min-width: 220px;
+        display: flex;
+        align-items: center;
+      }
+
+      .search-box .icon {
+        position: absolute;
+        left: 11px;
+        color: var(--muted);
+        pointer-events: none;
+      }
+
+      .search-box input {
+        width: 100%;
+        padding-left: 33px;
+      }
+
+      .hint {
+        font-size: 0.8rem;
+        color: var(--muted);
+        line-height: 1.55;
+        margin: 0;
+      }
+
+      .section-footnote {
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+      }
+
+      /* ── Inline alerts & status ── */
+      .error {
+        font-size: 0.83rem;
+        color: var(--danger);
+        background: var(--danger-bg);
+        border: 1px solid color-mix(in oklch, var(--danger) 30%, transparent);
+        border-radius: var(--radius-md);
+        padding: 9px 12px;
+        margin-top: 12px;
+        line-height: 1.45;
+      }
+
+      .error:empty {
+        display: none;
+      }
+
+      .status-note {
+        font-size: 0.8rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .status-note:empty { display: none; }
+
+      /* ── Tables ── */
+      .table-frame {
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        overflow-x: auto;
+        background: var(--surface);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.84rem;
+      }
+
+      #profilesSection th:nth-child(4) {
+        min-width: 7em;
+      }
+
+      thead th {
+        text-align: left;
+        padding: 9px 12px;
+        background: var(--surface-subtle);
+        color: var(--muted);
+        font-size: 0.77rem;
+        font-weight: 600;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--border);
+      }
+
+      tbody td {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: middle;
+      }
+
+      tbody tr:last-child td {
+        border-bottom: none;
+      }
+
+      tbody tr:hover:not(.state-row) {
+        background: color-mix(in oklch, var(--surface-subtle) 65%, transparent);
+      }
+
+      .num {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .num-right {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .mono-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-family: var(--mono);
+        font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink);
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 2px 6px;
+        max-width: 180px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      button.mono-copy {
+        min-height: 24px;
+        padding: 2px 7px;
+        font-family: var(--mono);
+        font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--ink);
+        max-width: 190px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      button.mono-copy:hover:not(:disabled) {
+        border-color: var(--accent);
+        color: var(--accent-ink);
+        background: var(--accent-soft);
+      }
+
+      td .bio {
+        color: var(--muted);
+        display: block;
+        max-width: 240px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
       .avatar {
-        width: 36px; height: 36px; border-radius: 50%;
-        object-fit: cover; background: var(--border); display: block;
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        object-fit: cover;
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        display: block;
       }
+
       .avatar-placeholder {
-        width: 36px; height: 36px; border-radius: 50%;
-        background: var(--border); color: var(--muted);
-        display: flex; align-items: center; justify-content: center; font-weight: 700;
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.8rem;
+        font-weight: 700;
       }
-      .badge-tag {
-        display: inline-block; padding: 1px 6px; border-radius: 6px;
-        background: color-mix(in srgb, var(--accent) 15%, transparent);
-        color: var(--accent); font-size: 0.72rem; font-weight: 600;
+
+      /* ── Semantic badges ── */
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: var(--radius-sm);
+        font-size: 0.74rem;
+        font-weight: 600;
+        line-height: 1.35;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
       }
-      .actions { display: flex; gap: 6px; }
-      .actions button { padding: 4px 10px; font-size: 0.78rem; }
-      .pager { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin-top: 12px; font-size: 0.85rem; color: var(--muted); }
-      .empty { text-align: center; color: var(--muted); padding: 32px 0; }
-      .error { color: var(--danger); font-size: 0.85rem; margin-top: 8px; min-height: 1.2em; }
+
+      .pill-accent { background: var(--accent-soft); color: var(--accent-ink); }
+      .pill-success { background: var(--success-bg); color: var(--success); }
+      .pill-warn { background: var(--warn-bg); color: var(--warn); }
+      .pill-danger { background: var(--danger-bg); color: var(--danger); }
+      .pill-muted { background: var(--surface-subtle); color: var(--muted); border: 1px solid var(--border); }
+
+      .comment-cell {
+        max-width: 340px;
+        min-width: 180px;
+      }
+
+      .comment-flags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-bottom: 4px;
+      }
+
+      .comment-body {
+        margin: 0;
+        word-break: break-word;
+        line-height: 1.48;
+      }
+
+      .comment-body.is-deleted {
+        color: var(--muted);
+        font-style: italic;
+      }
+
+      .meta-sub {
+        font-size: 0.75rem;
+        color: var(--muted);
+        margin-top: 2px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .pager {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 12px;
+        font-size: 0.82rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .pager-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .empty {
+        text-align: center;
+        color: var(--muted);
+        padding: 36px 16px;
+        font-size: 0.86rem;
+      }
+
+      /* ── Skeletons ── */
+      @keyframes shimmer {
+        0% { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+      }
+
+      .skel {
+        display: inline-block;
+        height: 13px;
+        border-radius: 4px;
+        background: linear-gradient(90deg, var(--surface-subtle) 25%, var(--surface-hover) 50%, var(--surface-subtle) 75%);
+        background-size: 200% 100%;
+        animation: shimmer 1.4s ease-in-out infinite;
+        vertical-align: middle;
+      }
+
+      .skel-circle {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+      }
+
+      /* ── Usage analytics ── */
+      .kpi-groups {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        gap: 14px;
+      }
+
+      .kpi-panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: 16px 18px;
+      }
+
+      .kpi-panel-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 6px 12px;
+        margin-bottom: 12px;
+      }
+
+      .kpi-panel-head h3 {
+        margin: 0;
+        font-size: 0.92rem;
+        font-weight: 650;
+      }
+
+      .kpi-panel-head small {
+        font-size: 0.77rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kpi-tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 10px;
+      }
+
+      .kpi-tile {
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 10px 12px;
+      }
+
+      .kpi-tile dt {
+        font-size: 0.75rem;
+        color: var(--muted);
+        margin: 0 0 4px;
+      }
+
+      .kpi-tile dd {
+        margin: 0;
+        font-size: 1.15rem;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.25;
+      }
+
+      .kpi-unit {
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: var(--muted);
+        margin-left: 3px;
+      }
+
+      .kpi-panel .hint {
+        margin-top: 10px;
+      }
+
+      .subcard {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: 16px 18px;
+      }
+
+      .subcard-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 12px;
+        margin-bottom: 6px;
+      }
+
+      .subcard-head h3 {
+        margin: 0;
+        font-size: 0.95rem;
+        font-weight: 650;
+      }
+
+      .subcard .hint {
+        margin-bottom: 12px;
+      }
+
+      .usage-grid-2 {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 16px;
+      }
+
+      .usage-table th:not(:first-child),
+      .usage-table td:not(:first-child) {
+        text-align: right;
+      }
+
+      .usage-table td {
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .usage-daily {
+        max-height: 22rem;
+      }
+
+      .usage-daily thead th {
+        position: sticky;
+        top: 0;
+        z-index: var(--z-sticky);
+        background: var(--surface-subtle);
+      }
+
+      /* Mini 30-day bar chart */
+      .chart-controls {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border-radius: var(--radius-md);
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+      }
+
+      .chart-controls button {
+        min-height: 26px;
+        padding: 0 9px;
+        font-size: 0.76rem;
+        border-color: transparent;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .chart-controls button.active {
+        background: var(--surface);
+        color: var(--ink);
+        border-color: var(--border);
+        font-weight: 600;
+      }
+
+      .mini-chart-wrap {
+        margin: 10px 0 14px;
+        padding: 12px 12px 10px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        background: var(--surface-subtle);
+      }
+
+      .mini-chart-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 8px;
+        font-size: 0.77rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .mini-chart-focus {
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      .mini-bars {
+        display: flex;
+        align-items: flex-end;
+        gap: 3px;
+        height: 88px;
+      }
+
+      .mini-bar-col {
+        flex: 1;
+        min-width: 4px;
+        height: 100%;
+        display: flex;
+        align-items: flex-end;
+        padding: 0;
+        border: none;
+        background: transparent;
+        min-height: 0;
+        border-radius: 3px;
+      }
+
+      .mini-bar-col:hover, .mini-bar-col.is-active {
+        background: color-mix(in oklch, var(--accent) 12%, transparent);
+      }
+
+      .mini-bar-fill {
+        width: 100%;
+        min-height: 2px;
+        border-radius: 3px 3px 1px 1px;
+        background: color-mix(in oklch, var(--accent) 68%, transparent);
+        transition: height 0.2s ease, background-color 0.15s ease;
+      }
+
+      .mini-bar-col:hover .mini-bar-fill,
+      .mini-bar-col.is-active .mini-bar-fill {
+        background: var(--accent);
+      }
+
+      .mini-chart-axis {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 6px;
+        font-size: 0.72rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .share-cell {
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
+      .share-track {
+        width: 56px;
+        height: 6px;
+        border-radius: 99px;
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        overflow: hidden;
+      }
+
+      .share-bar {
+        height: 100%;
+        background: var(--accent);
+        border-radius: 99px;
+      }
+
+      /* ── Crash reports ── */
+      .crash-exception {
+        min-width: 14rem;
+        overflow-wrap: anywhere;
+      }
+
+      .crash-title {
+        font-family: var(--mono);
+        font-size: 0.81rem;
+        font-weight: 600;
+        line-height: 1.45;
+        margin-bottom: 6px;
+      }
+
+      .crash-details-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .crash-exception details {
+        margin-top: 2px;
+      }
+
+      .crash-exception summary {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        font-size: 0.78rem;
+        color: var(--muted);
+        user-select: none;
+        padding: 2px 6px;
+        margin-left: -6px;
+        border-radius: var(--radius-sm);
+      }
+
+      .crash-exception summary:hover {
+        color: var(--ink);
+        background: var(--surface-hover);
+      }
+
+      .crash-stack-wrap {
+        margin-top: 8px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        background: var(--surface-subtle);
+        overflow: hidden;
+      }
+
+      .crash-stack-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.74rem;
+        color: var(--muted);
+      }
+
+      .crash-stack {
+        margin: 0;
+        padding: 10px 12px;
+        max-width: 68ch;
+        max-height: 240px;
+        overflow: auto;
+        font-family: var(--mono);
+        font-size: 0.76rem;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      /* ── Dialogs ── */
       dialog {
-        border: 1px solid var(--border); border-radius: 12px;
-        background: var(--card); color: var(--text);
-        padding: 20px; width: min(420px, 92vw);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        color: var(--ink);
+        padding: 0;
+        width: min(460px, 92vw);
+        box-shadow: 0 12px 32px oklch(0 0 0 / 0.18);
       }
-      dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
-      dialog h2 { margin: 0 0 12px; font-size: 1.05rem; }
-      dialog label { display: block; font-size: 0.78rem; color: var(--muted); margin: 10px 0 4px; }
-      dialog input { width: 100%; }
-      dialog textarea {
-        width: 100%; font: inherit; color: var(--text);
-        background: var(--card); border: 1px solid var(--border);
-        border-radius: 8px; padding: 8px 12px; min-height: 72px; resize: vertical;
+
+      dialog::backdrop {
+        background: oklch(0 0 0 / 0.45);
       }
-      dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-      .current-avatar { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-      .current-avatar img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
-      .hint { font-size: 0.75rem; color: var(--muted); }
-      #loginCard { max-width: 380px; margin: 80px auto 0; }
-      #loginCard input { width: 100%; margin-bottom: 10px; }
-      #loginCard button { width: 100%; }
-      .logout { margin-left: auto; }
-      .usage-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-      .usage-heading h2 { margin: 0; font-size: 1.2rem; }
-      #usageSection h3 { font-size: 1rem; margin: 24px 0 8px; }
-      #usageSection .hint { margin: 6px 0; font-size: .82rem; line-height: 1.55; }
-      #usageError:empty { min-height: 0; margin: 0; }
-      .usage-periods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-      .usage-periods h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-      .usage-periods h3 small { color: var(--muted); font-size: .8rem; font-weight: 400; }
-      .usage-periods dl { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px 12px; margin: 0; padding: 12px 0; border-top: 1px solid var(--border); }
-      .usage-periods dt { font-size: .9rem; }
-      .usage-periods dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-      .usage-table { overflow-x: auto; }
-      .usage-table th:not(:first-child), .usage-table td:not(:first-child) { text-align: right; }
-      .usage-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
-      .usage-daily { max-height: 21rem; }
-      .usage-daily th { position: sticky; top: 0; background: var(--bg); }
-      .crash-table { overflow-x: auto; }
-      .crash-exception { min-width: 11rem; overflow-wrap: anywhere; }
-      .crash-exception summary { cursor: pointer; }
-      .crash-stack { margin: 6px 0; max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; }
-      .crash-number { text-align: right; font-variant-numeric: tabular-nums; }
+
+      .dialog-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 20px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .dialog-head h2 {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 650;
+      }
+
+      .dialog-body {
+        padding: 14px 20px 18px;
+      }
+
+      .dialog-body input[type="text"],
+      .dialog-body input:not([type]),
+      .dialog-body textarea {
+        width: 100%;
+      }
+
+      .dialog-foot {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        padding: 12px 20px;
+        border-top: 1px solid var(--border);
+        background: var(--surface-subtle);
+      }
+
+      .current-avatar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 14px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        background: var(--surface-subtle);
+      }
+
+      .current-avatar img {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1px solid var(--border);
+      }
+
+      .checkbox-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.84rem;
+        color: var(--ink);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .checkbox-label input {
+        width: 16px;
+        height: 16px;
+        min-height: 0;
+        margin: 0;
+        accent-color: var(--accent);
+      }
+
+      .dialog-quote {
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border-radius: var(--radius-md);
+        background: var(--surface-subtle);
+        border: 1px solid var(--border);
+        font-size: 0.83rem;
+        line-height: 1.5;
+        word-break: break-word;
+      }
+
+      /* ── Toast ── */
+      .toast-region {
+        position: fixed;
+        right: 18px;
+        bottom: 18px;
+        z-index: var(--z-toast);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        pointer-events: none;
+        max-width: min(340px, calc(100vw - 36px));
+      }
+
+      .toast {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--ink);
+        font-size: 0.83rem;
+        font-weight: 500;
+        box-shadow: 0 6px 18px oklch(0 0 0 / 0.14);
+        animation: toast-in 0.18s ease-out;
+      }
+
+      .toast.is-success {
+        border-color: color-mix(in oklch, var(--success) 40%, var(--border));
+      }
+
+      .toast.is-danger {
+        border-color: color-mix(in oklch, var(--danger) 40%, var(--border));
+        color: var(--danger);
+      }
+
+      @keyframes toast-in {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+
+      /* ── Responsive ── */
+      @media (max-width: 960px) {
+        .topbar-inner {
+          flex-wrap: wrap;
+          gap: 10px;
+          padding: 10px 14px;
+        }
+        .nav-tabs {
+          order: 3;
+          width: 100%;
+        }
+        .kpi-groups,
+        .usage-grid-2 {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
       @media (max-width: 640px) {
-        .usage-periods { grid-template-columns: 1fr; }
-        .usage-table th, .usage-table td { padding: 7px 4px; }
-        .usage-daily th small { display: block; font-weight: 400; }
+        .main-container {
+          padding: 14px 12px 44px;
+        }
+        .card, .subcard, .kpi-panel {
+          padding: 14px;
+        }
+        thead th, tbody td {
+          padding: 8px 8px;
+        }
+        .topbar-sub {
+          display: none;
+        }
+        .toolbar .search-box {
+          flex-basis: 100%;
+          min-width: 0;
+        }
+        .usage-daily th small {
+          display: block;
+          font-weight: 400;
+        }
+        .share-track {
+          display: none;
+        }
       }
     </style>
   </head>
   <body>
-    <div class="container">
-      <!-- 登录 -->
+    <!-- 登录 -->
+    <div id="loginShell" class="login-shell">
       <div id="loginCard" class="card">
-        <h1>用户系统管理</h1>
-        <p class="subtitle">输入管理密码登录</p>
-        <input id="passwordInput" type="password" placeholder="管理密码" autocomplete="current-password" />
-        <button id="loginBtn" class="primary">登录</button>
-        <div class="error" id="loginError"></div>
-      </div>
-
-      <!-- 管理界面 -->
-      <div id="adminPanel" style="display: none">
-        <h1>用户系统管理</h1>
-        <p class="subtitle">
-          <button id="sectionProfiles" class="primary">用户档案</button>
-          <button id="sectionComments">留言板管理</button>
-          <button id="sectionAudit">操作记录</button>
-          <button id="sectionUsage">应用统计</button>
-          <button id="sectionCrashes">崩溃报告</button>
-          <button id="logoutBtn" class="logout">退出</button>
-        </p>
-        <!-- 用户档案区块 -->
-        <div id="profilesSection">
-        <div class="card">
-          <div class="toolbar">
-            <input id="searchInput" type="search" placeholder="搜索 BID / 昵称 / WikiID…" />
-            <button id="searchBtn" class="primary">搜索</button>
-            <button id="resetBtn">重置</button>
+        <div class="login-brand">
+          <div class="brand-mark"><img src="/icon.svg" alt="" /></div>
+          <div>
+            <h1>用户系统管理</h1>
+            <p>卡拉彼丘 Wiki 助手 · 管理后台</p>
           </div>
-          <div style="overflow-x: auto">
+        </div>
+        <label class="field-label" for="passwordInput">管理密码</label>
+        <div class="password-wrap">
+          <input id="passwordInput" type="password" placeholder="输入管理密码" autocomplete="current-password" />
+          <button id="togglePasswordBtn" type="button" class="password-toggle" aria-label="显示密码" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+        </div>
+        <button id="loginBtn" type="button" class="primary login-submit">登录管理后台</button>
+        <div class="error" id="loginError" role="alert"></div>
+      </div>
+    </div>
+
+    <!-- 管理界面 -->
+    <div id="adminPanel" style="display: none">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="topbar-brand">
+            <div class="brand-mark"><img src="/icon.svg" alt="" /></div>
+            <div>
+              <h1 class="topbar-title">用户系统管理</h1>
+              <div class="topbar-sub">卡拉彼丘 Wiki 助手</div>
+            </div>
+          </div>
+
+          <nav class="nav-tabs" aria-label="管理模块">
+            <button id="sectionProfiles" type="button" class="nav-tab primary" aria-current="page">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              用户档案
+            </button>
+            <button id="sectionComments" type="button" class="nav-tab">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              留言板管理
+            </button>
+            <button id="sectionAudit" type="button" class="nav-tab">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+              操作记录
+            </button>
+            <button id="sectionUsage" type="button" class="nav-tab">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+              应用统计
+            </button>
+            <button id="sectionCrashes" type="button" class="nav-tab">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              崩溃报告
+            </button>
+          </nav>
+
+          <div class="topbar-actions">
+            <button id="logoutBtn" type="button" class="logout">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              退出
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-container">
+        <!-- 用户档案区块 -->
+        <section id="profilesSection" class="card">
+          <div class="panel-header">
+            <div>
+              <h2 id="profilesTitle">用户档案</h2>
+              <p class="hint">按 BID、昵称或 WikiID 检索并管理档案资料，点击编号可直接复制。</p>
+            </div>
+            <div class="panel-header-actions">
+              <button id="refreshProfilesBtn" type="button">刷新列表</button>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="search-box">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="searchInput" type="search" placeholder="搜索 BID / 昵称 / WikiID…" />
+            </div>
+            <button id="searchBtn" type="button" class="primary">搜索</button>
+            <button id="resetBtn" type="button">重置</button>
+          </div>
+          <div class="table-frame" role="region" aria-labelledby="profilesTitle" tabindex="0">
             <table>
               <thead>
                 <tr>
@@ -177,28 +1387,40 @@
                 </tr>
               </thead>
               <tbody id="tableBody">
-                <tr><td colspan="8" class="empty">加载中…</td></tr>
+                <tr class="state-row"><td colspan="8" class="empty">加载中…</td></tr>
               </tbody>
             </table>
           </div>
           <div class="pager">
             <span id="pageInfo"></span>
-            <button id="prevBtn" disabled>上一页</button>
-            <button id="nextBtn" disabled>下一页</button>
+            <div class="pager-controls">
+              <button id="prevBtn" type="button" disabled>上一页</button>
+              <button id="nextBtn" type="button" disabled>下一页</button>
+            </div>
           </div>
-          <div class="error" id="listError"></div>
-        </div>
-        </div>
+          <div class="error" id="listError" role="alert"></div>
+        </section>
 
         <!-- 留言板管理区块 -->
-        <div id="commentsSection" style="display: none">
-        <div class="card">
-          <div class="toolbar">
-            <input id="commentSearchInput" type="search" placeholder="搜索内容 / 作者 / 目标…" />
-            <button id="commentSearchBtn" class="primary">搜索</button>
-            <button id="commentResetBtn">重置</button>
+        <section id="commentsSection" class="card" style="display: none">
+          <div class="panel-header">
+            <div>
+              <h2 id="commentsTitle">留言板管理</h2>
+              <p class="hint">搜索公共板与档案留言，支持隐藏、恢复、置顶与删除。</p>
+            </div>
+            <div class="panel-header-actions">
+              <button id="refreshCommentsBtn" type="button">刷新留言</button>
+            </div>
           </div>
-          <div style="overflow-x: auto">
+          <div class="toolbar">
+            <div class="search-box">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="commentSearchInput" type="search" placeholder="搜索内容 / 作者 / 目标…" />
+            </div>
+            <button id="commentSearchBtn" type="button" class="primary">搜索</button>
+            <button id="commentResetBtn" type="button">重置</button>
+          </div>
+          <div class="table-frame" role="region" aria-labelledby="commentsTitle" tabindex="0">
             <table>
               <thead>
                 <tr>
@@ -210,125 +1432,349 @@
                 </tr>
               </thead>
               <tbody id="commentTableBody">
-                <tr><td colspan="5" class="empty">加载中…</td></tr>
+                <tr class="state-row"><td colspan="5" class="empty">加载中…</td></tr>
               </tbody>
             </table>
           </div>
           <div class="pager">
             <span id="commentPageInfo"></span>
-            <button id="commentPrevBtn" disabled>上一页</button>
-            <button id="commentNextBtn" disabled>下一页</button>
+            <div class="pager-controls">
+              <button id="commentPrevBtn" type="button" disabled>上一页</button>
+              <button id="commentNextBtn" type="button" disabled>下一页</button>
+            </div>
           </div>
-          <div class="error" id="commentError"></div>
-          <p class="hint">隐藏可恢复；删除会清空原文。隐藏主留言会隐藏整条讨论，恢复主留言不会恢复被单独隐藏的回复。</p>
-        </div>
-        </div>
-        <section id="usageSection" class="card" style="display:none">
-          <div class="usage-heading"><h2>Android 使用统计</h2><button id="refreshUsage">刷新统计</button></div>
-          <div id="usageError" class="error" role="status"></div>
-          <p id="usageEmpty" hidden>尚无上报。收到首份统计后，这里会显示启动次数和用户数。</p>
-          <div id="usageContent" hidden>
-            <div class="usage-periods">
-              <section>
-                <h3>今日 <small id="usageTodayDate"></small></h3>
-                <dl>
-                  <dt>启动次数（冷启动）</dt><dd id="usageTodayStarts"></dd>
-                  <dt>当天用户数（日活）</dt><dd id="usageTodayUsers"></dd>
-                  <dt>新增安装</dt><dd id="usageTodayNew"></dd>
+          <div class="error" id="commentError" role="alert"></div>
+          <p class="hint section-footnote">隐藏可恢复；删除会清空原文。隐藏主留言会隐藏整条讨论，恢复主留言不会恢复被单独隐藏的回复。</p>
+        </section>
+
+        <!-- 应用统计区块 -->
+        <section id="usageSection" class="panel-stack" style="display: none">
+          <div class="card">
+            <div class="panel-header" style="margin-bottom: 0">
+              <div>
+                <h2>Android 使用统计</h2>
+                <p class="hint">匿名安装统计面板，按北京时间汇总，无法关联到具体 Wiki 用户。</p>
+              </div>
+              <div class="panel-header-actions">
+                <span id="usageStatus" class="status-note" role="status"></span>
+                <button id="refreshUsage" type="button">刷新统计</button>
+              </div>
+            </div>
+            <div id="usageError" class="error" role="alert"></div>
+            <p id="usageEmpty" class="empty" hidden>尚无上报。收到首份统计后，这里会显示启动次数、日活和留存数据。</p>
+          </div>
+
+          <div id="usageSkeleton" class="panel-stack" hidden>
+            <div class="kpi-groups">
+              <div class="kpi-panel">
+                <div class="kpi-panel-head"><span class="skel" style="width: 110px"></span><span class="skel" style="width: 90px"></span></div>
+                <div class="kpi-tiles">
+                  <div class="kpi-tile"><span class="skel" style="width: 72%"></span><div style="margin-top: 8px"><span class="skel" style="width: 55%; height: 22px"></span></div></div>
+                  <div class="kpi-tile"><span class="skel" style="width: 68%"></span><div style="margin-top: 8px"><span class="skel" style="width: 50%; height: 22px"></span></div></div>
+                  <div class="kpi-tile"><span class="skel" style="width: 58%"></span><div style="margin-top: 8px"><span class="skel" style="width: 45%; height: 22px"></span></div></div>
+                </div>
+              </div>
+              <div class="kpi-panel">
+                <div class="kpi-panel-head"><span class="skel" style="width: 110px"></span><span class="skel" style="width: 100px"></span></div>
+                <div class="kpi-tiles">
+                  <div class="kpi-tile"><span class="skel" style="width: 70%"></span><div style="margin-top: 8px"><span class="skel" style="width: 58%; height: 22px"></span></div></div>
+                  <div class="kpi-tile"><span class="skel" style="width: 65%"></span><div style="margin-top: 8px"><span class="skel" style="width: 52%; height: 22px"></span></div></div>
+                </div>
+              </div>
+            </div>
+            <div class="subcard">
+              <div class="subcard-head"><span class="skel" style="width: 150px"></span><span class="skel" style="width: 140px; height: 26px"></span></div>
+              <div style="margin-top: 12px"><span class="skel" style="width: 100%; height: 110px; border-radius: 8px"></span></div>
+            </div>
+          </div>
+
+          <div id="usageContent" class="panel-stack" hidden>
+            <div class="kpi-groups">
+              <section class="kpi-panel">
+                <div class="kpi-panel-head">
+                  <h3>今日</h3>
+                  <small id="usageTodayDate"></small>
+                </div>
+                <dl class="kpi-tiles" style="margin: 0">
+                  <div class="kpi-tile"><dt>启动次数（冷启动）</dt><dd id="usageTodayStarts"></dd></div>
+                  <div class="kpi-tile"><dt>当日活跃安装（日活）</dt><dd id="usageTodayUsers"></dd></div>
+                  <div class="kpi-tile"><dt>新增安装</dt><dd id="usageTodayNew"></dd></div>
                 </dl>
                 <p class="hint">同一安装当天多次进入前台，日活只计一次。</p>
               </section>
-              <section>
-                <h3>自接入以来 <small id="usageSince"></small></h3>
-                <dl>
-                  <dt>累计冷启动次数</dt><dd id="usageLifetimeStarts"></dd>
-                  <dt>累计新增安装</dt><dd id="usageLifetimeNew"></dd>
+              <section class="kpi-panel">
+                <div class="kpi-panel-head">
+                  <h3>自接入以来</h3>
+                  <small id="usageSince"></small>
+                </div>
+                <dl class="kpi-tiles" style="margin: 0">
+                  <div class="kpi-tile"><dt>累计冷启动次数</dt><dd id="usageLifetimeStarts"></dd></div>
+                  <div class="kpi-tile"><dt>累计新增安装</dt><dd id="usageLifetimeNew"></dd></div>
                 </dl>
                 <p class="hint">累计用户按新增安装估算，不代表实际人数。各天日活不能相加。</p>
               </section>
             </div>
 
-            <h3 id="usageDaysTitle">近 30 天逐日统计</h3>
-            <p class="hint">按北京时间统计。新增只计首次参与当天进入前台并上报的安装；离线补报可能更新近 7 天的数据。</p>
-            <div class="usage-table usage-daily" role="region" aria-labelledby="usageDaysTitle" tabindex="0"><table aria-labelledby="usageDaysTitle">
-              <thead><tr><th>日期</th><th>冷启动<small>（次）</small></th><th>日活用户<small>（安装数）</small></th><th>新增安装<small>（个）</small></th></tr></thead><tbody id="usageDays"></tbody>
-            </table></div>
+            <section class="subcard">
+              <div class="subcard-head">
+                <h3 id="usageDaysTitle">近 30 天逐日统计</h3>
+                <div class="chart-controls" role="group" aria-label="图表指标">
+                  <button type="button" class="active" data-chart-metric="dau">日活</button>
+                  <button type="button" data-chart-metric="starts">冷启动</button>
+                  <button type="button" data-chart-metric="newInstalls">新增安装</button>
+                </div>
+              </div>
+              <p class="hint">按北京时间统计。新增只计首次参与当天进入前台并上报的安装；离线补报可能更新近 7 天的数据。</p>
+              <div class="mini-chart-wrap" id="usageChartWrap">
+                <div class="mini-chart-meta">
+                  <span id="usageChartFocus" class="mini-chart-focus"></span>
+                  <span id="usageChartPeak"></span>
+                </div>
+                <div id="usageChartBars" class="mini-bars" aria-label="近 30 天趋势柱状图"></div>
+                <div class="mini-chart-axis">
+                  <span id="usageChartStart"></span>
+                  <span id="usageChartEnd"></span>
+                </div>
+              </div>
+              <div class="table-frame usage-table usage-daily" role="region" aria-labelledby="usageDaysTitle" tabindex="0">
+                <table aria-labelledby="usageDaysTitle">
+                  <thead>
+                    <tr>
+                      <th>日期</th>
+                      <th>冷启动<small>（次）</small></th>
+                      <th>日活<small>（安装数）</small></th>
+                      <th>新增安装<small>（个）</small></th>
+                    </tr>
+                  </thead>
+                  <tbody id="usageDays"></tbody>
+                </table>
+              </div>
+            </section>
 
-            <h3>今日活跃版本</h3><div class="usage-table"><table><thead><tr><th>版本</th><th>活跃安装数</th><th>占比</th></tr></thead><tbody id="usageVersions"></tbody></table></div>
-            <h3 id="usageFeaturesTitle">近 30 天功能使用</h3>
-            <p class="hint">每项功能各自去重：同一安装多次使用只计一个。</p>
-            <div class="usage-table" role="region" aria-labelledby="usageFeaturesTitle" tabindex="0"><table aria-labelledby="usageFeaturesTitle">
-              <thead><tr><th>功能</th><th>使用安装数</th><th>尝试（次）</th><th>成功（次）</th><th>网络失败（次）</th><th>资料错误（次）</th><th>其他失败（次）</th><th>成功率</th></tr></thead><tbody id="usageFeatures"></tbody>
-            </table></div>
-            <p class="hint" id="usageRecovered"></p>
-            <h3 id="usageTrendTitle">近 30 天平衡趋势</h3>
-            <p class="hint">每次打开最多计一个首载结果，提前退出可能只计打开。</p>
-            <div class="usage-table" role="region" aria-labelledby="usageTrendTitle" tabindex="0"><table aria-labelledby="usageTrendTitle">
-              <thead><tr><th>使用安装数</th><th>打开（次）</th><th>有数据（次）</th><th>无数据（次）</th><th>加载失败（次）</th></tr></thead><tbody id="usageTrend"></tbody>
-            </table></div>
-            <h3 id="usageRetentionTitle">新增安装留存</h3>
-            <p class="hint">留存率是当日新增安装中，第 1 天或第 7 天再次进入前台的比例。</p>
-            <div class="usage-table usage-daily" role="region" aria-labelledby="usageRetentionTitle" tabindex="0"><table aria-labelledby="usageRetentionTitle">
-              <thead><tr><th>首次参与日期</th><th>新增安装数</th><th>次日留存</th><th>7 日留存</th></tr></thead><tbody id="usageRetention"></tbody>
-            </table></div>
+            <div class="usage-grid-2">
+              <section class="subcard">
+                <div class="subcard-head"><h3>今日活跃版本</h3></div>
+                <p class="hint">按今日上报的客户端版本统计活跃安装占比。</p>
+                <div class="table-frame usage-table">
+                  <table>
+                    <thead><tr><th>版本</th><th>活跃安装数</th><th>占比</th></tr></thead>
+                    <tbody id="usageVersions"></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="subcard">
+                <div class="subcard-head"><h3 id="usageTrendTitle">近 30 天平衡趋势</h3></div>
+                <p class="hint">每次打开最多计一个首载结果，提前退出可能只计打开。</p>
+                <div class="table-frame usage-table" role="region" aria-labelledby="usageTrendTitle" tabindex="0">
+                  <table aria-labelledby="usageTrendTitle">
+                    <thead><tr><th>使用安装数</th><th>打开（次）</th><th>有数据（次）</th><th>无数据（次）</th><th>加载失败（次）</th></tr></thead>
+                    <tbody id="usageTrend"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <section class="subcard">
+              <div class="subcard-head"><h3 id="usageFeaturesTitle">近 30 天功能使用</h3></div>
+              <p class="hint">每项功能各自去重：同一安装多次使用只计一个。</p>
+              <div class="table-frame usage-table" role="region" aria-labelledby="usageFeaturesTitle" tabindex="0">
+                <table aria-labelledby="usageFeaturesTitle">
+                  <thead>
+                    <tr>
+                      <th>功能</th>
+                      <th>使用安装数</th>
+                      <th>尝试（次）</th>
+                      <th>成功（次）</th>
+                      <th>网络失败（次）</th>
+                      <th>资料错误（次）</th>
+                      <th>其他失败（次）</th>
+                      <th>成功率</th>
+                    </tr>
+                  </thead>
+                  <tbody id="usageFeatures"></tbody>
+                </table>
+              </div>
+              <p class="hint" id="usageRecovered" style="margin-top: 10px; margin-bottom: 0"></p>
+            </section>
+
+            <section class="subcard">
+              <div class="subcard-head"><h3 id="usageRetentionTitle">新增安装留存</h3></div>
+              <p class="hint">留存率是当日新增安装中，第 1 天或第 7 天再次进入前台的比例。</p>
+              <div class="table-frame usage-table usage-daily" role="region" aria-labelledby="usageRetentionTitle" tabindex="0">
+                <table aria-labelledby="usageRetentionTitle">
+                  <thead><tr><th>首次参与日期</th><th>新增安装数</th><th>次日留存</th><th>7 日留存</th></tr></thead>
+                  <tbody id="usageRetention"></tbody>
+                </table>
+              </div>
+            </section>
           </div>
         </section>
-        <section id="crashesSection" class="card" style="display:none">
-          <div class="usage-heading"><h2 id="crashesTitle">Android 崩溃报告</h2><button id="refreshCrashes">刷新报告</button></div>
-          <p class="hint">仅统计用户主动发送的报告。同一应用版本和堆栈合并；30 天未再收到的报告从列表移除。</p>
-          <div class="crash-table" role="region" aria-labelledby="crashesTitle" tabindex="0">
+
+        <!-- 崩溃报告区块 -->
+        <section id="crashesSection" class="card" style="display: none">
+          <div class="panel-header">
+            <div>
+              <h2 id="crashesTitle">Android 崩溃报告</h2>
+              <p class="hint">仅统计用户主动发送的报告。同一应用版本和堆栈合并；30 天未再收到的报告从列表移除。</p>
+            </div>
+            <div class="panel-header-actions">
+              <button id="refreshCrashes" type="button">刷新报告</button>
+            </div>
+          </div>
+          <div class="table-frame" role="region" aria-labelledby="crashesTitle" tabindex="0">
             <table aria-labelledby="crashesTitle">
-              <thead><tr><th>应用版本</th><th>异常与堆栈</th><th class="crash-number">收到（次）</th><th>首次收到</th><th>最近收到</th></tr></thead>
-              <tbody id="crashRows"><tr><td colspan="5" class="empty">正在读取…</td></tr></tbody>
+              <thead>
+                <tr>
+                  <th>应用版本</th>
+                  <th>异常与堆栈</th>
+                  <th class="num-right">收到（次）</th>
+                  <th>首次收到</th>
+                  <th>最近收到</th>
+                </tr>
+              </thead>
+              <tbody id="crashRows">
+                <tr class="state-row"><td colspan="5" class="empty">正在读取…</td></tr>
+              </tbody>
             </table>
           </div>
           <div class="pager">
-            <button id="crashPrev" disabled>上一页</button><span id="crashPageInfo"></span><button id="crashNext" disabled>下一页</button>
+            <span id="crashPageInfo"></span>
+            <div class="pager-controls">
+              <button id="crashPrev" type="button" disabled>上一页</button>
+              <button id="crashNext" type="button" disabled>下一页</button>
+            </div>
           </div>
-          <div id="crashError" class="error" role="status"></div>
+          <div id="crashError" class="error" role="alert"></div>
         </section>
-        <div id="auditSection" class="card" style="display:none">
-          <h2>管理操作记录</h2>
-          <p class="hint">当前使用共享管理密码，操作者统一标记为 admin。记录不包含原文或凭据。</p>
-          <div style="overflow-x:auto"><table>
-            <thead><tr><th>时间</th><th>操作者</th><th>动作</th><th>对象</th><th>原因</th></tr></thead>
-            <tbody id="auditBody"></tbody>
-          </table></div>
-          <div class="pager"><span id="auditInfo"></span><button id="auditPrev">上一页</button><button id="auditNext">下一页</button></div>
-          <div class="error" id="auditError"></div>
-        </div>
-      </div>
+
+        <!-- 操作记录区块 -->
+        <section id="auditSection" class="card" style="display: none">
+          <div class="panel-header">
+            <div>
+              <h2 id="auditTitle">管理操作记录</h2>
+              <p class="hint">当前使用共享管理密码，操作者统一标记为 admin。记录不包含原文或凭据。</p>
+            </div>
+            <div class="panel-header-actions">
+              <button id="refreshAuditBtn" type="button">刷新记录</button>
+            </div>
+          </div>
+          <div class="table-frame" role="region" aria-labelledby="auditTitle" tabindex="0">
+            <table>
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>操作者</th>
+                  <th>动作</th>
+                  <th>对象</th>
+                  <th>原因</th>
+                </tr>
+              </thead>
+              <tbody id="auditBody">
+                <tr class="state-row"><td colspan="5" class="empty">加载中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="auditInfo"></span>
+            <div class="pager-controls">
+              <button id="auditPrev" type="button" disabled>上一页</button>
+              <button id="auditNext" type="button" disabled>下一页</button>
+            </div>
+          </div>
+          <div class="error" id="auditError" role="alert"></div>
+        </section>
+      </main>
     </div>
 
-    <!-- 编辑对话框 -->
-    <dialog id="editDialog">
-      <h2>编辑档案</h2>
-      <p class="hint" id="editBidLabel"></p>
-      <label for="editName">自定义昵称（留空显示 BID）</label>
-      <input id="editName" maxlength="30" />
-      <label for="editBadge">徽章 / 头衔</label>
-      <input id="editBadge" maxlength="20" />
-      <label for="editBio">个人签名</label>
-      <textarea id="editBio" maxlength="200"></textarea>
-      <div class="current-avatar" id="avatarRow">
-        <img id="editAvatar" alt="头像" />
-        <label style="display:flex;align-items:center;gap:4px;margin:0;color:var(--text)">
-          <input type="checkbox" id="clearAvatar" style="width:auto" /> 保存时移除头像
-        </label>
+    <!-- 编辑档案对话框 -->
+    <dialog id="editDialog" aria-labelledby="editDialogTitle">
+      <div class="dialog-head">
+        <h2 id="editDialogTitle">编辑档案</h2>
+        <button id="editCloseBtn" type="button" class="ghost sm" aria-label="关闭">✕</button>
       </div>
-      <div class="error" id="editError"></div>
-      <div class="row">
-        <button id="editCancel">取消</button>
-        <button id="editSave" class="primary">保存</button>
+      <div class="dialog-body">
+        <div id="editBidLabel" class="hint num" style="margin-bottom: 4px"></div>
+        <label class="field-label" for="editName">
+          <span>自定义昵称（留空显示 BID）</span>
+          <span class="field-count" id="editNameCount">0/30</span>
+        </label>
+        <input id="editName" type="text" maxlength="30" />
+        <label class="field-label" for="editBadge">
+          <span>徽章 / 头衔</span>
+          <span class="field-count" id="editBadgeCount">0/20</span>
+        </label>
+        <input id="editBadge" type="text" maxlength="20" />
+        <label class="field-label" for="editBio">
+          <span>个人签名</span>
+          <span class="field-count" id="editBioCount">0/200</span>
+        </label>
+        <textarea id="editBio" maxlength="200"></textarea>
+        <div class="current-avatar" id="avatarRow">
+          <img id="editAvatar" alt="当前头像" />
+          <label class="checkbox-label">
+            <input type="checkbox" id="clearAvatar" />
+            <span>保存时移除当前头像</span>
+          </label>
+        </div>
+        <div class="error" id="editError" role="alert"></div>
+      </div>
+      <div class="dialog-foot">
+        <button id="editCancel" type="button">取消</button>
+        <button id="editSave" type="button" class="primary">保存修改</button>
       </div>
     </dialog>
+
+    <!-- 审核留言对话框（替代原生 prompt） -->
+    <dialog id="moderateDialog" aria-labelledby="moderateTitle">
+      <div class="dialog-head">
+        <h2 id="moderateTitle">留言管理</h2>
+        <button id="moderateCloseBtn" type="button" class="ghost sm" aria-label="关闭">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div id="moderateSummary" class="dialog-quote"></div>
+        <p id="moderateScopeHint" class="hint" style="margin-bottom: 8px" hidden></p>
+        <label class="field-label" for="moderateReason">
+          <span>操作原因（可选）</span>
+          <span class="field-count" id="moderateReasonCount">0/200</span>
+        </label>
+        <textarea id="moderateReason" maxlength="200" placeholder="填写原因以便操作记录追溯…"></textarea>
+        <div class="error" id="moderateError" role="alert"></div>
+      </div>
+      <div class="dialog-foot">
+        <button id="moderateCancel" type="button">取消</button>
+        <button id="moderateConfirm" type="button" class="primary">确认执行</button>
+      </div>
+    </dialog>
+
+    <!-- 危险操作确认对话框（替代原生 confirm） -->
+    <dialog id="confirmDialog" aria-labelledby="confirmTitle">
+      <div class="dialog-head">
+        <h2 id="confirmTitle">确认删除</h2>
+        <button id="confirmCloseBtn" type="button" class="ghost sm" aria-label="关闭">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div id="confirmTarget" class="dialog-quote" hidden></div>
+        <p id="confirmMessage" style="margin: 0; line-height: 1.55"></p>
+      </div>
+      <div class="dialog-foot">
+        <button id="confirmCancel" type="button">取消</button>
+        <button id="confirmOk" type="button" class="danger-solid">确认删除</button>
+      </div>
+    </dialog>
+
+    <!-- Toast 通知区 -->
+    <div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
 
     <script>
       const PASSWORD_KEY = "admin_password";
       let currentPage = 1;
       let currentQuery = "";
       let totalPages = 1;
+      let profileListVersion = 0;
       let editingBid = null;
+      let editLookupVersion = 0;
+      let activeSection = "profiles";
 
       const $ = (id) => document.getElementById(id);
 
@@ -337,7 +1783,7 @@
       }
 
       function formatTime(unix) {
-        if (!unix) return "-";
+        if (!unix) return "—";
         return new Date(unix * 1000).toLocaleString("zh-CN", { hour12: false });
       }
 
@@ -345,36 +1791,138 @@
         el.textContent = message || "";
       }
 
+      function escapeHtml(text) {
+        return String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+
+      function toast(message, tone = "info") {
+        const region = $("toastRegion");
+        const node = document.createElement("div");
+        node.className = `toast${tone === "success" ? " is-success" : tone === "danger" ? " is-danger" : ""}`;
+        node.textContent = message;
+        region.append(node);
+        setTimeout(() => {
+          node.style.opacity = "0";
+          node.style.transition = "opacity 0.16s ease";
+          setTimeout(() => node.remove(), 180);
+        }, 2600);
+      }
+
+      async function copyText(text, label = "已复制") {
+        try {
+          await navigator.clipboard.writeText(text);
+          toast(label, "success");
+        } catch {
+          toast("复制失败，请手动选择", "danger");
+        }
+      }
+
+      function renderSkeletonRows(tbody, widths, count = 5) {
+        tbody.innerHTML = Array.from({ length: count }, () =>
+          `<tr class="state-row">${widths.map((w) =>
+            `<td>${w === "avatar" ? '<span class="skel skel-circle"></span>' : `<span class="skel" style="width:${w}"></span>`}</td>`
+          ).join("")}</tr>`
+        ).join("");
+      }
+
+      function wireBackdropClose(dlg) {
+        dlg.addEventListener("click", (e) => {
+          if (e.target === dlg && dlg.getAttribute("aria-busy") !== "true") dlg.close();
+        });
+        dlg.addEventListener("cancel", (e) => {
+          if (dlg.getAttribute("aria-busy") === "true") e.preventDefault();
+        });
+      }
+
+      function setDialogBusy(dlg, controls, busy) {
+        dlg.setAttribute("aria-busy", String(busy));
+        for (const control of controls) control.disabled = busy;
+      }
+
+      // ── 确认弹窗（Promise 化替代原生 confirm） ──
+      const confirmDlg = $("confirmDialog");
+      wireBackdropClose(confirmDlg);
+      let confirmResolver = null;
+
+      function askConfirm({ title = "确认操作", target = "", message = "", confirmLabel = "确认删除" }) {
+        if (confirmDlg.open) return Promise.resolve(false);
+        $("confirmTitle").textContent = title;
+        $("confirmMessage").textContent = message;
+        $("confirmOk").textContent = confirmLabel;
+        if (target) {
+          $("confirmTarget").textContent = target;
+          $("confirmTarget").hidden = false;
+        } else {
+          $("confirmTarget").hidden = true;
+        }
+        confirmDlg.showModal();
+        return new Promise((resolve) => { confirmResolver = resolve; });
+      }
+
+      function resolveConfirm(result) {
+        const fn = confirmResolver;
+        confirmResolver = null;
+        if (confirmDlg.open) confirmDlg.close();
+        if (fn) fn(result);
+      }
+
+      $("confirmCancel").addEventListener("click", () => resolveConfirm(false));
+      $("confirmCloseBtn").addEventListener("click", () => resolveConfirm(false));
+      $("confirmOk").addEventListener("click", () => resolveConfirm(true));
+      confirmDlg.addEventListener("close", () => {
+        if (!confirmDlg.open && confirmResolver) {
+          const fn = confirmResolver;
+          confirmResolver = null;
+          fn(false);
+        }
+      });
+
       // ── 登录 ──
       async function tryLogin(password) {
         const resp = await fetch("/api/admin/profiles?page=1&size=1", { headers: { ...headers(), "X-Admin-Password": password } });
+        if (!resp.ok && resp.status !== 401) throw new Error(`管理后台暂时无法登录（HTTP ${resp.status}）`);
         return resp.ok;
       }
+
+      $("togglePasswordBtn").addEventListener("click", () => {
+        const input = $("passwordInput");
+        const showing = input.type === "text";
+        input.type = showing ? "password" : "text";
+        $("togglePasswordBtn").setAttribute("aria-pressed", String(!showing));
+        $("togglePasswordBtn").setAttribute("aria-label", showing ? "显示密码" : "隐藏密码");
+      });
 
       $("loginBtn").addEventListener("click", doLogin);
       $("passwordInput").addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
 
       async function doLogin() {
+        if ($("loginBtn").disabled) return;
         const password = $("passwordInput").value;
-        if (!password) return;
+        if (!password) {
+          showError($("loginError"), "请输入管理密码");
+          $("passwordInput").focus();
+          return;
+        }
         $("loginBtn").disabled = true;
+        $("loginBtn").textContent = "验证中…";
         showError($("loginError"), "");
         try {
           if (await tryLogin(password)) {
             sessionStorage.setItem(PASSWORD_KEY, password);
             enterAdmin();
           } else {
-            showError($("loginError"), "密码错误");
+            showError($("loginError"), "密码错误，请重试");
           }
-        } catch {
-          showError($("loginError"), "网络请求失败");
+        } catch (error) {
+          showError($("loginError"), error instanceof TypeError ? "网络请求失败，请检查连接" : error.message);
         } finally {
           $("loginBtn").disabled = false;
+          $("loginBtn").textContent = "登录管理后台";
         }
       }
 
       function enterAdmin() {
-        $("loginCard").style.display = "none";
+        $("loginShell").style.display = "none";
         $("adminPanel").style.display = "";
         loadList();
       }
@@ -384,15 +1932,19 @@
         location.reload();
       });
 
-      // ── 列表 ──
+      // ── 用户档案列表 ──
       async function loadList() {
+        const ticket = ++profileListVersion;
+        const query = currentQuery;
         const tableBody = $("tableBody");
         showError($("listError"), "");
-        tableBody.innerHTML = '<tr><td colspan="8" class="empty">加载中…</td></tr>';
+        $("refreshProfilesBtn").disabled = true;
+        renderSkeletonRows(tableBody, ["avatar", "76%", "56%", "64%", "50%", "84%", "72%", "96px"]);
         try {
           const params = new URLSearchParams({ page: String(currentPage), size: "20" });
-          if (currentQuery) params.set("q", currentQuery);
+          if (query) params.set("q", query);
           const resp = await fetch(`/api/admin/profiles?${params}`, { headers: headers() });
+          if (ticket !== profileListVersion) return;
           if (resp.status === 401) {
             sessionStorage.removeItem(PASSWORD_KEY);
             location.reload();
@@ -400,32 +1952,36 @@
           }
           if (!resp.ok) throw new Error((await resp.json()).error || `HTTP ${resp.status}`);
           const data = await resp.json();
+          if (ticket !== profileListVersion) return;
           totalPages = Math.max(1, Math.ceil(data.total / data.size));
-          $("pageInfo").textContent = `共 ${data.total} 条 · 第 ${data.page}/${totalPages} 页`;
+          $("pageInfo").textContent = `共 ${data.total} 条 · 第 ${data.page} / ${totalPages} 页`;
           $("prevBtn").disabled = data.page <= 1;
           $("nextBtn").disabled = data.page >= totalPages;
 
           if (!data.profiles.length) {
-            tableBody.innerHTML = '<tr><td colspan="8" class="empty">暂无档案</td></tr>';
+            tableBody.innerHTML = `<tr class="state-row"><td colspan="8" class="empty">${query ? "没有匹配的档案记录" : "暂无用户档案"}</td></tr>`;
             return;
           }
-          tableBody.innerHTML = data.profiles.map(p => `<tr>
+          tableBody.innerHTML = data.profiles.map((p) => `<tr>
               <td></td>
-              <td>${escapeHtml(p.bid)}</td>
-              <td>${p.wikiUserId ?? "-"}</td>
-              <td>${escapeHtml(p.customName || "-")}</td>
-              <td>${p.badge ? `<span class="badge-tag">${escapeHtml(p.badge)}</span>` : "-"}</td>
-              <td><span class="bio" title="${escapeHtml(p.bio || "")}">${escapeHtml(p.bio || "-")}</span></td>
-              <td>${formatTime(p.updatedAt)}</td>
+              <td><button type="button" class="mono-copy" data-copy="${escapeHtml(p.bid)}" title="点击复制 BID">${escapeHtml(p.bid)}</button></td>
+              <td class="num">${p.wikiUserId != null ? `<button type="button" class="mono-copy" data-copy="${escapeHtml(p.wikiUserId)}" title="点击复制 WikiID">${escapeHtml(p.wikiUserId)}</button>` : '<span class="hint">—</span>'}</td>
+              <td>${escapeHtml(p.customName || "—")}</td>
+              <td>${p.badge ? `<span class="pill pill-accent">${escapeHtml(p.badge)}</span>` : '<span class="hint">—</span>'}</td>
+              <td><span class="bio" title="${escapeHtml(p.bio || "")}">${escapeHtml(p.bio || "—")}</span></td>
+              <td class="num">${formatTime(p.updatedAt)}</td>
               <td><div class="actions">
-                <button data-edit="${escapeHtml(p.bid)}">编辑</button>
-                <button class="danger" data-delete="${escapeHtml(p.bid)}">删除</button>
+                <button type="button" class="sm" data-edit="${escapeHtml(p.bid)}">编辑</button>
+                <button type="button" class="sm danger" data-delete="${escapeHtml(p.bid)}">删除</button>
               </div></td>
             </tr>`).join("");
           data.profiles.forEach((profile, index) => renderProfileAvatar(tableBody.rows[index].cells[0], profile));
         } catch (err) {
-          tableBody.innerHTML = '<tr><td colspan="8" class="empty">加载失败</td></tr>';
+          if (ticket !== profileListVersion) return;
+          tableBody.innerHTML = '<tr class="state-row"><td colspan="8" class="empty">加载失败</td></tr>';
           showError($("listError"), err.message || "加载失败");
+        } finally {
+          if (ticket === profileListVersion) $("refreshProfilesBtn").disabled = false;
         }
       }
 
@@ -450,46 +2006,60 @@
         cell.append(image);
       }
 
-      function escapeHtml(text) {
-        return String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-      }
-
       $("searchBtn").addEventListener("click", () => { currentQuery = $("searchInput").value.trim(); currentPage = 1; loadList(); });
       $("searchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("searchBtn").click(); });
       $("resetBtn").addEventListener("click", () => { $("searchInput").value = ""; currentQuery = ""; currentPage = 1; loadList(); });
+      $("refreshProfilesBtn").addEventListener("click", () => loadList());
       $("prevBtn").addEventListener("click", () => { if (currentPage > 1) { currentPage--; loadList(); } });
       $("nextBtn").addEventListener("click", () => { if (currentPage < totalPages) { currentPage++; loadList(); } });
 
       $("tableBody").addEventListener("click", (e) => {
+        const copyVal = e.target.closest("button[data-copy]")?.dataset.copy;
+        if (copyVal) { copyText(copyVal, `已复制 ${copyVal}`); return; }
         const editBid = e.target.closest("button[data-edit]")?.dataset.edit;
         const deleteBid = e.target.closest("button[data-delete]")?.dataset.delete;
         if (editBid) openEdit(editBid);
         if (deleteBid) removeProfile(deleteBid);
       });
 
-      // ── 编辑 ──
+      // ── 编辑档案 ──
       const dialog = $("editDialog");
+      wireBackdropClose(dialog);
       let editRow = null;
+      const profileEditControls = ["editSave", "editCancel", "editCloseBtn", "editName", "editBadge", "editBio", "clearAvatar"].map($);
+
+      function syncEditCounters() {
+        $("editNameCount").textContent = `${$("editName").value.length}/30`;
+        $("editBadgeCount").textContent = `${$("editBadge").value.length}/20`;
+        $("editBioCount").textContent = `${$("editBio").value.length}/200`;
+      }
+      ["editName", "editBadge", "editBio"].forEach((id) => $(id).addEventListener("input", syncEditCounters));
 
       async function openEdit(bid) {
-        // 从当前列表数据取行内容
+        if (dialog.open || $("editSave").disabled || activeSection !== "profiles" || confirmDlg.open) return;
+        const ticket = ++editLookupVersion;
         const params = new URLSearchParams({ bid });
+        let profile;
         try {
           const resp = await fetch(`/api/admin/profile?${params}`, { headers: headers() });
+          if (ticket !== editLookupVersion || activeSection !== "profiles") return;
+          if (resp.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
           if (!resp.ok) throw new Error((await resp.json()).error || `HTTP ${resp.status}`);
-          const data = await resp.json();
-          editRow = data.profile;
-          if (!editRow) { showError($("listError"), "未找到该档案"); return; }
+          ({ profile } = await resp.json());
         } catch (err) {
-          showError($("listError"), err.message || "加载档案失败");
+          if (ticket === editLookupVersion && activeSection === "profiles") showError($("listError"), err.message || "加载档案失败");
           return;
         }
 
+        if (ticket !== editLookupVersion || activeSection !== "profiles" || dialog.open || confirmDlg.open) return;
+        if (!profile) { showError($("listError"), "未找到该档案"); return; }
+        editRow = profile;
         editingBid = bid;
-        $("editBidLabel").textContent = `BID：${bid} · WikiID：${editRow.wikiUserId ?? "-"}`;
+        $("editBidLabel").textContent = `BID：${bid} · WikiID：${editRow.wikiUserId ?? "—"}`;
         $("editName").value = editRow.customName || "";
         $("editBadge").value = editRow.badge || "";
         $("editBio").value = editRow.bio || "";
+        syncEditCounters();
         $("clearAvatar").checked = false;
         const avatarImg = $("editAvatar");
         if (editRow.avatarUrl) {
@@ -505,9 +2075,9 @@
       }
 
       $("editCancel").addEventListener("click", () => dialog.close());
+      $("editCloseBtn").addEventListener("click", () => dialog.close());
       $("editSave").addEventListener("click", async () => {
-        if (!editingBid || !editRow) return;
-        // Only submit changes made in this dialog. Other fields may have changed since it opened.
+        if (!dialog.open || $("editSave").disabled || !editingBid || !editRow) return;
         const payload = { bid: editingBid };
         for (const [field, input] of [["customName", "editName"], ["badge", "editBadge"], ["bio", "editBio"]]) {
           const value = $(input).value.trim() || null;
@@ -518,7 +2088,7 @@
           dialog.close();
           return;
         }
-        $("editSave").disabled = true;
+        setDialogBusy(dialog, profileEditControls, true);
         showError($("editError"), "");
         try {
           const resp = await fetch("/api/admin/profile", {
@@ -529,43 +2099,61 @@
           if (resp.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
           if (!resp.ok) throw new Error((await resp.json()).error || `HTTP ${resp.status}`);
           dialog.close();
+          toast("档案修改已保存", "success");
           loadList();
         } catch (err) {
           showError($("editError"), err.message || "保存失败");
         } finally {
-          $("editSave").disabled = false;
+          setDialogBusy(dialog, profileEditControls, false);
         }
       });
 
-      // ── 删除 ──
+      // ── 删除档案 ──
       async function removeProfile(bid) {
-        if (!confirm(`删除 ${bid} 的档案？档案下的留言和点赞也会删除，无法恢复。`)) return;
+        editLookupVersion++;
+        const ok = await askConfirm({
+          title: "删除用户档案",
+          target: `BID：${bid}`,
+          message: "删除后，该档案下的留言和点赞将一并删除且无法恢复。",
+          confirmLabel: "删除档案",
+        });
+        if (!ok) return;
         try {
           const resp = await fetch(`/api/admin/profile?bid=${encodeURIComponent(bid)}`, { method: "DELETE", headers: headers() });
           if (resp.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
           if (!resp.ok) throw new Error((await resp.json()).error || `HTTP ${resp.status}`);
+          toast(`已删除档案 ${bid}`, "success");
           loadList();
         } catch (err) {
           showError($("listError"), err.message || "删除失败");
         }
       }
 
-      // ── 留言板管理 ──
+      // ── 区块切换 ──
       let commentPage = 1;
       let commentQuery = "";
       let commentTotalPages = 1;
+      let commentListVersion = 0;
+
+      const sectionTabs = [
+        ["profiles", "profilesSection", "sectionProfiles"],
+        ["comments", "commentsSection", "sectionComments"],
+        ["audit", "auditSection", "sectionAudit"],
+        ["usage", "usageSection", "sectionUsage"],
+        ["crashes", "crashesSection", "sectionCrashes"],
+      ];
 
       function showSection(name) {
-        $("profilesSection").style.display = name === "profiles" ? "" : "none";
-        $("commentsSection").style.display = name === "comments" ? "" : "none";
-        $("auditSection").style.display = name === "audit" ? "" : "none";
-        $("usageSection").style.display = name === "usage" ? "" : "none";
-        $("crashesSection").style.display = name === "crashes" ? "" : "none";
-        $("sectionProfiles").className = name === "profiles" ? "primary" : "";
-        $("sectionComments").className = name === "comments" ? "primary" : "";
-        $("sectionAudit").className = name === "audit" ? "primary" : "";
-        $("sectionUsage").className = name === "usage" ? "primary" : "";
-        $("sectionCrashes").className = name === "crashes" ? "primary" : "";
+        if (activeSection === "profiles" && name !== "profiles") editLookupVersion++;
+        activeSection = name;
+        for (const [key, sectionId, tabId] of sectionTabs) {
+          const active = key === name;
+          $(sectionId).style.display = active ? "" : "none";
+          const tab = $(tabId);
+          tab.className = active ? "nav-tab primary" : "nav-tab";
+          if (active) tab.setAttribute("aria-current", "page");
+          else tab.removeAttribute("aria-current");
+        }
         if (name === "usage") loadUsage();
         if (name === "crashes") loadCrashes();
         if (name === "comments") loadAdminComments();
@@ -576,17 +2164,96 @@
       $("sectionAudit").addEventListener("click", () => showSection("audit"));
       $("sectionUsage").addEventListener("click", () => showSection("usage"));
       $("sectionCrashes").addEventListener("click", () => showSection("crashes"));
+
+      // ── 应用统计 + 30 天趋势条形图 ──
       $("refreshUsage").addEventListener("click", loadUsage);
       let usageVersion = 0;
+      let usageRecentAsc = [];
+      let chartMetric = "dau";
+      let chartActiveIndex = -1;
+
+      const chartMetricLabels = {
+        dau: { label: "活跃安装", unit: "个" },
+        starts: { label: "冷启动", unit: "次" },
+        newInstalls: { label: "新增安装", unit: "个" },
+      };
+
+      function renderUsageChart() {
+        const bars = $("usageChartBars");
+        if (!usageRecentAsc.length) {
+          $("usageChartWrap").hidden = true;
+          return;
+        }
+        $("usageChartWrap").hidden = false;
+        const meta = chartMetricLabels[chartMetric];
+        const values = usageRecentAsc.map((d) => Number(d[chartMetric] || 0));
+        const max = Math.max(1, ...values);
+        const peakVal = Math.max(...values);
+        const peakDay = usageRecentAsc[values.indexOf(peakVal)];
+        if (chartActiveIndex < 0 || chartActiveIndex >= usageRecentAsc.length) {
+          chartActiveIndex = usageRecentAsc.length - 1;
+        }
+        $("usageChartStart").textContent = usageRecentAsc[0].date;
+        $("usageChartEnd").textContent = usageRecentAsc[usageRecentAsc.length - 1].date;
+        $("usageChartPeak").textContent = `峰值 ${peakVal.toLocaleString("zh-CN")} ${meta.unit}（${peakDay.date}）`;
+
+        bars.replaceChildren(...usageRecentAsc.map((d, idx) => {
+          const val = values[idx];
+          const pct = val === 0 ? 2 : Math.max(6, Math.round((val / max) * 100));
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `mini-bar-col${idx === chartActiveIndex ? " is-active" : ""}`;
+          btn.setAttribute("aria-label", `${d.date} ${meta.label} ${val} ${meta.unit}`);
+          btn.innerHTML = `<span class="mini-bar-fill" style="height:${pct}%"></span>`;
+          const focusDay = () => {
+            chartActiveIndex = idx;
+            updateChartFocus();
+            bars.querySelectorAll(".mini-bar-col").forEach((el, i) => el.classList.toggle("is-active", i === idx));
+          };
+          btn.addEventListener("mouseenter", focusDay);
+          btn.addEventListener("focus", focusDay);
+          btn.addEventListener("click", focusDay);
+          return btn;
+        }));
+        updateChartFocus();
+      }
+
+      function updateChartFocus() {
+        const d = usageRecentAsc[chartActiveIndex];
+        if (!d) return;
+        $("usageChartFocus").textContent =
+          `${d.date} · 日活 ${(d.dau ?? 0).toLocaleString("zh-CN")} · 冷启动 ${(d.starts ?? 0).toLocaleString("zh-CN")} · 新增 ${(d.newInstalls ?? 0).toLocaleString("zh-CN")}`;
+      }
+
+      document.querySelectorAll("[data-chart-metric]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          chartMetric = btn.dataset.chartMetric;
+          document.querySelectorAll("[data-chart-metric]").forEach((b) => b.classList.toggle("active", b === btn));
+          renderUsageChart();
+        });
+      });
+
+      function setKpiValue(id, value, unit) {
+        const el = $(id);
+        if (value == null) {
+          el.textContent = "—";
+          return;
+        }
+        el.innerHTML = `${escapeHtml(value.toLocaleString("zh-CN"))}<span class="kpi-unit">${escapeHtml(unit)}</span>`;
+      }
+
       async function loadUsage() {
         const ticket = ++usageVersion;
+        const firstLoad = $("usageContent").hidden;
         $("refreshUsage").disabled = true;
         $("usageEmpty").hidden = true;
-        showError($("usageError"), "读取中…");
+        showError($("usageError"), "");
+        $("usageStatus").textContent = firstLoad ? "正在读取统计…" : "正在刷新…";
+        if (firstLoad) $("usageSkeleton").hidden = false;
         let rendering = false;
-        const percent = (n,d) => n == null || !d ? "—" : `${(100*n/d).toFixed(1)}%`;
+        const percent = (n, d) => n == null || !d ? "—" : `${(100 * n / d).toFixed(1)}%`;
         function rows(id, values) {
-          $(id).replaceChildren(...values.map(row => {
+          $(id).replaceChildren(...values.map((row) => {
             const tr = document.createElement("tr");
             for (const value of row) tr.insertCell().textContent = String(value);
             return tr;
@@ -597,58 +2264,109 @@
           if (ticket !== usageVersion) return;
           if (response.status === 401) {
             $("usageContent").hidden = true;
-            sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return;
+            sessionStorage.removeItem(PASSWORD_KEY);
+            location.reload();
+            return;
           }
           if (!response.ok) throw new Error(`读取统计失败（HTTP ${response.status}）`);
           const { days, versions, totals, lifetime, featureInstalls } = await response.json();
           if (ticket !== usageVersion) return;
           if (lifetime.since === null) {
             $("usageContent").hidden = true;
+            $("usageSkeleton").hidden = true;
             $("usageEmpty").hidden = false;
-            showError($("usageError"), "");
+            $("usageStatus").textContent = "";
             return;
           }
           const today = days.at(-1);
-          const count = (value, unit) => value == null ? "—" : `${value.toLocaleString("zh-CN")} ${unit}`;
           rendering = true;
           $("usageTodayDate").textContent = `${today.date} 北京时间`;
-          $("usageTodayStarts").textContent = count(today.starts, "次");
-          $("usageTodayUsers").textContent = count(today.dau, "个安装");
-          $("usageTodayNew").textContent = count(today.newInstalls, "个安装");
+          setKpiValue("usageTodayStarts", today.starts, "次");
+          setKpiValue("usageTodayUsers", today.dau, "个安装");
+          setKpiValue("usageTodayNew", today.newInstalls, "个安装");
           $("usageSince").textContent = `最早记录 ${lifetime.since}`;
-          $("usageLifetimeStarts").textContent = count(lifetime.starts, "次");
-          $("usageLifetimeNew").textContent = count(lifetime.newInstalls, "个安装");
-          const recent = days.filter(d => d.date >= lifetime.since).reverse();
-          rows("usageDays", recent.map(d => [d.date, d.starts, d.dau, d.newInstalls]));
+          setKpiValue("usageLifetimeStarts", lifetime.starts, "次");
+          setKpiValue("usageLifetimeNew", lifetime.newInstalls, "个安装");
+
+          usageRecentAsc = days.filter((d) => d.date >= lifetime.since);
+          chartActiveIndex = usageRecentAsc.length - 1;
+          renderUsageChart();
+
+          const recent = [...usageRecentAsc].reverse();
+          rows("usageDays", recent.map((d) => [d.date, d.starts, d.dau, d.newInstalls]));
           const retention = (returned, installs) => !installs ? "无新增" : returned == null ? "观察日未结束" : percent(returned, installs);
-          rows("usageRetention", recent.map(d => [d.date, d.newInstalls, retention(d.d1, d.newInstalls), retention(d.d7, d.newInstalls)]));
-          rows("usageVersions", versions.length ? versions.map(v => [v.version, v.installs, percent(v.installs, today.dau)]) : [["暂无活跃安装", "—", "—"]]);
-          rows("usageFeatures", [["cards","卡牌首开"],["vote","投票提交"],["download","资源下载"]].map(([key,label]) => {
-            const [ok,network,data,other] = ["ok","network","data","other"].map(k => totals[`${key}_${k}`]);
-            const attempts = ok+network+data+other;
-            return [label,featureInstalls?.[key] ?? "—",attempts,ok,network,data,other,percent(ok,attempts)];
-          }));
+          rows("usageRetention", recent.map((d) => [d.date, d.newInstalls, retention(d.d1, d.newInstalls), retention(d.d7, d.newInstalls)]));
+
+          // 版本分布带可视化占比条
+          const versionBody = $("usageVersions");
+          if (!versions.length) {
+            versionBody.innerHTML = '<tr class="state-row"><td colspan="3" class="empty" style="padding:18px">暂无活跃安装</td></tr>';
+          } else {
+            versionBody.innerHTML = versions.map((v) => {
+              const ratio = today.dau ? Math.min(100, (100 * v.installs) / today.dau) : 0;
+              return `<tr>
+                <td><span class="mono-chip">${escapeHtml(v.version)}</span></td>
+                <td>${escapeHtml(v.installs)}</td>
+                <td><span class="share-cell"><span class="share-track" aria-hidden="true"><span class="share-bar" style="width:${ratio.toFixed(1)}%"></span></span><span>${percent(v.installs, today.dau)}</span></span></td>
+              </tr>`;
+            }).join("");
+          }
+
+          // 功能使用带成功率语义色标
+          const featureBody = $("usageFeatures");
+          featureBody.innerHTML = [["cards", "卡牌首开"], ["vote", "投票提交"], ["download", "资源下载"]].map(([key, label]) => {
+            const [ok, network, dataErr, other] = ["ok", "network", "data", "other"].map((k) => totals[`${key}_${k}`]);
+            const attempts = ok + network + dataErr + other;
+            const rate = attempts ? (100 * ok) / attempts : null;
+            const rateClass = rate == null ? "pill-muted" : rate >= 95 ? "pill-success" : rate >= 85 ? "pill-warn" : "pill-danger";
+            return `<tr>
+              <td>${escapeHtml(label)}</td>
+              <td>${escapeHtml(featureInstalls?.[key] ?? "—")}</td>
+              <td>${escapeHtml(attempts)}</td>
+              <td>${escapeHtml(ok)}</td>
+              <td>${escapeHtml(network)}</td>
+              <td>${escapeHtml(dataErr)}</td>
+              <td>${escapeHtml(other)}</td>
+              <td><span class="pill ${rateClass}">${percent(ok, attempts)}</span></td>
+            </tr>`;
+          }).join("");
+
           $("usageRecovered").textContent = `卡牌首开失败后，在同次访问刷新成功：${totals.cards_recovered} 次`;
-          rows("usageTrend", [[featureInstalls?.balance_trend ?? "—",
-            ...["open","ok","empty","error"].map(k => totals[`balance_trend_${k}`] ?? "—")]]);
-          $("usageContent").hidden = false; showError($("usageError"), "");
+          rows("usageTrend", [[
+            featureInstalls?.balance_trend ?? "—",
+            ...["open", "ok", "empty", "error"].map((k) => totals[`balance_trend_${k}`] ?? "—"),
+          ]]);
+
+          $("usageSkeleton").hidden = true;
+          $("usageContent").hidden = false;
+          $("usageStatus").textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+          showError($("usageError"), "");
         } catch (error) {
           if (ticket !== usageVersion) return;
+          $("usageSkeleton").hidden = true;
+          $("usageStatus").textContent = "";
           if (rendering) $("usageContent").hidden = true;
           showError($("usageError"), $("usageContent").hidden
-            ? error.message : `刷新失败，当前显示上次的统计。${error.message}`);
+            ? error.message : `刷新失败，当前显示上次统计：${error.message}`);
+        } finally {
+          if (ticket === usageVersion) $("refreshUsage").disabled = false;
         }
-        finally { if (ticket === usageVersion) $("refreshUsage").disabled = false; }
       }
 
+      // ── 崩溃报告 ──
       let crashPage = 1;
       let crashPages = 1;
       let crashRequest = 0;
+      const crashStacksByIndex = [];
+
       async function loadCrashes(page = crashPage) {
         const ticket = ++crashRequest;
         $("crashesSection").setAttribute("aria-busy", "true");
         $("refreshCrashes").disabled = $("crashPrev").disabled = $("crashNext").disabled = true;
         showError($("crashError"), "");
+        if (!$("crashPageInfo").textContent) {
+          renderSkeletonRows($("crashRows"), ["86px", "85%", "44px", "110px", "110px"], 4);
+        }
         try {
           const response = await fetch(`/api/admin/crashes?page=${page}`, { headers: headers() });
           if (ticket !== crashRequest) return;
@@ -658,24 +2376,39 @@
           if (ticket !== crashRequest) return;
           const pages = Math.max(1, Math.ceil(total / size));
           if (current > pages) { await loadCrashes(pages); return; }
-          $("crashRows").innerHTML = reports.map(report => {
-            const stack = report.frames.map(frame => `${frame.className}.${frame.methodName}:${frame.line || "?"}`).join("\n");
+          crashStacksByIndex.length = 0;
+          $("crashRows").innerHTML = reports.map((report, idx) => {
+            const stack = report.frames.map((frame) => `${frame.className}.${frame.methodName}:${frame.line || "?"}`).join("\n");
+            crashStacksByIndex[idx] = `${report.versionName} (${report.versionCode}) · API ${report.androidApi}\n${report.exception}\n${stack || "未捕获堆栈帧"}`;
+            const countClass = report.reportCount >= 10 ? "pill-danger" : report.reportCount >= 3 ? "pill-warn" : "pill-muted";
             return `<tr>
-              <td>${escapeHtml(report.versionName)}（${escapeHtml(report.versionCode)}）</td>
-              <td class="crash-exception"><div>${escapeHtml(report.exception)}</div>
-                <details><summary>堆栈 · API ${escapeHtml(report.androidApi)}</summary><pre class="crash-stack">${escapeHtml(stack || "未捕获堆栈帧")}</pre></details></td>
-              <td class="crash-number">${escapeHtml(report.reportCount)}</td>
-              <td>${formatTime(report.firstSeen)}</td><td>${formatTime(report.lastSeen)}</td>
+              <td><span class="mono-chip">${escapeHtml(report.versionName)} (${escapeHtml(report.versionCode)})</span></td>
+              <td class="crash-exception">
+                <div class="crash-title">${escapeHtml(report.exception)}</div>
+                <details>
+                  <summary>查看堆栈 · Android API ${escapeHtml(report.androidApi)}（${report.frames.length} 帧）</summary>
+                  <div class="crash-stack-wrap">
+                    <div class="crash-stack-head">
+                      <span>堆栈调用帧</span>
+                      <button type="button" class="sm" data-copy-crash="${idx}">复制堆栈</button>
+                    </div>
+                    <pre class="crash-stack">${escapeHtml(stack || "未捕获堆栈帧")}</pre>
+                  </div>
+                </details>
+              </td>
+              <td class="num-right"><span class="pill ${countClass}">${escapeHtml(report.reportCount)}</span></td>
+              <td class="num">${formatTime(report.firstSeen)}</td>
+              <td class="num">${formatTime(report.lastSeen)}</td>
             </tr>`;
-          }).join("") || '<tr><td colspan="5" class="empty">暂无收到的崩溃报告</td></tr>';
+          }).join("") || '<tr class="state-row"><td colspan="5" class="empty">暂无收到的崩溃报告</td></tr>';
           crashPage = current;
           crashPages = pages;
-          $("crashPageInfo").textContent = `共 ${total} 组 · 第 ${current}/${pages} 页`;
+          $("crashPageInfo").textContent = `共 ${total} 组 · 第 ${current} / ${pages} 页`;
         } catch (error) {
           if (ticket === crashRequest) {
             showError($("crashError"), error.message || "读取报告失败");
             if (!$("crashPageInfo").textContent) {
-              $("crashRows").innerHTML = '<tr><td colspan="5" class="empty">暂时无法显示报告</td></tr>';
+              $("crashRows").innerHTML = '<tr class="state-row"><td colspan="5" class="empty">暂时无法显示报告</td></tr>';
             }
           }
         } finally {
@@ -687,96 +2420,226 @@
           }
         }
       }
+      $("crashRows").addEventListener("click", (e) => {
+        const idx = e.target.closest("button[data-copy-crash]")?.dataset.copyCrash;
+        if (idx != null && crashStacksByIndex[Number(idx)]) {
+          copyText(crashStacksByIndex[Number(idx)], "已复制崩溃堆栈");
+        }
+      });
       $("refreshCrashes").addEventListener("click", () => loadCrashes());
       $("crashPrev").addEventListener("click", () => loadCrashes(crashPage - 1));
       $("crashNext").addEventListener("click", () => loadCrashes(crashPage + 1));
 
+      // ── 操作记录 ──
       let auditPage = 1;
       let auditPages = 1;
       let auditCursors = [null];
-      const actionNames = { hide: "隐藏留言", restore: "恢复留言", pin: "置顶", unpin: "取消置顶", delete_comment: "删除留言", edit_profile: "编辑档案", delete_profile: "删除档案" };
+      let auditListVersion = 0;
+      const actionNames = {
+        hide: "隐藏留言",
+        restore: "恢复留言",
+        pin: "置顶",
+        unpin: "取消置顶",
+        delete_comment: "删除留言",
+        edit_profile: "编辑档案",
+        delete_profile: "删除档案",
+      };
+      const actionTone = {
+        hide: "pill-warn",
+        restore: "pill-success",
+        pin: "pill-accent",
+        unpin: "pill-muted",
+        delete_comment: "pill-danger",
+        edit_profile: "pill-muted",
+        delete_profile: "pill-danger",
+      };
+
       async function loadAudit() {
+        const ticket = ++auditListVersion;
         showError($("auditError"), "");
+        $("refreshAuditBtn").disabled = true;
+        renderSkeletonRows($("auditBody"), ["120px", "54px", "74px", "105px", "70%"]);
         try {
           const cursor = auditCursors[auditPage - 1];
           const response = await fetch(`/api/admin/audit${cursor ? `?before=${encodeURIComponent(cursor)}` : ""}`, { headers: headers() });
+          if (ticket !== auditListVersion) return;
           if (response.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
           const data = await response.json();
+          if (ticket !== auditListVersion) return;
           if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
           auditPages = Math.max(1, Math.ceil(data.total / data.size));
           if (data.nextCursor) auditCursors[auditPage] = data.nextCursor; else auditCursors.length = auditPage;
-          $("auditBody").innerHTML = data.records.map(r => `<tr><td>${formatTime(r.created_at)}</td><td>${escapeHtml(r.actor)}</td><td>${escapeHtml(actionNames[r.action] || r.action)}</td><td>${escapeHtml(r.target)}</td><td>${escapeHtml(r.reason)}</td></tr>`).join("") || '<tr><td colspan="5">暂无操作记录</td></tr>';
-          $("auditInfo").textContent = `第 ${auditPage}/${auditPages} 页 · 共 ${data.total} 条`;
+          $("auditBody").innerHTML = data.records.map((r) => `<tr>
+            <td class="num">${formatTime(r.created_at)}</td>
+            <td><span class="pill pill-muted">${escapeHtml(r.actor)}</span></td>
+            <td><span class="pill ${actionTone[r.action] || "pill-muted"}">${escapeHtml(actionNames[r.action] || r.action)}</span></td>
+            <td><span class="mono-chip">${escapeHtml(r.target)}</span></td>
+            <td>${escapeHtml(r.reason || "—")}</td>
+          </tr>`).join("") || '<tr class="state-row"><td colspan="5" class="empty">暂无操作记录</td></tr>';
+          $("auditInfo").textContent = `共 ${data.total} 条 · 第 ${auditPage} / ${auditPages} 页`;
           $("auditPrev").disabled = auditPage <= 1;
           $("auditNext").disabled = !data.nextCursor;
-        } catch (error) { showError($("auditError"), error.message || "加载失败"); }
+        } catch (error) {
+          if (ticket !== auditListVersion) return;
+          $("auditBody").innerHTML = '<tr class="state-row"><td colspan="5" class="empty">加载失败</td></tr>';
+          showError($("auditError"), error.message || "加载失败");
+        } finally {
+          if (ticket === auditListVersion) $("refreshAuditBtn").disabled = false;
+        }
       }
+      $("refreshAuditBtn").addEventListener("click", () => { auditPage = 1; auditCursors = [null]; loadAudit(); });
       $("auditPrev").addEventListener("click", () => { if (auditPage > 1) { auditPage--; loadAudit(); } });
       $("auditNext").addEventListener("click", () => { if (auditCursors[auditPage]) { auditPage++; loadAudit(); } });
 
+      // ── 留言板管理 ──
+      const moderateDlg = $("moderateDialog");
+      wireBackdropClose(moderateDlg);
+      const moderationControls = ["moderateConfirm", "moderateCancel", "moderateCloseBtn", "moderateReason"].map($);
+      let pendingModerate = null;
+      const commentPreviewById = new Map();
+
+      $("moderateReason").addEventListener("input", () => {
+        $("moderateReasonCount").textContent = `${$("moderateReason").value.length}/200`;
+      });
+      $("moderateCancel").addEventListener("click", () => moderateDlg.close());
+      $("moderateCloseBtn").addEventListener("click", () => moderateDlg.close());
+
+      $("moderateConfirm").addEventListener("click", async () => {
+        if (!moderateDlg.open || $("moderateConfirm").disabled || !pendingModerate) return;
+        const { id, action, button } = pendingModerate;
+        const reason = $("moderateReason").value.trim();
+        setDialogBusy(moderateDlg, moderationControls, true);
+        if (button) button.disabled = true;
+        showError($("moderateError"), "");
+        try {
+          const response = await fetch("/api/admin/comment", {
+            method: "PUT",
+            headers: { ...headers(), "Content-Type": "application/json" },
+            body: JSON.stringify({ id: Number(id), action, reason }),
+          });
+          if (response.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
+          if (!response.ok) throw new Error((await response.json()).error || `HTTP ${response.status}`);
+          moderateDlg.close();
+          toast(`已${actionNames[action] || "处理"} #${id}`, "success");
+          loadAdminComments();
+        } catch (error) {
+          showError($("moderateError"), error.message || "操作失败");
+        } finally {
+          setDialogBusy(moderateDlg, moderationControls, false);
+          if (button) button.disabled = false;
+        }
+      });
+
       async function loadAdminComments() {
+        const ticket = ++commentListVersion;
+        const query = commentQuery;
         showError($("commentError"), "");
-        $("commentTableBody").innerHTML = '<tr><td colspan="5" class="empty">加载中…</td></tr>';
+        $("refreshCommentsBtn").disabled = true;
+        renderSkeletonRows($("commentTableBody"), ["110px", "96px", "88%", "116px", "126px"]);
         try {
           const params = new URLSearchParams({ page: String(commentPage), size: "20" });
-          if (commentQuery) params.set("q", commentQuery);
+          if (query) params.set("q", query);
           const resp = await fetch(`/api/admin/comments?${params}`, { headers: headers() });
+          if (ticket !== commentListVersion) return;
           if (resp.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
           if (!resp.ok) throw new Error((await resp.json()).error || `HTTP ${resp.status}`);
           const data = await resp.json();
+          if (ticket !== commentListVersion) return;
           commentTotalPages = Math.max(1, Math.ceil(data.total / data.size));
-          $("commentPageInfo").textContent = `共 ${data.total} 条 · 第 ${data.page}/${commentTotalPages} 页`;
+          $("commentPageInfo").textContent = `共 ${data.total} 条 · 第 ${data.page} / ${commentTotalPages} 页`;
           $("commentPrevBtn").disabled = data.page <= 1;
           $("commentNextBtn").disabled = data.page >= commentTotalPages;
+          commentPreviewById.clear();
 
           if (!data.comments.length) {
-            $("commentTableBody").innerHTML = '<tr><td colspan="5" class="empty">暂无留言</td></tr>';
+            $("commentTableBody").innerHTML = `<tr class="state-row"><td colspan="5" class="empty">${query ? "没有匹配的留言" : "暂无留言"}</td></tr>`;
             return;
           }
-          $("commentTableBody").innerHTML = data.comments.map((c) => `<tr>
-            <td>${escapeHtml(c.targetBid === "__public__" ? "站点公共板" : c.targetBid)}<div class="hint">${c.rootId ? `讨论 #${escapeHtml(c.rootId)} · 回复 #${escapeHtml(c.replyToId)}` : `主留言 #${escapeHtml(c.id)}`}</div></td>
-            <td>${escapeHtml(c.authorName || c.authorBid)}${c.authorBid === "anon" && c.authorTag ? `<span class="hint">#${escapeHtml(c.authorTag)}</span>` : ""}<div class="hint">${escapeHtml(c.authorBid)}</div></td>
-            <td style="max-width:280px">${c.hiddenAt != null ? '<strong>已隐藏 · </strong>' : ''}${c.pinnedAt != null ? '<strong>置顶 · </strong>' : ''}${escapeHtml(c.content)}</td>
-            <td>${formatTime(c.createdAt)}</td>
-            <td><div class="actions">
-              ${c.deletedAt != null ? '<span class="hint">已删除</span>' : `<button class="danger" data-cdel="${c.id}">删除</button>`}
-              ${c.deletedAt == null || c.rootId == null ? `<button data-moderate="${c.hiddenAt != null ? 'restore' : 'hide'}" data-id="${c.id}" data-deleted-root="${c.deletedAt != null && c.rootId == null}">${c.deletedAt != null ? (c.hiddenAt != null ? '取消隐藏讨论' : '隐藏讨论') : (c.hiddenAt != null ? '恢复' : '隐藏')}</button>` : ''}
-              ${c.deletedAt == null && c.hiddenAt == null && c.rootId == null ? `<button data-moderate="${c.pinnedAt != null ? 'unpin' : 'pin'}" data-id="${c.id}">${c.pinnedAt != null ? '取消置顶' : '置顶'}</button>` : ''}
-            </div></td>
-          </tr>`).join("");
+          $("commentTableBody").innerHTML = data.comments.map((c) => {
+            commentPreviewById.set(String(c.id), c.content);
+            const flags = [];
+            if (c.pinnedAt != null) flags.push('<span class="pill pill-accent">置顶</span>');
+            if (c.hiddenAt != null) flags.push('<span class="pill pill-warn">已隐藏</span>');
+            if (c.deletedAt != null) flags.push('<span class="pill pill-muted">已删除</span>');
+            return `<tr>
+              <td>
+                <div>${escapeHtml(c.targetBid === "__public__" ? "站点公共板" : c.targetBid)}</div>
+                <div class="meta-sub">${c.rootId ? `讨论 #${escapeHtml(c.rootId)} · 回复 #${escapeHtml(c.replyToId)}` : `主留言 #${escapeHtml(c.id)}`}</div>
+              </td>
+              <td>
+                <div>${escapeHtml(c.authorName || c.authorBid)}${c.authorBid === "anon" && c.authorTag ? `<span class="meta-sub"> #${escapeHtml(c.authorTag)}</span>` : ""}</div>
+                <div class="meta-sub">${escapeHtml(c.authorBid)}</div>
+              </td>
+              <td class="comment-cell">
+                ${flags.length ? `<div class="comment-flags">${flags.join("")}</div>` : ""}
+                <p class="comment-body${c.deletedAt != null ? " is-deleted" : ""}">${escapeHtml(c.content)}</p>
+              </td>
+              <td class="num">${formatTime(c.createdAt)}</td>
+              <td><div class="actions">
+                ${c.deletedAt != null ? "" : `<button type="button" class="sm danger" data-cdel="${c.id}">删除</button>`}
+                ${c.deletedAt == null || c.rootId == null ? `<button type="button" class="sm" data-moderate="${c.hiddenAt != null ? "restore" : "hide"}" data-id="${c.id}" data-deleted-root="${c.deletedAt != null && c.rootId == null}">${c.deletedAt != null ? (c.hiddenAt != null ? "取消隐藏讨论" : "隐藏讨论") : (c.hiddenAt != null ? "恢复" : "隐藏")}</button>` : ""}
+                ${c.deletedAt == null && c.hiddenAt == null && c.rootId == null ? `<button type="button" class="sm" data-moderate="${c.pinnedAt != null ? "unpin" : "pin"}" data-id="${c.id}">${c.pinnedAt != null ? "取消置顶" : "置顶"}</button>` : ""}
+              </div></td>
+            </tr>`;
+          }).join("");
         } catch (err) {
-          $("commentTableBody").innerHTML = '<tr><td colspan="5" class="empty">加载失败</td></tr>';
+          if (ticket !== commentListVersion) return;
+          $("commentTableBody").innerHTML = '<tr class="state-row"><td colspan="5" class="empty">加载失败</td></tr>';
           showError($("commentError"), err.message || "加载失败");
+        } finally {
+          if (ticket === commentListVersion) $("refreshCommentsBtn").disabled = false;
         }
       }
 
       $("commentTableBody").addEventListener("click", async (e) => {
         const button = e.target.closest("button[data-moderate]");
         if (button) {
+          if (moderateDlg.open || $("moderateConfirm").disabled) return;
           const action = button.dataset.moderate;
-          const scopeHint = button.dataset.deletedRoot === 'true' ? '\n仅改变讨论可见性，主留言原文仍保持已删除。' : '';
-          const reason = prompt(`${actionNames[action]} #${button.dataset.id}${scopeHint}\n填写原因（可选，最多 200 字）`, "");
-          if (reason === null) return;
-          button.disabled = true;
-          try {
-            const response = await fetch('/api/admin/comment', { method: 'PUT', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id: Number(button.dataset.id), action, reason }) });
-            if (response.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
-            if (!response.ok) throw new Error((await response.json()).error || `HTTP ${response.status}`);
-            await loadAdminComments();
-          } catch (error) { showError($("commentError"), error.message || "操作失败"); }
-          finally { button.disabled = false; }
+          const id = button.dataset.id;
+          const deletedRoot = button.dataset.deletedRoot === "true";
+          pendingModerate = { id, action, button };
+          $("moderateTitle").textContent = `${actionNames[action] || "处理留言"} #${id}`;
+          $("moderateSummary").textContent = commentPreviewById.get(String(id)) || `留言 #${id}`;
+          if (deletedRoot) {
+            $("moderateScopeHint").textContent = "仅改变整条讨论的可见性，主留言原文仍保持已删除。";
+            $("moderateScopeHint").hidden = false;
+          } else {
+            $("moderateScopeHint").hidden = true;
+          }
+          $("moderateReason").value = "";
+          $("moderateReasonCount").textContent = "0/200";
+          showError($("moderateError"), "");
+          moderateDlg.showModal();
+          $("moderateReason").focus();
           return;
         }
         const id = e.target.closest("button[data-cdel]")?.dataset.cdel;
-        if (id && confirm(`确定删除留言 #${id}？`)) {
-          fetch(`/api/admin/comment?id=${id}`, { method: "DELETE", headers: headers() })
-            .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); loadAdminComments(); })
-            .catch((err) => showError($("commentError"), err.message || "删除失败"));
+        if (id) {
+          const preview = commentPreviewById.get(String(id)) || "";
+          const ok = await askConfirm({
+            title: `删除留言 #${id}`,
+            target: preview.length > 120 ? `${preview.slice(0, 120)}…` : preview,
+            message: "删除会清空留言原文且无法恢复。",
+            confirmLabel: "删除留言",
+          });
+          if (!ok) return;
+          try {
+            const resp = await fetch(`/api/admin/comment?id=${id}`, { method: "DELETE", headers: headers() });
+            if (resp.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
+            if (!resp.ok) throw new Error((await resp.json()).error || `HTTP ${resp.status}`);
+            toast(`已删除留言 #${id}`, "success");
+            loadAdminComments();
+          } catch (err) {
+            showError($("commentError"), err.message || "删除失败");
+          }
         }
       });
+
       $("commentSearchBtn").addEventListener("click", () => { commentQuery = $("commentSearchInput").value.trim(); commentPage = 1; loadAdminComments(); });
       $("commentSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("commentSearchBtn").click(); });
       $("commentResetBtn").addEventListener("click", () => { $("commentSearchInput").value = ""; commentQuery = ""; commentPage = 1; loadAdminComments(); });
+      $("refreshCommentsBtn").addEventListener("click", () => loadAdminComments());
       $("commentPrevBtn").addEventListener("click", () => { if (commentPage > 1) { commentPage--; loadAdminComments(); } });
       $("commentNextBtn").addEventListener("click", () => { if (commentPage < commentTotalPages) { commentPage++; loadAdminComments(); } });
 

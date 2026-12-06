@@ -36,6 +36,7 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
+import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.game.api.MobileGameModesApi
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideChapter
@@ -46,7 +47,6 @@ import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
 import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 
 private val rankedTitles = listOf("弦能排位", "晶源排位")
-private val mobileModeWidth = 680.dp
 
 @Composable
 internal fun MobileGameModesScreen(
@@ -123,17 +123,15 @@ private fun MobileModesDirectory(page: MobileGameModesPage, onOpenLink: (String)
     val otherModes = remember(page, ranked) {
         page.chapters.filterNot { it in ranked }.sortedBy { if (it.title == MobileGameModes.QIUQIU.displayName) 0 else 1 }
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            Modifier.widthIn(max = mobileModeWidth).fillMaxSize(),
-            contentPadding = PaddingValues(AppSpacing.screen),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
-        ) {
-            if (ranked.isNotEmpty()) item("ranking-heading") { MobileModesHeading("排位赛季") }
-            if (ranked.isNotEmpty()) item("ranking-links") { MobileRankDirectory(ranked, onOpenChapter) }
-            items(otherModes, key = { it.title }) { entry ->
-                MobileModeGroup(entry, onOpenLink, onOpenChapter)
-            }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(AppSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+    ) {
+        if (ranked.isNotEmpty()) item("ranking-heading") { MobileModesHeading("排位赛季") }
+        if (ranked.isNotEmpty()) item("ranking-links") { MobileRankDirectory(ranked, onOpenChapter) }
+        items(otherModes, key = { it.title }) { entry ->
+            MobileModeGroup(entry, onOpenLink, onOpenChapter)
         }
     }
 }
@@ -221,7 +219,7 @@ private fun ModeDirectoryRow(
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = if (grouped) MaterialTheme.shapes.extraSmall else AppShapes.card,
+        shape = if (grouped) smoothCornerShape(6.dp) else AppShapes.card,
         color = colors.surfaceContainerLow,
         contentColor = colors.onSurface
     ) {
@@ -276,7 +274,7 @@ private fun MobileModesSkeleton(modifier: Modifier) {
     }, contentAlignment = Alignment.TopCenter) {
         ShimmerGroup {
             Column(
-                Modifier.widthIn(max = mobileModeWidth).fillMaxWidth().padding(AppSpacing.screen),
+                Modifier.fillMaxWidth().padding(AppSpacing.screen),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
             ) {
                 SkeletonTextLine(widthFraction = .36f, height = 24.dp)

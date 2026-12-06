@@ -1,10 +1,18 @@
 package com.nekolaska.calabiyau.feature.download
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -14,37 +22,59 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.geometry.Offset
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.capsule.ContinuousCapsule
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
-import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.DownloadStatusBar
+import com.nekolaska.calabiyau.core.ui.LiquidGlassTuning
 import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
 import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
 import com.nekolaska.calabiyau.core.ui.SearchBar
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
+import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiListGroupError
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
+import com.nekolaska.calabiyau.core.ui.liquidGlass
 import data.SearchMode
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import portrait.PortraitCostume
 
 private val DownloadToolbarHeight = 64.dp
 private val DownloadToolbarBottomGap = AppSpacing.screen
+
+private data class DownloadModeItem(
+    val mode: SearchMode,
+    val label: String,
+    val icon: ImageVector,
+    val activeIcon: ImageVector
+)
+
+private val downloadModes = listOf(
+    DownloadModeItem(SearchMode.VOICE_ONLY, "语音", Icons.Outlined.RecordVoiceOver, Icons.Filled.RecordVoiceOver),
+    DownloadModeItem(SearchMode.ALL_CATEGORIES, "分类", Icons.Outlined.Category, Icons.Filled.Category),
+    DownloadModeItem(SearchMode.FILE_SEARCH, "文件搜索", Icons.Outlined.FindInPage, Icons.Filled.FindInPage),
+    DownloadModeItem(SearchMode.PORTRAIT, "立绘", Icons.Outlined.Image, Icons.Filled.Image)
+)
 
 @Composable
 internal fun DownloaderScreen(
@@ -126,9 +156,9 @@ private fun DownloaderContent(
     val dialogSelectedUrls by searchVM.dialogSelectedUrls.collectAsState()
     val dialogFailure = searchVM.dialogFailure.collectAsState().value
     val manualSelectionMap by searchVM.manualSelectionMap.collectAsState()
-    val searchFailure = searchVM.searchFailure.collectAsState().value
-    val searchError = searchFailure?.message
-    val retrySearch = searchFailure?.let { failure -> { searchVM.retrySearch(failure) } }
+    val searchFailure = searchVM.searchFailure.collectAsState().value?.takeIf {
+        !isExactFileSearch && !isSearching && it.mode == searchMode && it.keyword == searchKeyword.trim()
+    }
 
     // ── DownloadViewModel 状态 ──
     val isDownloading by downloadVM.isDownloading.collectAsState()
@@ -140,9 +170,9 @@ private fun DownloaderContent(
 
     // ── PortraitViewModel 状态 ──
     val selectedPortraitCharacter = portraitVM.selectedPortraitCharacter.collectAsState().value
-    val portraitCatalog by portraitVM.portraitCatalog.collectAsState()
+    val portraitCatalog = portraitVM.portraitCatalog.collectAsState().value
     val isLoadingPortrait by portraitVM.isLoadingPortrait.collectAsState()
-    val selectedPortraitCostume by portraitVM.selectedPortraitCostume.collectAsState()
+    val selectedPortraitCostume = portraitVM.selectedPortraitCostume.collectAsState().value
 
     var isToolbarVisible by remember { mutableStateOf(true) }
     val nestedScrollConnection = remember {
@@ -194,14 +224,24 @@ private fun DownloaderContent(
     fun isKeywordInputCurrent() = pageIsActive() && searchVM.searchMode.value == searchMode &&
         (!isFileSearch || !searchVM.fileSearchByName.value)
 
+    fun ownsPortraitSheet(name: String): Boolean = pageIsActive() &&
+        searchVM.searchMode.value == SearchMode.PORTRAIT && portraitVM.selectedPortraitCharacter.value == name
+
+    fun isCurrentPortraitResult(name: String): Boolean = pageIsActive() &&
+        searchVM.searchMode.value == SearchMode.PORTRAIT && name in searchVM.portraitCharacters.value
+
     /** 根据当前搜索模式构造下载任务 */
-    fun buildDownloadTask(): DownloadTask? {
+    fun buildDownloadTask(portraitCostume: PortraitCostume? = null): DownloadTask? {
         if (!pageIsActive() || searchVM.searchMode.value != searchMode) return null
         return when (searchMode) {
             SearchMode.PORTRAIT -> {
                 val name = selectedPortraitCharacter ?: return null
-                if (portraitVM.selectedPortraitCharacter.value != name) return null
-                val costume = portraitVM.selectedPortraitCostume.value ?: return null
+                val catalog = portraitCatalog ?: return null
+                val costume = portraitCostume ?: return null
+                if (!ownsPortraitSheet(name) || portraitVM.isLoadingPortrait.value ||
+                    portraitVM.portraitCatalog.value !== catalog || catalog.characterName != name ||
+                    portraitVM.selectedPortraitCostume.value !== costume || costume !in catalog.costumes
+                ) return null
                 DownloadTask.Portrait(name, costume)
             }
             SearchMode.FILE_SEARCH -> {
@@ -245,12 +285,15 @@ private fun DownloaderContent(
         searchHistoryList = AppPrefs.searchHistory
     }
 
-    // 收集错误事件并显示 Snackbar
-    LaunchedEffect(searchVM, snackbarHostState, active) {
+    // The search error is inline unless a sheet is covering the search pane.
+    val hasOpenSheet = showFileDialog || selectedGroup != null || selectedPortraitCharacter != null
+    LaunchedEffect(searchVM, snackbarHostState, active, searchMode, fileSearchByName, searchKeyword, hasOpenSheet) {
         if (!active) return@LaunchedEffect
         searchVM.errorEvent.collectLatest { failure ->
             if (!searchVM.canRetrySearch(failure)) return@collectLatest
-            val action = snackbarHostState.showSnackbar(failure.message, "重试", duration = SnackbarDuration.Short)
+            if (!searchVM.showFileDialog.value && searchVM.selectedGroup.value == null &&
+                portraitVM.selectedPortraitCharacter.value == null) return@collectLatest
+            val action = snackbarHostState.showSnackbar(failure.title, "重试", duration = SnackbarDuration.Short)
             if (action == SnackbarResult.ActionPerformed) searchVM.retrySearch(failure)
         }
     }
@@ -265,13 +308,15 @@ private fun DownloaderContent(
             snackbarHostState.currentSnackbarData?.dismiss()
             val duration = if ('\n' in failure.message) SnackbarDuration.Long else SnackbarDuration.Short
             snackbarHostState.showSnackbar(failure.message, "重试", duration = duration)
-                .let { if (it == SnackbarResult.ActionPerformed) downloadVM.retryDownload(failure.request) }
+                .let { if (it == SnackbarResult.ActionPerformed && pageIsActive()) downloadVM.retryDownload(failure.request) }
         }
     }
 
     // 处理返回键
     BackHandler(enabled = active && selectedPortraitCharacter != null) {
-        if (pageIsActive()) portraitVM.clearSelectedPortraitCharacter()
+        if (selectedPortraitCharacter != null && ownsPortraitSheet(selectedPortraitCharacter)) {
+            portraitVM.clearSelectedPortraitCharacter()
+        }
     }
     BackHandler(enabled = active && selectedGroup != null && selectedPortraitCharacter == null) {
         if (pageIsActive()) searchVM.clearSelectedGroup()
@@ -288,7 +333,9 @@ private fun DownloaderContent(
                 isExactFileSearch = isExactFileSearch,
                 editingWithIme = editingWithIme,
                 onFileSearchKindChange = { byName ->
-                    if (pageIsActive() && searchVM.fileSearchByName.value == isExactFileSearch) {
+                    if (pageIsActive() && searchVM.searchMode.value == SearchMode.FILE_SEARCH &&
+                        searchVM.fileSearchByName.value == isExactFileSearch
+                    ) {
                         focusManager.clearFocus()
                         searchVM.setFileSearchByName(byName)
                     }
@@ -320,10 +367,12 @@ private fun DownloaderContent(
         },
         bottomBar = {
             Column(
-                // BottomAppBar handles these itself in classic mode. In floating mode this
+                // NavigationBar handles bottom insets in classic mode. In floating mode this
                 // bottomBar owns them, including while there is no active download/selection.
-                modifier = if (useDockedToolbar && !editingWithIme) Modifier.windowInsetsPadding(BottomAppBarDefaults.windowInsets)
-                    else Modifier
+                modifier = Modifier.windowInsetsPadding(
+                    if (useDockedToolbar && !editingWithIme) NavigationBarDefaults.windowInsets
+                    else WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                )
             ) {
                 AnimatedVisibility(
                     visible = showFileDownloadBar,
@@ -350,41 +399,12 @@ private fun DownloaderContent(
                     DownloadStatusBar(
                         progress = downloadProgress,
                         statusText = downloadStatusText,
-                        onCancel = downloadVM::cancelDownload
+                        onCancel = { if (pageIsActive()) downloadVM.cancelDownload() }
                     )
                 }
                 // 经典底部应用栏模式
                 if (!useDockedToolbar && !editingWithIme) {
-                    BottomAppBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        tonalElevation = 0.dp
-                    ) {
-                        val modes = listOf(
-                            Triple(SearchMode.VOICE_ONLY, "语音", Icons.Outlined.RecordVoiceOver),
-                            Triple(SearchMode.ALL_CATEGORIES, "分类", Icons.Outlined.Category),
-                            Triple(SearchMode.FILE_SEARCH, "文件搜索", Icons.Outlined.FindInPage),
-                            Triple(SearchMode.PORTRAIT, "立绘", Icons.Outlined.Image)
-                        )
-                        modes.forEach { (mode, label, icon) ->
-                            NavigationBarItem(
-                                selected = searchMode == mode,
-                                onClick = { changeMode(mode) },
-                                icon = {
-                                    Icon(
-                                        if (searchMode == mode) when (mode) {
-                                            SearchMode.VOICE_ONLY -> Icons.Default.RecordVoiceOver
-                                            SearchMode.ALL_CATEGORIES -> Icons.Default.Category
-                                            SearchMode.FILE_SEARCH -> Icons.Default.FindInPage
-                                            SearchMode.PORTRAIT -> Icons.Default.Image
-                                        } else icon,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                alwaysShowLabel = true
-                            )
-                        }
-                    }
+                    DownloadNavigationBar(searchMode = searchMode, onModeChange = ::changeMode)
                 }
             }
         },
@@ -400,11 +420,13 @@ private fun DownloaderContent(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        val dlLiquidGlass = LocalLiquidGlassEnabled.current.value
-        val dlBgColor = MaterialTheme.colorScheme.surface
-        val dlBackdrop = if (dlLiquidGlass && useDockedToolbar && !editingWithIme) rememberLayerBackdrop {
-            drawRect(dlBgColor)
-            drawContent()
+        val background = MaterialTheme.colorScheme.background
+        val useGlass = LocalLiquidGlassEnabled.current.value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val dlBackdrop = if (useGlass && useDockedToolbar && !editingWithIme) {
+            rememberLayerBackdrop {
+                drawRect(background)
+                drawContent()
+            }
         } else null
 
         Box(modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).fillMaxSize()) {
@@ -421,36 +443,57 @@ private fun DownloaderContent(
                     NetworkBanner(isNetworkAvailable)
                     recoverableRequest?.takeIf { !isDownloading }?.let { request ->
                         RecoverableDownloadBanner(
-                            onResume = { downloadVM.retryDownload(request) },
-                            onDiscard = downloadVM::discardRecoverableDownload
+                            onResume = {
+                                if (pageIsActive() && downloadVM.recoverableRequest.value === request) downloadVM.retryDownload(request)
+                            },
+                            onDiscard = {
+                                if (pageIsActive() && downloadVM.recoverableRequest.value === request) downloadVM.discardRecoverableDownload()
+                            }
                         )
                     }
                 }
-                // 搜索失败提示横幅
-                if (!isExactFileSearch && !editingWithIme) {
-                    SearchErrorBanner(
-                        searchError = searchError,
-                        isNetworkAvailable = isNetworkAvailable,
-                        onRetry = { retrySearch?.invoke() }
-                    )
-                }
                 if (searchMode == SearchMode.VOICE_ONLY && !editingWithIme) {
-                    FilledTonalButton(
+                    OutlinedButton(
                         onClick = {
-                            focusManager.clearFocus()
-                            onOpenVoiceLines()
+                            if (pageIsActive() && searchVM.searchMode.value == SearchMode.VOICE_ONLY) {
+                                focusManager.clearFocus()
+                                onOpenVoiceLines()
+                            }
                         },
-                        modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall)
+                        modifier = Modifier
+                            .padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall)
+                            .minimumInteractiveComponentSize(),
+                        shape = TacticalStyle.compactCardShape,
+                        border = TacticalStyle.cardBorder(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                        contentPadding = PaddingValues(horizontal = AppSpacing.large, vertical = AppSpacing.small)
                     ) {
-                        Icon(Icons.Outlined.FormatQuote, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
+                        Icon(
+                            Icons.Outlined.FormatQuote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(AppSizes.iconSmall)
+                        )
                         Spacer(Modifier.width(AppSpacing.itemGap))
                         Text("角色台词")
                     }
                 }
                 // 内容区
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(nestedScrollConnection)) {
-                    when (searchMode) {
-                        SearchMode.FILE_SEARCH -> {
+                    when {
+                        searchFailure != null -> {
+                            WikiListGroupError(
+                                message = wikiReadFailureDetails(searchFailure.message),
+                                loading = false,
+                                title = searchFailure.title,
+                                modifier = Modifier.verticalScroll(rememberScrollState()).padding(
+                                    start = AppSpacing.screen, end = AppSpacing.screen,
+                                    top = AppSpacing.itemGap, bottom = listBottomPadding
+                                ),
+                                onRetry = { searchVM.retrySearch(searchFailure) }
+                            )
+                        }
+                        searchMode == SearchMode.FILE_SEARCH -> {
                             if (isExactFileSearch) {
                                 ExactFileSearchPane(
                                     state = exactFiles,
@@ -471,8 +514,6 @@ private fun DownloaderContent(
                                     selectedUrls = fileSearchSelectedUrls,
                                     hasSearched = hasSearched,
                                     bottomContentPadding = listBottomPadding,
-                                    searchError = searchError,
-                                    onRetry = retrySearch,
                                     onToggle = { searchVM.toggleFileSearchSelection(it) },
                                     onSelectAll = { searchVM.selectAllFileSearchResults() },
                                     onClearSelection = { searchVM.clearFileSearchSelection() },
@@ -482,17 +523,19 @@ private fun DownloaderContent(
                             }
                         }
 
-                        SearchMode.PORTRAIT -> {
+                        searchMode == SearchMode.PORTRAIT -> {
                             PortraitGrid(
                                 characters = portraitCharacters,
                                 bottomContentPadding = listBottomPadding,
                                 characterAvatars = characterAvatars,
                                 hasSearched = hasSearched,
                                 favorites = favorites,
-                                searchError = searchError,
-                                onRetry = retrySearch,
-                                onToggleFavorite = { downloadVM.toggleFavorite(it) },
-                                onSelectCharacter = { if (it in searchVM.portraitCharacters.value) portraitVM.onSelectPortraitCharacter(it) }
+                                onToggleFavorite = { name ->
+                                    if (isCurrentPortraitResult(name)) downloadVM.toggleFavorite(name)
+                                },
+                                onSelectCharacter = { name ->
+                                    if (isCurrentPortraitResult(name)) portraitVM.onSelectPortraitCharacter(name)
+                                }
                             )
                         }
 
@@ -503,8 +546,6 @@ private fun DownloaderContent(
                                 characterAvatars = characterAvatars,
                                 hasSearched = hasSearched,
                                 favorites = favorites,
-                                searchError = searchError,
-                                onRetry = retrySearch,
                                 onToggleFavorite = { downloadVM.toggleFavorite(it) },
                                 onSelectGroup = {
                                     if (searchVM.searchMode.value == searchMode && it in searchVM.characterGroups.value) searchVM.onSelectGroup(it)
@@ -515,10 +556,7 @@ private fun DownloaderContent(
                 } // content Box
             } // Column
 
-            // 浮动工具栏模式
             if (useDockedToolbar && !editingWithIme) {
-                val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
-                val tintColor = MaterialTheme.colorScheme.secondaryContainer
                 AnimatedVisibility(
                     visible = isToolbarVisible,
                     enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -528,145 +566,12 @@ private fun DownloaderContent(
                         .offset(y = -DownloadToolbarBottomGap)
                         .zIndex(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // ── 主工具栏 ──
-                        if (dlBackdrop != null) {
-                            // 液态玻璃模式：用 Row + drawBackdrop 替代 HorizontalFloatingToolbar
-                            Row(
-                                modifier = Modifier
-                                    .height(DownloadToolbarHeight)
-                                    .drawBackdrop(
-                                        backdrop = dlBackdrop,
-                                        shape = { ContinuousCapsule },
-                                        effects = {
-                                            vibrancy()
-                                            blur(4.dp.toPx())
-                                            lens(16.dp.toPx(), 32.dp.toPx())
-                                        },
-                                        onDrawSurface = { drawRect(surfaceColor) }
-                                    )
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                val modes = listOf(
-                                    Triple(SearchMode.VOICE_ONLY, "语音", Icons.Outlined.RecordVoiceOver),
-                                    Triple(SearchMode.ALL_CATEGORIES, "分类", Icons.Outlined.Category),
-                                    Triple(SearchMode.FILE_SEARCH, "文件搜索", Icons.Outlined.FindInPage),
-                                    Triple(SearchMode.PORTRAIT, "立绘", Icons.Outlined.Image)
-                                )
-                                modes.forEach { (mode, label, icon) ->
-                                    val isSelected = searchMode == mode
-                                    val selectedIcon = when (mode) {
-                                        SearchMode.VOICE_ONLY -> Icons.Default.RecordVoiceOver
-                                        SearchMode.ALL_CATEGORIES -> Icons.Default.Category
-                                        SearchMode.FILE_SEARCH -> Icons.Default.FindInPage
-                                        SearchMode.PORTRAIT -> Icons.Default.Image
-                                    }
-                                    IconButton(
-                                        onClick = { changeMode(mode) },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            if (isSelected) selectedIcon else icon,
-                                            contentDescription = label,
-                                            modifier = Modifier.size(26.dp),
-                                            tint = if (isSelected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            // 非玻璃模式：使用有透明度的 Capsule Surface 替代 HorizontalFloatingToolbar
-                            Surface(
-                                shape = ContinuousCapsule,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.height(DownloadToolbarHeight)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxHeight().padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    val modes = listOf(
-                                        Triple(SearchMode.VOICE_ONLY, "语音", Icons.Outlined.RecordVoiceOver),
-                                        Triple(SearchMode.ALL_CATEGORIES, "分类", Icons.Outlined.Category),
-                                        Triple(SearchMode.FILE_SEARCH, "文件搜索", Icons.Outlined.FindInPage),
-                                        Triple(SearchMode.PORTRAIT, "立绘", Icons.Outlined.Image)
-                                    )
-                                    modes.forEach { (mode, label, icon) ->
-                                        val isSelected = searchMode == mode
-                                        val selectedIcon = when (mode) {
-                                            SearchMode.VOICE_ONLY -> Icons.Default.RecordVoiceOver
-                                            SearchMode.ALL_CATEGORIES -> Icons.Default.Category
-                                            SearchMode.FILE_SEARCH -> Icons.Default.FindInPage
-                                            SearchMode.PORTRAIT -> Icons.Default.Image
-                                        }
-                                        IconButton(
-                                            onClick = { changeMode(mode) },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(
-                                                if (isSelected) selectedIcon else icon,
-                                                contentDescription = label,
-                                                modifier = Modifier.size(26.dp),
-                                                tint = if (isSelected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // ── FAB ──
-                        if (dlBackdrop != null) {
-                            // Tinted glass FAB
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .drawBackdrop(
-                                        backdrop = dlBackdrop,
-                                        shape = { ContinuousCapsule },
-                                        effects = {
-                                            vibrancy()
-                                            blur(4.dp.toPx())
-                                            lens(16.dp.toPx(), 32.dp.toPx())
-                                        },
-                                        onDrawSurface = {
-                                            drawRect(tintColor, blendMode = BlendMode.Hue)
-                                            drawRect(tintColor.copy(alpha = 0.75f))
-                                        }
-                                    )
-                                    .clickable { if (pageIsActive()) onOpenFileManager() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Outlined.FolderOpen,
-                                    contentDescription = "文件管理",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        } else {
-                            FloatingActionButton(
-                                onClick = { if (pageIsActive()) onOpenFileManager() },
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                shape = MaterialTheme.shapes.medium
-                            ) {
-                                Icon(
-                                    Icons.Outlined.FolderOpen,
-                                    contentDescription = "文件管理"
-                                )
-                            }
-                        }
-                    }
+                    DownloadFloatingToolbar(
+                        searchMode = searchMode,
+                        backdrop = dlBackdrop,
+                        onModeChange = ::changeMode,
+                        onOpenFileManager = { if (pageIsActive()) onOpenFileManager() }
+                    )
                 }
             }
         } // outer Box
@@ -674,20 +579,11 @@ private fun DownloaderContent(
 
     // --- Overlays / Sheets ---
 
-    // 日志弹窗
-
     // 立绘详情 BottomSheet
-    if (active && selectedPortraitCharacter != null) {
-        ModalBottomSheet(
-            onDismissRequest = { if (pageIsActive()) portraitVM.clearSelectedPortraitCharacter() },
-            sheetState = rememberBottomSheetState(
-                initialValue = SheetValue.Hidden,
-                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-            ),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = smoothCornerShape(28.dp),
-            tonalElevation = 0.dp
-        ) {
+    if (active && searchMode == SearchMode.PORTRAIT && selectedPortraitCharacter != null) {
+        WikiSheetFrame(onDismiss = {
+            if (ownsPortraitSheet(selectedPortraitCharacter)) portraitVM.clearSelectedPortraitCharacter()
+        }) {
             if (!showFileDialog && selectedGroup == null) DownloadSnackbarHost(snackbarHostState)
             PortraitDetailContent(
                 characterName = selectedPortraitCharacter,
@@ -695,23 +591,19 @@ private fun DownloaderContent(
                 isLoading = isLoadingPortrait,
                 selectedCostume = selectedPortraitCostume,
                 isDownloading = isDownloading,
-                onSelectCostume = { portraitVM.selectPortraitCostume(it) },
-                onDownload = { buildDownloadTask()?.let { downloadVM.startDownload(it) } }
+                onSelectCostume = { costume ->
+                    if (ownsPortraitSheet(selectedPortraitCharacter) && portraitCatalog != null &&
+                        portraitVM.portraitCatalog.value === portraitCatalog && costume in portraitCatalog.costumes
+                    ) portraitVM.selectPortraitCostume(costume)
+                },
+                onDownload = { costume -> buildDownloadTask(costume)?.let(downloadVM::startDownload) }
             )
         }
     }
 
     // 分类详情 BottomSheet
     if (active && selectedGroup != null) {
-        ModalBottomSheet(
-            onDismissRequest = { if (pageIsActive()) searchVM.clearSelectedGroup() },
-            sheetState = rememberBottomSheetState(
-                initialValue = SheetValue.Hidden,
-                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-            ),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = smoothCornerShape(28.dp)
-        ) {
+        WikiSheetFrame(onDismiss = { if (pageIsActive()) searchVM.clearSelectedGroup() }) {
             if (!showFileDialog) DownloadSnackbarHost(snackbarHostState)
             CategoryDetailContent(
                 group = selectedGroup,
@@ -755,9 +647,107 @@ private fun DownloaderContent(
     }
 }
 
+@Composable
+private fun DownloadNavigationBar(searchMode: SearchMode, onModeChange: (SearchMode) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val itemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = colors.onPrimaryContainer,
+        selectedTextColor = colors.primary,
+        indicatorColor = colors.primaryContainer,
+        unselectedIconColor = colors.onSurfaceVariant,
+        unselectedTextColor = colors.onSurfaceVariant
+    )
+    NavigationBar(containerColor = colors.background, tonalElevation = 0.dp) {
+        downloadModes.forEach { item ->
+            val selected = searchMode == item.mode
+            NavigationBarItem(
+                selected = selected,
+                onClick = { onModeChange(item.mode) },
+                icon = { Icon(if (selected) item.activeIcon else item.icon, contentDescription = null) },
+                label = {
+                    Text(
+                        item.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                colors = itemColors
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadFloatingToolbar(
+    searchMode: SearchMode,
+    backdrop: Backdrop?,
+    onModeChange: (SearchMode) -> Unit,
+    onOpenFileManager: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+    ) {
+        Row(
+            modifier = Modifier
+                .height(DownloadToolbarHeight)
+                .downloadDockSurface(backdrop, colors.surfaceContainerHighest)
+                .padding(horizontal = AppSpacing.itemGap)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
+        ) {
+            val itemShape = TacticalStyle.tileShape
+            downloadModes.forEach { item ->
+                val selected = searchMode == item.mode
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(itemShape)
+                        .background(if (selected) colors.primaryContainer else Color.Transparent)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onModeChange(item.mode) }),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (selected) item.activeIcon else item.icon,
+                        contentDescription = item.label,
+                        tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .downloadDockSurface(backdrop, colors.secondaryContainer)
+                .clickable(role = Role.Button, onClick = onOpenFileManager),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Outlined.FolderOpen, contentDescription = "文件管理", tint = colors.onSecondaryContainer)
+        }
+    }
+}
+
+@Composable
+private fun Modifier.downloadDockSurface(backdrop: Backdrop?, containerColor: Color): Modifier {
+    val shape = TacticalStyle.cardShape
+    val material = if (backdrop == null) {
+        Modifier.background(containerColor)
+    } else {
+        Modifier.liquidGlass(
+            backdrop = backdrop,
+            shape = { shape },
+            tuning = LiquidGlassTuning(surfaceColor = containerColor.copy(alpha = 0.90f))
+        )
+    }
+    return clip(shape).then(material).border(TacticalStyle.cardBorder(), shape)
+}
+
 // ─────────────────────── 顶栏 ───────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DownloaderTopBar(
     searchKeyword: String,
@@ -775,62 +765,48 @@ private fun DownloaderTopBar(
     onClearHistory: () -> Unit,
     onHistoryItemClick: (String) -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
+        color = colors.background,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.statusBarsPadding()) {
-            // 标题栏
-            if (!editingWithIme) Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 0.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (showDrawerButton) {
-                    FilledTonalIconButton(
-                        onClick = onOpenDrawer,
-                        modifier = Modifier.padding(horizontal = AppSpacing.medium).size(AppSizes.iconButton),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                    ) {
-                        Icon(Icons.Outlined.Menu, contentDescription = "菜单", modifier = Modifier.size(AppSizes.iconMedium))
-                    }
-                } else {
-                    Spacer(Modifier.width(AppSpacing.screen))
-                }
-                Text(
-                    text = "资源下载",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.weight(1f))
-                // 下载历史按钮
-                FilledTonalIconButton(
-                    onClick = onOpenDownloadHistory,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        Column(
+            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        ) {
+            if (!editingWithIme) {
+                TopAppBar(
+                    title = { Text("资源下载", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        if (showDrawerButton) {
+                            DownloadTopAction(Icons.Outlined.Menu, "菜单", onClick = onOpenDrawer)
+                        }
+                    },
+                    actions = {
+                        DownloadTopAction(Icons.Outlined.History, "下载历史", onClick = onOpenDownloadHistory)
+                    },
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colors.background,
+                        scrolledContainerColor = colors.background
                     )
-                ) {
-                    Icon(Icons.Outlined.History, contentDescription = "下载历史", modifier = Modifier.size(20.dp))
-                }
+                )
             }
 
             if (isFileSearch && !editingWithIme) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen)) {
-                    SegmentedButton(
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+                ) {
+                    TacticalFilterChip(
+                        label = "关键词",
                         selected = !isExactFileSearch,
-                        onClick = { onFileSearchKindChange(false) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) { Text("关键词") }
-                    SegmentedButton(
+                        onClick = { onFileSearchKindChange(false) }
+                    )
+                    TacticalFilterChip(
+                        label = "按文件名",
                         selected = isExactFileSearch,
-                        onClick = { onFileSearchKindChange(true) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) { Text("按文件名") }
+                        onClick = { onFileSearchKindChange(true) }
+                    )
                 }
             }
 
@@ -842,36 +818,45 @@ private fun DownloaderTopBar(
                     onClear = { onKeywordChange("") },
                     isSearching = isSearching,
                     placeholder = if (isFileSearch) "搜索 Wiki 文件" else "搜索角色名称…",
-                    modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall)
                 )
             }
 
             // 搜索历史 chips
             if (!editingWithIme && !isExactFileSearch && searchHistoryList.isNotEmpty() && searchKeyword.isBlank()) {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    contentPadding = PaddingValues(horizontal = AppSpacing.screen),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
                 ) {
                     item {
                         AssistChip(
                             onClick = onClearHistory,
-                            label = { Text("清除历史", style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            label = { Text("清除搜索历史", style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = {
                                 Icon(Icons.Default.DeleteSweep, null, modifier = Modifier.size(16.dp))
                             },
-                            shape = smoothCornerShape(12.dp)
+                            shape = TacticalStyle.badgeShape,
+                            border = TacticalStyle.tileBorder()
                         )
                     }
-                    items(searchHistoryList.size) { index ->
-                        val historyItem = searchHistoryList[index]
+                    items(searchHistoryList, key = { "history:$it" }) { historyItem ->
                         SuggestionChip(
                             onClick = { onHistoryItemClick(historyItem) },
-                            label = { Text(historyItem, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            label = {
+                                Text(
+                                    historyItem,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             icon = {
                                 Icon(Icons.Default.History, null, modifier = Modifier.size(16.dp))
                             },
-                            shape = smoothCornerShape(12.dp)
+                            shape = TacticalStyle.badgeShape,
+                            border = TacticalStyle.tileBorder()
                         )
                     }
                 }
@@ -880,34 +865,56 @@ private fun DownloaderTopBar(
     }
 }
 
+@Composable
+private fun DownloadTopAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = label }
+    ) {
+        TacticalFramedIcon(icon, iconTint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 // ─────────────────────── 横幅 ───────────────────────
 
 @Composable
 private fun RecoverableDownloadBanner(onResume: () -> Unit, onDiscard: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen, vertical = AppSpacing.itemGap),
-        shape = AppShapes.compactCard,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    TacticalCard(
+        modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall),
+        accentColor = MaterialTheme.colorScheme.primary
     ) {
         Column(
-            modifier = Modifier.padding(AppSpacing.screen),
+            modifier = Modifier.padding(AppSpacing.large),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.iconGap)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
             ) {
-                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(AppSizes.iconMedium))
+                TacticalFramedIcon(Icons.Outlined.Download, size = TacticalStyle.compactIconFrameSize)
                 Text("有未完成的下载任务", style = MaterialTheme.typography.titleSmall)
             }
-            Text("继续时会核验并跳过已完成文件。", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "继续时会核验并跳过已完成文件。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
-                FilledTonalButton(onClick = onResume) { Text("继续原任务") }
-                TextButton(onClick = onDiscard) { Text("放弃任务（保留文件）") }
+                FilledTonalButton(
+                    onClick = onResume,
+                    shape = TacticalStyle.tileShape,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) { Text("继续原任务") }
+                TextButton(
+                    onClick = onDiscard,
+                    shape = TacticalStyle.tileShape,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("放弃任务（保留文件）")
+                }
             }
         }
     }
@@ -920,26 +927,24 @@ private fun NetworkBanner(isNetworkAvailable: Boolean) {
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut()
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.errorContainer,
-            shape = AppShapes.compactCard,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen, vertical = AppSpacing.itemGap)
+        TacticalCard(
+            modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall),
+            compact = true
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.itemGap),
+                modifier = Modifier.padding(AppSpacing.itemGap),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
             ) {
-                Icon(
+                TacticalFramedIcon(
                     Icons.Outlined.WifiOff,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onErrorContainer
+                    size = TacticalStyle.compactIconFrameSize,
+                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "当前无网络连接",
+                    "暂未确认网络可用",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -947,46 +952,9 @@ private fun NetworkBanner(isNetworkAvailable: Boolean) {
     }
 }
 
-@Composable
-private fun SearchErrorBanner(
-    searchError: String?,
-    isNetworkAvailable: Boolean,
-    onRetry: () -> Unit
-) {
-    AnimatedVisibility(
-        visible = searchError != null && isNetworkAvailable,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut()
-    ) {
-        Surface(
-            color = MaterialTheme.colorScheme.errorContainer,
-            shape = AppShapes.compactCard,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen, vertical = AppSpacing.itemGap)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    Icons.Outlined.ErrorOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.error
-                )
-                Text(
-                    searchError ?: "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    onClick = onRetry,
-                    contentPadding = PaddingValues(horizontal = 8.dp)
-                ) {
-                    Text("重试", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
+private val ResourceSearchFailure.title: String
+    get() = when (mode) {
+        SearchMode.FILE_SEARCH -> "文件关键词搜索失败"
+        SearchMode.PORTRAIT -> "角色立绘搜索失败"
+        SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> "角色分类搜索失败"
     }
-}
