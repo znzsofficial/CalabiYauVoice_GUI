@@ -28,6 +28,8 @@ import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
+import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import util.wikiPathEncode
 import androidx.compose.runtime.saveable.rememberSaveable
 
@@ -54,7 +56,7 @@ fun GameModeScreen(
     )
     var expandedMode by rememberSaveable { mutableStateOf<String?>(null) }
 
-    Scaffold(
+    WikiReadingScaffold(
         topBar = {
             TopAppBar(
                 title = { Text(if (focusedMode == null) "战斗模式" else "模式介绍", fontWeight = FontWeight.Bold) },
@@ -68,7 +70,8 @@ fun GameModeScreen(
                         onOpenWikiUrl = onOpenWikiUrl,
                         contentDescription = "查看 Wiki 原文"
                     )
-                }
+                },
+                colors = wikiReadingTopBarColors()
             )
         }
     ) { innerPadding ->
@@ -170,7 +173,7 @@ private fun GameModeCard(
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
                         Icon(
-                            modeIcon(mode.name),
+                            gameModeIcon(mode.name),
                             contentDescription = null,
                             modifier = Modifier.padding(9.dp).size(22.dp)
                         )
@@ -318,7 +321,7 @@ private fun InfoTextPanel(text: String) {
 }
 
 /** 根据模式名返回对应图标 */
-private fun modeIcon(name: String): ImageVector {
+internal fun gameModeIcon(name: String): ImageVector {
     return when (name) {
         "一般爆破" -> Icons.Outlined.LocalFireDepartment
         "团队乱斗" -> Icons.Outlined.Groups

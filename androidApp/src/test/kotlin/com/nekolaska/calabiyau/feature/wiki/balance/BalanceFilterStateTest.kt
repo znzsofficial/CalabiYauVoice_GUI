@@ -149,12 +149,16 @@ class BalanceFilterStateTest {
         val measured = missing.copy(id = 3, heroName = "有胜率", winRate = 50.0, kd = 0.8)
         val nonFinite = missing.copy(id = 4, heroName = "异常胜率", winRate = Double.POSITIVE_INFINITY, kd = 1.2)
         val placeholder = HeroBalanceData(5, "无比赛", 0.0, 0.0, 0.0, 0.0, 0.0)
-        val heroes = listOf(nonFinite, placeholder, zero, missing, measured)
+        val statless = HeroBalanceData(6, "没有指标", null, null, null, null, null)
+        val scoreOnly = statless.copy(id = 7, score = 230.0)
+        val heroes = listOf(nonFinite, placeholder, zero, missing, measured, statless)
         val state = BalanceFilterState(applied = chosen)
 
         assertEquals(listOf(3, 2, 4, 1), state.rankHeroes(heroes).map { it.id })
         assertEquals(listOf(2, 3, 4, 1), state.copy(sortOrder = BalanceSortOrder.ASC).rankHeroes(heroes).map { it.id })
         assertEquals(listOf(4, 1, 3, 2), state.copy(sortField = BalanceMetric.KD).rankHeroes(heroes).map { it.id })
+        assertEquals(listOf(scoreOnly), state.rankHeroes(listOf(scoreOnly)))
+        assertTrue(state.copy(applied = chosen.copy(season = "7")).rankHeroes(listOf(scoreOnly)).isEmpty())
     }
 
     @Test

@@ -33,6 +33,7 @@ import io.github.composefluent.icons.regular.*
 import io.github.composefluent.surface.Card
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import ui.components.ComboBox
 import ui.components.StyledWindow
@@ -590,6 +591,7 @@ fun Mp3ConverterWindow(
                                 logLines = emptyList()
                                 progressText = ""
                                 coroutineScope.launch(Dispatchers.IO) {
+                                    val checkCancelled = coroutineContext::ensureActive
                                     val sampleRate = SAMPLE_RATE_OPTIONS.getOrNull(targetSampleRateIndex)
                                     val mergeCount = mergeWavMaxCountStr.toIntOrNull() ?: 0
                                     val doMerge = mergeWav
@@ -604,7 +606,8 @@ fun Mp3ConverterWindow(
                                             tempDir = tempDir,
                                             targetSampleRate = sampleRate,
                                             targetBitDepth = selectedBitDepthOption.target,
-                                            enableDitherOnDownsample = enableDitherOnDownsample
+                                            enableDitherOnDownsample = enableDitherOnDownsample,
+                                            checkCancelled = checkCancelled
                                         )
 
                                         val convertedWavFiles = try {
@@ -643,15 +646,12 @@ fun Mp3ConverterWindow(
                                             )
                                         }
 
-                                        exportConvertedFiles(tempDir, outDir)
-
-                                        if (doDeleteOriginalMp3) {
-                                            convertedOriginalFiles.forEach { original ->
-                                                if (!original.delete()) {
-                                                    coroutineScope.launch(Dispatchers.Main) { logLines = logLines + "[删除失败] ${original.absolutePath}" }
-                                                }
-                                            }
-                                        }
+                                        exportConvertedFiles(
+                                            tempDir, outDir,
+                                            originalsToDelete = if (doDeleteOriginalMp3) convertedOriginalFiles else emptyList(),
+                                            checkCancelled = checkCancelled,
+                                            onLog = { msg -> coroutineScope.launch(Dispatchers.Main) { logLines = logLines + msg } }
+                                        )
 
                                         coroutineScope.launch(Dispatchers.Main) {
                                             isConverting = false
@@ -696,13 +696,14 @@ internal fun stageDraggedAudioFiles(
     tempDir: File,
     targetSampleRate: Float? = null,
     targetBitDepth: BitDepthTarget = BitDepthTarget.ORIGINAL,
-    enableDitherOnDownsample: Boolean = false
+    enableDitherOnDownsample: Boolean = false,
+    checkCancelled: () -> Unit = {}
 ): List<StagedAudioFile> =
     files.mapIndexed { index, source ->
         val folderName = "%03d_%s".format(index + 1, safePathSegment(source.nameWithoutExtension))
         val stagedDirectory = File(tempDir, folderName).also { it.mkdirs() }
         val stagedSourceFile = File(stagedDirectory, source.name)
-        source.copyTo(stagedSourceFile, overwrite = true)
+        copyAudioFile(source, stagedSourceFile, checkCancelled)
         StagedAudioFile(
             originalFile = source,
             stagedDirectory = stagedDirectory,
@@ -711,19 +712,19 @@ internal fun stageDraggedAudioFiles(
         )
     }
 
-internal fun exportConvertedFiles(tempDir: File, outDir: File): List<File> {
+internal fun exportConvertedFiles(
+    tempDir: File,
+    outDir: File,
+    originalsToDelete: List<File> = emptyList(),
+    checkCancelled: () -> Unit = {},
+    onLog: (String) -> Unit = {}
+): List<File> {
     outDir.mkdirs()
-    val exportedFiles = mutableListOf<File>()
-
-    tempDir.walkTopDown()
+    val files = tempDir.walkTopDown()
+        .onEach { checkCancelled() }
         .filter { it.isFile && shouldExportConvertedFile(it) }
-        .forEach { source ->
-            val target = uniqueOutputFile(outDir, source.name)
-            source.copyTo(target, overwrite = false)
-            exportedFiles += target
-        }
-
-    return exportedFiles
+        .toList()
+    return exportStagedWavs(files, outDir, originalsToDelete, checkCancelled, onLog)
 }
 
 private fun buildConverterSummary(
@@ -743,20 +744,6 @@ private fun buildConverterSummary(
 private fun shouldExportConvertedFile(file: File): Boolean {
     val lowerName = file.name.lowercase()
     return SUPPORTED_AUDIO_SOURCE_EXTENSIONS.none { lowerName.endsWith(".$it") } && !lowerName.endsWith(".tmp")
-}
-
-private fun uniqueOutputFile(outDir: File, fileName: String): File {
-    val dotIndex = fileName.lastIndexOf('.')
-    val baseName = if (dotIndex > 0) fileName.take(dotIndex) else fileName
-    val extension = if (dotIndex > 0) fileName.substring(dotIndex) else ""
-
-    var candidate = File(outDir, fileName)
-    var index = 2
-    while (candidate.exists()) {
-        candidate = File(outDir, "$baseName ($index)$extension")
-        index++
-    }
-    return candidate
 }
 
 private val unsafePathSegmentCharRegex = Regex("[^A-Za-z0-9._-]")

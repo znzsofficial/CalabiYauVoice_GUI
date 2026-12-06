@@ -2,6 +2,7 @@ package util
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -167,55 +168,128 @@ suspend fun batchConvertAudioToWav(
     onLog: (String) -> Unit = {},
     onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }
 ): List<File> = withContext(Dispatchers.IO) {
+    val checkCancelled = currentCoroutineContext()::ensureActive
+    convertAudioBatch(
+        dir, sourceFiles, targetSampleRate, targetBitDepth, enableDitherOnDownsample,
+        checkCancelled, onLog, onProgress
+    ) { staged, source ->
+        commitWavOutputs(listOf(staged), if (deleteOriginal) listOf(source) else emptyList(), checkCancelled, onLog)
+    }
+}
+
+/** Keep the downloaded sources and all final filenames intact until conversion and merge are ready. */
+internal suspend fun postProcessDownloadedAudio(
+    dir: File,
+    sourceFiles: List<File>,
+    deleteOriginal: Boolean,
+    targetSampleRate: Float?,
+    targetBitDepth: BitDepthTarget,
+    enableDitherOnDownsample: Boolean,
+    mergeMaxPerFile: Int?,
+    beforeCommit: () -> Unit,
+    onLog: (String) -> Unit,
+    onProgress: (Int, Int, String) -> Unit
+) = withContext(Dispatchers.IO) {
+    val checkCancelled = currentCoroutineContext()::ensureActive
+    val conversions = mutableListOf<StagedWav>()
+    val merges = mutableListOf<StagedWav>()
+    val originals = mutableListOf<File>()
+    try {
+        convertAudioBatch(
+            dir, sourceFiles, targetSampleRate, targetBitDepth, enableDitherOnDownsample,
+            checkCancelled, onLog, onProgress
+        ) { staged, source ->
+            conversions += staged
+            if (deleteOriginal) originals += source
+        }
+        val outputs = if (mergeMaxPerFile == null) {
+            conversions
+        } else {
+            val sourceWavs = mergeInputFiles(dir, sourceFiles, onLog)
+            stageWavMerges(
+                dir, sourceWavs + conversions.map { it.temp }, mergeMaxPerFile, merges,
+                checkCancelled, onLog, onProgress
+            )
+            originals += sourceWavs
+            merges
+        }
+        commitWavOutputs(outputs, originals, beforeCommit = {
+            checkCancelled()
+            beforeCommit()
+        }, onLog = onLog)
+    } finally {
+        conversions.forEach { cleanupFileQuietly(it.temp) }
+        merges.forEach { cleanupFileQuietly(it.temp) }
+    }
+}
+
+private fun convertAudioBatch(
+    dir: File,
+    sourceFiles: List<File>?,
+    targetSampleRate: Float?,
+    targetBitDepth: BitDepthTarget,
+    enableDitherOnDownsample: Boolean,
+    checkCancelled: () -> Unit,
+    onLog: (String) -> Unit,
+    onProgress: (Int, Int, String) -> Unit,
+    acceptOutput: (StagedWav, File) -> Unit
+): List<File> {
     validateTargetFormat(targetSampleRate)
 
-    val filesToConvert = (sourceFiles ?: dir.walkTopDown().toList())
+    val filesToConvert = (sourceFiles?.asSequence() ?: dir.walkTopDown())
+        .onEach { checkCancelled() }
         .filter(::isSupportedAudioSource)
         .distinctBy { it.absoluteFile.normalize().path.lowercase() }
+        .toList()
 
     if (filesToConvert.isEmpty()) {
         onLog("未找到需要转换的 $SUPPORTED_AUDIO_SOURCE_LABEL 文件。")
-        return@withContext emptyList()
+        return emptyList()
     }
 
     val rateDesc = sampleRateLabel(targetSampleRate)
     val depthDesc = bitDepthLabel(targetBitDepth)
     val ditherDesc = if (enableDitherOnDownsample) " / 降位深音质保护" else ""
     onLog("找到 ${filesToConvert.size} 个 $SUPPORTED_AUDIO_SOURCE_LABEL 文件，开始批量转换为 WAV ($rateDesc / $depthDesc$ditherDesc)…")
-    var successCount = 0
     var failCount = 0
     val convertedFiles = mutableListOf<File>()
+    val reservedNames = mutableSetOf<String>()
 
     filesToConvert.forEachIndexed { index, sourceFile ->
-        ensureActive()
-
         onProgress(index, filesToConvert.size, sourceFile.name)
+        checkCancelled()
 
         try {
-            val wavFile = File(
+            val desired = File(
                 sourceFile.parentFile ?: dir,
                 convertedWavFileName(sourceFile, targetSampleRate, targetBitDepth, enableDitherOnDownsample)
-            ).let(::uniqueSiblingFile)
-            convertAudioToWav(sourceFile, wavFile, targetSampleRate, targetBitDepth, enableDitherOnDownsample)
-            convertedFiles += wavFile
-            successCount++
-            if (deleteOriginal && !sourceFile.delete()) {
-                onLog("[删除失败] ${sourceFile.name}")
+            )
+            val wavFile = uniqueSiblingFile(desired, reservedNames)
+            val staged = stageWav(wavFile) { tmp ->
+                writeConvertedWav(sourceFile, tmp, targetSampleRate, targetBitDepth, enableDitherOnDownsample, checkCancelled)
             }
+            try {
+                acceptOutput(staged, sourceFile)
+            } catch (e: Throwable) {
+                cleanupFileQuietly(staged.temp)
+                throw e
+            }
+            convertedFiles += wavFile
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            checkCancelled()
             failCount++
             onLog("[转换失败] ${sourceFile.name}: ${e.message}")
         }
     }
 
     onProgress(filesToConvert.size, filesToConvert.size, "")
-    onLog("转换完成：成功 $successCount 个，失败 $failCount 个。")
+    onLog("转换完成：成功 ${convertedFiles.size} 个，失败 $failCount 个。")
     if (failCount > 0) {
         throw BatchAudioConversionException(convertedFiles.toList(), failCount, filesToConvert.size)
     }
-    convertedFiles
+    return convertedFiles
 }
 
 
@@ -233,11 +307,33 @@ fun convertAudioToWav(
     targetBitDepth: BitDepthTarget = BitDepthTarget.ORIGINAL,
     enableDitherOnDownsample: Boolean = false
 ) {
+    val checkCancelled = {
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Audio conversion was interrupted")
+    }
+    val staged = stageWav(wavFile) { tmp ->
+        writeConvertedWav(sourceFile, tmp, targetSampleRate, targetBitDepth, enableDitherOnDownsample, checkCancelled)
+    }
+    try {
+        checkCancelled()
+        replaceFile(staged.temp, staged.target)
+    } finally {
+        cleanupFileQuietly(staged.temp)
+    }
+}
+
+private fun writeConvertedWav(
+    sourceFile: File,
+    tempFile: File,
+    targetSampleRate: Float?,
+    targetBitDepth: BitDepthTarget,
+    enableDitherOnDownsample: Boolean,
+    checkCancelled: () -> Unit
+) {
+    checkCancelled()
     require(sourceFile.isFile) { "音频文件不存在：${sourceFile.absolutePath}" }
     require(isSupportedAudioSource(sourceFile)) {
         "不支持的音频格式：${sourceFile.extension.ifBlank { "<none>" }}，仅支持 ${SUPPORTED_AUDIO_SOURCE_EXTENSIONS.joinToString("/")}" }
     validateTargetFormat(targetSampleRate)
-    wavFile.parentFile?.mkdirs()
 
     // 1. FLAC 由 libFLAC 解码，其他压缩格式由 Java Sound SPI 接管。
     openDesktopAudioInputStream(sourceFile).use { sourceStream ->
@@ -272,22 +368,20 @@ fun convertAudioToWav(
             channels, channels * (naturalBits / 8), naturalRate, false
         )
 
-        val tempFile = tempSiblingOf(wavFile)
-        cleanupFileQuietly(tempFile)
-        try {
-            val providerPcm = if (sourceStream.format.matches(providerFmt)) {
-                sourceStream
+        val providerPcm = if (sourceStream.format.matches(providerFmt)) {
+            sourceStream
+        } else {
+            AudioSystem.getAudioInputStream(providerFmt, sourceStream)
+        }
+        providerPcm.use {
+            val pcm = if (providerFmt.isBigEndian && naturalBits > 8) {
+                AudioSystem.getAudioInputStream(naturalFmt, providerPcm)
             } else {
-                AudioSystem.getAudioInputStream(providerFmt, sourceStream)
+                providerPcm
             }
-            providerPcm.use {
-                val pcm = if (providerFmt.isBigEndian && naturalBits > 8) {
-                    AudioSystem.getAudioInputStream(naturalFmt, providerPcm)
-                } else {
-                    providerPcm
-                }
-                pcm.use {
-                val sameRate  = approximatelyEquals(outRate, naturalRate)
+            pcm.use {
+                val checkedPcm = pcm.withCancellationChecks(checkCancelled)
+                val sameRate = approximatelyEquals(outRate, naturalRate)
                 // 降位深：源高于目标且目标不是浮点 → 用算术右移缩放，避免溢出
                 // Manual bit depth conversion logic (handle both up/down scaling)
                 // Java Sound's specific PCM conversion capability varies, manual shifting is more reliable for 16<->24/32 integer PCM.
@@ -296,7 +390,7 @@ fun convertAudioToWav(
                 when {
                     // 无需任何格式变换，直接写出
                     sameRate && !needsBitDepthChange && !outFloat ->
-                        AudioSystem.write(pcm, AudioFileFormat.Type.WAVE, tempFile)
+                        writeCancellableWav(pcm, tempFile, checkCancelled)
 
                     // 整数位深变换（含可选的采样率转换）：手动位移缩放
                     needsBitDepthChange -> {
@@ -309,11 +403,11 @@ fun convertAudioToWav(
                                 AudioFormat.Encoding.PCM_SIGNED, outRate, naturalBits,
                                 channels, channels * (naturalBits / 8), outRate, false
                             )
-                            AudioSystem.getAudioInputStream(rsFmt, it).use { resampled ->
-                                writeBitDepthConvertedWav(resampled, naturalBits, outBits, useDither, targetFmt, tempFile)
+                            AudioSystem.getAudioInputStream(rsFmt, checkedPcm).use { resampled ->
+                                writeBitDepthConvertedWav(resampled, naturalBits, outBits, useDither, targetFmt, tempFile, checkCancelled)
                             }
                         } else {
-                            writeBitDepthConvertedWav(it, naturalBits, outBits, useDither, targetFmt, tempFile)
+                            writeBitDepthConvertedWav(checkedPcm, naturalBits, outBits, useDither, targetFmt, tempFile, checkCancelled)
                         }
                     }
 
@@ -324,21 +418,12 @@ fun convertAudioToWav(
                             enc, outRate, outBits,
                             channels, channels * (outBits / 8), outRate, false
                         )
-                        AudioSystem.getAudioInputStream(tgtFmt, it).use { conv ->
-                            AudioSystem.write(conv, AudioFileFormat.Type.WAVE, tempFile)
+                        AudioSystem.getAudioInputStream(tgtFmt, checkedPcm).use { conv ->
+                            writeCancellableWav(conv, tempFile, checkCancelled)
                         }
                     }
                 }
             }
-            }
-            if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Audio conversion was interrupted")
-            replaceFile(tempFile, wavFile)
-        } catch (e: InterruptedIOException) {
-            cleanupFileQuietly(tempFile)
-            throw e
-        } catch (e: Exception) {
-            cleanupFileQuietly(tempFile)
-            throw e
         }
     }
 }
@@ -361,17 +446,23 @@ suspend fun mergeWavFiles(
     onLog: (String) -> Unit = {},
     onProgress: (Int, Int, String) -> Unit = { _, _, _ -> }
 ): List<File> = withContext(Dispatchers.IO) {
-    val allWavFiles = if (sourceFiles == null) {
-        dir.walkTopDown()
-            .filter { it.isFile && it.extension.lowercase() == "wav" }
-            .sortedBy { it.name.lowercase() }
-            .toList()
-    } else {
-        sourceFiles
-            .filter { it.isFile && it.extension.lowercase() == "wav" }
-            .distinctBy { it.absoluteFile.normalize().path.lowercase() }
+    val checkCancelled = currentCoroutineContext()::ensureActive
+    val files = mergeInputFiles(dir, sourceFiles, onLog)
+    val staged = mutableListOf<StagedWav>()
+    try {
+        stageWavMerges(dir, files, maxPerFile, staged, checkCancelled, onLog, onProgress)
+        commitWavOutputs(staged, if (deleteOriginal) files else emptyList(), checkCancelled, onLog)
+        staged.map { it.target }
+    } finally {
+        staged.forEach { cleanupFileQuietly(it.temp) }
     }
+}
 
+private fun mergeInputFiles(dir: File, sourceFiles: List<File>?, onLog: (String) -> Unit): List<File> {
+    val allWavFiles = (sourceFiles?.asSequence() ?: dir.walkTopDown())
+        .filter { it.isFile && it.extension.equals("wav", ignoreCase = true) }
+        .distinctBy { it.absoluteFile.normalize().path.lowercase() }
+        .toList()
     val mergeDir = dir.absoluteFile.normalize()
     val generatedNameRegex = generatedMergedWavNameRegex(dir)
     val wavFiles = allWavFiles.filterNot { file ->
@@ -381,72 +472,65 @@ suspend fun mergeWavFiles(
     if (skippedMergedCount > 0) {
         onLog("已跳过 $skippedMergedCount 个已生成的合并 WAV 文件。")
     }
+    return if (sourceFiles == null) wavFiles.sortedBy { it.name.lowercase() } else wavFiles
+}
 
+private fun stageWavMerges(
+    dir: File,
+    wavFiles: List<File>,
+    maxPerFile: Int,
+    staged: MutableList<StagedWav>,
+    checkCancelled: () -> Unit,
+    onLog: (String) -> Unit,
+    onProgress: (Int, Int, String) -> Unit
+) {
     if (wavFiles.isEmpty()) {
         onLog("未找到需要合并的 WAV 文件。")
-        return@withContext emptyList()
+        return
     }
 
     val chunkSize = if (maxPerFile > 0) maxPerFile else wavFiles.size
     val chunks = wavFiles.chunked(chunkSize)
     onLog("共 ${wavFiles.size} 个 WAV，将合并为 ${chunks.size} 个文件（每组最多 $chunkSize 个）…")
-    val mergedFiles = mutableListOf<File>()
     var failCount = 0
     val outputFiles = reserveMergeOutputFiles(dir, chunks.size)
 
-    try {
-        chunks.forEachIndexed { idx, chunk ->
-            ensureActive()
-
-            val outFile = outputFiles[idx]
-            onProgress(idx, chunks.size, outFile.name)
-
-            try {
-                mergeWavChunk(chunk, outFile)
-                mergedFiles += outFile
-                onLog("已合并 → ${outFile.name}（${chunk.size} 个文件）")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failCount++
-                onLog("[合并失败] ${outFile.name}: ${e.message}")
-                cleanupFileQuietly(tempSiblingOf(outFile))
+    chunks.forEachIndexed { idx, chunk ->
+        val outFile = outputFiles[idx]
+        onProgress(idx, chunks.size, outFile.name)
+        checkCancelled()
+        try {
+            staged += stageWav(outFile) { tmp ->
+                writeMergedWav(chunk, tmp, checkCancelled)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            checkCancelled()
+            failCount++
+            onLog("[合并失败] ${outFile.name}: ${e.message}")
         }
-    } catch (e: CancellationException) {
-        mergedFiles.forEach(::cleanupFileQuietly)
-        outputFiles.forEach { cleanupFileQuietly(tempSiblingOf(it)) }
-        throw e
     }
 
     onProgress(chunks.size, chunks.size, "")
     if (failCount > 0) {
-        mergedFiles.forEach(::cleanupFileQuietly)
-        onLog("合并完成：成功 ${mergedFiles.size} 个，失败 $failCount 个。")
-        throw IOException("$failCount of ${chunks.size} WAV merges failed")
+        throw IOException("$failCount 个 WAV 合并失败，本次合并结果未保存。")
     }
-    if (deleteOriginal) {
-        wavFiles.forEach { wav ->
-            if (!wav.delete()) onLog("[删除失败] ${wav.name}")
-        }
-    }
-    onLog("合并完成：成功 ${mergedFiles.size} 个。")
-    mergedFiles
 }
 
 /**
- * 将一组 WAV 文件顺序拼接写入 [outFile]。
+ * 将一组 WAV 文件顺序拼接写入 [tempFile]。
  * 以第一个文件的格式为基准，其余文件若格式不符则尝试转码后合并。
  */
-private fun mergeWavChunk(files: List<File>, outFile: File) {
+private fun writeMergedWav(files: List<File>, tempFile: File, checkCancelled: () -> Unit) {
     require(files.isNotEmpty())
-    outFile.parentFile?.mkdirs()
 
     val format: AudioFormat = AudioSystem.getAudioInputStream(files.first()).use { it.format }
     val streams = mutableListOf<AudioInputStream>()
 
     try {
         files.forEach { file ->
+            checkCancelled()
             val sourceStream = AudioSystem.getAudioInputStream(file)
             try {
                 val stream = if (audioFormatEquals(sourceStream.format, format)) {
@@ -475,21 +559,10 @@ private fun mergeWavChunk(files: List<File>, outFile: File) {
             acc + frames
         }
 
-        val combinedInput = SequenceInputStream(Collections.enumeration(streams))
+        val checkedStreams = streams.map { it.withCancellationChecks(checkCancelled) }
+        val combinedInput = SequenceInputStream(Collections.enumeration(checkedStreams))
         val combined = AudioInputStream(combinedInput, format, totalFrames)
-        val tempFile = tempSiblingOf(outFile)
-        cleanupFileQuietly(tempFile)
-
-        try {
-            combined.use {
-                AudioSystem.write(it, AudioFileFormat.Type.WAVE, tempFile)
-            }
-            if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Audio merge was interrupted")
-            replaceFile(tempFile, outFile)
-        } catch (e: Exception) {
-            cleanupFileQuietly(tempFile)
-            throw e
-        }
+        combined.use { writeCancellableWav(it, tempFile, checkCancelled) }
     } finally {
         streams.forEach { runCatching { it.close() } }
     }
@@ -511,7 +584,8 @@ private fun writeBitDepthConvertedWav(
     targetBits: Int,
     enableDither: Boolean,
     targetFormat: AudioFormat,
-    outputFile: File
+    outputFile: File,
+    checkCancelled: () -> Unit
 ) {
     AudioInputStream(
         BitDepthConversionInputStream(
@@ -523,9 +597,28 @@ private fun writeBitDepthConvertedWav(
         targetFormat,
         AudioSystem.NOT_SPECIFIED.toLong()
     ).use { scaled ->
-        AudioSystem.write(scaled, AudioFileFormat.Type.WAVE, outputFile)
+        writeCancellableWav(scaled, outputFile, checkCancelled)
     }
 }
+
+internal fun writeCancellableWav(stream: AudioInputStream, file: File, checkCancelled: () -> Unit) {
+    checkCancelled()
+    AudioSystem.write(stream.withCancellationChecks(checkCancelled), AudioFileFormat.Type.WAVE, file)
+    checkCancelled()
+}
+
+private fun AudioInputStream.withCancellationChecks(checkCancelled: () -> Unit): AudioInputStream =
+    object : AudioInputStream(this, format, frameLength) {
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            checkCancelled()
+            return super.read(buffer, offset, length).also { checkCancelled() }
+        }
+
+        override fun read(): Int {
+            checkCancelled()
+            return super.read().also { checkCancelled() }
+        }
+    }
 
 private fun validateTargetFormat(targetSampleRate: Float?) {
     require(targetSampleRate == null || (targetSampleRate.isFinite() && targetSampleRate > 0f)) {
@@ -573,17 +666,93 @@ private fun sampleRateFileSuffix(sampleRate: Float): String {
 private fun bitDepthFileSuffix(bits: Int, float: Boolean): String =
     if (float) "${bits}bit-float" else "${bits}bit-int"
 
-private fun tempSiblingOf(file: File): File =
-    File(file.parentFile ?: File("."), ".${file.name}.tmp")
+private data class StagedWav(val temp: File, val target: File)
 
-private fun uniqueSiblingFile(file: File): File {
-    if (!file.exists()) return file
+internal fun exportStagedWavs(
+    files: List<File>,
+    outDir: File,
+    originalsToDelete: List<File>,
+    checkCancelled: () -> Unit,
+    onLog: (String) -> Unit
+): List<File> {
+    val outputs = mutableListOf<StagedWav>()
+    val reservedNames = mutableSetOf<String>()
+    try {
+        for (source in files) {
+            checkCancelled()
+            val target = uniqueSiblingFile(File(outDir, source.name), reservedNames)
+            outputs += stageWav(target) { temporary -> copyAudioFile(source, temporary, checkCancelled) }
+        }
+        commitWavOutputs(outputs, originalsToDelete, checkCancelled, onLog)
+        return outputs.map { it.target }
+    } finally {
+        outputs.forEach { cleanupFileQuietly(it.temp) }
+    }
+}
+
+internal fun copyAudioFile(source: File, target: File, checkCancelled: () -> Unit) {
+    checkCancelled()
+    source.inputStream().use { input ->
+        target.outputStream().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                checkCancelled()
+                val read = input.read(buffer)
+                if (read < 0) break
+                output.write(buffer, 0, read)
+            }
+        }
+    }
+}
+
+private fun stageWav(target: File, write: (File) -> Unit): StagedWav {
+    val parent = target.absoluteFile.parentFile
+    parent.mkdirs()
+    val temp = Files.createTempFile(parent.toPath(), ".calabiyau-wav-", ".tmp").toFile()
+    try {
+        write(temp)
+        return StagedWav(temp, target)
+    } catch (e: Throwable) {
+        cleanupFileQuietly(temp)
+        throw e
+    }
+}
+
+private fun commitWavOutputs(
+    staged: List<StagedWav>,
+    deleteOriginals: List<File>,
+    beforeCommit: () -> Unit,
+    onLog: (String) -> Unit
+) {
+    // Before this point only temporary files exist. Once commit starts, finish publishing and
+    // deleting together; a cancellation check between them would leave duplicate work on retry.
+    beforeCommit()
+    val published = mutableListOf<File>()
+    try {
+        staged.forEach { output ->
+            Files.move(output.temp.toPath(), output.target.toPath())
+            published += output.target
+        }
+    } catch (e: Exception) {
+        published.forEach(::cleanupFileQuietly)
+        throw e
+    }
+
+    val undeleted = if (published.isEmpty()) emptyList() else deleteOriginals.filterNot { original ->
+        runCatching { original.delete() }.getOrDefault(false)
+    }
+    undeleted.forEach { onLog("[删除失败] ${it.name}") }
+    if (published.isNotEmpty()) onLog("已保存 ${published.size} 个 WAV 文件。")
+}
+
+private fun uniqueSiblingFile(file: File, reservedNames: MutableSet<String>): File {
+    var candidate = file
     var index = 2
-    while (true) {
-        val candidate = File(file.parentFile ?: File("."), "${file.nameWithoutExtension} ($index).${file.extension}")
-        if (!candidate.exists()) return candidate
+    while (candidate.exists() || !reservedNames.add(candidate.absoluteFile.normalize().path.lowercase())) {
+        candidate = File(file.parentFile ?: File("."), "${file.nameWithoutExtension} ($index).${file.extension}")
         index++
     }
+    return candidate
 }
 
 private fun cleanupFileQuietly(file: File) {

@@ -62,8 +62,10 @@ val filePrefixRegex = Regex("^(File:|文件:)")
 private val sanitizeRegex = Regex("[\\u0000-\\u001f\\\\/:*?\"<>|]")
 private val windowsDeviceNames = Regex("(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\\..*)?$")
 
+internal fun replaceInvalidFileNameCharacters(name: String): String = name.replace(sanitizeRegex, "_")
+
 fun sanitizeFileName(name: String): String {
-    val sanitized = name.replace(sanitizeRegex, "_").trim().trimEnd('.', ' ')
+    val sanitized = replaceInvalidFileNameCharacters(name).trim().trimEnd('.', ' ')
     return when {
         sanitized.isBlank() || sanitized == "." || sanitized == ".." -> "_"
         windowsDeviceNames.matches(sanitized) -> "_$sanitized"

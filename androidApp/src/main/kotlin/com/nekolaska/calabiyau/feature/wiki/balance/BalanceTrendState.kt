@@ -96,17 +96,26 @@ internal fun balanceTrendLoadOutcome(
     else -> BalanceTrendLoadOutcome.EMPTY
 }
 
-internal class BalanceTrendState(
-    private val fetchSeason: suspend (BalanceDataQuery) -> ApiResult<BalanceResult> = { query ->
-        BalanceDataApi.fetchBalanceData(query.mode, query.map, query.ranks, query.season)
-    }
+internal class BalanceTrendState private constructor(
+    private val fetchSeason: suspend (BalanceDataQuery, Boolean) -> ApiResult<BalanceResult>
 ) {
+    constructor() : this(BalanceDataApi::fetchQuery)
+
+    constructor(fetchSeason: suspend (BalanceDataQuery) -> ApiResult<BalanceResult>) :
+        this({ query, _ -> fetchSeason(query) })
+
+    companion object {
+        fun withSeasonLoader(fetchSeason: suspend (BalanceDataQuery, Boolean) -> ApiResult<BalanceResult>) =
+            BalanceTrendState(fetchSeason)
+    }
+
     private enum class Load { MISSING, REFRESH, RETRY_FAILED }
 
     private val seasons = mutableStateMapOf<String, BalanceTrendSeason>()
     private var loadedScope by mutableStateOf<BalanceDataQuery?>(null)
     private var loadedWindow = emptyList<String>()
-    private val queuedRefreshes = mutableSetOf<String>()
+    // Preserve interrupted work and whether it must bypass the result cache.
+    private val pending = mutableMapOf<String, Boolean>()
     private var nextLoad = Load.MISSING
     private var loadVersion = 0L
 
@@ -117,6 +126,14 @@ internal class BalanceTrendState(
 
     fun seasonsFor(scope: BalanceDataQuery?): Map<String, BalanceTrendSeason> =
         if (scope == loadedScope) seasons.toMap() else emptyMap()
+
+    /** Update an already requested window without starting another season request. */
+    fun acceptRankingResult(query: BalanceDataQuery, data: BalanceResult, refreshed: Boolean) {
+        if (query.compareSeason != "0" || query.trendScope() != loadedScope || query.season !in loadedWindow) return
+        val previous = seasons[query.season]
+        seasons[query.season] = BalanceTrendSeason(data, failed = !refreshed && previous?.failed == true)
+        if (refreshed || pending[query.season] == false) pending.remove(query.season)
+    }
 
     fun requestRefresh() {
         nextLoad = Load.REFRESH
@@ -129,39 +146,53 @@ internal class BalanceTrendState(
         loadTrigger++
     }
 
-    suspend fun load(scope: BalanceDataQuery, options: List<FilterOption>) {
+    suspend fun load(
+        scope: BalanceDataQuery,
+        options: List<FilterOption>,
+        onSeasonLoaded: ((BalanceDataQuery, BalanceResult, Boolean) -> Unit)? = null,
+        isCurrent: () -> Boolean = { true }
+    ) {
         currentCoroutineContext().ensureActive()
+        if (!isCurrent()) return
         val ticket = ++loadVersion
         val scopeChanged = loadedScope != scope
         if (scopeChanged) {
             seasons.clear()
-            queuedRefreshes.clear()
+            pending.clear()
             loadedScope = scope
         }
         // Load newest first and keep the overlapping points visible while revalidating them.
         val codes = options.asReversed().map(FilterOption::code)
         val sameWindow = codes == loadedWindow
         loadedWindow = codes
-        seasons.keys.retainAll(codes.toSet())
-        queuedRefreshes.retainAll(codes.toSet())
-        val requested = when (nextLoad) {
+        val visibleCodes = codes.toSet()
+        seasons.keys.retainAll(visibleCodes)
+        pending.keys.retainAll(visibleCodes)
+        val load = nextLoad.takeUnless { it == Load.RETRY_FAILED && (scopeChanged || !sameWindow) } ?: Load.MISSING
+        val requested = when (load) {
             Load.REFRESH -> codes
-            Load.RETRY_FAILED if !scopeChanged && sameWindow -> codes.filter { seasons[it]?.failed == true }
-            else -> codes.filter { it !in seasons || it in queuedRefreshes }
+            Load.RETRY_FAILED -> codes.filter { seasons[it]?.failed == true }
+            Load.MISSING -> codes.filter { it !in seasons || it in pending }
         }
         nextLoad = Load.MISSING
-        queuedRefreshes.addAll(requested)
+        requested.forEach { code -> pending[code] = load != Load.MISSING || pending[code] == true }
         isLoading = requested.isNotEmpty()
         try {
             for (code in requested) {
-                val result = fetchSeason(scope.copy(season = code))
+                val query = scope.copy(season = code, compareSeason = "0")
+                val refresh = pending[code] ?: continue
+                val result = fetchSeason(query, refresh)
                 currentCoroutineContext().ensureActive()
-                if (ticket != loadVersion) return
-                seasons[code] = when (result) {
-                    is ApiResult.Success -> BalanceTrendSeason(result.value)
-                    is ApiResult.Error -> BalanceTrendSeason(seasons[code]?.data, failed = true)
+                if (ticket != loadVersion || !isCurrent()) return
+                if (code !in pending) continue
+                when (result) {
+                    is ApiResult.Success -> {
+                        seasons[code] = BalanceTrendSeason(result.value)
+                        onSeasonLoaded?.invoke(query, result.value, refresh)
+                    }
+                    is ApiResult.Error -> seasons[code] = BalanceTrendSeason(seasons[code]?.data, failed = true)
                 }
-                queuedRefreshes.remove(code)
+                pending.remove(code)
             }
         } finally {
             if (ticket == loadVersion) isLoading = false

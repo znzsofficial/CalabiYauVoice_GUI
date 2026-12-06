@@ -4,15 +4,25 @@ import data.SearchMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+internal class CategoryFileSelectionFailure(val message: String)
+
 /** One request belongs to one dialog/category/mode; late responses cannot replace another dialog. */
 internal class CategoryFileSelectionState(
     private val scope: CoroutineScope,
-    private val fetch: suspend (String, Boolean) -> List<Pair<String, String>>
+    private val isActive: () -> Boolean,
+    private val fetch: suspend (String, Boolean, Boolean) -> List<Pair<String, String>>
 ) {
+    constructor(scope: CoroutineScope, fetch: suspend (String, Boolean) -> List<Pair<String, String>>) :
+        this(scope, { true }, { category, audioOnly, _ -> fetch(category, audioOnly) })
+
+    private data class Request(val category: String, val mode: SearchMode, val manualUrls: Set<String>?)
+
     private val _visible = MutableStateFlow(false)
     val visible = _visible.asStateFlow()
     private val _category = MutableStateFlow("")
@@ -23,47 +33,84 @@ internal class CategoryFileSelectionState(
     val selected = _selected.asStateFlow()
     private val _loading = MutableStateFlow(false)
     val loading = _loading.asStateFlow()
-    private val _error = MutableStateFlow<String?>(null)
+    private val _error = MutableStateFlow<CategoryFileSelectionFailure?>(null)
     val error = _error.asStateFlow()
-    private var mode: SearchMode? = null
-    private var version = 0
+    private var request: Request? = null
+    private var interruptedRequest: Request? = null
     private var job: Job? = null
 
     fun open(category: String, mode: SearchMode, manual: List<Pair<String, String>>?) {
+        if (!isActive()) return
+        load(Request(category, mode, manual?.map { it.second }?.toSet()), forceRefresh = false)
+    }
+
+    fun retry(expected: CategoryFileSelectionFailure) {
+        val failed = request ?: return
+        if (!isActive() || _error.value !== expected) return
+        load(failed.copy(), forceRefresh = true)
+    }
+
+    private fun load(request: Request, forceRefresh: Boolean) {
         close()
-        val token = version
-        this.mode = mode
-        _category.value = category
-        _visible.value = true; _loading.value = true; _error.value = null
-        val manualUrls = manual?.map { it.second }?.toSet()
+        this.request = request
+        _category.value = request.category
+        _loading.value = true
+        _visible.value = true
         job = scope.launch {
             try {
-                val rows = fetch(category, mode == SearchMode.VOICE_ONLY).distinctBy { it.second }
-                if (token != version) return@launch
+                val rows = fetch(request.category, request.mode == SearchMode.VOICE_ONLY, forceRefresh).distinctBy { it.second }
+                currentCoroutineContext().ensureActive()
+                if (!owns(request)) return@launch
                 _files.value = rows
-                _selected.value = rows.map { it.second }.filter { manualUrls == null || it in manualUrls }.toSet()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (token == version) _error.value = e.message ?: "加载分类文件失败" }
-            finally { if (token == version) _loading.value = false }
+                _selected.value = rows.map { it.second }.filter { request.manualUrls == null || it in request.manualUrls }.toSet()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (owns(request)) _error.value = CategoryFileSelectionFailure(e.message ?: "加载分类文件失败")
+            } finally {
+                if (owns(request)) _loading.value = false
+            }
         }
     }
 
+    private fun owns(request: Request): Boolean = isActive() && this.request === request
+
+    fun pause() {
+        if (_loading.value) {
+            interruptedRequest = request
+            request = null
+            job?.cancel()
+            job = null
+            _loading.value = false
+        }
+        _error.value?.let { _error.value = CategoryFileSelectionFailure(it.message) }
+    }
+
+    fun resume() {
+        val interrupted = interruptedRequest ?: return
+        if (isActive()) load(interrupted.copy(), forceRefresh = false)
+    }
+
     fun close() {
-        version++; job?.cancel(); job = null; mode = null
+        interruptedRequest = null
+        request = null
+        job?.cancel()
+        job = null
         _visible.value = false; _loading.value = false; _error.value = null
         _files.value = emptyList(); _selected.value = emptySet()
     }
 
     fun toggle(url: String) {
-        if (_loading.value || _error.value != null || _files.value.none { it.second == url }) return
+        if (!isActive() || _loading.value || _error.value != null || _files.value.none { it.second == url }) return
         _selected.value = if (url in _selected.value) _selected.value - url else _selected.value + url
     }
-    fun selectAll() { if (!_loading.value && _error.value == null) _selected.value = _files.value.map { it.second }.toSet() }
-    fun clear() { _selected.value = emptySet() }
-    fun invert() { if (!_loading.value && _error.value == null) _selected.value = _files.value.map { it.second }.toSet() - _selected.value }
+    fun selectAll() { if (isActive() && !_loading.value && _error.value == null) _selected.value = _files.value.map { it.second }.toSet() }
+    fun clear() { if (isActive()) _selected.value = emptySet() }
+    fun invert() { if (isActive() && !_loading.value && _error.value == null) _selected.value = _files.value.map { it.second }.toSet() - _selected.value }
 
     fun confirm(currentMode: SearchMode): Pair<String, List<Pair<String, String>>>? {
-        if (!_visible.value || _loading.value || _error.value != null || mode != currentMode) return null
+        if (!isActive() || !_visible.value || _loading.value || _error.value != null || request?.mode != currentMode) return null
         val result = _category.value to _files.value.filter { it.second in _selected.value }
         close()
         return result

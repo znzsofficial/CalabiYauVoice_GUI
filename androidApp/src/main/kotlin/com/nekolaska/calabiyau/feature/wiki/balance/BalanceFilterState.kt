@@ -25,7 +25,7 @@ internal data class BalanceFilterCodes(
             compareSeason = compareSeason?.takeIf { code ->
                 code != validSeason && settings.seasons.any { it.code == code }
             },
-            // Canonical option order makes rank selection order irrelevant to requests.
+            // Keep saved and draft codes in catalog order; query keys use sorted ranks.
             ranks = settings.ranks.map { it.code }.distinct().filter { it in ranks }
         )
     }
@@ -34,7 +34,7 @@ internal data class BalanceFilterCodes(
         return BalanceDataQuery(
             mode = mode ?: return null,
             map = map ?: "-255",
-            ranks = ranks.ifEmpty { listOf("-255") },
+            ranks = ranks.distinct().sorted().ifEmpty { listOf("-255") },
             season = season ?: return null,
             compareSeason = compareSeason ?: "0"
         )
@@ -47,7 +47,9 @@ internal data class BalanceDataQuery(
     val ranks: List<String>,
     val season: String,
     val compareSeason: String
-)
+) {
+    fun trendScope(): BalanceDataQuery = copy(season = "0", compareSeason = "0")
+}
 
 internal enum class BalanceSortOrder { ASC, DESC }
 
@@ -90,7 +92,9 @@ internal data class BalanceFilterState(
         val byMetric = compareBy<HeroBalanceData, Double?>(nullsLast(valueOrder)) {
             it.valueFor(sortField, seasonCode)
         }
-        return heroes.filterNot(HeroBalanceData::isPlaceholder).sortedWith(byMetric)
+        return heroes.filter { hero ->
+            BalanceMetric.entries.any { hero.valueFor(it, seasonCode) != null }
+        }.sortedWith(byMetric)
     }
 
     private fun correctSort(): BalanceFilterState =

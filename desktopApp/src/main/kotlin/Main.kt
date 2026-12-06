@@ -31,10 +31,10 @@ import java.awt.Label
 @OptIn(ExperimentalFluentApi::class, ExperimentalLayoutApi::class)
 fun main() {
     // 在 Compose 启动前初始化共享立绘仓库
-    data.PortraitRepository.init(
-        fetchFilesInCategory = { cat, audio -> data.WikiEngine.fetchFilesInCategory(cat, audio) },
-        searchFilesFn = { kw, audio -> data.WikiEngine.searchFiles(kw, audio) },
-        getAllCharacterNames = { data.WikiEngine.getAllCharacterNames() }
+    data.PortraitRepository.initWithRefresh(
+        fetchFilesInCategory = data.WikiEngine::fetchFilesInCategory,
+        searchFilesFn = data.WikiEngine::searchFiles,
+        getAllCharacterNames = data.WikiEngine::getAllCharacterNames
     )
 
     application {

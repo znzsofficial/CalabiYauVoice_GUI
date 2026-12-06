@@ -198,7 +198,7 @@ class ExtractionDropRatesNovember24Test {
         assertEquals(BigDecimal("0.0049999999999998"), rise[0].percent)
         assertEquals(BigDecimal("0.0050000000000002"), rise[1].percent)
         assertEquals(listOf("升变新增", null, null, null, null), rise.map { it.exclusiveLabel })
-        assertEquals(listOf("危峰专属", null, null, null, null),
+        assertEquals(listOf("危峰新增", null, null, null, null),
             assertNotNull(Parser.shard(raw.replace("升变", "危峰"), key, PEAK)).getValue("样本").map { it.exclusiveLabel })
         val ranked = selectDropRates(rise, 1, true).rows.map { it.rate }
         assertEquals(listOf("普通", "较高", "较低", "极低", "零"), ranked.map { it.source })
@@ -206,6 +206,23 @@ class ExtractionDropRatesNovember24Test {
         assertEquals(ranked.take(2), selectDropRates(rise, 1, false).rows.map { it.rate })
         assertNull(Parser.shard(raw.replace(",\"pool\":\"升变\"", ""), key, RISE))
         assertNull(Parser.shard(raw.replace("\"pool\":\"升变\",\"ex\":0", "\"pool\":\"危峰\",\"ex\":0"), key, RISE))
+    }
+
+    @Test fun combinedPlainLabelsNeverMixLegendaryAndRareRates() {
+        val item = ExtractionDropItem("雨晦", "臻藏", null)
+        val legendary = item.copy(qualityLabel = "传说", qualityCode = 5)
+        val records = listOf(5, 8).map { code -> DropRate("装备箱", "容器", code, "危峰", BigDecimal.ONE) }
+
+        assertEquals(8, ratedQuality(item, listOf(item, legendary), records))
+        assertEquals(5, ratedQuality(legendary, listOf(item, legendary), records))
+        assertNull(ratedQuality(item, listOf(item), records))
+        assertNull(ratedQuality(item, listOf(item, legendary), records.take(1)))
+        val supply = item.copy(name = "香水")
+        assertEquals(5, ratedQuality(supply, listOf(supply, legendary), records.take(1)))
+        assertEquals(item, resolveDropItem(listOf(item, legendary), item.name, "Q8 臻藏"))
+        assertEquals(legendary, resolveDropItem(listOf(item, legendary), item.name, "Q5 传说"))
+        assertEquals(legendary, resolveDropItem(listOf(item, legendary), item.name, "Q5 臻藏"))
+        assertEquals(supply, resolveDropItem(listOf(supply, legendary), supply.name, "Q5 臻藏"))
     }
 
     @Test fun loadsOnlySelectedShardReusesSiblingsAndPreservesGoodDiskOnFailedRefresh() = runBlocking { with(Store()) {

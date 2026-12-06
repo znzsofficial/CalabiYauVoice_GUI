@@ -20,12 +20,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.media.AudioPlayButton
+import com.nekolaska.calabiyau.core.media.AudioPlayerManager
 import com.nekolaska.calabiyau.core.ui.EmptyState
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+
+private class FilePreviewOwner {
+    var resumed by mutableStateOf(false)
+
+    fun stop() = AudioPlayerManager.stopOwned(this)
+}
+
+@Composable
+private fun rememberFilePreviewOwner(vararg keys: Any?): FilePreviewOwner {
+    val owner = remember(*keys) { FilePreviewOwner() }
+    LifecycleResumeEffect(owner) {
+        owner.resumed = true
+        onPauseOrDispose {
+            owner.resumed = false
+            owner.stop()
+        }
+    }
+    return owner
+}
 
 @Composable
 fun FileSearchList(
@@ -38,10 +59,11 @@ fun FileSearchList(
     onToggle: (String) -> Unit,
     onSelectAll: () -> Unit,
     onClearSelection: () -> Unit,
-    onInvertSelection: () -> Unit
+    onInvertSelection: () -> Unit,
+    isActive: () -> Boolean = { true }
 ) {
     // 图片预览弹窗状态
-    var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var previewImage by remember(results) { mutableStateOf<Pair<String, String>?>(null) }
 
     if (results.isEmpty()) {
         Box(Modifier.padding(bottom = bottomContentPadding)) {
@@ -54,6 +76,8 @@ fun FileSearchList(
         }
         return
     }
+    val visible = isActive()
+    val playbackOwner = rememberFilePreviewOwner(results, visible)
 
     Column(Modifier.fillMaxSize()) {
         // Result header
@@ -113,14 +137,16 @@ fun FileSearchList(
                     url = url,
                     isSelected = url in selectedUrls,
                     onToggle = { onToggle(url) },
-                    onPreview = { previewImage = Pair(name, url) }
+                    onPreview = { if (isActive()) previewImage = Pair(name, url) },
+                    playbackOwner = playbackOwner,
+                    isActive = isActive
                 )
             }
         }
     }
 
     // 图片预览弹窗
-    previewImage?.let { (name, url) ->
+    previewImage?.takeIf { visible }?.let { (name, url) ->
         DownloadImagePreview(
             model = url,
             name = name,
@@ -151,12 +177,14 @@ internal fun FileSearchDownloadBar(selectedCount: Int, enabled: Boolean, onDownl
 }
 
 @Composable
-fun FileItem(
+private fun FileItem(
     name: String,
     url: String,
     isSelected: Boolean,
     onToggle: () -> Unit,
-    onPreview: () -> Unit
+    onPreview: () -> Unit,
+    playbackOwner: FilePreviewOwner,
+    isActive: () -> Boolean
 ) {
     val isImage = url.lowercase().let {
         it.endsWith(".png") || it.endsWith(".jpg") || it.endsWith(".jpeg") ||
@@ -209,7 +237,12 @@ fun FileItem(
                     }
                 }
             } else if (isAudio) {
-                AudioPlayButton(source = url, size = 48)
+                AudioPlayButton(
+                    source = url,
+                    size = 48,
+                    owner = playbackOwner,
+                    isActive = { playbackOwner.resumed && isActive() }
+                )
             } else {
                 Surface(
                     modifier = Modifier.size(48.dp),
@@ -263,18 +296,27 @@ fun FileSelectionSheet(
     onDismiss: () -> Unit,
     error: String? = null,
     onRetry: () -> Unit = {},
-    snackbarHost: @Composable () -> Unit = {}
+    snackbarHost: @Composable () -> Unit = {},
+    isActive: () -> Boolean = { true }
 ) {
-    var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var searchKeyword by remember { mutableStateOf("") }
+    var previewImage by remember(categoryName, files) { mutableStateOf<Pair<String, String>?>(null) }
+    var searchKeyword by remember(categoryName) { mutableStateOf("") }
 
     val filteredFiles = remember(files, searchKeyword) {
         if (searchKeyword.isBlank()) files
         else files.filter { (name, _) -> name.contains(searchKeyword, ignoreCase = true) }
     }
+    val visible = isActive()
+    val playbackOwner = rememberFilePreviewOwner(categoryName, filteredFiles, visible, isLoading, error)
+    val dismiss = {
+        if (isActive() && playbackOwner.resumed) {
+            playbackOwner.stop()
+            onDismiss()
+        }
+    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -313,7 +355,7 @@ fun FileSelectionSheet(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = categoryName.removePrefix("Category:").removePrefix("分类:"),
+                        text = categoryDisplayName(categoryName),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -328,7 +370,7 @@ fun FileSelectionSheet(
                     }
                 }
                 FilledTonalIconButton(
-                    onClick = onDismiss,
+                    onClick = dismiss,
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(Icons.Default.Close, null, modifier = Modifier.size(18.dp))
@@ -471,7 +513,9 @@ fun FileSelectionSheet(
                                 url = url,
                                 isSelected = url in selectedUrls,
                                 onToggle = { onToggle(url) },
-                                onPreview = { previewImage = Pair(name, url) }
+                                onPreview = { if (isActive()) previewImage = Pair(name, url) },
+                                playbackOwner = playbackOwner,
+                                isActive = isActive
                             )
                         }
                     }
@@ -481,12 +525,17 @@ fun FileSelectionSheet(
             // ── 确认按钮 ──
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = onConfirm,
+                onClick = {
+                    if (isActive() && playbackOwner.resumed) {
+                        playbackOwner.stop()
+                        onConfirm()
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
                     .padding(horizontal = 24.dp),
-                enabled = !isLoading && error == null,
+                enabled = visible && playbackOwner.resumed && !isLoading && error == null,
                 shape = smoothCornerShape(28.dp)
             ) {
                 Icon(Icons.Default.Check, null)
@@ -497,7 +546,7 @@ fun FileSelectionSheet(
     }
 
     // 图片预览弹窗
-    previewImage?.let { (name, url) ->
+    previewImage?.takeIf { visible }?.let { (name, url) ->
         DownloadImagePreview(
             model = url,
             name = name,

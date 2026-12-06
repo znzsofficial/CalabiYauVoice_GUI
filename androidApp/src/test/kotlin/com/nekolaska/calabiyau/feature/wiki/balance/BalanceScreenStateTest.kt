@@ -44,6 +44,20 @@ class BalanceScreenStateTest {
         assertSame(settingsFailure, state.settingsError)
     }
 
+    @Test fun openingOnCachedSettingsStillShowsTheRevalidationFailure() = runBlocking {
+        val lastSettings = settings("old")
+        var fresh = false
+        val state = BalanceScreenState(fetchSettings = {
+            ApiResult.Success(if (fresh) settings("new") else lastSettings, isOffline = !fresh)
+        })
+        assertSame(lastSettings, state.loadSettings(false))
+        assertNotNull(state.settingsError)
+
+        fresh = true
+        assertEquals("new", state.loadSettings(true)?.modes?.single()?.code)
+        assertNull(state.settingsError)
+    }
+
     @Test fun clearingQueryInvalidatesAnOlderInFlightResult() = runBlocking {
         val pending = CompletableDeferred<ApiResult<BalanceResult>>()
         val state = BalanceScreenState(fetchData = { pending.await() })
@@ -60,5 +74,98 @@ class BalanceScreenStateTest {
         assertFailsWith<CancellationException> { state.loadData(query("x")) }
         assertFalse(state.isLoadingData)
         assertNull(state.dataError)
+    }
+
+    @Test fun failedManualRefreshKeepsOnlyTheResultForItsOwnQuery() = runBlocking {
+        val data = BalanceResult(emptyList(), emptyList())
+        val failure = ApiResult.Error("offline")
+        val calls = mutableListOf<Boolean>()
+        val applied = query("applied")
+        val other = query("other")
+        val state = BalanceScreenState(fetchRanking = { query, refresh ->
+            calls += refresh
+            if (query == applied && !refresh) ApiResult.Success(data) else failure
+        })
+
+        state.loadData(applied)
+        state.loadData(applied, forceRefresh = true)
+        assertSame(data, state.resultFor(applied))
+        assertSame(failure, state.dataErrorFor(applied))
+        assertNull(state.resultFor(other))
+        assertNull(state.dataErrorFor(other))
+
+        state.loadData(other)
+        assertNull(state.resultFor(applied))
+        assertSame(failure, state.dataErrorFor(other))
+        assertEquals(listOf(false, true, false), calls)
+    }
+
+    @Test fun matchingRankingAndTrendShareRefreshesWithoutRequestingAgainOrUpdatingComparisons() = runBlocking {
+        val query = query("applied").copy(season = "18")
+        val scope = query.trendScope()
+        val window = listOf(FilterOption("18", "S18"))
+        val hero = HeroBalanceData(101, "米雪儿", 46.81, null, null, null, null)
+        val initial = BalanceResult(emptyList(), listOf(hero))
+        val rankingUpdate = initial.copy(defenders = listOf(hero.copy(winRate = 47.0)))
+        val trendUpdate = initial.copy(defenders = listOf(hero.copy(winRate = 48.0)))
+        val rankingRequests = mutableListOf<Pair<BalanceDataQuery, Boolean>>()
+        val trendRequests = mutableListOf<Pair<BalanceDataQuery, Boolean>>()
+        val state = BalanceScreenState(
+            fetchRanking = { request, refresh ->
+                rankingRequests += request to refresh
+                ApiResult.Success(if (refresh) rankingUpdate else initial)
+            },
+            trend = BalanceTrendState.withSeasonLoader { request, refresh ->
+                trendRequests += request to refresh
+                ApiResult.Success(if (refresh) trendUpdate else initial)
+            }
+        )
+
+        state.loadData(query)
+        state.loadTrend(scope, window)
+        state.loadData(query, forceRefresh = true)
+        assertSame(rankingUpdate, state.trend.seasonsFor(scope).getValue("18").data)
+        state.loadTrend(scope, window)
+        assertEquals(listOf(query to false), trendRequests)
+
+        state.trend.requestRefresh()
+        state.loadTrend(scope, window)
+        assertSame(trendUpdate, state.resultFor(query))
+        assertEquals(listOf(query to false, query to true), rankingRequests)
+
+        val compare = query.copy(compareSeason = "17")
+        state.loadData(compare, forceRefresh = true)
+        assertSame(trendUpdate, state.trend.seasonsFor(scope).getValue("18").data)
+        state.trend.requestRefresh()
+        state.loadTrend(scope, window)
+        assertSame(rankingUpdate, state.resultFor(compare))
+    }
+
+    @Test fun malformedComparisonKeepsValidPrimaryAndOnlyTheMatchingLastBaseline() = runBlocking {
+        val hero = HeroBalanceData(101, "米雪儿", 49.0, null, null, null, null)
+        val baseline = CompareSideData(emptyMap(), mapOf(101 to hero))
+        val valid = BalanceResult(emptyList(), listOf(hero), baseline)
+        val partial = BalanceResult(emptyList(), listOf(hero.copy(winRate = 50.0)), comparisonMalformed = true)
+        val state = BalanceScreenState(fetchRanking = { _, refresh -> ApiResult.Success(if (refresh) partial else valid) })
+        val query = query("applied").copy(compareSeason = "17")
+
+        state.loadData(query)
+        state.loadData(query, forceRefresh = true)
+        assertEquals(partial.copy(compareData = baseline), state.resultFor(query))
+        val other = query.copy(compareSeason = "16")
+        state.loadData(other, forceRefresh = true)
+        assertSame(partial, state.resultFor(other))
+    }
+
+    @Test fun aResultThatArrivesBeforeTheNextEffectStartsDoesNotPublish() = runBlocking {
+        val pending = CompletableDeferred<ApiResult<BalanceResult>>()
+        var current = true
+        val state = BalanceScreenState(fetchData = { pending.await() })
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { state.loadData(query("old")) { current } }
+        current = false
+        pending.complete(ApiResult.Success(BalanceResult(emptyList(), emptyList())))
+        job.join()
+        assertNull(state.result)
+        assertFalse(state.isLoadingData)
     }
 }

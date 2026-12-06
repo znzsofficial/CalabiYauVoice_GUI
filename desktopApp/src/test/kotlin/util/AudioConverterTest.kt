@@ -1,5 +1,8 @@
 package util
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -137,6 +140,88 @@ class AudioConverterTest {
         assertEquals("${dir.name}_merged (2).wav", outputs.single().name)
         assertTrue(outputs.single().isFile)
     }
+
+    @Test
+    fun wavWriterChecksCancellationWhileConsumingPcm() = withTempDir("audio-stream-cancel") { dir ->
+        val job = Job()
+        var reads = 0
+        val bytes = ByteArray(64 * 1024)
+        val pcm = object : ByteArrayInputStream(bytes) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                reads++
+                job.cancel()
+                return super.read(buffer, offset, minOf(1024, length))
+            }
+        }
+        val format = AudioFormat(8_000f, 16, 1, true, false)
+        AudioInputStream(pcm, format, (bytes.size / format.frameSize).toLong()).use { stream ->
+            assertFailsWith<CancellationException> {
+                writeCancellableWav(stream, File(dir, "staged.tmp"), job::ensureActive)
+            }
+        }
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun cancellingAfterConversionAndMergeAreStagedKeepsSourcesAndDoesNotDuplicateResultsOnRetry() =
+        withTempDir("audio-download-commit") { dir ->
+            val convertedSource = writeMonoWav(File(dir, "compressed.ogg"), byteArrayOf(1, 0, 2, 0))
+            val wavSource = writeMonoWav(File(dir, "source.wav"), byteArrayOf(3, 0))
+            val previous = writeMonoWav(File(dir, "${dir.name}_merged.wav"), byteArrayOf(9, 0))
+            val previousBytes = previous.readBytes()
+            val before = setOf(convertedSource.name, wavSource.name, previous.name)
+
+            fun process(cancel: Boolean) = runBlocking {
+                postProcessDownloadedAudio(
+                    dir = dir,
+                    sourceFiles = listOf(convertedSource, wavSource),
+                    deleteOriginal = true,
+                    targetSampleRate = null,
+                    targetBitDepth = BitDepthTarget.PCM_16,
+                    enableDitherOnDownsample = false,
+                    mergeMaxPerFile = 0,
+                    beforeCommit = {
+                        assertEquals(before, dir.listFiles().orEmpty().filterNot { it.extension == "tmp" }.map { it.name }.toSet())
+                        assertEquals(2, dir.listFiles().orEmpty().count { it.extension == "tmp" })
+                        if (cancel) throw CancellationException("cancel before publish")
+                    },
+                    onLog = {},
+                    onProgress = { _, _, _ -> }
+                )
+            }
+
+            assertFailsWith<CancellationException> { process(true) }
+            assertEquals(before, dir.list().orEmpty().toSet())
+            assertContentEquals(previousBytes, previous.readBytes())
+
+            process(false)
+            val output = File(dir, "${dir.name}_merged (2).wav")
+            assertEquals(setOf(previous.name, output.name), dir.list().orEmpty().toSet())
+            assertContentEquals(previousBytes, previous.readBytes())
+            AudioSystem.getAudioInputStream(output).use { merged ->
+                assertContentEquals(byteArrayOf(3, 0, 1, 0, 2, 0), merged.readAllBytes())
+            }
+        }
+
+    @Test
+    fun cancellingTheStandaloneMergeAtFinalProgressDoesNotPublishOrDeleteAnything() =
+        withTempDir("audio-merge-late-cancel") { dir ->
+            val first = writeMonoWav(File(dir, "one.wav"), byteArrayOf(1, 0))
+            val second = writeMonoWav(File(dir, "two.wav"), byteArrayOf(2, 0))
+            assertFailsWith<CancellationException> {
+                runBlocking {
+                    val job = coroutineContext[Job]!!
+                    mergeWavFiles(
+                        dir = dir,
+                        sourceFiles = listOf(first, second),
+                        deleteOriginal = true,
+                        maxPerFile = 1,
+                        onProgress = { done, total, _ -> if (done == total) job.cancel() }
+                    )
+                }
+            }
+            assertEquals(setOf(first.name, second.name), dir.list().orEmpty().toSet())
+        }
 
     private fun writeMonoWav(file: File, pcm: ByteArray): File {
         val format = AudioFormat(8_000f, 16, 1, true, false)

@@ -96,9 +96,11 @@ fun DownloadHistoryScreen(
 @Composable
 private fun DownloadHistoryItem(record: DownloadRecord) {
     val isError = record.status == "error"
+    val isPartial = record.status == PARTIAL_DOWNLOAD_STATUS
     val (statusIcon, statusDescription) = when (record.status) {
         "success" -> Icons.Default.CheckCircleOutline to "下载成功"
         "error" -> Icons.Default.ErrorOutline to "下载失败"
+        PARTIAL_DOWNLOAD_STATUS -> Icons.Default.ErrorOutline to "部分完成"
         else -> Icons.Outlined.History to "完成状态未确认"
     }
     val dateFormat = remember {
@@ -124,20 +126,22 @@ private fun DownloadHistoryItem(record: DownloadRecord) {
             Surface(
                 modifier = Modifier.size(44.dp),
                 shape = smoothCornerShape(14.dp),
-                color = if (isError)
-                    MaterialTheme.colorScheme.errorContainer
-                else
-                    MaterialTheme.colorScheme.primaryContainer
+                color = when {
+                    isError -> MaterialTheme.colorScheme.errorContainer
+                    isPartial -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         statusIcon,
-                        contentDescription = statusDescription,
+                        contentDescription = statusDescription.takeUnless { isPartial },
                         modifier = Modifier.size(24.dp),
-                        tint = if (isError)
-                            MaterialTheme.colorScheme.onErrorContainer
-                        else
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                        tint = when {
+                            isError -> MaterialTheme.colorScheme.onErrorContainer
+                            isPartial -> MaterialTheme.colorScheme.onTertiaryContainer
+                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                        }
                     )
                 }
             }
@@ -169,6 +173,20 @@ private fun DownloadHistoryItem(record: DownloadRecord) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (isPartial) Text(
+                        statusDescription,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+                if (isPartial && record.savePath.isNotBlank()) {
+                    Text(
+                        "保存目录：${record.savePath}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

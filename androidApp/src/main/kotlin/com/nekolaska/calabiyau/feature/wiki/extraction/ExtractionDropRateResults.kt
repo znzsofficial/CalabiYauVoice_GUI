@@ -24,7 +24,7 @@ private val rateColumns = object : Arrangement.Horizontal by Arrangement.SpaceBe
 
 internal fun LazyListScope.dropRateItems(
     state: LoadState<List<DropRate>>, selection: DropRateSelection, showAll: Boolean,
-    canRefresh: Boolean = true, onShowAll: (Boolean) -> Unit
+    canRefresh: Boolean = true, unresolvedQuality: Boolean = false, onShowAll: (Boolean) -> Unit
 ) {
     item("rate-info") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -54,7 +54,11 @@ internal fun LazyListScope.dropRateItems(
                     Text(if (showAll) "恢复默认显示" else "显示全部 ${selection.total} 条")
                 }
             } else if (!state.isLoading && state.error == null && !state.isShowingCachedPrefetch) {
-                Text(if (state.isOffline) "缓存中未列出该品质的单件抽中率。" else "Wiki 未列出该品质的单件抽中率。",
+                Text(when {
+                    unresolvedQuality && state.data.isNotEmpty() -> "暂无法核对该品质的单件抽中率。"
+                    state.isOffline -> "缓存中未列出该品质的单件抽中率。"
+                    else -> "Wiki 未列出该品质的单件抽中率。"
+                },
                     style = MaterialTheme.typography.bodyMedium)
             }
         }

@@ -1,12 +1,10 @@
 package com.nekolaska.calabiyau.feature.wiki.gamesettings
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,14 +19,11 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,13 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
+import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.SearchBar
@@ -61,6 +60,8 @@ import com.nekolaska.calabiyau.feature.wiki.gamesettings.model.PcGameSettingsPag
 import com.nekolaska.calabiyau.feature.wiki.gamesettings.model.PcSettingsBlock
 import com.nekolaska.calabiyau.feature.wiki.gamesettings.model.PcSettingsView
 import com.nekolaska.calabiyau.feature.wiki.gamesettings.model.filteredSections
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
+import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -70,34 +71,63 @@ fun PcGameSettingsScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
         cachedFetch = { PcGameSettingsApi.fetch(cacheOnly = true) },
         fetch = { force -> PcGameSettingsApi.fetch(forceRefresh = force, allowMemoryCache = false) }
     )
-    var view by rememberSaveable { mutableStateOf(PcSettingsView.SETTINGS) }
+    PcGameSettingsPageLayout(state, onBack, onOpenWikiUrl)
+}
+
+@Composable
+internal fun PcGameSettingsPageLayout(
+    state: LoadState<PcGameSettingsPage>,
+    onBack: () -> Unit,
+    onOpenWikiUrl: (String) -> Unit,
+    initialView: PcSettingsView = PcSettingsView.SETTINGS
+) {
+    var view by rememberSaveable { mutableStateOf(initialView) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     val viewStates = rememberSaveableStateHolder()
     val keyboard = LocalSoftwareKeyboardController.current
-    Scaffold(
-        containerColor = Color.Transparent,
+    val compactLabels = LocalDensity.current.fontScale >= 1.35f
+    WikiReadingScaffold(
+        reference = true,
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) {
-                Column {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            scrolledContainerColor = Color.Transparent
-                        ),
-                        title = { Text("游戏设置（PC）", fontWeight = FontWeight.Bold) },
-                        navigationIcon = { BackNavButton(onClick = onBack) },
-                        actions = {
-                            RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
-                            OpenWikiActionButton(wikiUrl = PC_GAME_SETTINGS_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
-                        }
-                    )
-                    PrimaryTabRow(selectedTabIndex = view.ordinal, containerColor = Color.Transparent) {
-                        PcSettingsView.entries.forEach { option ->
-                            Tab(selected = view == option, onClick = {
-                                keyboard?.hide()
-                                view = option
-                            }, text = { Text(option.label, fontWeight = if (view == option) FontWeight.SemiBold else FontWeight.Normal) })
-                        }
+            Column {
+                TopAppBar(
+                    colors = wikiReadingTopBarColors(),
+                    title = {
+                        val fullTitle = "游戏设置（PC）"
+                        Text(
+                            if (compactLabels) "PC 设置" else fullTitle,
+                            modifier = if (compactLabels) Modifier.clearAndSetSemantics { contentDescription = fullTitle } else Modifier,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = { BackNavButton(onClick = onBack) },
+                    actions = {
+                        RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
+                        OpenWikiActionButton(wikiUrl = PC_GAME_SETTINGS_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
+                    }
+                )
+                PrimaryTabRow(selectedTabIndex = view.ordinal, containerColor = Color.Transparent) {
+                    PcSettingsView.entries.forEach { option ->
+                        val selected = view == option
+                        Tab(
+                            selected = selected,
+                            onClick = { keyboard?.hide(); view = option },
+                            selectedContentColor = MaterialTheme.colorScheme.primary,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = {
+                                val fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                if (compactLabels) {
+                                    val shortLabel = when (option) {
+                                        PcSettingsView.SETTINGS -> "详解"
+                                        PcSettingsView.RECOMMENDATIONS -> "推荐"
+                                        PcSettingsView.KNOWLEDGE -> "科普"
+                                    }
+                                    Text(shortLabel, Modifier.clearAndSetSemantics { contentDescription = option.label }, fontWeight = fontWeight)
+                                } else Text(option.label, fontWeight = fontWeight)
+                            }
+                        )
                     }
                 }
             }
@@ -121,11 +151,6 @@ fun PcGameSettingsScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
                 else visible.sumOf { section -> section.blocks.count { it is PcSettingsBlock.Setting } }
             }
             val loading = state.isLoading && state.data.isEmpty()
-            val entrance = remember { Animatable(1f) }
-            LaunchedEffect(view) {
-                entrance.snapTo(0f)
-                entrance.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
-            }
             fun resetScroll() { scope.launch { listState.scrollToItem(0) } }
             val listHeader: @Composable () -> Unit = {
                 PcSettingsListHeader(view, categoryTitle,
@@ -134,7 +159,7 @@ fun PcGameSettingsScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
                         query = ""; sectionId = ""; resetScroll()
                     }) else null)
             }
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -144,10 +169,10 @@ fun PcGameSettingsScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
                         onKeywordChange = { query = it; resetScroll() },
                         onClear = { query = ""; resetScroll() },
                         isSearching = false,
-                        placeholder = when (view) {
+                        placeholder = if (compactLabels) "搜索" else when (view) {
                             PcSettingsView.SETTINGS -> "搜索设置、按键…"
                             PcSettingsView.RECOMMENDATIONS -> "搜索画质推荐…"
-                            PcSettingsView.KNOWLEDGE -> "搜索 DX12、DLSS…"
+                            PcSettingsView.KNOWLEDGE -> "搜索原理…"
                         }
                     )
                     Surface(
@@ -171,7 +196,7 @@ fun PcGameSettingsScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
                     }
                 }
                 ApiResourceContent(
-                    state = state, modifier = Modifier.weight(1f).graphicsLayer { alpha = entrance.value },
+                    state = state, modifier = Modifier.weight(1f),
                     isDataEmpty = PcGameSettingsPage::isEmpty,
                     retainedErrorMessage = ::retainedWikiPageError,
                     loading = { mod -> ShimmerGroup { PcSettingsSkeleton(modifier = mod, knowledge = view == PcSettingsView.KNOWLEDGE, header = listHeader) } }

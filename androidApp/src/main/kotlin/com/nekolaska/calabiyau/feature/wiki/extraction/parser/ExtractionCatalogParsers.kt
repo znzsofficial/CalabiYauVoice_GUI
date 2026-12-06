@@ -37,8 +37,9 @@ object ExtractionCatalogParsers {
                 }.toMap()
                 val legacyLoot =
                     kind == ExtractionCatalogKind.LOOT && document.selectFirst(".cardSelectOption[data-group=3]") == null
+                val allowUnlistedPrice = document.selectFirst(".sec-price-note") != null
                 document.select(".gallerygrid-item.$prefix").mapNotNull { card ->
-                    ExtractionItemParser.parse(card, prefix, qualityNames, legacyLoot).also {
+                    ExtractionItemParser.parse(card, prefix, qualityNames, legacyLoot, allowUnlistedPrice).also {
                         if (it == null) issues += "$prefix: missing name"
                     }
                 }

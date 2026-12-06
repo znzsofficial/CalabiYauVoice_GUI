@@ -1,12 +1,18 @@
 package com.nekolaska.calabiyau.feature.download
 
+import data.ResourceDownloadBatchFailure
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import java.io.IOException
+import util.HttpStatusFailure
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DownloadPoliciesTest {
@@ -90,5 +96,122 @@ class DownloadPoliciesTest {
         assertTrue(resolved.batches.isEmpty())
         assertEquals(listOf("甲: timeout"), resolved.failures)
         assertEquals("1 个分类获取失败: 甲: timeout", incompleteDownloadMessage(null, resolved.failures))
+        val result = downloadResolvedCategories(resolved, onCompleted = { error("No completed files") },
+            onProgress = { _, _, _, _ -> error("No progress") }
+        ) { _, _ -> error("No resolved categories") }
+        val record = result.toRecord("角色", File("角色"), 1)
+        assertEquals("error", record.status)
+        assertEquals(0, record.fileCount)
+    }
+
+    @Test
+    fun partialBatchScansConfirmedFilesAndRetainsTheOriginalRequest() = runBlocking {
+        val selected = mutableListOf("saved.png" to "saved", "missing.png" to "missing")
+        val original = ResourceDownloadRequest.snapshot(DownloadTask.FileSearch(selected), "downloads", 1)
+        selected.clear()
+        val directory = File(original.savePath, FILE_SEARCH_NAME)
+        val saved = File(directory, "saved.png")
+        val missing = File(directory, "missing.png")
+        var pending: String? = null
+        var result: ResourceDownloadResult? = null
+        val scanned = mutableListOf<List<File>>()
+
+        // The shared JVM suite exercises the real manifest. This tests the Android result handler
+        // and restored request without calling android.system.Os on a host JVM.
+        suspend fun run(request: ResourceDownloadRequest, complete: Boolean) = runResourceDownload(
+            request,
+            persist = { pending = it; true },
+            download = { active ->
+                assertEquals(original, active)
+                val downloaded = collectCompletedDownloads(onCompleted = { scanned += it }) {
+                    if (!complete) throw ResourceDownloadBatchFailure("missing", HttpStatusFailure(410), listOf(saved), 1, 1)
+                    listOf(saved, missing)
+                }
+                result = downloaded
+                downloaded.failure?.let { throw it }
+            },
+            warn = { error(it) }
+        )
+
+        val failure = assertFailsWith<IOException> { run(original, complete = false) }
+        assertContains(failure.message.orEmpty(), "其中 1 个源文件已不存在")
+        val partial = assertNotNull(result).toRecord(FILE_SEARCH_NAME, directory, 1)
+        assertEquals(PARTIAL_DOWNLOAD_STATUS, partial.status)
+        assertEquals(1, partial.fileCount)
+        assertEquals(directory.absolutePath, partial.savePath)
+        assertEquals(listOf(listOf(saved)), scanned)
+        assertContains(downloadFailureMessage(emptyList(), failure.message.orEmpty(), partial.fileCount), "已保存 1 个文件")
+
+        val restored = assertNotNull(ResourceDownloadRequest.restore(pending))
+        assertTrue(run(restored, complete = true))
+        assertNull(pending)
+        assertEquals(listOf(saved, missing), scanned.last())
+        assertEquals("success", assertNotNull(result).toRecord(FILE_SEARCH_NAME, directory, 2).status)
+    }
+
+    @Test
+    fun failuresInEarlierCategoriesDoNotInflateProgressOrPreventTheLaterCategory() = runBlocking {
+        val resolution = resolveCategoryDownloads(listOf("Category:甲", "Category:乙", "分类:丙", "分类:无法解析"), emptyMap()) {
+            when (it) {
+                "Category:甲" -> listOf("a.png" to "a", "lost.png" to "lost")
+                "Category:乙" -> listOf("b.png" to "b")
+                "分类:丙" -> listOf("c.png" to "c")
+                else -> throw IOException("timeout")
+            }
+        }
+        val dir = File("character")
+        val a = File(dir, "甲/a.png")
+        val c = File(dir, "丙/c.png")
+        val visited = mutableListOf<String>()
+        val scanned = mutableListOf<File>()
+        val progress = mutableListOf<Pair<Int, Int>>()
+        val result = downloadResolvedCategories(resolution, onCompleted = { scanned += it },
+            onProgress = { _, current, total, _ -> progress += current to total }
+        ) { batch, report ->
+            visited += batch.category
+            when (batch.category) {
+                "Category:甲" -> {
+                    report(1, 2, a.name)
+                    throw ResourceDownloadBatchFailure("missing", HttpStatusFailure(404), listOf(a), 1, 1)
+                }
+                "Category:乙" -> throw IOException("无法打开保存目录")
+                else -> {
+                    report(1, 1, c.name)
+                    listOf(c)
+                }
+            }
+        }
+        assertEquals(listOf("Category:甲", "Category:乙", "分类:丙"), visited)
+        assertEquals(listOf(a, c), scanned)
+        assertEquals(listOf(1 to 4, 2 to 4), progress)
+        val message = assertNotNull(result.failure).message.orEmpty()
+        assertContains(message, "甲: 1 个文件下载失败")
+        assertContains(message, "乙: 无法打开保存目录")
+        assertContains(message, "无法解析: timeout")
+        val record = result.toRecord("角色", dir, 1)
+        assertEquals(PARTIAL_DOWNLOAD_STATUS, record.status)
+        assertEquals(2, record.fileCount)
+        assertEquals(dir.absolutePath, record.savePath)
+    }
+
+    @Test
+    fun cancellingACategoryDoesNotVisitFurtherBatchesOrClearTheOriginalRequest() = runBlocking {
+        val visited = mutableListOf<String>()
+        val scanned = mutableListOf<File>()
+        val resolved = resolveCategoryDownloads(listOf("甲", "乙", "丙"), emptyMap()) { listOf("image.png" to it) }
+        val saved = File("甲", "image.png")
+        val persisted = mutableListOf<String?>()
+        val original = request()
+        assertFailsWith<CancellationException> {
+            runResourceDownload(original, persist = { persisted += it; true }, download = {
+                downloadResolvedCategories(resolved, onCompleted = { scanned += it }, onProgress = { _, _, _, _ -> }) { batch, _ ->
+                    visited += batch.category
+                    if (batch.category == "甲") listOf(saved) else throw CancellationException("stopped")
+                }
+            }, warn = { error(it) })
+        }
+        assertEquals(listOf("甲", "乙"), visited)
+        assertEquals(listOf(saved), scanned)
+        assertEquals(original, ResourceDownloadRequest.restore(persisted.single()))
     }
 }

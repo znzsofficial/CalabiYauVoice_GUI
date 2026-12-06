@@ -3,10 +3,10 @@ package com.nekolaska.calabiyau.feature.wiki.balance.source
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
-import com.nekolaska.calabiyau.core.wiki.WikiEngine
-import okhttp3.Request
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import util.awaitResponseText
+import util.withSafeReadRetries
 
 data class BalanceHttpResult(
     val code: Int,
@@ -18,9 +18,11 @@ object BalanceDataRemoteSource {
     private const val BASE_URL = "https://klbq-prod-www.idreamsky.com"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-    private val client = WikiEngine.client.newBuilder()
+    private val client = OkHttpClient.Builder()
+        .retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .withSafeReadRetries(retryReadStatuses = false, guardImmediateReadFollowUp = true)
         .build()
 
     suspend fun fetchSettingsBody(): BalanceHttpResult {

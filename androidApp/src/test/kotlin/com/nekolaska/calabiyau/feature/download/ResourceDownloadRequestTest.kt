@@ -27,6 +27,21 @@ class ResourceDownloadRequestTest {
     }
 
     @Test
+    fun exactFileJournalPreservesEveryAliasAtTheSameUrl() {
+        val url = "https://example.test/same.mp3"
+        val files = mutableListOf("原名.mp3" to url, "别名.mp3" to url)
+        val original = files.toList()
+        val request = ResourceDownloadRequest.snapshot(DownloadTask.ExactFiles(files), "/original", 2)
+        files.clear()
+
+        val restored = ResourceDownloadRequest.restore(request.encode())!!
+        assertEquals(request, restored)
+        assertEquals(DownloadTask.ExactFiles(original), restored.task)
+        assertEquals("/original", restored.savePath)
+        assertEquals(2, restored.maxConcurrency)
+    }
+
+    @Test
     fun missingOrMalformedJournalDoesNotInventATask() {
         assertNull(ResourceDownloadRequest.restore(null))
         assertNull(ResourceDownloadRequest.restore("broken"))

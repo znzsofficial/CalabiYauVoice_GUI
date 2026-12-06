@@ -9,12 +9,17 @@ import okio.BufferedSink
 import java.io.InterruptedIOException
 import kotlin.random.Random
 
-/** Keeps status retries in one place and never applies connection recovery to mutations. */
+/**
+ * Keeps status retries in one place and never applies connection recovery to mutations.
+ * With [guardImmediateReadFollowUp], disabling [retryReadStatuses] also exposes the initial
+ * 408/503 and its original Retry-After to callers, while still allowing connection recovery.
+ */
 fun OkHttpClient.Builder.withSafeReadRetries(
     retryReadStatuses: Boolean = true,
     recoverReadConnections: Boolean = false,
     pause: (Long) -> Unit = Thread::sleep,
-    jitter: () -> Long = { Random.nextLong(0, 500) }
+    jitter: () -> Long = { Random.nextLong(0, 500) },
+    guardImmediateReadFollowUp: Boolean = false
 ): OkHttpClient.Builder =
     addInterceptor(SafeReadRetryInterceptor(retryReadStatuses, recoverReadConnections, pause, jitter))
         .addNetworkInterceptor { chain ->
@@ -23,7 +28,8 @@ fun OkHttpClient.Builder.withSafeReadRetries(
             when {
                 !request.isSafeRead && response.isRedirect && response.header("Location") != null ->
                     response.deferFollowUpHeader("Location")
-                request.isSafeRead && retryReadStatuses && response.hasImmediateStatusFollowUp(chain.retryOnConnectionFailure) ->
+                request.isSafeRead && (retryReadStatuses || guardImmediateReadFollowUp) &&
+                    response.hasImmediateStatusFollowUp(chain.retryOnConnectionFailure) ->
                     response.deferFollowUpHeader("Retry-After", replacement = "1")
                 else -> response
             }

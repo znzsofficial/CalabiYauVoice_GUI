@@ -76,7 +76,9 @@ import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.wiki.AndroidVoiceCache
 import com.nekolaska.calabiyau.feature.tools.formatFileSize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -104,7 +106,7 @@ enum class CacheCategory(
     val subtitle: String,
     val icon: ImageVector
 ) {
-    OFFLINE("离线数据", "Wiki 页面 JSON 缓存", Icons.Outlined.Cached),
+    OFFLINE("离线数据", "Wiki 页面与角色台词缓存", Icons.Outlined.Cached),
     IMAGE("图片缓存", "Coil 磁盘缓存", Icons.Outlined.Image),
     WEBVIEW("网页缓存", "WebView 页面与脚本缓存", Icons.Outlined.Language),
 }
@@ -240,15 +242,21 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                             isClearing = clearingCategory == category,
                             enabled = !isCalculating && clearingCategory == null && !isClearingAll,
                             onClear = {
-                                scope.launch {
-                                    clearingCategory = category
-                                    clearCache(context, category)
-                                    clearingCategory = null
-                                    revision++
-                                    showSnack(
-                                        if (category == CacheCategory.WEBVIEW) "已清理网页缓存，使用时会重新生成"
-                                        else "${category.title}已清除"
-                                    )
+                                 scope.launch {
+                                     clearingCategory = category
+                                     val message = try {
+                                         clearCache(context, category)
+                                         if (category == CacheCategory.WEBVIEW) "已清理网页缓存，使用时会重新生成"
+                                         else "${category.title}已清除"
+                                     } catch (error: CancellationException) {
+                                         throw error
+                                     } catch (_: Exception) {
+                                         "无法清除${category.title}，请重试"
+                                     } finally {
+                                         clearingCategory = null
+                                         revision++
+                                     }
+                                     showSnack(message)
                                 }
                             }
                         )
@@ -296,15 +304,27 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                 FilledTonalButton(
                     enabled = !isClearingAll,
                     onClick = {
-                        scope.launch {
-                            isClearingAll = true
-                            withContext(Dispatchers.IO) {
-                                CacheCategory.entries.forEach { clearCache(context, it) }
-                            }
-                            isClearingAll = false
-                            showClearAllConfirm = false
-                            revision++
-                            showSnack("已清理缓存，使用过程中会重新生成")
+                         scope.launch {
+                             isClearingAll = true
+                             val failures = mutableListOf<String>()
+                             try {
+                                 for (category in CacheCategory.entries) {
+                                     try {
+                                         clearCache(context, category)
+                                     } catch (error: CancellationException) {
+                                         throw error
+                                     } catch (_: Exception) {
+                                         failures += category.title
+                                     }
+                                 }
+                             } finally {
+                                 isClearingAll = false
+                                 showClearAllConfirm = false
+                                 revision++
+                             }
+                             val message = if (failures.isEmpty()) "已清理缓存，使用过程中会重新生成"
+                             else "无法清除${failures.joinToString("、")}，请重试"
+                             showSnack(message)
                         }
                     },
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -603,7 +623,7 @@ internal suspend fun computeAllCacheSizes(
 ): Map<CacheCategory, Long> = withContext(Dispatchers.IO) {
     val loader = SingletonImageLoader.get(context)
     mapOf(
-        CacheCategory.OFFLINE to OfflineCache.totalSize(),
+        CacheCategory.OFFLINE to (OfflineCache.totalSize() + AndroidVoiceCache.size(context)),
         CacheCategory.IMAGE to (loader.diskCache?.size ?: 0L),
         CacheCategory.WEBVIEW to calculateWebViewCacheSize(context),
     )
@@ -633,6 +653,7 @@ private suspend fun clearCache(
     when (category) {
         CacheCategory.OFFLINE -> {
             OfflineCache.clearAll()
+            AndroidVoiceCache.clear(context)
         }
 
         CacheCategory.IMAGE -> {

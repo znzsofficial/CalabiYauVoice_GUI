@@ -1,0 +1,145 @@
+package com.nekolaska.calabiyau.feature.wiki.game
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
+import com.nekolaska.calabiyau.core.ui.WikiRichText
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock.Kind
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileRankedSeason
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileRankedSections
+import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
+
+private enum class RankPanel(val title: String) { SEASONS("赛季与奖励"), RULES("排位规则") }
+private val rangeSeparator = Regex("\\s*[~～—–]\\s*")
+private val chineseDateTime = Regex("""^(\d{4})年(\d{2})月(\d{2})日\s*(\d{2}:\d{2})$""")
+
+@Composable
+internal fun MobileRankedModeReader(ranked: MobileRankedSections, onOpenLink: (String) -> Unit) {
+    var panel by rememberSaveable { mutableStateOf(RankPanel.SEASONS) }
+    val readingStates = rememberSaveableStateHolder()
+    val hasWallpaper = LocalHasWallpaper.current
+    val colors = MaterialTheme.colorScheme
+    val selectedColor = if (hasWallpaper) colors.onSurface else TabRowDefaults.primaryContentColor
+    val unselectedColor = if (hasWallpaper) colors.onSurfaceVariant else selectedColor
+    Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
+        PrimaryTabRow(
+            selectedTabIndex = panel.ordinal,
+            containerColor = if (hasWallpaper) Color.Transparent else colors.surface
+        ) {
+            RankPanel.entries.forEach { item ->
+                Tab(
+                    selected = item == panel,
+                    onClick = { panel = item },
+                    text = { Text(item.title) },
+                    selectedContentColor = selectedColor,
+                    unselectedContentColor = unselectedColor
+                )
+            }
+        }
+        readingStates.SaveableStateProvider(panel.name) {
+            when (panel) {
+                RankPanel.SEASONS -> MobileSeasonList(ranked, onOpenLink)
+                RankPanel.RULES -> FieldGuideChapterPage(ranked.rules, onOpenLink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileSeasonList(ranked: MobileRankedSections, onOpenLink: (String) -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxSize(), contentPadding = PaddingValues(AppSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+    ) {
+        item("season-heading") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { MobileModesHeading("赛季时间") }
+                ranked.rewardsSource?.let { ModeWikiLink("全部奖励", it, onOpenLink) }
+            }
+        }
+        itemsIndexed(ranked.seasons, key = { index, season -> "season:$index:${season.title}" }) { index, season ->
+            MobileSeasonCard(season, highlighted = index == 0, onOpenLink = onOpenLink)
+        }
+        if (ranked.rewardNotes.isNotEmpty() || ranked.unmatchedRewards.isNotEmpty()) item("other-rewards") {
+            Column(Modifier.padding(top = AppSpacing.medium), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                MobileModesHeading("赛季奖励")
+                ranked.rewardNotes.forEach { block ->
+                    val isHeading = block.kind == Kind.HEADING
+                    val modifier = if (isHeading) Modifier.semantics { heading() } else Modifier
+                    WikiRichText(block.content, onOpenLink, modifier, heading = isHeading)
+                }
+                ranked.unmatchedRewards.forEach { reward -> ModeWikiLink(reward.title, reward.url, onOpenLink) }
+            }
+        }
+        ranked.dateSource?.let { url ->
+            item("dates-source") { ModeWikiLink("赛季时间原文", url, onOpenLink) }
+        }
+    }
+}
+
+@Composable
+private fun MobileSeasonCard(season: MobileRankedSeason, highlighted: Boolean, onOpenLink: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AppShapes.card,
+        color = if (highlighted) colors.surfaceContainerHigh else colors.surfaceContainerLow,
+        contentColor = colors.onSurface
+    ) { SeasonCardContent(season, onOpenLink) }
+}
+
+@Composable
+private fun SeasonCardContent(season: MobileRankedSeason, onOpenLink: (String) -> Unit) {
+    Column(Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.medium),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+        Text(season.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        val dates = remember(season.period) { season.period.split(rangeSeparator, limit = 2) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (dates.size != 2 || dates.any(String::isBlank)) {
+                Text(season.period, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+            } else if (maxWidth >= 376.dp && LocalDensity.current.fontScale <= 1.2f) {
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
+                    SeasonDate("开始", dates[0], Modifier.weight(1f))
+                    SeasonDate("结束", dates[1], Modifier.weight(1f))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
+                    SeasonDate("开始", dates[0])
+                    SeasonDate("结束", dates[1])
+                }
+            }
+        }
+        season.rewardUrl?.let { url ->
+            ModeWikiLink("查看段位奖励", url, onOpenLink, modifier = Modifier.semantics {
+                onClick(label = "查看${season.title}段位奖励", action = null)
+            })
+        }
+    }
+}
+
+@Composable
+private fun SeasonDate(label: String, value: String, modifier: Modifier = Modifier) {
+    val display = remember(value) {
+        chineseDateTime.matchEntire(value)?.destructured?.let { (year, month, day, time) -> "$year-$month-$day $time" } ?: value
+    }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Text(display, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+    }
+}

@@ -29,7 +29,15 @@ internal fun headerKey(value: String): String = value.replace('（', '(').replac
 
 private val poolItemCount = Regex("""(\d+)\s*项""")
 private val qualityLabel = Regex("""^Q(\d+)(?:\s+.*)?$""")
+private val namedQualityCodes = mapOf("优秀" to 1, "精致" to 2, "卓越" to 3, "完美" to 4, "传说" to 5)
+
+// Some full-table rows expand the exclusive modifier without a separating space.
+private const val joinedExclusiveDropChip = "sec-drop-chipsec-drop-chip--ex"
+internal const val dropChipSelector = ".sec-drop-chip, .$joinedExclusiveDropChip"
+internal fun Element.isExclusiveDropChip() = hasClass("sec-drop-chip--ex") || hasClass(joinedExclusiveDropChip)
 
 internal fun declaredPoolItemCount(text: String): Int? = poolItemCount.matchEntire(text)?.groupValues?.get(1)?.toIntOrNull()
 
-internal fun qualityCode(label: String): Int? = qualityLabel.matchEntire(label)?.groupValues?.get(1)?.toIntOrNull()
+/** 臻藏 is a combined heading: its chips can come from raw Q5 or Q8. CSS color is not an ID. */
+internal fun qualityCode(label: String): Int? =
+    namedQualityCodes[label] ?: qualityLabel.matchEntire(label)?.groupValues?.get(1)?.toIntOrNull()

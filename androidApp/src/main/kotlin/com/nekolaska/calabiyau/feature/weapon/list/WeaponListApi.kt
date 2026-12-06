@@ -2,6 +2,8 @@ package com.nekolaska.calabiyau.feature.weapon.list
 
 import com.nekolaska.calabiyau.core.cache.KeyedCachedWikiApi
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.network.NetworkMonitor.Route
+import com.nekolaska.calabiyau.core.wiki.ImageUrlBatch
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
 import data.ApiResult
@@ -14,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
 import util.buildWikiUrl
 import util.wikiPathEncode
@@ -30,6 +33,7 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
 
     private const val API = "https://wiki.biligame.com/klbq/api.php"
     private const val WIKI_BASE = "https://wiki.biligame.com/klbq/"
+    private const val INCOMPLETE_IMAGES = "武器图片未全部加载，请重试"
 
     /** 武器分类 */
     enum class WeaponCategory(val displayName: String, val smwCategory: String) {
@@ -174,7 +178,7 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
             ) {
                 WeaponListSource.fetchAll { offset ->
                     val query = "[[分类:${category.smwCategory}]]|?使用者|?类型|?武器介绍|limit=100|offset=$offset"
-                    WikiEngine.safeGet(buildWikiUrl(API, "action" to "ask", "query" to query, "format" to "json"))
+                    WikiEngine.safeGet(buildWikiUrl(API, "action" to "ask", "query" to query, "format" to "json"), forceRefresh)
                 }
             } ?: return null
             val body = cacheResult.payload
@@ -182,22 +186,21 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
             val weapons = parseWeapons(body)
             if (weapons.isEmpty()) return null
 
-            val weaponsWithImages = if (includeImages) {
-                val imageUrls = try { fetchWeaponImages(weapons, category, forceRefresh) }
+            val imageCache = if (includeImages) {
+                try { fetchWeaponImages(weapons, category, forceRefresh) }
                     catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { emptyMap() }
-                weapons.map { weapon -> weapon.copy(imageUrl = imageUrls[weapon.name]) }
-            } else {
-                weapons
-            }
+                    catch (_: Exception) { null }
+            } else null
+            val imageBatch = imageCache?.payload?.let(::decodeWeaponImageBatch)
 
             CategoryResult(
                 data = WeaponCategoryData(
                     category = category,
-                    weapons = weaponsWithImages
+                    weapons = imageBatch?.let { batch -> weapons.map { it.copy(imageUrl = batch.urls[it.name]) } } ?: weapons,
+                    loadError = INCOMPLETE_IMAGES.takeIf { includeImages && imageBatch?.complete != true }
                 ),
-                isFromCache = cacheResult.isFromCache,
-                ageMs = cacheResult.ageMs
+                isFromCache = cacheResult.isFromCache || imageCache?.isFromCache == true,
+                ageMs = maxOf(cacheResult.ageMs, imageCache?.ageMs ?: 0L)
             )
         } catch (e: CancellationException) {
             throw e
@@ -218,22 +221,21 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
             if (!WeaponListSource.isValidPayload(entry.content)) return null
             val weapons = parseWeapons(entry.content)
             if (weapons.isEmpty()) return null
-            val weaponsWithImages = if (includeImages) {
-                val imageUrls = try { loadCachedWeaponImages(category) }
+            val imageCache = if (includeImages) {
+                try { loadCachedWeaponImages(category) }
                     catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { emptyMap() }
-                weapons.map { weapon -> weapon.copy(imageUrl = imageUrls[weapon.name]) }
-            } else {
-                weapons
-            }
+                    catch (_: Exception) { null }
+            } else null
+            val images = imageCache?.payload?.let(::decodeWeaponImageBatch)
 
             CategoryResult(
                 data = WeaponCategoryData(
                     category = category,
-                    weapons = weaponsWithImages
+                    weapons = images?.let { batch -> weapons.map { it.copy(imageUrl = batch.urls[it.name]) } } ?: weapons,
+                    loadError = INCOMPLETE_IMAGES.takeIf { includeImages && images?.complete != true }
                 ),
                 isFromCache = true,
-                ageMs = entry.ageMs
+                ageMs = maxOf(entry.ageMs, imageCache?.ageMs ?: 0L)
             )
         } catch (e: CancellationException) {
             throw e
@@ -290,13 +292,18 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
             .trim()
     }
 
-    private suspend fun loadCachedWeaponImages(category: WeaponCategory): Map<String, String> {
-        val entry = OfflineCache.getEntry(
-            type = OfflineCache.Type.WEAPON_LIST,
-            key = imageCacheKey(category)
-        ) ?: return emptyMap()
-        val parsed = SharedJson.parseToJsonElement(entry.content).jsonObject
-        return parsed.mapValues { (_, value) -> value.jsonPrimitive.content }
+    private suspend fun loadCachedWeaponImages(category: WeaponCategory): OfflineCache.CacheResult? {
+        val type = OfflineCache.Type.WEAPON_LIST
+        val entry = OfflineCache.getEntry(type, imageCacheKey(category))
+        if (entry != null && isCompleteWeaponImagePayload(entry.content)) {
+            return OfflineCache.CacheResult(entry.content, true, entry.ageMs)
+        }
+        // v3 did not record completeness, so it can only supply offline fallback images.
+        val legacy = OfflineCache.getEntry(type, "category_images_v3_${category.name}") ?: return null
+        val json = runCatching { SharedJson.parseToJsonElement(legacy.content) as? JsonObject }.getOrNull() ?: return null
+        val urls = json.mapNotNull { (name, value) -> weaponImageUrl(value)?.let { name to it } }.toMap()
+        if (urls.isEmpty()) return null
+        return OfflineCache.CacheResult(encodeWeaponImageBatch(ImageUrlBatch(urls, false)), true, legacy.ageMs)
     }
 
     /**
@@ -308,44 +315,31 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
         weapons: List<WeaponInfo>,
         category: WeaponCategory,
         forceRefresh: Boolean
-    ): Map<String, String> = withContext(Dispatchers.IO) {
-        // 构建需要查询的文件标题列表
-        val titleMap = mutableMapOf<String, String>() // fileName -> weaponName
-        weapons.forEach { weapon ->
-            val fileNames = weaponImageFileNames(weapon, category)
-            fileNames.forEach { fileName -> titleMap[fileName] = weapon.name }
-        }
-
-        if (titleMap.isEmpty()) return@withContext emptyMap()
-
-        val cacheResult = OfflineCache.fetchWithCache(
+    ): OfflineCache.CacheResult? {
+        val candidates = weapons.associate { it.name to weaponImageFileNames(it, category) }
+        return OfflineCache.fetchWithPolicy(
             type = OfflineCache.Type.WEAPON_LIST,
             key = imageCacheKey(category),
             forceRefresh = forceRefresh,
-            validatePayload = { payload -> runCatching {
-                SharedJson.parseToJsonElement(payload).jsonObject.values.let { values ->
-                    values.isNotEmpty() && values.all { (it as? JsonPrimitive)?.contentOrNull?.startsWith("http") == true }
-                }
-            }.getOrDefault(false) }
-        ) {
-            val urlMap = WikiEngine.fetchImageUrls(titleMap.keys.toList())
-            buildJsonObject {
-                titleMap.entries
-                    .groupBy { it.value }
-                    .forEach { (weaponName, candidates) ->
-                        candidates.firstNotNullOfOrNull { urlMap[it.key] }
-                            ?.let { put(weaponName, it) }
-                    }
-            }.toString()
+            validatePayload = ::isCompleteWeaponImagePayload
+        ) { ticket ->
+            val route = OfflineCache.defaultRoute()
+            loadWeaponImagePayload(
+                online = route == Route.VALIDATED || (forceRefresh && route == Route.UNVALIDATED),
+                tryNetworkOnMiss = route == Route.UNVALIDATED,
+                read = { loadCachedWeaponImages(category) },
+                publish = { OfflineCache.put(ticket, it) }
+            ) {
+                val batch = WikiEngine.readImageUrls(candidates.values.flatten(), forceRefresh)
+                batch.copy(urls = candidates.mapNotNull { (weapon, names) ->
+                    names.firstNotNullOfOrNull(batch.urls::get)?.let { weapon to it }
+                }.toMap())
+            }
         }
-
-        val cachedJson = cacheResult?.payload ?: return@withContext emptyMap()
-        val parsed = SharedJson.parseToJsonElement(cachedJson).jsonObject
-        parsed.mapValues { (_, value) -> value.jsonPrimitive.content }
     }
 
     private fun imageCacheKey(category: WeaponCategory): String =
-        "category_images_v3_${category.name}"
+        "category_images_v4_${category.name}"
 
 }
 
@@ -364,3 +358,49 @@ internal fun weaponImageFileNames(
 } else {
     listOf("武器-${weapon.name}.png", "${weapon.name}-weapon.png")
 }
+
+internal suspend fun loadWeaponImagePayload(
+    online: Boolean,
+    tryNetworkOnMiss: Boolean,
+    read: suspend () -> OfflineCache.CacheResult?,
+    publish: suspend (String) -> Unit,
+    network: suspend () -> ImageUrlBatch
+): OfflineCache.CacheResult? {
+    if (!online) {
+        val cached = read()
+        if (cached != null || !tryNetworkOnMiss) return cached
+    }
+    val fresh = network()
+    if (fresh.complete && fresh.urls.isNotEmpty()) {
+        val payload = encodeWeaponImageBatch(fresh)
+        publish(payload)
+        return OfflineCache.CacheResult(payload, false, 0L)
+    }
+    val cached = if (online) read() else null
+    val retained = cached?.payload?.let(::decodeWeaponImageBatch)?.urls.orEmpty().filterKeys { it !in fresh.urls }
+    val payload = encodeWeaponImageBatch(ImageUrlBatch(retained + fresh.urls, fresh.complete && retained.isEmpty()))
+    return OfflineCache.CacheResult(payload, retained.isNotEmpty(), if (retained.isNotEmpty()) cached?.ageMs ?: 0L else 0L)
+}
+
+private fun isCompleteWeaponImagePayload(payload: String): Boolean =
+    decodeWeaponImageBatch(payload)?.let { it.complete && it.urls.isNotEmpty() } == true
+
+private fun encodeWeaponImageBatch(batch: ImageUrlBatch): String = buildJsonObject {
+    put("complete", batch.complete)
+    put("urls", buildJsonObject { batch.urls.forEach { (name, url) -> put(name, url) } })
+}.toString()
+
+internal fun decodeWeaponImageBatch(payload: String): ImageUrlBatch? {
+    val root = runCatching { SharedJson.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
+    val complete = when (root["complete"]) {
+        JsonPrimitive(true) -> true
+        JsonPrimitive(false) -> false
+        else -> return null
+    }
+    val images = root["urls"] as? JsonObject ?: return null
+    val urls = images.mapValues { (_, value) -> weaponImageUrl(value) ?: return null }
+    return ImageUrlBatch(urls, complete)
+}
+
+private fun weaponImageUrl(value: JsonElement): String? =
+    (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.toHttpUrlOrNull() != null }

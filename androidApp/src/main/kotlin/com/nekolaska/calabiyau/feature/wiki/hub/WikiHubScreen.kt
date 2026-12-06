@@ -653,7 +653,8 @@ fun WikiHubScreen(
             WikiRoute.MobileGameModes -> MobileGameModesScreen(
                 onBack = ::popBackStack,
                 onOpenWikiUrl = ::openCurrentWiki,
-                onOpenLink = ::openMobileBattleArticle
+                onOpenLink = ::openMobileBattleArticle,
+                isActive = ::isPageInteractive
             )
 
             WikiRoute.ExtractionHub -> ExtractionHubScreen(

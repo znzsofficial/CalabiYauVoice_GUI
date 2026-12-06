@@ -54,6 +54,8 @@
 - **用例断言失败**：从 Actions 的测试报告定位页名和字段；如有本次保存的原始响应，先回放再改解析器。已有同类开放 issue 时不重复建单。
 - **构建失败、必需用例缺失或跳过、缺少实抓证据**：先看 Gradle 日志和[汇总脚本](../scripts/report_wiki_smoke.py)，不能据此判断 Wiki 是否改版。另一个 [Android regex compatibility](../.github/workflows/android-regex.yml) 工作流在相关代码变更时检查 ICU 语法，不联网，也不代替此任务。
 
+12 月 6 日的[定时失败](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/47598599534)是在编译成功后：防具探针已保存正式响应，解析器因新增的价格说明找不到相邻的总数声明。先回放原失败快照，再单跑 `fetchesAndParsesExtractionArmorWhenEnabled` 确认修订 `121888` 通过。该次本地单探针通过不代表 GitHub 九项探针重跑通过；见[弦溯上游适配](extraction-mode-implementation.md#2026-12-06参考价和掉落品质标签改版)。
+
 ## 主动联网抓取
 
 在项目根目录运行（PowerShell）：

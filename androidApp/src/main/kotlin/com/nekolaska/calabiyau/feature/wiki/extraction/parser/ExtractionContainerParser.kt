@@ -99,7 +99,7 @@ internal object ExtractionContainerParser {
                         if (expected == null) issues += "container-table: missing total $id"
                         val exclusive = counts?.get(2)?.value
                         if (exclusive != null && (difficulty.isLegacy ||
-                                exclusive.toIntOrNull() != panel.select(".sec-drop-chip.sec-drop-chip--ex").size)) {
+                                exclusive.toIntOrNull() != panel.select(dropChipSelector).count { it.isExclusiveDropChip() })) {
                             issues += "container-table: exclusive total mismatch $id"
                         }
                         parseGroups(panel, issues).also { groups ->
@@ -124,7 +124,7 @@ internal object ExtractionContainerParser {
                 )
             }
             // Difficulty-wide material lists outside the table are page metadata.
-            if (table.select(".sec-drop-chip").any { it.closest("table") === table && it.closest(panelSelector) == null }) {
+            if (table.select(dropChipSelector).any { it.closest("table") === table && it.closest(panelSelector) == null }) {
                 issues += "container-table: chip outside panel"
             }
         }
@@ -149,8 +149,8 @@ internal object ExtractionContainerParser {
                 if (label == null || count == null) issues += "container-pool: missing group metadata"
             } else {
                 val exclusiveItems = mutableSetOf<String>()
-                val items = element.select(".sec-drop-chip").map { chip ->
-                    content(chip).also { if (chip.hasClass("sec-drop-chip--ex")) exclusiveItems += it }
+                val items = element.select(dropChipSelector).map { chip ->
+                    content(chip).also { if (chip.isExclusiveDropChip()) exclusiveItems += it }
                 }
                 if (label == null || items.any { it.isBlank() } || count != items.size) issues += "container-pool: group mismatch"
                 label?.let { groups += ExtractionDropPoolGroup(it, items, qualityCode(it), "$it:${groups.size}", exclusiveItems) }
@@ -159,7 +159,7 @@ internal object ExtractionContainerParser {
             }
         }
         if (label != null) issues += "container-pool: unfinished group"
-        if (panel.select(".sec-drop-chip").size != groups.sumOf { it.items.size }) issues += "container-pool: orphan chips"
+        if (panel.select(dropChipSelector).size != groups.sumOf { it.items.size }) issues += "container-pool: orphan chips"
         return groups
     }
 }

@@ -9,10 +9,13 @@ internal const val unavailableDropCount = "原文件数分布无效"
 internal object ExtractionDropTableParser {
     private val poolHeaders = setOf("掉落池条目(完整)", "掉落池条目(按稀有度分行)")
     private val stagePoolHeaders = setOf("候选池", "通用掉落")
-    private val qualityShares = listOf("Q5臻藏", "Q4完美", "Q3卓越", "Q2及以下")
+    private val qualityShares = listOf("臻藏", "完美", "卓越", "精致及以下")
+    private val legacyShareHeadings = listOf("Q5臻藏", "Q4完美", "Q3卓越", "Q2及以下").zip(qualityShares).toMap()
     private val distributionHeaders = setOf("阶段", "阈值", "件数概率") + qualityShares
     private val percentage = Regex("""(\d+(?:\.(\d+))?)%""")
     private val legacyPoolItems = Regex("""^\d+\s*项[：:](.*)$""", RegexOption.DOT_MATCHES_ALL)
+
+    private fun stageShareKey(value: String) = headerKey(value).let { legacyShareHeadings[it] ?: it }
 
     fun parse(table: Element, difficulty: DropDifficulty, issues: MutableList<String>): List<ExtractionEntry> {
         val ownRows = table.select("tr").filter { it.closest("table") === table }
@@ -20,8 +23,8 @@ internal object ExtractionDropTableParser {
             ownRows.take(4).flatMap { row -> row.children().filter { it.tagName() == "td" } }
         val texts = headingCells.map { headerKey(content(it, "table")) }
         val isPool = texts.any { it.startsWith("掉落池条目") }
-        val distribution = !isPool && ("阶段" in texts || "阈值" in texts) &&
-            ("Q3卓越" in texts || "Q2及以下" in texts || ("件数概率" in texts && texts.none { it in stagePoolHeaders }))
+        val distribution = !isPool && ("阶段" in texts || "阈值" in texts) && texts.none { it in stagePoolHeaders } &&
+            ("件数概率" in texts || texts.any { stageShareKey(it) in qualityShares })
         val isStage = distribution || listOf("阶段", "阈值").all { it in texts }
         if (!isPool && !isStage) return emptyList()
         val rows = extractionTableRows(table)
@@ -106,14 +109,14 @@ internal object ExtractionDropTableParser {
     ): List<ExtractionEntry> {
         val headerIndex = rows.indexOfFirst { row ->
             !row.malformed && row.cells.size == distributionHeaders.size &&
-                row.cells.map { headerKey(content(it)) }.toSet() == distributionHeaders
+                row.cells.map { stageShareKey(content(it)) }.toSet() == distributionHeaders
         }
         if (headerIndex < 0) {
             issues += "drop-table: unsupported headers for stage distribution"
             return emptyList()
         }
         val headers = rows[headerIndex].cells.map { content(it) }
-        val keys = headers.map(::headerKey)
+        val keys = headers.map(::stageShareKey)
         val seen = mutableSetOf<Int>()
         return rows.drop(headerIndex + 1).mapNotNull { row ->
             if (row.malformed || row.cells.size != keys.size || row.cells.any { it == null } ||
@@ -122,7 +125,7 @@ internal object ExtractionDropTableParser {
                 return@mapNotNull null
             }
             val values = row.cells.map { content(it) }
-            if (values.map(::headerKey) == keys) return@mapNotNull null
+            if (values.map(::stageShareKey) == keys) return@mapNotNull null
             fun field(key: String) = values[keys.indexOf(key)]
             val number = field("阶段").toIntOrNull()
             val threshold = field("阈值")

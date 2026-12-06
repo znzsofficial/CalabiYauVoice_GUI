@@ -52,12 +52,16 @@ import data.SearchMode
 import java.io.File
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import kotlin.coroutines.cancellation.CancellationException
 
-@OptIn(ExperimentalFluentApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFluentApi::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun NewDownloaderContent() {
     val coroutineScope = rememberCoroutineScope()
     val viewModel = remember { MainViewModel(coroutineScope) }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.close() }
+    }
 
     // --- 全局用户状态 ---
     val currentUser by WikiUserApi.currentUser.collectAsState()
@@ -68,6 +72,8 @@ fun NewDownloaderContent() {
     val isSearching by viewModel.isSearching.collectAsState()
     val searchError by viewModel.searchError.collectAsState()
     val searchMode by viewModel.searchMode.collectAsState()
+    val searchByFileName by viewModel.searchByFileName.collectAsState()
+    val exactFileSearch by viewModel.exactFileSearch.collectAsState()
 
     val characterGroups by viewModel.characterGroups.collectAsState()
     val selectedGroup by viewModel.selectedGroup.collectAsState()
@@ -80,34 +86,11 @@ fun NewDownloaderContent() {
     val portraitCostumes: List<PortraitCostume> by viewModel.portraitCostumes.collectAsState()
     val selectedPortraitCostumeKey by viewModel.selectedPortraitCostumeKey.collectAsState()
     val isPortraitLoading by viewModel.isPortraitLoading.collectAsState()
+    val portraitError by viewModel.portraitError.collectAsState()
 
-    // 文件搜索列表 - 音频播放状态
-    var fileSearchPlayingUrl by remember { mutableStateOf<String?>(null) }
-    var fileSearchLoadingUrl by remember { mutableStateOf<String?>(null) }
     // 文件搜索列表 - 图片预览状态
     var fileSearchPreviewUrl by remember { mutableStateOf<String?>(null) }
     var fileSearchPreviewName by remember { mutableStateOf("") }
-    // 注册 AudioPlayerManager 播放结束 & 加载状态回调（文件搜索列表用）
-    DisposableEffect(Unit) {
-        val stoppedListener: (String) -> Unit = { url ->
-            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                if (fileSearchPlayingUrl == url) fileSearchPlayingUrl = null
-            }
-        }
-        val loadingListener: (String, Boolean) -> Unit = { url, loading ->
-            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                fileSearchLoadingUrl = if (loading) url
-                else if (fileSearchLoadingUrl == url) null
-                else fileSearchLoadingUrl
-            }
-        }
-        AudioPlayerManager.addOnPlaybackStopped(stoppedListener)
-        AudioPlayerManager.addOnLoadingChanged(loadingListener)
-        onDispose {
-            AudioPlayerManager.removeOnPlaybackStopped(stoppedListener)
-            AudioPlayerManager.removeOnLoadingChanged(loadingListener)
-        }
-    }
 
     // 图片预览弹窗
     if (fileSearchPreviewUrl != null) {
@@ -121,10 +104,13 @@ fun NewDownloaderContent() {
     val subCategories by viewModel.subCategories.collectAsState()
     val checkedCategories by viewModel.checkedCategories.collectAsState()
     val isScanningTree by viewModel.isScanningTree.collectAsState()
+    val categoryTreeError by viewModel.categoryTreeError.collectAsState()
 
     val savePath by viewModel.savePath.collectAsState()
     val maxConcurrencyStr by viewModel.maxConcurrencyStr.collectAsState()
     val isDownloading by viewModel.isDownloading.collectAsState()
+    val canCancelDownload by viewModel.canCancelDownload.collectAsState()
+    val downloadIssue by viewModel.downloadIssue.collectAsState()
     val progress by viewModel.progress.collectAsState()
     val progressText by viewModel.progressText.collectAsState()
     val convertAfterDownload by viewModel.convertAfterDownload.collectAsState()
@@ -175,13 +161,16 @@ fun NewDownloaderContent() {
     fileDialog?.let { dialog ->
         FileSelectionDialog(
             dialog = dialog,
-            onRetry = { viewModel.openFileDialog(dialog.category) },
-            onClose = { viewModel.closeFileDialog() },
-            onConfirm = { viewModel.confirmFileDialog(dialog.requestId, it) }
+            onRefresh = viewModel::refreshFileDialog,
+            onFilterChange = viewModel::setFileDialogFilter,
+            onClose = viewModel::closeFileDialog,
+            onConfirm = viewModel::confirmFileDialog
         )
     }
 
     val performSearch = viewModel::performSearch
+    val refreshSearch = viewModel::refreshSearch
+    val downloadAction = viewModel::startOrCancelDownload
     var showDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var showUserInfoDialog by remember { mutableStateOf(false) }
@@ -192,6 +181,7 @@ fun NewDownloaderContent() {
     var showCreatorCenter by remember { mutableStateOf(false) }
     var showVotingWindow by remember { mutableStateOf(false) }
     var showBalanceDataWindow by remember { mutableStateOf(false) }
+    var showNativeVoiceWindow by remember { mutableStateOf(false) }
     var isRefreshingUser by remember { mutableStateOf(false) }
     var userQuickActionMessage by remember { mutableStateOf<String?>(null) }
 
@@ -207,12 +197,14 @@ fun NewDownloaderContent() {
                     saveDir = baseDir,
                     maxConcurrency = 1,
                     onLog = { viewModel.addLog(it) },
-                    onProgress = { _, _, name ->
-                        viewModel.addLog("图片已保存: $name -> ${baseDir.absolutePath}")
-                    }
+                    onProgress = { _, _, _ -> }
                 )
+                viewModel.addLog("图片已保存：${asset.title} → ${baseDir.absolutePath}")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                viewModel.addLog("保存立绘失败: ${e.message}")
+                viewModel.addLog("保存立绘失败：${e.message}")
+                viewModel.reportDownloadIssue("未能保存「${asset.title}」。请检查网络或保存目录后重试。")
             }
         }
     }
@@ -255,6 +247,18 @@ fun NewDownloaderContent() {
     val keyboardScope = rememberCoroutineScope()
     var showCategoryHint by remember { mutableStateOf(!AppPrefs.categoryHintDismissed) }
 
+    fun selectSearchResults(selected: Boolean): Boolean {
+        when {
+            searchByFileName -> viewModel.selectAllExactFiles(selected)
+            searchMode == SearchMode.FILE_SEARCH -> {
+                if (selected) viewModel.selectAllFileSearchResults() else viewModel.clearFileSearchSelection()
+            }
+            searchMode == SearchMode.PORTRAIT -> return false
+            else -> if (selected) viewModel.checkAllCategories() else viewModel.uncheckAllCategories()
+        }
+        return true
+    }
+
     if (showDialog) {
         AboutWindow(onCloseRequest = { showDialog = false })
     }
@@ -282,6 +286,9 @@ fun NewDownloaderContent() {
     if (showBalanceDataWindow) {
         BalanceDataWindow(onCloseRequest = { showBalanceDataWindow = false })
     }
+    if (showNativeVoiceWindow) {
+        NativeVoiceWindow(onCloseRequest = { showNativeVoiceWindow = false })
+    }
     if (showLogWindow) {
         LogWindow(
             logLines = logLines,
@@ -305,64 +312,32 @@ fun NewDownloaderContent() {
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val ctrl = keyEvent.isCtrlPressed
-                val shift = keyEvent.isShiftPressed
                 when {
                     // Ctrl+F → 聚焦搜索框
                     ctrl && keyEvent.key == Key.F -> {
                         searchFocusRequester.requestFocus()
                         true
                     }
-                    // F5 → 执行搜索
+                    // F5 → 显式刷新
                     keyEvent.key == Key.F5 -> {
-                        performSearch()
+                        refreshSearch()
                         true
                     }
                     // Ctrl+D → 开始下载
                     ctrl && keyEvent.key == Key.D -> {
-                        if (isDownloading) viewModel.cancelDownload()
-                        else if (!isScanningTree) viewModel.startDownload()
+                        downloadAction()
                         true
                     }
                     keyEvent.key == Key.Escape && isDownloading -> {
                         viewModel.cancelDownload()
                         true
                     }
-                    // Ctrl+A → 全选
-                    ctrl && !shift && keyEvent.key == Key.A -> {
-                        when (searchMode) {
-                            SearchMode.FILE_SEARCH -> {
-                                viewModel.selectAllFileSearchResults()
-                                true
-                            }
-
-                            SearchMode.PORTRAIT -> false
-                            else -> {
-                                viewModel.checkAllCategories()
-                                true
-                            }
-                        }
-                    }
-                    // Ctrl+Shift+A → 取消全选
-                    ctrl && shift && keyEvent.key == Key.A -> {
-                        when (searchMode) {
-                            SearchMode.FILE_SEARCH -> {
-                                viewModel.clearFileSearchSelection()
-                                true
-                            }
-
-                            SearchMode.PORTRAIT -> false
-                            else -> {
-                                viewModel.uncheckAllCategories()
-                                true
-                            }
-                        }
-                    }
                     // Ctrl+T → 切换主题
                     ctrl && keyEvent.key == Key.T -> {
                         darkMode.value = !darkMode.value
                         true
                     }
-                    // Ctrl+1/2/3/4 → 切换搜索模式
+                    // Ctrl+1/2/3/4/5 → 切换搜索模式
                     ctrl && keyEvent.key == Key.One -> {
                         viewModel.onSearchModeChange(SearchMode.VOICE_ONLY); true
                     }
@@ -377,6 +352,10 @@ fun NewDownloaderContent() {
 
                     ctrl && keyEvent.key == Key.Four -> {
                         viewModel.onSearchModeChange(SearchMode.FILE_SEARCH); true
+                    }
+
+                    ctrl && keyEvent.key == Key.Five -> {
+                        viewModel.openExactFileSearch(); true
                     }
                     // ↑/↓ → 在左侧列表中导航
                     keyEvent.key == Key.DirectionUp && searchMode != SearchMode.FILE_SEARCH -> {
@@ -424,6 +403,9 @@ fun NewDownloaderContent() {
 
                     else -> false
                 }
+            }
+            .onKeyEvent { event ->
+                event.isDownloadSelectAll() && selectSearchResults(!event.isShiftPressed)
             }
     ) {
         MenuBar {
@@ -482,29 +464,39 @@ fun NewDownloaderContent() {
                         icon = { Icon(Icons.Regular.DataBarVertical, contentDescription = null) },
                         text = { Text("平衡数据") }
                     )
+                    MenuFlyoutItem(
+                        onClick = { showNativeVoiceWindow = true },
+                        icon = { Icon(Icons.Regular.MicSparkle, contentDescription = null) },
+                        text = { Text("角色台词") }
+                    )
                 },
             )
             MenuBarItem(
                 content = { Text("下载") },
                 items = {
                     MenuFlyoutItem(
-                        onClick = {
-                            if (isDownloading) viewModel.cancelDownload()
-                            else if (!isScanningTree) viewModel.startDownload()
-                        },
+                        onClick = downloadAction,
                         icon = { Icon(if (isDownloading) Icons.Regular.Dismiss else Icons.Regular.ArrowDownload, contentDescription = null) },
-                        text = { Text(if (isDownloading) "取消下载" else "开始下载") },
-                        trailing = { Text(if (isDownloading) "Esc" else "Ctrl+D", fontSize = 11.sp, color = FluentTheme.colors.text.text.secondary) }
+                        text = { Text(when {
+                            canCancelDownload -> "取消下载"
+                            isDownloading -> "正在保存 WAV…"
+                            else -> "开始下载"
+                        }) },
+                        trailing = {
+                            if (!isDownloading || canCancelDownload) {
+                                Text(if (canCancelDownload) "Esc" else "Ctrl+D", fontSize = 11.sp, color = FluentTheme.colors.text.text.secondary)
+                            }
+                        }
                     )
                     MenuFlyoutSeparator()
                     MenuFlyoutItem(
-                        onClick = { viewModel.checkAllCategories() },
+                        onClick = { selectSearchResults(true) },
                         icon = { Icon(Icons.Regular.CheckboxChecked, contentDescription = null) },
                         text = { Text("全选") },
                         trailing = { Text("Ctrl+A", fontSize = 11.sp, color = FluentTheme.colors.text.text.secondary) }
                     )
                     MenuFlyoutItem(
-                        onClick = { viewModel.uncheckAllCategories() },
+                        onClick = { selectSearchResults(false) },
                         icon = { Icon(Icons.Regular.CheckboxUnchecked, contentDescription = null) },
                         text = { Text("全不选") },
                         trailing = {
@@ -523,7 +515,7 @@ fun NewDownloaderContent() {
                         trailing = { Text("Ctrl+F", fontSize = 11.sp, color = FluentTheme.colors.text.text.secondary) }
                     )
                     MenuFlyoutItem(
-                        onClick = { performSearch() },
+                        onClick = { refreshSearch() },
                         icon = { Icon(Icons.Regular.ArrowSync, contentDescription = null) },
                         text = { Text("重新搜索") },
                         trailing = { Text("F5", fontSize = 11.sp, color = FluentTheme.colors.text.text.secondary) }
@@ -657,12 +649,37 @@ fun NewDownloaderContent() {
                     )
                     Spacer(Modifier.height(12.dp))
                     // 搜索栏
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (searchByFileName) {
+                        TextField(
+                            value = exactFileSearch.input,
+                            onValueChange = viewModel::onExactFileInputChange,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).focusRequester(searchFocusRequester)
+                                .keepSelectAllInTextField()
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && event.isCtrlPressed) {
+                                        performSearch()
+                                        true
+                                    } else false
+                                },
+                            header = { Text("完整文件名") },
+                            placeholder = { Text("用逗号或换行分隔") },
+                            singleLine = false,
+                            maxLines = 6
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = performSearch, disabled = isSearching || exactFileSearch.input.isBlank()) {
+                                Text("查找")
+                            }
+                            Button(onClick = refreshSearch, disabled = exactFileSearch.input.isBlank()) { Text("刷新") }
+                        }
+                    } else {
                         TextField(
                             value = searchKeyword,
                             onValueChange = { viewModel.onSearchKeywordChange(it) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                                 .focusRequester(searchFocusRequester)
+                                .keepSelectAllInTextField()
                                 .onKeyEvent { keyEvent ->
                                     // 监听回车键按下
                                     if (keyEvent.key == Key.Enter && keyEvent.type == KeyEventType.KeyUp) {
@@ -689,7 +706,7 @@ fun NewDownloaderContent() {
 
                     Spacer(Modifier.height(8.dp))
                     // 搜索模式切换
-                    SelectorBar {
+                    FlowRow {
                         SelectorBarItem(
                             selected = searchMode == SearchMode.VOICE_ONLY,
                             onSelectedChange = { viewModel.onSearchModeChange(SearchMode.VOICE_ONLY) },
@@ -709,31 +726,44 @@ fun NewDownloaderContent() {
                             icon = { Icon(Icons.Regular.Apps, contentDescription = null) }
                         )
                         SelectorBarItem(
-                            selected = searchMode == SearchMode.FILE_SEARCH,
+                            selected = searchMode == SearchMode.FILE_SEARCH && !searchByFileName,
                             onSelectedChange = { viewModel.onSearchModeChange(SearchMode.FILE_SEARCH) },
                             text = { Text("文件") },
                             icon = { Icon(Icons.Regular.DocumentSearch, contentDescription = null) }
+                        )
+                        SelectorBarItem(
+                            selected = searchByFileName,
+                            onSelectedChange = { viewModel.openExactFileSearch() },
+                            text = { Text("按文件名") }
                         )
                     }
 
                     Spacer(Modifier.height(8.dp))
 
-                    if (searchMode == SearchMode.FILE_SEARCH) {
+                    if (!searchByFileName) searchError?.let { message ->
+                        LoadFailure("搜索失败：$message", refreshSearch)
+                    }
+                    if (searchByFileName) {
+                        Text(
+                            "文件名可带 File: 或 文件: 前缀。名称本身含分隔符时，请用英文双引号包住。\n下载的文件保存在「按文件名」子文件夹。",
+                            color = FluentTheme.colors.text.text.secondary,
+                            fontSize = 12.sp
+                        )
+                    } else if (searchMode == SearchMode.FILE_SEARCH) {
                         // 文件搜索结果列表
-                        if (searchError != null && fileSearchResults.isEmpty() && !isSearching) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("搜索失败：$searchError", color = Color.Gray, fontSize = 12.sp)
-                            }
-                        } else if (fileSearchResults.isEmpty() && !isSearching) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("输入关键词后搜索", color = Color.Gray, fontSize = 12.sp)
-                            }
-                        } else if (isSearching) {
+                        if (isSearching) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 ProgressRing(size = 40.dp)
                             }
+                        } else if (fileSearchResults.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                if (searchError == null) Text("输入关键词后搜索", color = Color.Gray, fontSize = 12.sp)
+                            }
                         } else {
+                            val previewOwner = rememberAudioPreviewOwner(fileSearchResults)
+                            val preview by previewOwner.state.collectAsState()
                             Column(Modifier.fillMaxSize()) {
+                                AudioPreviewStatus(preview, previewOwner::clear)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.fillMaxWidth()
@@ -772,17 +802,9 @@ fun NewDownloaderContent() {
                                                     url = url,
                                                     isSelected = url in fileSearchSelectedUrls,
                                                     onToggle = { viewModel.toggleFileSearchSelection(url) },
-                                                    playingUrl = fileSearchPlayingUrl,
-                                                    loadingUrl = fileSearchLoadingUrl,
-                                                    onPlayToggle = { u, isActive ->
-                                                        if (isActive) {
-                                                            AudioPlayerManager.stop()
-                                                            fileSearchPlayingUrl = null
-                                                        } else {
-                                                            AudioPlayerManager.play(u, name)
-                                                            fileSearchPlayingUrl = u
-                                                        }
-                                                    },
+                                                    playingUrl = preview.key,
+                                                    loadingUrl = preview.key.takeIf { preview.isLoading },
+                                                    onPlayToggle = { previewOwner.toggle(url, name) { url } },
                                                     onImageClick = { u, n ->
                                                         fileSearchPreviewUrl = u
                                                         fileSearchPreviewName = n
@@ -797,17 +819,13 @@ fun NewDownloaderContent() {
                             }
                         }
                     } else if (searchMode == SearchMode.PORTRAIT) {
-                        if (searchError != null && portraitCharacters.isEmpty() && !isSearching) {
+                        if (isSearching) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("搜索失败：$searchError", color = Color.Gray, fontSize = 12.sp)
-                            }
-                        } else if (portraitCharacters.isEmpty() && !isSearching) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("未找到可预览角色", color = Color.Gray, fontSize = 12.sp)
+                                ProgressRing(size = 40.dp)
                             }
                         } else if (portraitCharacters.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                ProgressRing(size = 40.dp)
+                                if (searchError == null) Text("未找到可预览角色", color = Color.Gray, fontSize = 12.sp)
                             }
                         } else {
                             LazyColumn(
@@ -825,17 +843,13 @@ fun NewDownloaderContent() {
                             }
                         }
                     } else {
-                        if (searchError != null && characterGroups.isEmpty() && !isSearching) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("搜索失败：$searchError", color = Color.Gray, fontSize = 12.sp)
-                            }
-                        } else if (characterGroups.isEmpty() && !isSearching) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("无数据", color = Color.Gray, fontSize = 12.sp)
-                            }
-                        } else if (isSearching) {
+                        if (isSearching) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 ProgressRing(size = 40.dp)
+                            }
+                        } else if (characterGroups.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                if (searchError == null) Text("无数据", color = Color.Gray, fontSize = 12.sp)
                             }
                         } else {
                             LazyColumn(
@@ -866,6 +880,17 @@ fun NewDownloaderContent() {
             // --- 右侧：详情与配置 (Weight 0.7) ---
             Column(Modifier.weight(0.7f)) {
 
+                downloadIssue?.let { message ->
+                    InfoBar(
+                        modifier = Modifier.fillMaxWidth(),
+                        title = { Text("下载提示") },
+                        message = { Text(message) },
+                        closeAction = { InfoBarDefaults.CloseActionButton(onClick = viewModel::dismissDownloadIssue) },
+                        severity = InfoBarSeverity.Informational
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 if (isUserLoggedIn && currentUser != null) {
                     LoggedInUserQuickPanel(
                         user = currentUser!!,
@@ -878,7 +903,7 @@ fun NewDownloaderContent() {
                 }
 
                 // 首次使用提示
-                if (showCategoryHint && searchMode != SearchMode.PORTRAIT) {
+                if (showCategoryHint && (searchMode == SearchMode.VOICE_ONLY || searchMode == SearchMode.ALL_CATEGORIES)) {
                     InfoBar(
                         modifier = Modifier.fillMaxWidth(),
                         title = { Text("提示") },
@@ -899,7 +924,14 @@ fun NewDownloaderContent() {
                     Column(
                         Modifier.padding(16.dp)
                     ) {
-                        if (searchMode == SearchMode.FILE_SEARCH) {
+                        if (searchByFileName) {
+                            ExactFileSearchResults(
+                                state = exactFileSearch,
+                                isSearching = isSearching,
+                                onSelectedChange = viewModel::setExactFileSelected,
+                                onSelectAll = viewModel::selectAllExactFiles
+                            )
+                        } else if (searchMode == SearchMode.FILE_SEARCH) {
                             // 文件搜索模式：显示已选文件汇总
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("文件搜索结果", fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -930,16 +962,19 @@ fun NewDownloaderContent() {
                                 }
                             }
                         } else if (searchMode == SearchMode.PORTRAIT) {
-                            if (selectedPortraitCharacter == null) {
+                            val character = selectedPortraitCharacter
+                            if (character == null) {
                                 EmptyPlaceholder(
                                     icon = Icons.Regular.CursorClick,
                                     text = "请从左侧选择一个角色"
                                 )
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(selectedPortraitCharacter!!, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                                    Spacer(Modifier.width(12.dp))
-                                    Text("共 ${portraitCostumes.size} 套时装", color = Color.Gray, fontSize = 12.sp)
+                                    Text(character, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                                    if (portraitCostumes.isNotEmpty() || (!isPortraitLoading && portraitError == null)) {
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("共 ${portraitCostumes.size} 套时装", color = Color.Gray, fontSize = 12.sp)
+                                    }
                                     Spacer(Modifier.weight(1f))
                                     if (isPortraitLoading) {
                                         ProgressRing(size = 18.dp)
@@ -947,6 +982,10 @@ fun NewDownloaderContent() {
                                 }
 
                                 Spacer(Modifier.height(12.dp))
+                                portraitError?.let { message ->
+                                    val prefix = if (portraitCostumes.isEmpty()) "立绘加载失败" else "立绘更新失败，显示上次结果"
+                                    LoadFailure("$prefix：$message") { viewModel.retryPortraitDetails(character) }
+                                }
 
                                 Box(
                                     Modifier
@@ -954,7 +993,7 @@ fun NewDownloaderContent() {
                                         .fillMaxWidth()
                                 ) {
                                     when {
-                                        isPortraitLoading -> {
+                                        isPortraitLoading && portraitCostumes.isEmpty() -> {
                                             ProgressRing(
                                                 modifier = Modifier.align(Alignment.Center),
                                                 size = 48.dp
@@ -962,10 +1001,12 @@ fun NewDownloaderContent() {
                                         }
 
                                         portraitCostumes.isEmpty() -> {
-                                            EmptyPlaceholder(
-                                                icon = Icons.Regular.Person,
-                                                text = "未找到该角色的立绘或正背面预览图"
-                                            )
+                                            if (portraitError == null) {
+                                                EmptyPlaceholder(
+                                                    icon = Icons.Regular.Person,
+                                                    text = "未找到该角色的立绘或正背面预览图"
+                                                )
+                                            }
                                         }
 
                                         else -> {
@@ -1004,12 +1045,16 @@ fun NewDownloaderContent() {
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(group.characterName, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                                Spacer(Modifier.width(12.dp))
-                                Text("含 ${subCategories.size} 个分类", color = Color.Gray, fontSize = 12.sp)
+                                if (subCategories.isNotEmpty() || (!isScanningTree && categoryTreeError == null)) {
+                                    Spacer(Modifier.width(12.dp))
+                                    val label = if (categoryTreeError == null) "含" else "已知"
+                                    Text("$label ${subCategories.size} 个分类", color = Color.Gray, fontSize = 12.sp)
+                                }
                                 Spacer(Modifier.weight(1f))
 
                                 Button(
                                     onClick = { viewModel.checkAllCategories() },
+                                    disabled = subCategories.isEmpty(),
                                     modifier = Modifier.height(28.dp)
                                 ) { Text("全选", fontSize = 12.sp) }
 
@@ -1017,11 +1062,16 @@ fun NewDownloaderContent() {
 
                                 Button(
                                     onClick = { viewModel.uncheckAllCategories() },
+                                    disabled = checkedCategories.isEmpty(),
                                     modifier = Modifier.height(28.dp)
                                 ) { Text("全不选", fontSize = 12.sp) }
                             }
 
                             Spacer(Modifier.height(12.dp))
+                            categoryTreeError?.let { message ->
+                                val prefix = if (subCategories.isEmpty()) "分类加载失败" else "分类加载未完成，显示已知分类"
+                                LoadFailure("$prefix：$message") { viewModel.retryCategoryTree(group) }
+                            }
 
                             // 分类列表容器
                             Box(
@@ -1092,7 +1142,7 @@ fun NewDownloaderContent() {
                                     value = savePath,
                                     onValueChange = { viewModel.onSavePathChange(it) },
                                     header = { Text("保存路径", fontSize = 12.sp) },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).keepSelectAllInTextField(),
                                     singleLine = true
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -1117,7 +1167,7 @@ fun NewDownloaderContent() {
                                     value = maxConcurrencyStr,
                                     onValueChange = { viewModel.onMaxConcurrencyChange(it) },
                                     header = { Text("并发数", fontSize = 12.sp) },
-                                    modifier = Modifier.width(80.dp),
+                                    modifier = Modifier.width(80.dp).keepSelectAllInTextField(),
                                     singleLine = true
                                 )
                             }
@@ -1238,7 +1288,7 @@ fun NewDownloaderContent() {
                                                     value = mergeWavMaxCountStr,
                                                     onValueChange = { viewModel.onMergeWavMaxCountStrChange(it) },
                                                     placeholder = { Text("每组上限（0为不限）") },
-                                                    modifier = Modifier.width(240.dp),
+                                                    modifier = Modifier.width(240.dp).keepSelectAllInTextField(),
                                                     singleLine = true
                                                 )
                                             }
@@ -1259,45 +1309,26 @@ fun NewDownloaderContent() {
 
                             // 大下载按钮
                             val isFileSearch = searchMode == SearchMode.FILE_SEARCH
-                            val canDownload = if (isFileSearch) fileSearchSelectedUrls.isNotEmpty()
-                            else checkedCategories.isNotEmpty()
-                            FlyoutContainer(
-                                flyout = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(max = 240.dp).padding(10.dp)) {
-                                        Text("合并 WAV 需要统一位深。", style = FluentTheme.typography.bodyStrong)
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                            Button(onClick = { isFlyoutVisible = false }) { Text("知道了") }
-                                        }
-                                    }
-                                },
-                                content = {
-                                    Button(
-                                        onClick = {
-                                            if (isDownloading) {
-                                                viewModel.cancelDownload()
-                                                return@Button
-                                            }
-                                            if (convertAfterDownload && mergeWav && bitDepthOptionAt(targetBitDepthIndex).target == BitDepthTarget.ORIGINAL) {
-                                                isFlyoutVisible = true
-                                                return@Button
-                                            }
-                                            isFlyoutVisible = false
-                                            viewModel.startDownload()
-                                        },
-                                        modifier = Modifier.fillMaxWidth().height(40.dp),
-                                        disabled = (!isDownloading && (isScanningTree || !canDownload))
-                                    ) {
-                                        Text(
-                                            when {
-                                                isDownloading -> "取消下载"
-                                                isFileSearch -> "开始下载 (${fileSearchSelectedUrls.size} 个文件)"
-                                                else -> "开始下载 (${checkedCategories.size} 个分类)"
-                                            },
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            )
+                            val selectionCount = when {
+                                searchByFileName -> exactFileSearch.selectedNames.size
+                                isFileSearch -> fileSearchSelectedUrls.size
+                                else -> checkedCategories.size
+                            }
+                            Button(
+                                onClick = downloadAction,
+                                modifier = Modifier.fillMaxWidth().height(40.dp),
+                                disabled = if (isDownloading) !canCancelDownload else !viewModel.hasReadyDownloadSelection()
+                            ) {
+                                Text(
+                                    when {
+                                        canCancelDownload -> "取消下载"
+                                        isDownloading -> "正在保存 WAV…"
+                                        isFileSearch -> "开始下载 ($selectionCount 个文件)"
+                                        else -> "开始下载 ($selectionCount 个分类)"
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -1305,6 +1336,18 @@ fun NewDownloaderContent() {
         }
 
 
+    }
+}
+
+@Composable
+private fun LoadFailure(message: String, onRetry: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(message, Modifier.weight(1f), color = FluentTheme.colors.system.attention)
+        Button(onClick = onRetry) { Text("重试") }
     }
 }
 
@@ -1334,16 +1377,18 @@ private fun KeyboardShortcutsDialog(onClose: () -> Unit) {
 
             val shortcuts = listOf(
                 "Ctrl + F" to "聚焦搜索框",
-                "Enter" to "执行搜索（搜索框聚焦时）",
+                "Enter" to "执行关键词搜索（搜索框聚焦时）",
+                "Ctrl + Enter" to "按文件名查找（输入框聚焦时）",
                 "F5" to "重新搜索",
                 "Ctrl + D" to "开始 / 取消下载",
-                "Ctrl + A" to "全选分类 / 全选文件",
+                "Ctrl + A" to "全选分类 / 全选文件（输入框内选择文本）",
                 "Ctrl + Shift + A" to "取消全选",
                 "Ctrl + T" to "切换深色 / 浅色主题",
                 "Ctrl + 1" to "切换至「仅语音」模式",
                 "Ctrl + 2" to "切换至「立绘列表」模式",
                 "Ctrl + 3" to "切换至「全部分类」模式",
                 "Ctrl + 4" to "切换至「文件搜索」模式",
+                "Ctrl + 5" to "切换至「按文件名」模式",
                 "↑ / ↓" to "在左侧角色列表中上下导航",
                 "" to "",
                 "文件列表弹窗：" to "",

@@ -1,6 +1,6 @@
 # 网站搜索与联网优化交接 · 2026-12-05
 
-正式入口为 [搜索](https://wiki.nekolaska.vip/search/) 和 [Wiki 导航](https://wiki.nekolaska.vip/nav/)。本轮网页与 Worker 随 `56a7fca` [独立上线](../releases/2026-12-05-web-network.md#搜索与请求可靠性修复)。[Android / Windows](2026-12-05-native-request-search.md) 的同轮修订仍在开发版。
+正式入口为 [搜索](https://wiki.nekolaska.vip/search/) 和 [Wiki 导航](https://wiki.nekolaska.vip/nav/)。`56a7fca` [独立上线](../releases/2026-12-05-web-network.md#搜索与请求可靠性修复)后，`a34badc` [补发了搜索入口和导航图片](../releases/2026-12-05-web-network.md#搜索入口与导航补图)。[Android / Windows](2026-12-05-native-request-search.md) 的修订仍在开发版。
 
 ## 发布与验证基线
 

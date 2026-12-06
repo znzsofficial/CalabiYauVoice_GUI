@@ -68,6 +68,32 @@ class ExtractionEquipmentTest {
         assertTrue(result.rows("", null, 1, EquipmentSort.ARMOR).isEmpty())
     }
 
+    @Test fun priceNoteKeepsCatalogCountsAndSeparatesUnlistedFromExplicitZero() {
+        for (kind in EquipmentKind.entries) {
+            val legacy = page(kind)
+            val note = "<div class=\"sec-price-note\">价格超过 1 万时以「万 / 亿」换算显示。</div>"
+            val updated = legacy.replace("</p><div", "</p>$note<div")
+                .replace("data-sort-value=\"1000\"", "data-sort-value=\"0\"")
+                .replaceFirst("<div class=\"sec-card-value\">价值 1,000</div>", "")
+                .replace("价值 1,000", "价值 0")
+                .replaceFirst("data-sort-default=\"1\"", "data-sort-default=\"2\"")
+            val parsed = EquipmentRemoteSource.decode(kind, envelope(kind, updated))
+            val byGrade = parsed.series.flatMap { it.variants }.associateBy { it.quality.code }
+            val unlisted = byGrade.getValue(8)
+            assertNull(unlisted.value)
+            assertNull(unlisted.numericValue)
+            assertEquals("0", byGrade.getValue(5).value)
+            assertEquals(0L, byGrade.getValue(5).numericValue)
+            if (kind == EquipmentKind.GUNS) {
+                assertEquals(listOf(5, 8), parsed.rows("", null, null, EquipmentSort.VALUE).map { it.variant.quality.code })
+            }
+            for (bad in listOf(updated.replace(note, ""), updated.replace("<b>2</b>", "<b>3</b>"),
+                updated.replaceFirst("data-sort-value=\"0\"", "data-sort-value=\"1000\""))) {
+                assertFailsWith<EquipmentFormatException> { EquipmentParser.parse(kind, bad) }
+            }
+        }
+    }
+
     @Test fun roundedWikiMoneyRefreshesOldCacheAndKeepsExactValue() = runBlocking {
         for (kind in EquipmentKind.entries) {
             val old = page(kind)

@@ -195,7 +195,7 @@ internal object ExtractionDropParser {
                 if ((declared != null || !difficulty.isLegacy) && expectedCount == null) issues += "shared-pool $name: invalid group count"
                 if (label == null) issues += "shared-pool $name: missing group label"
             } else {
-                val chips = element.select(".sec-drop-chip").map { it to content(it) }
+                val chips = element.select(dropChipSelector).map { it to content(it) }
                 val items = chips.map { it.second }.filter { it.isNotBlank() }
                 if (label == null) issues += "shared-pool $name: orphan chips"
                 else {
@@ -203,7 +203,7 @@ internal object ExtractionDropParser {
                         issues += "shared-pool $name: group count mismatch"
                     }
                     val exclusive = if (difficulty.isLegacy) emptySet() else chips.mapNotNull { (chip, item) ->
-                        item.takeIf { it.isNotBlank() && chip.hasClass("sec-drop-chip--ex") }
+                        item.takeIf { it.isNotBlank() && chip.isExclusiveDropChip() }
                     }.toSet()
                     groups += ExtractionDropPoolGroup(label, items, qualityCode(label), exclusiveItems = exclusive)
                     chips.forEach { (chip, itemName) ->
@@ -225,7 +225,7 @@ internal object ExtractionDropParser {
             issues += "shared-pool $name: total count mismatch"
         }
         if (!difficulty.isLegacy) {
-            if (pool.select(".sec-drop-chip").count { it.closest(".sec-drop-pool") === pool } != itemCount) {
+            if (pool.select(dropChipSelector).count { it.closest(".sec-drop-pool") === pool } != itemCount) {
                 issues += "shared-pool $name: blank or orphan chips"
             }
             validatePoolSubcounts(pool, name, issues)
@@ -248,7 +248,7 @@ internal object ExtractionDropParser {
                 declaredPoolItemCount(content(marker).substringAfterLast('·').trim())
             } else foldedPoolCount.find(content(marker))?.groupValues?.get(1)?.toIntOrNull()
             val sibling = marker.nextElementSibling()
-            if (expected == null || expected != sibling?.select(".sec-drop-chip")?.size) {
+            if (expected == null || expected != sibling?.select(dropChipSelector)?.size) {
                 issues += "shared-pool $name: sublist count mismatch"
             }
         }

@@ -191,6 +191,7 @@ Compose Window
 | Wiki 浏览器 | `ui/screens/WikiBrowserWindow.kt` | 内嵌 Wiki WebView |
 | 创作者中心 | `ui/screens/WikiBrowserWindow.kt` | 复用 WebView 并注入移动端 UA |
 | 平衡数据 | `ui/screens/BalanceDataWindow.kt` | 官网平衡数据查询和筛选 |
+| 角色台词 | `ui/screens/NativeVoiceWindow.kt` | 全文搜索、章节定位、试听和 TXT 导出 |
 | 时装投票 | `ui/screens/VotingWindow.kt` | Wiki 投票页面解析与提交 |
 | 运行日志 | `ui/screens/LogWindow.kt` | 下载进度和日志 |
 | 文件选择 | `ui/components/FileSelectionDialog.kt` | 分类文件筛选、试听和图片预览 |
@@ -220,6 +221,7 @@ showX = false
 - 子窗口关闭后，其局部 `remember` 状态不会保留。
 - 窗口位置、大小、主题和 Backdrop 当前不持久化。
 - `WikiUserApi.currentUser`、CookieJar、图片缓存和音频播放器属于进程级状态，不随单个窗口关闭而销毁。
+- 台词、分类文件窗口与普通搜索结果在点击时取得试听权，地址查完后仍要确认点击没有被替换。关闭窗口或换查询只取消所属试听；指向同一 CDN 地址的两条操作也有各自的归属。
 
 ## 6. 状态管理
 
@@ -335,7 +337,7 @@ Compose 控件事件
 -> 默认全选
 ```
 
-实现位于 `WikiEngineCore.kt:144-207`。
+「按文件名」走共享精确查询，按输入名保留同地址别名；重查只对未查完项沿用上次命中和勾选。实现与夹具见[原生请求交接](handoffs/2026-12-05-native-request-search.md#第一批按文件名查找与下载)。
 
 ### 7.4 分类文件选择
 
@@ -355,9 +357,11 @@ Compose 控件事件
 - 桌面窗口状态：`MainViewModel.kt:464-522`
 - 文件选择 UI：`ui/components/FileSelectionDialog.kt`
 
+窗口切换分类时按新请求重置筛选词，旧请求的确认、取消和重试不会作用在新分类上。未完成的分类和立绘在切回时可继续加载；加载错误可直接重试，F5 会重查当前资料来源。
+
 ### 7.5 下载
 
-下载前，`MainViewModel` 会快照当前模式、选择和配置。
+下载前，`MainViewModel` 会快照当前模式、选择和配置。主按钮、Ctrl+D 和菜单用同一份开始校验。一个分类或文件失败仍处理可下载项，下载区显示已保存数和失败摘要。
 
 ```text
 文件搜索模式
@@ -392,7 +396,7 @@ Android 的持久请求日志/重启恢复提示是平台专有功能，不代�
 - 合并本次下载或转换得到的 WAV。
 - 合并成功后可删除单个 WAV。
 
-上层下载编排位于 `MainViewModel.kt:562-735`。
+下载后的 WAV 转换和合并先暂存，在最后的提交点检查取消。输出发布成功后才按选项删除原件；提前取消或失败时可从已下载的原件重试。上层在 `MainViewModel.kt`，实际转换与输出在 `util/AudioConverter.kt`。
 
 ### 7.6 立绘
 

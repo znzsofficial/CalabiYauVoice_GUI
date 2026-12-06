@@ -50,12 +50,18 @@ internal fun ExtractionDropLookupList(
     val colors = MaterialTheme.colorScheme
     val itemListState = rememberLazyListState()
     val sourceListState = key(selectedName, selectedQuality) { rememberLazyListState() }
-    val currentSelectedQuality = resolveDropQualityLabel(selectedQuality,
-        lookup.keys.filter { it.name == selectedName }.map { it.qualityLabel })
-    val selected = lookup.keys.singleOrNull { it.name == selectedName && it.qualityLabel == currentSelectedQuality }
-    val selectedCode = selected?.qualityCode ?: qualityCode(selectedQuality.orEmpty())
-    val rateSelection = remember(rates?.data, selectedCode, showLowRates) {
-        rates?.let { selectDropRates(it.data, selectedCode, showLowRates) }
+    val selected = remember(lookup, selectedName, selectedQuality) {
+        resolveDropItem(lookup.keys, selectedName, selectedQuality)
+    }
+    val displayQuality = selected ?: ExtractionDropItem(selectedName.orEmpty(), selectedQuality.orEmpty(), qualityCode(selectedQuality.orEmpty()))
+    val selectedCode = remember(rates?.data, displayQuality, lookup) {
+        ratedQuality(displayQuality, lookup.keys, rates?.data.orEmpty())
+    }
+    val unresolvedQuality = displayQuality.qualityLabel == "臻藏" && selectedCode == null
+    val rateSelection = remember(rates?.data, selectedCode, showLowRates, unresolvedQuality) {
+        rates?.let {
+            if (unresolvedQuality) DropRateSelection(emptyList(), 0, false) else selectDropRates(it.data, selectedCode, showLowRates)
+        }
     }
     val ratesListState = rememberLazyListState()
     val qualities = remember(lookup) { lookup.keys.distinctBy { it.qualityLabel } }
@@ -190,7 +196,8 @@ internal fun ExtractionDropLookupList(
             }
         }
         if (rates != null && rateSelection != null) {
-            dropRateItems(rates, rateSelection, showLowRates, canRefresh = canRefreshRates, onShowAll = { showLowRates = it })
+            dropRateItems(rates, rateSelection, showLowRates, canRefresh = canRefreshRates,
+                unresolvedQuality = unresolvedQuality, onShowAll = { showLowRates = it })
         } else if (loading && lookup.isEmpty()) {
             items(6, key = { "lookup-skeleton:$it" }, contentType = { "skeleton" }) {
                 DropLookupRowSkeleton(Modifier.dropItemMotion(this), source = selectedName != null)

@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,49 +59,27 @@ import com.nekolaska.calabiyau.feature.wiki.gamesettings.model.pcSettingsSearchT
 
 @Composable
 internal fun PcSettingsListHeader(view: PcSettingsView, category: String, countLabel: String, onReset: (() -> Unit)?) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 34.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TacticalBadge(
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 32.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
                 text = "$category · $countLabel",
-                tabular = true
+                style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.weight(1f))
-            if (onReset != null) TextButton(onClick = onReset) { Text("重置") }
-        }
-        TacticalCard(
-            compact = true,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            border = TacticalStyle.tileBorder()
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TacticalFramedIcon(
-                    icon = when (view) {
-                        PcSettingsView.SETTINGS -> Icons.Outlined.Tune
-                        PcSettingsView.RECOMMENDATIONS -> Icons.Outlined.AutoAwesome
-                        PcSettingsView.KNOWLEDGE -> Icons.Outlined.Lightbulb
-                    },
-                    size = 28.dp,
-                    iconSize = 15.dp
-                )
+            if (view == PcSettingsView.RECOMMENDATIONS) {
                 Text(
-                    when (view) {
-                        PcSettingsView.SETTINGS -> "设置选项与默认值 · 来自 Wiki"
-                        PcSettingsView.RECOMMENDATIONS -> "Wiki 画质建议 · 实际效果因设备而异"
-                        PcSettingsView.KNOWLEDGE -> "技术说明与渲染比例参考"
-                    },
+                    "Wiki 画质建议，实际效果因设备而异",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.onSurfaceVariant
                 )
             }
         }
+        if (onReset != null) TextButton(onClick = onReset) { Text("重置") }
     }
 }
 

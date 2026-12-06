@@ -8,7 +8,9 @@ import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock.Kind
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideChapter
 import com.nekolaska.calabiyau.feature.wiki.game.model.GameModeDetail
+import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModes
 import com.nekolaska.calabiyau.feature.wiki.game.model.MobileGameModesPage
+import com.nekolaska.calabiyau.feature.wiki.game.model.mobileRankedSections
 import com.nekolaska.calabiyau.feature.wiki.game.model.sections
 import data.ApiResult
 import data.ErrorKind
@@ -25,6 +27,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -174,6 +177,7 @@ class MobileModePublicationTest {
         assertEquals(listOf("大头乱斗", "极限刀战"), chapters[3].modeLinks().map { it.content.text })
 
         val rankChapters = chapters.subList(1, 3)
+        assertTrue(chapters.filterNot { it in rankChapters }.all { it.mobileRankedSections() == null })
         for ((index, chapter) in rankChapters.withIndex()) {
             fun blocksIn(section: String) = chapter.blocks.slice(chapter.sections().single { it.label == section }.blocks)
             val dates = blocksIn("历史赛季时间")
@@ -187,7 +191,21 @@ class MobileModePublicationTest {
             assertTrue(rewardLinks.all { it.path == "/klbq/$pageName" })
             assertEquals(listOf(8, 7)[index], rewardLinks.size)
             assertEquals("赛季奖励$suffix", rewardLinks[0].fragment)
-            assertEquals(listOf("弦海星歌", "弦海星歌赛季段位奖励")[index], rewardLinks[1].fragment)
+            val rewardSuffix = if (index == 0) "" else "赛季段位奖励"
+            assertEquals(listOf("弦海星歌$rewardSuffix", "错季花园$rewardSuffix"), rewardLinks.drop(1).take(2).map { it.fragment })
+
+            val ranked = assertNotNull(chapter.mobileRankedSections())
+            assertEquals(dateRows.size, ranked.seasons.size)
+            assertEquals(listOf("26SP6 弦海星歌", "26SP5 错季花园"), ranked.seasons.take(2).map { it.title })
+            assertEquals(listOf("2026年11月19日06:00 ~ 2027年01月21日05:59", "2026年09月17日06:00 ~ 2026年11月19日05:59"),
+                ranked.seasons.take(2).map { it.period })
+            assertEquals(dates.single { it.kind == Kind.LINK }.target().toString(), ranked.dateSource)
+            assertEquals(rewardLinks.first().toString(), ranked.rewardsSource)
+            assertEquals(rewardLinks.drop(1).map { it.toString() }, ranked.seasons.map { it.rewardUrl })
+            assertTrue(ranked.unmatchedRewards.isEmpty())
+            assertEquals(blocksIn("支持模式") + blocksIn("规则说明"), ranked.rules.blocks)
+            assertEquals(blocksIn("赛季奖励").filter { it.kind == Kind.TEXT }, ranked.rewardNotes)
+            if (index == 0) assertContains(ranked.rewardNotes.single().content.text, "需完成15场排位模式比赛")
         }
 
         val cached = assertIs<ApiResult.Success<MobileGameModesPage>>(read(cacheOnly = true))
@@ -231,6 +249,87 @@ class MobileModePublicationTest {
         store.disk = capture.payload(brokenDate)
         assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(read(cacheOnly = true)).kind)
     }
+
+    @Test fun rankedProjectionMatchesReorderedRewardsByNameAndPreservesNotes() {
+        val chapter = rankedChapter(
+            dateRows = """
+                <tr><th>起止时间</th><th>赛季名称</th></tr>
+                <tr><td>2026年11月19日06:00 ~ 2027年01月21日05:59</td><td>26SP6 弦海星歌</td></tr>
+                <tr><td>2026年07月30日06:00 ~ 2026年09月16日05:59</td><td>S4 源蚀禁区</td></tr>
+            """.trimIndent(),
+            rewards = rewardSection("源蚀禁区赛季段位奖励", "archive_2", "<p><strong>归档奖励</strong>说明</p>") +
+                rewardSection("弦海星歌赛季段位奖励", "latest_2"),
+        )
+        val ranked = assertNotNull(chapter.mobileRankedSections())
+        assertEquals(listOf("26SP6 弦海星歌", "S4 源蚀禁区"), ranked.seasons.map { it.title })
+        assertEquals("2026年07月30日06:00 ~ 2026年09月16日05:59", ranked.seasons.last().period)
+        assertEquals(listOf("latest_2", "archive_2"), ranked.seasons.map { URI(assertNotNull(it.rewardUrl)).fragment })
+        assertEquals("dates_2", URI(assertNotNull(ranked.dateSource)).fragment)
+        assertEquals("rewards_2", URI(assertNotNull(ranked.rewardsSource)).fragment)
+        assertEquals(listOf("结算奖励见勋章。", "源蚀禁区赛季段位奖励", "归档奖励说明"), ranked.rewardNotes.map { it.content.text })
+        val noteLink = ranked.rewardNotes.first().content.spans.single { it.text == "勋章" }
+        assertEquals("/klbq/勋章移动端", URI(assertNotNull(noteLink.url)).path)
+        assertTrue(ranked.rewardNotes.last().content.spans.first().bold)
+        assertTrue(ranked.unmatchedRewards.isEmpty())
+    }
+
+    @Test fun rankedProjectionKeepsAmbiguousAndOrphanedRewardLinks() {
+        val chapter = rankedChapter(
+            dateRows = """
+                <tr><th>赛季名称</th><th>起止时间</th></tr>
+                <tr><td>26SP6 弦海星歌</td><td>2026年11月 ~ 2027年01月</td></tr>
+                <tr><td>26SP5 弦海星歌</td><td>2026年09月 ~ 2026年11月</td></tr>
+                <tr><td>S4 源蚀禁区</td><td>2026年07月 ~ 2026年09月</td></tr>
+            """.trimIndent(),
+            rewards = rewardSection("弦海星歌赛季段位奖励", "shared-name") +
+                rewardSection("源蚀禁区", "archive-one") +
+                rewardSection("源蚀禁区赛季段位奖励", "archive-two") +
+                rewardSection("烬城弦影赛季段位奖励", "undated"),
+        )
+        val ranked = assertNotNull(chapter.mobileRankedSections())
+        assertEquals(3, ranked.seasons.size)
+        assertTrue(ranked.seasons.all { it.rewardUrl == null })
+        assertEquals(listOf("弦海星歌赛季段位奖励", "源蚀禁区", "源蚀禁区赛季段位奖励", "烬城弦影赛季段位奖励"),
+            ranked.unmatchedRewards.map { it.title })
+        assertEquals(listOf("shared-name", "archive-one", "archive-two", "undated"),
+            ranked.unmatchedRewards.map { URI(it.url).fragment })
+    }
+
+    @Test fun rankedProjectionLeavesAnUnrecognizedDateTableToTheFullReader() {
+        val chapter = rankedChapter(
+            dateRows = """
+                <tr><th>赛季名称</th><th>开放时间</th></tr>
+                <tr><td>26SP6 弦海星歌</td><td>2026年11月19日06:00</td></tr>
+            """.trimIndent(),
+            rewards = rewardSection("弦海星歌赛季段位奖励", "latest_2"),
+        )
+        assertTrue(chapter.blocks.any { it.kind == Kind.RECORD && "开放时间" in it.content.text })
+        assertNull(chapter.mobileRankedSections())
+    }
+
+    private fun rankedChapter(dateRows: String, rewards: String): FieldGuideChapter = parseFieldGuide(
+        Jsoup.parse("""
+            <div class="mw-parser-output">
+                <h2><span class="mw-headline" id="晶源排位">晶源排位</span></h2>
+                <h3><span class="mw-headline" id="支持模式_3">支持模式</span></h3>
+                <p><span class="playmode-btn"><a href="/klbq/战斗模式/晶源感染">晶源感染</a></span></p>
+                <h3><span class="mw-headline" id="规则说明_2">规则说明</span></h3>
+                <p>达到10级可参加。</p>
+                <h3><span class="mw-headline" id="dates_2">历史赛季时间</span></h3>
+                <table class="klbqtable">$dateRows</table>
+                <h3><span class="mw-headline" id="rewards_2">赛季奖励</span></h3>
+                <p>结算奖励见<a href="/klbq/勋章移动端">勋章</a>。</p>
+                $rewards
+            </div>
+        """.trimIndent()), String::isNotBlank, MobileGameModes.overviewUrl,
+        originalTableSection = "赛季奖励", sourceLinkHeadings = setOf("历史赛季时间", "赛季奖励"), requireFilledCells = true,
+    ).single()
+
+    private fun rewardSection(title: String, id: String, note: String = "") = """
+        <h4><span class="mw-headline" id="$id">$title</span></h4>
+        $note
+        <table class="klbqtable"><tr><th>奖励</th></tr><tr><td>排位币</td></tr></table>
+    """.trimIndent()
 
     private fun FieldGuideBlock.target() = URI(requireNotNull(content.spans.single().url))
 

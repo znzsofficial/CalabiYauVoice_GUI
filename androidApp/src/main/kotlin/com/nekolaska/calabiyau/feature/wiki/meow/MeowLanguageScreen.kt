@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.meow
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +29,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -52,6 +52,8 @@ import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
+import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import com.nekolaska.calabiyau.feature.wiki.meow.api.MeowLanguageApi
 import com.nekolaska.calabiyau.feature.wiki.meow.model.MEOW_LANGUAGE_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.meow.model.MeowLanguageGroup
@@ -71,7 +73,7 @@ fun MeowLanguageScreen(
         fetch = { force -> MeowLanguageApi.fetch(forceRefresh = force) }
     )
 
-    Scaffold(
+    WikiReadingScaffold(
         topBar = {
             TopAppBar(
                 title = { Text("喵言喵语", fontWeight = FontWeight.Bold) },
@@ -81,13 +83,14 @@ fun MeowLanguageScreen(
                 actions = {
                     RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
                     OpenWikiActionButton(wikiUrl = MEOW_LANGUAGE_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
-                }
+                },
+                colors = wikiReadingTopBarColors()
             )
         }
     ) { innerPadding ->
         ApiResourceContent(
             state = state,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             loading = { mod -> MeowLanguageSkeleton(mod) }
         ) { sections ->
             val quotes = remember(sections) {

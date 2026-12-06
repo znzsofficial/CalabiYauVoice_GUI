@@ -1,5 +1,9 @@
 package data
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import portrait.*
 
 /**
@@ -9,17 +13,18 @@ import portrait.*
  * 各平台的 WikiEngine 或 PortraitRepository 代理负责提供具体实现。
  */
 object PortraitRepositoryCore {
-    @Volatile
+    private val indexLock = Mutex()
     private var portraitFilesByCharacterCache: Map<String, List<Pair<String, String>>>? = null
 
     suspend fun searchCharacters(
         keyword: String,
         fetchFilesInCategory: suspend (String, Boolean) -> List<Pair<String, String>>,
         searchFilesFn: suspend (String, Boolean) -> List<Pair<String, String>>,
-        getAllCharacterNames: suspend () -> List<String>
+        getAllCharacterNames: suspend () -> List<String>,
+        forceRefresh: Boolean = false
     ): List<String> {
         return searchCharacterNames(
-            ensurePortraitFilesByCharacter(fetchFilesInCategory, getAllCharacterNames).keys,
+            ensurePortraitFilesByCharacter(fetchFilesInCategory, getAllCharacterNames, forceRefresh).keys,
             keyword
         )
     }
@@ -28,9 +33,10 @@ object PortraitRepositoryCore {
         characterName: String,
         fetchFilesInCategory: suspend (String, Boolean) -> List<Pair<String, String>>,
         searchFilesFn: suspend (String, Boolean) -> List<Pair<String, String>>,
-        getAllCharacterNames: suspend () -> List<String>
+        getAllCharacterNames: suspend () -> List<String>,
+        forceRefresh: Boolean = false
     ): CharacterPortraitCatalog {
-        val characterIndex = ensurePortraitFilesByCharacter(fetchFilesInCategory, getAllCharacterNames)
+        val characterIndex = ensurePortraitFilesByCharacter(fetchFilesInCategory, getAllCharacterNames, forceRefresh)
         val indexedFiles = findArchivedFilesForCharacter(characterIndex, characterName)
         val files = indexedFiles.ifEmpty { searchFilesFn(characterName, false) }
         return buildPortraitCatalog(characterName, files)
@@ -38,9 +44,10 @@ object PortraitRepositoryCore {
 
     private suspend fun ensurePortraitFilesByCharacter(
         fetchFilesInCategory: suspend (String, Boolean) -> List<Pair<String, String>>,
-        getAllCharacterNames: suspend () -> List<String>
-    ): Map<String, List<Pair<String, String>>> {
-        portraitFilesByCharacterCache?.let { return it }
+        getAllCharacterNames: suspend () -> List<String>,
+        forceRefresh: Boolean
+    ): Map<String, List<Pair<String, String>>> = indexLock.withLock {
+        if (!forceRefresh) portraitFilesByCharacterCache?.let { return@withLock it }
 
         val illustrationFiles = PORTRAIT_SOURCE_CATEGORIES.flatMap { category ->
             fetchFilesInCategory(category, false)
@@ -53,8 +60,9 @@ object PortraitRepositoryCore {
         val officialNames = getAllCharacterNames()
         val remapped = remapPortraitFilesToOfficialNames(rawGrouped, officialNames)
             .filterKeys { officialNames.contains(it) }
+        currentCoroutineContext().ensureActive()
         portraitFilesByCharacterCache = remapped
-        return remapped
+        remapped
     }
 }
 
@@ -66,9 +74,13 @@ object PortraitRepositoryCore {
  */
 object PortraitRepository {
 
-    private lateinit var fetchFilesInCategory: suspend (String, Boolean) -> List<Pair<String, String>>
-    private lateinit var searchFilesFn: suspend (String, Boolean) -> List<Pair<String, String>>
-    private lateinit var getAllCharacterNames: suspend () -> List<String>
+    private data class Sources(
+        val fetchFilesInCategory: suspend (String, Boolean, Boolean) -> List<Pair<String, String>>,
+        val searchFiles: suspend (String, Boolean, Boolean) -> List<Pair<String, String>>,
+        val getAllCharacterNames: suspend (Boolean) -> List<String>
+    )
+
+    private lateinit var sources: Sources
 
     /**
      * 初始化立绘仓库，注入平台特定的 WikiEngine 函数。
@@ -78,19 +90,41 @@ object PortraitRepository {
         fetchFilesInCategory: suspend (String, Boolean) -> List<Pair<String, String>>,
         searchFilesFn: suspend (String, Boolean) -> List<Pair<String, String>>,
         getAllCharacterNames: suspend () -> List<String>
+    ) = initWithRefresh(
+        { category, audioOnly, _ -> fetchFilesInCategory(category, audioOnly) },
+        { keyword, audioOnly, _ -> searchFilesFn(keyword, audioOnly) },
+        { getAllCharacterNames() }
+    )
+
+    /** The last callback parameter requests fresh Wiki metadata for that read. */
+    fun initWithRefresh(
+        fetchFilesInCategory: suspend (String, Boolean, Boolean) -> List<Pair<String, String>>,
+        searchFilesFn: suspend (String, Boolean, Boolean) -> List<Pair<String, String>>,
+        getAllCharacterNames: suspend (Boolean) -> List<String>
     ) {
-        this.fetchFilesInCategory = fetchFilesInCategory
-        this.searchFilesFn = searchFilesFn
-        this.getAllCharacterNames = getAllCharacterNames
+        sources = Sources(fetchFilesInCategory, searchFilesFn, getAllCharacterNames)
     }
 
-    suspend fun searchCharacters(keyword: String): List<String> =
-        PortraitRepositoryCore.searchCharacters(
-            keyword, fetchFilesInCategory, searchFilesFn, getAllCharacterNames
+    suspend fun searchCharacters(keyword: String): List<String> = searchCharacters(keyword, forceRefresh = false)
+
+    suspend fun searchCharacters(keyword: String, forceRefresh: Boolean): List<String> {
+        val read = sources
+        return PortraitRepositoryCore.searchCharacters(
+            keyword, { category, audioOnly -> read.fetchFilesInCategory(category, audioOnly, forceRefresh) },
+            { query, audioOnly -> read.searchFiles(query, audioOnly, forceRefresh) },
+            { read.getAllCharacterNames(forceRefresh) }, forceRefresh
         )
+    }
 
     suspend fun loadCharacterPortraitCatalog(characterName: String): CharacterPortraitCatalog =
-        PortraitRepositoryCore.loadCharacterPortraitCatalog(
-            characterName, fetchFilesInCategory, searchFilesFn, getAllCharacterNames
+        loadCharacterPortraitCatalog(characterName, forceRefresh = false)
+
+    suspend fun loadCharacterPortraitCatalog(characterName: String, forceRefresh: Boolean): CharacterPortraitCatalog {
+        val read = sources
+        return PortraitRepositoryCore.loadCharacterPortraitCatalog(
+            characterName, { category, audioOnly -> read.fetchFilesInCategory(category, audioOnly, forceRefresh) },
+            { query, audioOnly -> read.searchFiles(query, audioOnly, forceRefresh) },
+            { read.getAllCharacterNames(forceRefresh) }, forceRefresh
         )
+    }
 }

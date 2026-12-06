@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.beginner.api.BeginnerGuideApi
 import com.nekolaska.calabiyau.feature.wiki.beginner.model.*
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
+import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import java.net.URI
 
 @Composable
@@ -24,6 +26,15 @@ fun BeginnerGuideScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
         cachedFetch = { BeginnerGuideApi.fetch(cacheOnly = true) },
         fetch = { force -> BeginnerGuideApi.fetch(forceRefresh = force, allowMemoryCache = false) }
     )
+    BeginnerGuidePageLayout(state, onBack, onOpenWikiUrl)
+}
+
+@Composable
+internal fun BeginnerGuidePageLayout(
+    state: LoadState<BeginnerGuidePage>,
+    onBack: () -> Unit,
+    onOpenWikiUrl: (String) -> Unit
+) {
     val selection = rememberSectionSelection(BEGINNER_GUIDE_PAGE, state.data.sections.map { it.id })
     val scrollStates = rememberSaveableStateHolder()
     val uriHandler = LocalUriHandler.current
@@ -32,10 +43,11 @@ fun BeginnerGuideScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
         if (runCatching { URI(url).host == "wiki.biligame.com" }.getOrDefault(false)) onOpenWikiUrl(url)
         else runCatching { uriHandler.openUri(url) }.onFailure { showSnack("无法打开链接") }
     }
-    Scaffold(topBar = {
+    WikiReadingScaffold(topBar = {
         TopAppBar(
             title = { Text(BEGINNER_GUIDE_PAGE, fontWeight = FontWeight.Bold) },
             navigationIcon = { BackNavButton(onClick = onBack) },
+            colors = wikiReadingTopBarColors(),
             actions = {
                 RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
                 OpenWikiActionButton(wikiUrl = BEGINNER_GUIDE_URL, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "查看 Wiki 原文")

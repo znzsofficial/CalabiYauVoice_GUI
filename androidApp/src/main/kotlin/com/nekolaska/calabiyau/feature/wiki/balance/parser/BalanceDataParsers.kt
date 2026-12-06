@@ -7,17 +7,15 @@ import com.nekolaska.calabiyau.feature.wiki.balance.model.CompareSideData
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
 import com.nekolaska.calabiyau.feature.wiki.balance.model.HeroBalanceData
 import com.nekolaska.calabiyau.feature.wiki.balance.model.PositionMeta
+import data.BalanceResponse
 import data.BalanceSeasons
 import data.SharedJson
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -49,7 +47,8 @@ object BalanceDataParsers {
     fun parseSettings(body: String): BalanceSettings {
         val json = SharedJson
         val root = json.parseToJsonElement(body).jsonObject
-        if (root["code"]?.jsonPrimitive?.intOrNull != 0) {
+        val code = root["code"]?.jsonPrimitive?.intOrNull ?: error("返回数据格式异常")
+        if (code != 0) {
             val msg = root["msg"]?.jsonPrimitive?.contentOrNull ?: "未知错误"
             throw IllegalStateException("SERVER_MSG:$msg")
         }
@@ -58,17 +57,18 @@ object BalanceDataParsers {
         val setting = value["setting"]!!.jsonObject
         val roleList = value["role_list"]!!.jsonObject
 
+        fun parseEntry(item: JsonObject): JsonObject = json.parseToJsonElement(item.requiredContent("content")).jsonObject
+
         fun parseOptions(arr: JsonArray): List<FilterOption> = arr.map { item ->
-            val content = json.parseToJsonElement(
-                item.jsonObject["content"]!!.jsonPrimitive.content
-            ).jsonObject
+            val content = parseEntry(item.jsonObject)
             FilterOption(
-                code = content["code"]!!.jsonPrimitive.content,
-                name = content["name"]!!.jsonPrimitive.content
+                code = content.requiredContent("code"),
+                name = content.requiredContent("name")
             )
         }
 
         val modes = parseOptions(setting["mode"]!!.jsonArray)
+        check(modes.isNotEmpty() && modes.none { it.code.isBlank() }) { "返回数据格式异常" }
         val maps = parseOptions(setting["map"]!!.jsonArray)
         val ranks = parseOptions(setting["rank"]!!.jsonArray)
         val seasons = BalanceSeasons.merge(
@@ -76,83 +76,42 @@ object BalanceDataParsers {
         )
 
         val positions = roleList["position"]!!.jsonArray.map { item ->
-            val content = json.parseToJsonElement(
-                item.jsonObject["content"]!!.jsonPrimitive.content
-            ).jsonObject
+            val content = parseEntry(item.jsonObject)
             PositionMeta(
-                code = content["position_code"]!!.jsonPrimitive.content,
-                name = content["position_name"]!!.jsonPrimitive.content,
-                imageUrl = content["position_image"]!!.jsonPrimitive.content
+                code = content.requiredContent("position_code"),
+                name = content.requiredContent("position_name"),
+                imageUrl = content.requiredContent("position_image")
             )
         }
 
         val characters = roleList["role_list"]!!.jsonArray.map { item ->
-            val content = json.parseToJsonElement(
-                item.jsonObject["content"]!!.jsonPrimitive.content
-            ).jsonObject
+            val content = parseEntry(item.jsonObject)
             CharacterMeta(
-                code = content["character_code"]!!.jsonPrimitive.content,
-                name = content["character_name"]!!.jsonPrimitive.content,
-                positionCode = content["position_code"]!!.jsonPrimitive.content,
-                campCode = content["camp_code"]!!.jsonPrimitive.intOrNull ?: 0,
-                imageUrl = content["character_image"]!!.jsonPrimitive.content
+                code = content.requiredContent("character_code"),
+                name = content.requiredContent("character_name"),
+                positionCode = content.requiredContent("position_code"),
+                campCode = content.requiredContent("camp_code").toIntOrNull() ?: 0,
+                imageUrl = content.requiredContent("character_image")
             )
         }
 
         return BalanceSettings(modes, maps, ranks, seasons, positions, characters)
     }
 
-    fun parseBalanceResult(body: String): BalanceResult {
-        val root = SharedJson.parseToJsonElement(body).jsonObject
-        val jData = root["jData"]?.jsonObject
-            ?: throw IllegalStateException("返回数据格式异常")
-
-        val iRet = jData["iRet"]?.jsonPrimitive?.contentOrNull
-        if (iRet != "0") {
-            val msg = jData["sMsg"]?.jsonPrimitive?.contentOrNull ?: "查询失败"
-            throw NoSuchElementException(msg)
-        }
-
-        val data1 = jData["data1"]!!.jsonObject
-
-        fun parseHero(obj: JsonObject): HeroBalanceData {
-            fun metric(key: String): Double? =
-                (obj[key] as? JsonPrimitive)?.doubleOrNull?.takeIf(Double::isFinite)
-
-            return HeroBalanceData(
-                id = obj["id"]!!.jsonPrimitive.int,
-                heroName = obj["heroName"]!!.jsonPrimitive.content,
-                winRate = metric("winRate"),
-                selectRate = metric("selectRate"),
-                kd = metric("kd"),
-                damageAve = metric("damageAve"),
-                score = metric("score")
-            )
-        }
-
-        fun parseHeroList(arr: JsonArray): List<HeroBalanceData> = arr.map { elem ->
-            parseHero(elem.jsonObject)
-        }
-
-        fun parseHeroMap(elem: JsonElement): Map<Int, HeroBalanceData> = when (elem) {
-            is JsonArray -> parseHeroList(elem).associateBy { it.id }
-            is JsonObject -> elem.entries.associate { (key, value) ->
-                val hero = parseHero(value.jsonObject)
-                (key.toIntOrNull() ?: hero.id) to hero
-            }
-            else -> emptyMap()
-        }
-
-        val side1 = data1["side1"]?.jsonArray?.let { parseHeroList(it) } ?: emptyList()
-        val side2 = data1["side2"]?.jsonArray?.let { parseHeroList(it) } ?: emptyList()
-        val compareData = when (val data2 = jData["data2"]) {
-            is JsonObject -> CompareSideData(
-                attackers = data2["side1"]?.let { parseHeroMap(it) } ?: emptyMap(),
-                defenders = data2["side2"]?.let { parseHeroMap(it) } ?: emptyMap()
-            )
-            else -> null
-        }
-
-        return BalanceResult(attackers = side1, defenders = side2, compareData = compareData)
+    fun parseBalanceResult(body: String, compareRequested: Boolean? = null): BalanceResult {
+        val response = BalanceResponse.parse(body, compareRequested)
+        return BalanceResult(
+            attackers = response.attackers.map { it.toHero() },
+            defenders = response.defenders.map { it.toHero() },
+            compareData = response.comparison?.let { sides ->
+                CompareSideData(sides.attackers.mapValues { it.value.toHero() }, sides.defenders.mapValues { it.value.toHero() })
+            },
+            comparisonMalformed = response.comparisonMalformed
+        )
     }
+
+    private fun BalanceResponse.Hero.toHero() = HeroBalanceData(id, name, winRate, selectRate, kd, damageAve, score)
+
+    private fun JsonObject.requiredContent(key: String): String =
+        this[key]?.jsonPrimitive?.contentOrNull ?: error("返回数据格式异常")
 }

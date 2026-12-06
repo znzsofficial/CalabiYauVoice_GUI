@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
+import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -45,9 +46,19 @@ data class HttpTextResponse(val code: Int, val body: String, val headers: okhttp
     val isSuccessful: Boolean get() = code in 200..299
 }
 
-/** Keeps the Call cancellable while consuming success and structured error bodies alike. */
-suspend fun Call.awaitResponseText(): HttpTextResponse = consumeResponse {
-    HttpTextResponse(it.code, it.body.string(), it.headers)
+/** Keeps the Call cancellable while reading the body. [maxBodyBytes] applies to the decoded HTTP body. */
+suspend fun Call.awaitResponseText(
+    maxBodyBytes: Int? = null,
+    headersOnly: (Int, Headers) -> Boolean = { _, _ -> false }
+): HttpTextResponse = consumeResponse { response ->
+    val body = response.body
+    val text = if (headersOnly(response.code, response.headers)) "" else {
+        if (maxBodyBytes != null && (body.contentLength() > maxBodyBytes || body.source().request(maxBodyBytes + 1L))) {
+            throw IOException("响应内容超过大小限制")
+        }
+        body.string()
+    }
+    HttpTextResponse(response.code, text, response.headers)
 }
 
 private suspend fun <T> Call.consumeResponse(read: (Response) -> T): T = suspendCancellableCoroutine { continuation ->
@@ -76,7 +87,7 @@ suspend fun OkHttpClient.awaitRequest(
 }
 
 /** Streams a response body into [file] while keeping cancellation attached to the OkHttp call. */
-suspend fun OkHttpClient.awaitGetToFile(url: String, file: File): Boolean =
+suspend fun OkHttpClient.awaitGetToFile(url: String, file: File, requireSuccess: Boolean = false): Boolean =
     suspendCancellableCoroutine { continuation ->
         val call = newCall(Request.Builder().url(url).build())
         continuation.invokeOnCancellation { call.cancel() }
@@ -90,6 +101,7 @@ suspend fun OkHttpClient.awaitGetToFile(url: String, file: File): Boolean =
                 try {
                     response.use {
                         if (!it.isSuccessful) {
+                            if (requireSuccess) throw HttpStatusFailure(it.code)
                             if (continuation.isActive) continuation.resume(false)
                             return
                         }

@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
+import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import com.nekolaska.calabiyau.feature.wiki.mechanics.api.MechanicsApi
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.*
 import java.net.URI
@@ -43,9 +45,11 @@ private fun MechanicsContent(kind: MechanicsKind, onBack: () -> Unit, onOpenWiki
         if (runCatching { URI(url).host == "wiki.biligame.com" }.getOrDefault(false)) onOpenWikiUrl(url)
         else runCatching { uriHandler.openUri(url) }.onFailure { showSnack("无法打开链接") }
     }
-    Scaffold(topBar = {
+    WikiReadingScaffold(topBar = {
         TopAppBar(title = { Text(kind.pageName, fontWeight = FontWeight.Bold) },
-            navigationIcon = { BackNavButton(onClick = onBack) }, actions = {
+            navigationIcon = { BackNavButton(onClick = onBack) },
+            colors = wikiReadingTopBarColors(),
+            actions = {
                 RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
                 OpenWikiActionButton(wikiUrl = kind.url, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "查看 Wiki 原文")
             })

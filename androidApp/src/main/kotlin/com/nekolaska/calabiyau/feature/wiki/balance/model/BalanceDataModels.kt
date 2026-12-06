@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.balance.model
 
+import data.BalanceResponse
 import data.BalanceSeasons
 
 /** 筛选选项（code + 显示名） */
@@ -41,9 +42,7 @@ data class HeroBalanceData(
     val damageAve: Double?,
     val score: Double?
 ) {
-    // Only a complete, explicitly all-zero row is the service's no-match placeholder.
-    internal val isPlaceholder = winRate == 0.0 && selectRate == 0.0 && kd == 0.0 &&
-        damageAve == 0.0 && score == 0.0
+    internal val isPlaceholder = BalanceResponse.Hero.isPlaceholder(winRate, selectRate, kd, damageAve, score)
 
     internal fun valueFor(metric: BalanceMetric, seasonCode: String): Double? {
         if (isPlaceholder) return null
@@ -67,5 +66,6 @@ data class CompareSideData(
 data class BalanceResult(
     val attackers: List<HeroBalanceData>,
     val defenders: List<HeroBalanceData>,
-    val compareData: CompareSideData? = null
+    val compareData: CompareSideData? = null,
+    val comparisonMalformed: Boolean = false
 )

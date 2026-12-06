@@ -2,28 +2,28 @@ package data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import util.HttpStatusFailure
 import util.buildWikiUrl
 import util.atomicReplaceFile
 
@@ -35,67 +35,55 @@ import util.atomicReplaceFile
  */
 class WikiQueryFailure(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+/** A finalized batch with per-file failures. [missingCount] is included in [failedCount]. */
+class ResourceDownloadBatchFailure(
+    message: String,
+    cause: Throwable?,
+    val completedFiles: List<File>,
+    val failedCount: Int,
+    val missingCount: Int
+) : IOException(message, cause)
+
 object WikiEngineCore {
 
     const val API_BASE_URL = "https://wiki.biligame.com/klbq/api.php"
 
     private val downloadDirectoryLocks = ConcurrentHashMap<String, Mutex>()
     private const val DOWNLOAD_MANIFEST = ".calabiyau-downloads.tsv"
+    private const val DOWNLOAD_NAME_CHAR_BUDGET = 180
+    private const val DOWNLOAD_NAME_BYTE_BUDGET = 255
+    private const val LEGACY_DOWNLOAD_NAME_CHAR_LIMIT = 255
+    private const val MAX_WIKI_LIST_PAGES = 128
+    private const val MAX_IMAGEINFO_PAGES = 64
     private val downloadExtensionRegex = Regex("[a-z0-9]{1,10}")
+    private val downloadDeviceNameRegex = Regex("""(?i)(con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])""")
     private val manifestSha256Regex = Regex("[a-f0-9]{64}")
+    private val namedDownloadKeyRegex = Regex("named:[a-f0-9]{64}")
 
     // ========== 角色名缓存（双平台共享语义，但各自持有实例） ==========
 
-    /**
-     * 可共享的角色名缓存持有者。
-     * 各平台的 WikiEngine 应各自持有一个实例（object 天然单例）。
-     */
-    class CharacterNameCache {
-        val cache: MutableSet<String> = ConcurrentHashMap.newKeySet()
-        private val loadLock = Any()
-        private var loadInFlight: CompletableDeferred<Unit>? = null
+    /** PublicWikiMetadata shares the two underlying directory reads between active callers. */
+    class CharacterNameCache(initialNames: Set<String> = emptySet()) {
+        @Volatile var cache: Set<String> = initialNames.toSet()
+            private set
 
-        suspend fun ensure(getAllNames: suspend () -> List<String>) = withContext(Dispatchers.IO) {
-            if (cache.isNotEmpty()) return@withContext
-            val deferred: CompletableDeferred<Unit>
-            val isLoader: Boolean
-            synchronized(loadLock) {
-                if (cache.isNotEmpty()) return@withContext
-                val current = loadInFlight
-                if (current != null) {
-                    deferred = current
-                    isLoader = false
-                } else {
-                    deferred = CompletableDeferred()
-                    loadInFlight = deferred
-                    isLoader = true
-                }
-            }
-
-            if (!isLoader) {
-                deferred.await()
-                return@withContext
-            }
-
-            try {
-                val names = getAllNames()
-                cache.addAll(names)
-                deferred.complete(Unit)
-            } catch (e: CancellationException) {
-                deferred.cancel(e)
-                throw e
-            } catch (e: Throwable) {
-                deferred.completeExceptionally(e)
-                throw e
-            } finally {
-                synchronized(loadLock) {
-                    if (loadInFlight === deferred) loadInFlight = null
-                }
+        suspend fun ensure(getAllNames: suspend () -> List<String>) {
+            if (cache.isNotEmpty()) return
+            val names = getAllNames().toSet()
+            currentCoroutineContext().ensureActive()
+            synchronized(this) {
+                if (cache.isEmpty()) cache = names
             }
         }
     }
 
     // ========== 公共业务函数 ==========
+
+    suspend fun lookupExactFiles(
+        input: String,
+        metadata: PublicWikiMetadata,
+        forceRefresh: Boolean = false
+    ): ExactFileLookupResult = WikiExactFileLookup.lookupWithFreshness(input) { url -> metadata.get(url, forceRefresh) }
 
     /**
      * 获取所有角色名（合并 "晶源体" 与 "超弦体" 分类），并行请求。
@@ -129,8 +117,7 @@ object WikiEngineCore {
     ): List<CharacterGroup> = withContext(Dispatchers.IO) {
         val url = buildWikiUrl(API_BASE_URL, "action" to "query", "list" to "search", "srsearch" to keyword, "srnamespace" to "14", "format" to "json", "srlimit" to "200")
 
-        val responseString = requireWikiJson(fetchStringFn(url), "搜索")
-        val rawList = jsonParser.decodeFromString<WikiResponse>(responseString).query?.search.orEmpty().map { it.title }
+        val rawList = fetchResourcePage(url, "搜索", fetchStringFn, jsonParser).rows.map { it.resourceTitle() }
         val filteredList = if (voiceOnly) rawList.filter { it.endsWith("语音") } else rawList
         if (filteredList.isEmpty()) return@withContext emptyList()
         groupCategories(filteredList, voiceOnly, fetchStringFn, jsonParser, nameCache)
@@ -178,64 +165,66 @@ object WikiEngineCore {
         fetchStringFn: suspend (String) -> String?,
         jsonParser: Json
     ): List<Pair<String, String>> = withContext(Dispatchers.IO) {
-        fun matchesFilter(url: String, mime: String?): Boolean {
-            if (!audioOnly) return true
-            val clean = url.substringBefore('?')
-            return mime?.startsWith("audio/") == true || util.isAudioFile("", clean)
-        }
         // --- 路径 1：allimages 前缀搜索 ---
         val path1 = LinkedHashMap<String, String>()
-        var aicontinue: String? = null
+        val seenPrefixCursors = mutableSetOf<Map<String, String>>()
+        var prefixCursor = emptyMap<String, String>()
         do {
             val url = buildWikiUrl(API_BASE_URL, "action" to "query", "list" to "allimages",
-                "aiprefix" to keyword, "aiprop" to "url|mime", "ailimit" to "500", "format" to "json", "aicontinue" to aicontinue)
-            val json = requireWikiJson(fetchStringFn(url), "文件前缀搜索")
-            try {
-                val res = jsonParser.decodeFromString<AiResponse>(json)
-                res.query?.allimages?.forEach { item ->
-                    if (item.url != null && matchesFilter(item.url, item.mime)) path1[item.name] = item.url
+                "aiprefix" to keyword, "aiprop" to "url|mime", "ailimit" to "500", "format" to "json",
+                *prefixCursor.toList().toTypedArray())
+            val page = fetchResourcePage(url, "文件前缀搜索", fetchStringFn, jsonParser)
+            prefixCursor = nextResourcePage(page, seenPrefixCursors, MAX_WIKI_LIST_PAGES, "文件前缀搜索")
+            for (item in page.rows) {
+                val mediaUrl = item["url"].wikiMediaUrl() ?: continue
+                if (matchesFileFilter(mediaUrl, item["mime"].wikiNonBlankString(), audioOnly)) {
+                    path1[(item.getValue("name") as JsonPrimitive).content] = mediaUrl
                 }
-                aicontinue = res.continuation?.get("aicontinue")?.jsonPrimitive?.content
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                throw WikiQueryFailure("文件前缀搜索解析失败", e)
             }
-        } while (aicontinue != null)
+        } while (prefixCursor.isNotEmpty())
 
         // --- 路径 2：search 全文搜索 ---
         val path2 = LinkedHashMap<String, String>()
-        var sroffset = 0
+        val fullTextMatches = mutableSetOf<String>()
+        val requestedNames = mutableSetOf<String>()
+        val requestedIds = mutableSetOf<Long>()
+        val seenSearchCursors = mutableSetOf<Map<String, String>>()
+        var searchCursor = mapOf("sroffset" to "0")
         do {
-            val url = buildWikiUrl(API_BASE_URL, "action" to "query", "list" to "search", "srsearch" to keyword, "srnamespace" to "6", "format" to "json", "srlimit" to "100", "sroffset" to sroffset.toString())
-            val json = requireWikiJson(fetchStringFn(url), "文件全文搜索")
-            try {
-                val res = jsonParser.decodeFromString<WikiResponse>(json)
-                val titles = res.query?.search?.map { it.title } ?: emptyList()
-                if (titles.isEmpty()) break
-                titles.chunked(50).forEach { chunk ->
-                    val titlesParam = chunk.joinToString("|")
-                    val infoUrl = buildWikiUrl(API_BASE_URL, "action" to "query", "titles" to titlesParam, "prop" to "imageinfo", "iiprop" to "url|mime", "redirects" to "1", "format" to "json")
-                    val infoJson = requireWikiJson(fetchStringFn(infoUrl), "文件详情")
-                    val infoRes = jsonParser.decodeFromString<WikiResponse>(infoJson)
-                    infoRes.query?.pages?.values?.forEach { page ->
-                        val info = page.imageinfo?.firstOrNull()
-                        if (info?.url != null && matchesFilter(info.url, info.mime)) {
-                            path2.putIfAbsent(page.title.replace(filePrefixRegex, ""), info.url)
-                        }
+            val url = buildWikiUrl(API_BASE_URL, "action" to "query", "list" to "search", "srsearch" to keyword,
+                "srnamespace" to "6", "format" to "json", "srlimit" to "100", *searchCursor.toList().toTypedArray())
+            val page = fetchResourcePage(url, "文件全文搜索", fetchStringFn, jsonParser)
+            // allimages already supplied the media URL for identical titles. Keep the full-text
+            // request and pagination so deduplication cannot discard full-text-only matches.
+            val unresolved = page.rows.filter { row ->
+                val name = row.resourceTitle().replace(filePrefixRegex, "")
+                if (name in path1) {
+                    fullTextMatches.add(name)
+                    false
+                } else {
+                    val id = row["pageid"].wikiPageId()
+                    requestedNames.add(name) && (id == null || requestedIds.add(id))
+                }
+            }
+            for ((byId, rows) in unresolved.groupBy { it["pageid"].wikiPageId() != null }) {
+                val parameter = if (byId) "pageids" else "titles"
+                for (chunk in rows.chunked(50)) {
+                    val values = chunk.joinToString("|") { row ->
+                        if (byId) checkNotNull(row["pageid"].wikiPageId()).toString() else row.resourceTitle()
+                    }
+                    val details = fetchImageFiles(
+                        listOf(parameter to values, "redirects" to "1"), "文件详情", MAX_IMAGEINFO_PAGES,
+                        audioOnly, fetchStringFn, jsonParser
+                    )
+                    for ((name, mediaUrl) in details) {
+                        fullTextMatches.add(name)
+                        path2.putIfAbsent(name, mediaUrl)
                     }
                 }
-                val nextOffset = res.continuation?.get("sroffset")?.jsonPrimitive?.content?.toIntOrNull()
-                if (nextOffset == null || nextOffset <= sroffset) break
-                sroffset = nextOffset
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IOException) {
-                throw e
-            } catch (e: Exception) {
-                throw WikiQueryFailure("文件全文搜索解析失败", e)
             }
-        } while (path2.size < 1000)
+            if (fullTextMatches.size >= 1000) break
+            searchCursor = nextResourcePage(page, seenSearchCursors, MAX_WIKI_LIST_PAGES, "文件全文搜索")
+        } while (searchCursor.isNotEmpty())
 
         val merged = LinkedHashMap<String, String>(path1)
         path2.forEach { (k, v) -> merged.putIfAbsent(k, v) }
@@ -256,7 +245,8 @@ object WikiEngineCore {
     }
 
     /**
-     * 直接下载给定的文件列表。
+     * 直接下载给定的文件列表。进度只统计通过完整性检查的文件；单项失败已结算时保留已完成清单。
+     * @throws ResourceDownloadBatchFailure 如果部分或全部文件失败，而且清单已结算。
      */
     suspend fun downloadSpecificFiles(
         files: List<Pair<String, String>>,
@@ -266,14 +256,15 @@ object WikiEngineCore {
         onProgress: (Int, Int, String) -> Unit,
         downloadFileFn: suspend (String, File) -> Unit,
         manifestFile: File? = null,
-        staging: util.ResourceDownloadStaging? = null
+        staging: util.ResourceDownloadStaging? = null,
+        keepAliases: Boolean = false
     ): List<File> = withContext(Dispatchers.IO) {
         require(maxConcurrency > 0) { "maxConcurrency must be greater than 0" }
-        val uniqueFiles = files.distinctBy { it.second }
+        val uniqueFiles = if (keepAliases) files.distinct() else files.distinctBy { it.second }
         val total = uniqueFiles.size
         if (total == 0) return@withContext emptyList()
         val normalizedDir = saveDir.canonicalFile
-        val directoryLock = downloadDirectoryLocks.computeIfAbsent(normalizedDir.path.lowercase()) { Mutex() }
+        val directoryLock = downloadDirectoryLocks.computeIfAbsent(downloadNameKey(normalizedDir.path)) { Mutex() }
 
         directoryLock.withDownloadLease(staging) {
             if (!normalizedDir.exists() && !normalizedDir.mkdirs()) {
@@ -283,139 +274,280 @@ object WikiEngineCore {
             staging?.recover()
 
             val legacyManifest = File(normalizedDir, DOWNLOAD_MANIFEST)
-            val recordFile = (manifestFile ?: legacyManifest).canonicalFile
+            val requestedRecord = (manifestFile ?: legacyManifest).absoluteFile
+            val recordFile = File(checkNotNull(requestedRecord.parentFile).canonicalFile, requestedRecord.name)
             // Android stores records privately. Import a readable old sidecar once, but never write/delete it.
             val manifest = readDownloadManifest(if (recordFile.exists()) recordFile else legacyManifest)
-            val usedNames = normalizedDir.listFiles()
-                ?.mapTo(HashSet()) { it.name.lowercase() }
+            val diskEntries = normalizedDir.listFiles()?.groupBy { downloadNameKey(it.name) }
                 ?: throw IOException("Could not list download directory: $normalizedDir")
+            val recordNames = mutableSetOf(downloadNameKey(legacyManifest.name))
+            if (recordFile.parentFile == normalizedDir) recordNames.add(downloadNameKey(recordFile.name))
+            val usedNames = diskEntries.keys.toMutableSet().apply { addAll(recordNames) }
+
+            suspend fun manifestTarget(entry: DownloadManifestEntry): File? {
+                val key = downloadNameKey(entry.name)
+                if (key in recordNames) return null
+                return resolveDownloadTarget(normalizedDir, entry, diskEntries[key].orEmpty())
+            }
+
             var namesChanged = false
             // A reserved name is owned even while its file is absent. Repair old many-to-one
-            // records before allocating anything, retaining the owner verified against disk.
-            for ((name, owners) in manifest.entries.groupBy { it.value.name.lowercase() }) {
+            // records before allocating anything. Separate on-disk spellings may both be valid.
+            for ((name, owners) in manifest.entries.groupBy { downloadNameKey(it.value.name) }) {
                 usedNames.add(name)
                 if (owners.size == 1) continue
-                val keeper = owners.firstOrNull { (_, entry) ->
-                    val target = File(normalizedDir, entry.name)
-                    entry.sha256 != null && target.isFile && entry.size == target.length() &&
-                        fileSha256(target) == entry.sha256
+                val exactNames = diskEntries[name].orEmpty().mapTo(mutableSetOf()) { it.name }
+                val retainedPaths = mutableSetOf<String>()
+                // Prefer the exact owner if a case-insensitive alias matches the same bytes.
+                for ((key, entry) in owners.sortedByDescending { it.value.name in exactNames }) {
+                    val target = manifestTarget(entry)
+                    if (target != null && target.name !in retainedPaths && entry.matches(target)) {
+                        retainedPaths.add(target.name)
+                    } else {
+                        // No matching checksum: keep the existing bytes unclaimed.
+                        manifest.remove(key)
+                        namesChanged = true
+                    }
                 }
-                // No matching checksum: keep existing bytes unclaimed, not as a repair target.
-                for (owner in owners) if (owner.key != keeper?.key) manifest.remove(owner.key)
-                namesChanged = true
             }
             val downloads = uniqueFiles.map { (name, url) ->
-                manifest[url]?.let { entry ->
-                    val mappedTarget = File(normalizedDir, entry.name).absoluteFile.normalize()
-                    if (mappedTarget.parentFile == normalizedDir) {
-                        usedNames.add(mappedTarget.name.lowercase())
-                        return@map url to mappedTarget
-                    }
-                    manifest.remove(url)
-                    namesChanged = true
+                val namedKey = namedDownloadKey(name, url)
+                val ordinary = manifest[url]
+                val sameOrdinaryName = ordinary?.let { entry ->
+                    entry.requestedNameKey?.let { it == namedKey } ?: (entry.name == name)
+                } == true
+                // Reuse the same input name across both modes without coalescing distinct aliases.
+                val recordKey = when {
+                    namedKey in manifest -> namedKey
+                    !keepAliases || sameOrdinaryName -> url
+                    else -> namedKey
+                }
+                val mappedTarget = manifest[recordKey]?.let { manifestTarget(it) }
+                if (mappedTarget != null) {
+                    return@map ScheduledDownload(url, recordKey, mappedTarget)
                 }
 
-                var safeName = sanitizeFileName(name)
-                if (!safeName.contains('.')) {
-                    val ext = url.substringBefore('?').substringAfterLast('.', "").lowercase()
-                        .takeIf(downloadExtensionRegex::matches)
-                    if (ext != null) safeName += ".$ext"
-                }
-
-                val dotIndex = safeName.lastIndexOf('.').takeIf { it > 0 } ?: safeName.length
-                val baseName = safeName.substring(0, dotIndex)
-                val extension = safeName.substring(dotIndex)
-                var targetName = safeName
-                var suffix = 2
-                while (!usedNames.add(targetName.lowercase())) {
-                    targetName = "$baseName ($suffix)$extension"
-                    suffix++
-                }
-                val target = File(normalizedDir, targetName).absoluteFile.normalize()
-                if (target.parentFile != normalizedDir) throw IOException("Unsafe download target: $targetName")
-                manifest[url] = DownloadManifestEntry(target.name)
+                val target = reserveDownloadTarget(normalizedDir, name, url, usedNames)
+                manifest[recordKey] = DownloadManifestEntry(
+                    target.name, requestedNameKey = namedKey.takeIf { recordKey == url && target.name != name }
+                )
                 namesChanged = true
-                url to target
+                ScheduledDownload(url, recordKey, target)
             }
             // Reserve names once. Skip items and unchanged retries must not republish the record.
             if (namesChanged) writeDownloadManifest(recordFile, manifest)
 
             val semaphore = Semaphore(maxConcurrency)
-            val counter = AtomicInteger(0)
-            val failures = AtomicInteger()
-            val firstFailure = AtomicReference<Exception?>()
             val progressLock = Mutex()
-            val verifiedChanged = AtomicBoolean(false)
+            var completedCount = 0
+            var verifiedChanged = false
             val expectedFiles = manifest.toMap()
-            val jobs = downloads.map { (url, targetFile) ->
-                launch(Dispatchers.IO) {
-                    semaphore.acquire()
-                    try {
-                        val saved = expectedFiles[url]
-                        val existingHash = if (saved?.sha256 != null && targetFile.isFile && targetFile.length() > 0 &&
-                            targetFile.length() == saved.size) fileSha256(targetFile) else null
-                        val valid = existingHash != null && existingHash == saved?.sha256
-                        if (!valid) downloadFileFn(url, targetFile)
-                        currentCoroutineContext().ensureActive()
-                        if (!targetFile.isFile || targetFile.length() == 0L) throw IOException("Download produced no file: ${targetFile.name}")
-                        if (!valid) {
-                            val verified = DownloadManifestEntry(targetFile.name, targetFile.length(), fileSha256(targetFile))
-                            progressLock.withLock {
-                                manifest[url] = verified
-                                verifiedChanged.set(true)
-                            }
+            val jobs = downloads.map { (url, recordKey, targetFile) ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val verified = try {
+                            val saved = expectedFiles.getValue(recordKey)
+                            val valid = saved.matches(targetFile)
+                            if (!valid) downloadFileFn(url, targetFile)
+                            currentCoroutineContext().ensureActive()
+                            val size = targetFile.length()
+                            if (!targetFile.isFile || size == 0L) throw IOException("Download produced no file: ${targetFile.name}")
+                            if (valid) null else saved.copy(name = targetFile.name, size = size, sha256 = fileSha256(targetFile))
+                        } catch (failure: CancellationException) {
+                            throw failure
+                        } catch (failure: Exception) {
+                            val message = failure.missingDownloadStatus()?.let { "源文件已不存在 ($it)" }
+                                ?: failure.message ?: failure::class.simpleName.orEmpty()
+                            onLog("[错误] ${targetFile.name}: $message")
+                            return@withPermit failure
                         }
                         progressLock.withLock {
-                            val current = counter.incrementAndGet()
-                            onProgress(current, total, targetFile.name)
+                            if (verified != null) {
+                                manifest[recordKey] = verified
+                                verifiedChanged = true
+                            }
+                            onProgress(++completedCount, total, targetFile.name)
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        val message = e.message ?: e::class.simpleName.orEmpty()
-                        failures.incrementAndGet()
-                        firstFailure.compareAndSet(null, e)
-                        onLog("[错误] ${targetFile.name}: $message")
-                    } finally {
-                        semaphore.release()
+                        null
                     }
                 }
             }
-            var cancellation: CancellationException? = null
-            try {
-                jobs.joinAll()
-            } catch (e: CancellationException) {
-                cancellation = e
-            }
-            // A cancelled joinAll returns before siblings finish. Publish only after they leave the map.
-            try {
-                if (cancellation != null) {
+            var interrupted: Throwable? = null
+            val outcomes = try {
+                jobs.awaitAll()
+            } catch (failure: Throwable) {
+                interrupted = failure
+                jobs.forEach { it.cancel() }
+                throw failure
+            } finally {
+                // A cancelled waiter may return before siblings finish writing their records.
+                try {
                     withContext(NonCancellable) {
                         jobs.joinAll()
-                        if (verifiedChanged.get()) {
-                            val snapshot = progressLock.withLock { LinkedHashMap(manifest) }
-                            writeDownloadManifest(recordFile, snapshot)
-                        }
+                        val snapshot = progressLock.withLock { if (verifiedChanged) LinkedHashMap(manifest) else null }
+                        if (snapshot != null) writeDownloadManifest(recordFile, snapshot)
                     }
-                } else if (verifiedChanged.get()) {
-                    val snapshot = progressLock.withLock { LinkedHashMap(manifest) }
-                    writeDownloadManifest(recordFile, snapshot)
+                } catch (failure: Exception) {
+                    val original = interrupted
+                    if (original == null) {
+                        currentCoroutineContext().ensureActive()
+                        throw failure
+                    }
+                    if (failure !== original) original.addSuppressed(failure)
                 }
-            } catch (e: Exception) {
-                if (cancellation == null) throw e
             }
-            cancellation?.let { throw it }
-            if (failures.get() > 0) {
-                throw IOException("${failures.get()} of $total downloads failed", firstFailure.get())
+            currentCoroutineContext().ensureActive()
+            val failures = outcomes.filterNotNull()
+            if (failures.isNotEmpty()) {
+                val completedFiles = downloads.filterIndexed { index, _ -> outcomes[index] == null }.map { it.target }
+                val missingCount = failures.count { it.missingDownloadStatus() != null }
+                val message = "${failures.size} of $total downloads failed"
+                throw ResourceDownloadBatchFailure(
+                    if (missingCount > 0) "$message · $missingCount 个源文件已不存在" else message,
+                    failures.first(), completedFiles, failures.size, missingCount
+                )
             }
-            downloads.map { it.second }
+            downloads.map { it.target }
         }
     }
+
+    private fun Exception.missingDownloadStatus(): Int? = (this as? HttpStatusFailure)?.status?.takeIf { it == 404 || it == 410 }
 
     private suspend inline fun <T> Mutex.withDownloadLease(staging: util.ResourceDownloadStaging?, action: () -> T): T =
         withLock { staging?.acquireDirectoryLease().use { action() } }
 
-    private data class DownloadManifestEntry(val name: String, val size: Long? = null, val sha256: String? = null)
+    private data class ScheduledDownload(val url: String, val recordKey: String, val target: File)
+    private data class DownloadManifestEntry(
+        val name: String,
+        val size: Long? = null,
+        val sha256: String? = null,
+        // URL-owned rows need this only when the allocated filename no longer identifies the input.
+        val requestedNameKey: String? = null
+    )
+
+    // Fold for reservation, not for explicit Wiki alias identity. Uppercasing also unifies final sigma.
+    private fun downloadNameKey(name: String): String = Normalizer.normalize(
+        Normalizer.normalize(name.trimEnd('.', ' '), Normalizer.Form.NFC).lowercase().uppercase(),
+        Normalizer.Form.NFC
+    )
+
+    private fun isDownloadDeviceName(name: String): Boolean =
+        downloadDeviceNameRegex.matches(name.substringBefore('.').trimEnd(' '))
+
+    private fun String.utf8RoundTrip(): String = toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8)
+
+    private fun isSafeStoredDownloadName(name: String): Boolean =
+        name.isNotBlank() && name.length <= LEGACY_DOWNLOAD_NAME_CHAR_LIMIT && !name.endsWith('.') && !name.endsWith(' ') &&
+            replaceInvalidFileNameCharacters(name) == name && name.utf8RoundTrip() == name && !isDownloadDeviceName(name)
+
+    private fun reserveDownloadTarget(directory: File, name: String, url: String, usedNames: MutableSet<String>): File {
+        val cleaned = replaceInvalidFileNameCharacters(name.utf8RoundTrip()).trimStart()
+            .trimEnd { it == '.' || it.isWhitespace() }.ifEmpty { "_" }
+        val safe = if (isDownloadDeviceName(cleaned)) "_$cleaned" else cleaned
+        val dot = safe.lastIndexOf('.')
+        val stem = if (dot > 0) safe.substring(0, dot) else safe
+        val extension = when {
+            dot > 0 -> safe.substring(dot)
+            dot == 0 -> ""
+            else -> url.substringBefore('?').substringAfterLast('.', "").lowercase()
+                .takeIf(downloadExtensionRegex::matches)?.let { ".$it" }.orEmpty()
+        }
+        var number = 1
+        while (true) {
+            val suffix = if (number == 1) "" else " ($number)"
+            val targetName = fitDownloadName(stem, extension, suffix)
+            val target = File(directory, targetName)
+            // exists() also covers filesystem aliases not expressible by a portable comparison key.
+            if (usedNames.add(downloadNameKey(targetName)) && !target.exists()) return target
+            number++
+        }
+    }
+
+    private fun fitDownloadName(stem: String, extension: String, suffix: String): String {
+        // Keep a character for the stem even when the extension itself is too long.
+        val charBudget = DOWNLOAD_NAME_CHAR_BUDGET - suffix.length
+        val byteBudget = DOWNLOAD_NAME_BYTE_BUDGET - suffix.length
+        val fittedExtension = extension.fitUtf8Prefix(charBudget - 1, byteBudget - 1).trimEnd('.', ' ')
+        val stemChars = charBudget - fittedExtension.length
+        val stemBytes = byteBudget - fittedExtension.toByteArray(Charsets.UTF_8).size
+        fun compose(base: String): String {
+            val fittedStem = base.fitUtf8Prefix(stemChars, stemBytes).ifEmpty { "_" }
+            return "$fittedStem$suffix$fittedExtension".trimEnd('.', ' ').ifEmpty { "_" }
+        }
+        val candidate = compose(stem)
+        return if (isDownloadDeviceName(candidate)) compose("_$stem") else candidate
+    }
+
+    private fun String.fitUtf8Prefix(charBudget: Int, byteBudget: Int): String {
+        var end = 0
+        var bytes = 0
+        while (end < length) {
+            val char = this[end]
+            val charCount = if (char.isHighSurrogate()) 2 else 1
+            val byteCount = when {
+                charCount == 2 -> 4
+                char <= '\u007f' -> 1
+                char <= '\u07ff' -> 2
+                else -> 3
+            }
+            if (end + charCount > charBudget || bytes + byteCount > byteBudget) break
+            end += charCount
+            bytes += byteCount
+        }
+        return substring(0, end)
+    }
+
+    private suspend fun resolveDownloadTarget(directory: File, entry: DownloadManifestEntry, occupants: List<File>): File? {
+        val target = File(directory, entry.name)
+        occupants.firstOrNull { it.name == entry.name }?.let { exact ->
+            return exact.takeIf { it.isFile && it.isDirectDownloadPath() }
+        }
+        if (occupants.isEmpty()) {
+            if (target.exists() || !target.isDirectDownloadPath()) return null
+            // Existing legacy files can be larger than the new portable budget. An absent path
+            // that cannot fit on this filesystem must be allocated again.
+            if (File.separatorChar != '\\' && entry.name.toByteArray(Charsets.UTF_8).size > DOWNLOAD_NAME_BYTE_BUDGET) return null
+            return target
+        }
+        // A case- or normalization-insensitive filesystem may list a different spelling of a
+        // recorded file. Reuse it only when both paths identify it and its fingerprint agrees.
+        val existing = occupants.singleOrNull() ?: return null
+        return existing.takeIf {
+            target.isFile && it.isDirectDownloadPath() && target.canonicalFile == it.canonicalFile && entry.matches(it)
+        }
+    }
+
+    private suspend fun DownloadManifestEntry.matches(file: File): Boolean =
+        sha256 != null && size != null && size > 0 && file.isFile && file.length() == size && fileSha256(file) == sha256
+
+    private fun File.isDirectDownloadPath(): Boolean = runCatching {
+        isDownloadLink?.let { !it(this) } ?: (canonicalFile == this)
+    }.getOrDefault(false)
+
+    // Canonical paths alone can miss Windows and dangling symlinks. Android API 25 has no java.nio.file.
+    private val isDownloadLink: ((File) -> Boolean)? by lazy {
+        try {
+            val toPath = File::class.java.getMethod("toPath")
+            val isLink = Class.forName("java.nio.file.Files").getMethod("isSymbolicLink", toPath.returnType)
+            val check: (File) -> Boolean = { file -> isLink.invoke(null, toPath.invoke(file)) == true }
+            check
+        } catch (_: ReflectiveOperationException) {
+            null
+        }
+    }
+
+    private fun namedDownloadKey(name: String, url: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest("${name.length}:$name$url".toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        return buildString {
+            append("named:")
+            for (byte in digest) {
+                val value = byte.toInt() and 0xff
+                append(hex[value ushr 4])
+                append(hex[value and 0xf])
+            }
+        }
+    }
 
     private suspend fun fileSha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -433,16 +565,17 @@ object WikiEngineCore {
 
     private fun readDownloadManifest(file: File): LinkedHashMap<String, DownloadManifestEntry> {
         val result = LinkedHashMap<String, DownloadManifestEntry>()
-        if (!file.isFile) return result
+        if (!file.isFile || !file.isDirectDownloadPath()) return result
         runCatching {
             file.forEachLine { line ->
                 val parts = line.split('\t')
                 if (parts.size < 2) return@forEachLine
                 val targetName = parts[0]
-                val url = parts[1]
-                if (sanitizeFileName(targetName) == targetName && url.isNotBlank()) {
+                val recordKey = parts[1]
+                if (isSafeStoredDownloadName(targetName) && recordKey.isNotBlank()) {
                     val sha = parts.getOrNull(3)?.takeIf(manifestSha256Regex::matches)
-                    result[url] = DownloadManifestEntry(targetName, parts.getOrNull(2)?.toLongOrNull(), sha)
+                    val requestedKey = parts.getOrNull(4)?.takeIf(namedDownloadKeyRegex::matches)
+                    result[recordKey] = DownloadManifestEntry(targetName, parts.getOrNull(2)?.toLongOrNull(), sha, requestedKey)
                 }
             }
         }
@@ -454,11 +587,15 @@ object WikiEngineCore {
         if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
             throw IOException("Could not create download records directory: $parent")
         }
+        if (!file.isDirectDownloadPath() || file.exists() && !file.isFile) {
+            throw IOException("Unsafe download manifest path: $file")
+        }
         val content = manifest.entries
             .sortedBy { it.key }
-            .joinToString("\n", postfix = if (manifest.isEmpty()) "" else "\n") { (url, target) ->
-                require(!url.contains('\t') && !url.contains('\r') && !url.contains('\n')) { "Invalid download URL" }
-                "${target.name}\t$url\t${target.size ?: ""}\t${target.sha256 ?: ""}"
+            .joinToString("\n", postfix = if (manifest.isEmpty()) "" else "\n") { (recordKey, target) ->
+                require('\t' !in recordKey && '\r' !in recordKey && '\n' !in recordKey) { "Invalid download identity" }
+                val requestedKey = target.requestedNameKey?.let { "\t$it" }.orEmpty()
+                "${target.name}\t$recordKey\t${target.size ?: ""}\t${target.sha256 ?: ""}$requestedKey"
         }
         val temp = File.createTempFile(".wiki-manifest-", ".tmp", parent)
         try {
@@ -481,6 +618,7 @@ object WikiEngineCore {
         nameCache: CharacterNameCache
     ): List<CharacterGroup> {
         nameCache.ensure { getAllCharacterNames(fetchStringFn, jsonParser) }
+        val officialNames = nameCache.cache
         val cleanMap = rawList.associateWith { it.replace(categoryPrefixRegex, "") }
         val sortedItems = cleanMap.entries.sortedBy { it.value.length }
         val groups = mutableListOf<CharacterGroup>()
@@ -494,12 +632,12 @@ object WikiEngineCore {
             } else {
                 rawList.filter { raw -> cleanMap[raw]!!.startsWith(coreName) }
             }
-            val resolvedName = if (nameCache.cache.isNotEmpty()) {
+            val resolvedName = if (officialNames.isNotEmpty()) {
                 when {
-                    nameCache.cache.contains(coreName) -> coreName
-                    else -> nameCache.cache.sortedWith(compareByDescending<String> { it.length }.thenBy { it })
+                    officialNames.contains(coreName) -> coreName
+                    else -> officialNames.sortedWith(compareByDescending<String> { it.length }.thenBy { it })
                         .firstOrNull { coreName.startsWith(it) }
-                        ?: nameCache.cache.sorted().firstOrNull { it.startsWith(coreName) }
+                        ?: officialNames.sorted().firstOrNull { it.startsWith(coreName) }
                         ?: coreName
                 }
             } else coreName
@@ -520,21 +658,16 @@ object WikiEngineCore {
         jsonParser: Json
     ): List<String> {
         val list = mutableListOf<String>()
-        var token: String? = null
+        val seenCursors = mutableSetOf<Map<String, String>>()
+        var cursor = emptyMap<String, String>()
         do {
             val url = buildWikiUrl(API_BASE_URL, "action" to "query", "list" to "categorymembers", "cmtitle" to category,
-                "cmnamespace" to namespace.toString(), "cmtype" to cmtype, "cmlimit" to "500", "format" to "json", "cmcontinue" to token)
-            val json = requireWikiJson(fetchStringFn(url), "分类成员")
-            try {
-                val res = jsonParser.decodeFromString<WikiResponse>(json)
-                res.query?.categorymembers?.forEach { list.add(it.title) }
-                token = res.continuation?.get("cmcontinue")?.jsonPrimitive?.content
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                throw WikiQueryFailure("分类成员解析失败: $category", e)
-            }
-        } while (token != null)
+                "cmnamespace" to namespace.toString(), "cmtype" to cmtype, "cmlimit" to "500", "format" to "json",
+                *cursor.toList().toTypedArray())
+            val page = fetchResourcePage(url, "分类成员", fetchStringFn, jsonParser)
+            cursor = nextResourcePage(page, seenCursors, MAX_WIKI_LIST_PAGES, "分类成员")
+            page.rows.mapTo(list) { it.resourceTitle() }
+        } while (cursor.isNotEmpty())
         return list
     }
 
@@ -551,47 +684,69 @@ object WikiEngineCore {
         audioOnly: Boolean = true,
         fetchStringFn: suspend (String) -> String?,
         jsonParser: Json
+    ): List<Pair<String, String>> = fetchImageFiles(
+        listOf("generator" to "categorymembers", "gcmtitle" to category, "gcmnamespace" to "6", "gcmlimit" to "500"),
+        "分类文件", MAX_WIKI_LIST_PAGES, audioOnly, fetchStringFn, jsonParser
+    ).distinctBy { it.second }
+
+    private suspend fun fetchImageFiles(
+        parameters: List<Pair<String, String>>,
+        action: String,
+        maxPages: Int,
+        audioOnly: Boolean,
+        fetchStringFn: suspend (String) -> String?,
+        jsonParser: Json
     ): List<Pair<String, String>> {
-        val list = mutableListOf<Pair<String, String>>()
-        var token: String? = null
+        val files = mutableListOf<Pair<String, String>>()
+        val seenCursors = mutableSetOf<Map<String, String>>()
+        var cursor = emptyMap<String, String>()
         do {
-            val url = buildWikiUrl(API_BASE_URL, "action" to "query", "generator" to "categorymembers", "gcmtitle" to category,
-                "gcmnamespace" to "6", "prop" to "imageinfo", "iiprop" to "url|mime", "format" to "json", "gcmlimit" to "500",
-                "gcmcontinue" to token)
-            val json = requireWikiJson(fetchStringFn(url), "分类文件")
-            try {
-                val res = jsonParser.decodeFromString<WikiResponse>(json)
-                res.query?.pages?.values?.forEach { p ->
-                    val i = p.imageinfo?.firstOrNull()
-                    if (i?.url != null) {
-                        val cleanUrl = i.url.substringBefore('?')
-                        val isAudio = i.mime?.startsWith("audio/") == true || util.isAudioFile("", cleanUrl)
-                        if (!audioOnly || isAudio) list.add(p.title.replace(filePrefixRegex, "") to i.url)
-                    }
+            val url = buildWikiUrl(API_BASE_URL, "action" to "query", *parameters.toTypedArray(),
+                "prop" to "imageinfo", "iiprop" to "url|mime", "format" to "json", *cursor.toList().toTypedArray())
+            val page = fetchResourcePage(url, action, fetchStringFn, jsonParser)
+            cursor = nextResourcePage(page, seenCursors, maxPages, action)
+            for (row in page.rows) {
+                val info = (row.getValue("imageinfo") as JsonArray).first() as JsonObject
+                val mediaUrl = checkNotNull(info["url"].wikiMediaUrl())
+                if (matchesFileFilter(mediaUrl, info["mime"].wikiNonBlankString(), audioOnly)) {
+                    files.add(row.resourceTitle().replace(filePrefixRegex, "") to mediaUrl)
                 }
-                token = res.continuation?.get("gcmcontinue")?.jsonPrimitive?.content
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                throw WikiQueryFailure("分类文件解析失败: $category", e)
             }
-        } while (token != null)
-        val seenUrls = HashSet<String>()
-        return list.filter { seenUrls.add(it.second) }
+        } while (cursor.isNotEmpty())
+        return files
     }
 
-    private fun requireWikiJson(body: String?, action: String): String {
+    private fun nextResourcePage(
+        page: WikiResourcePage, seenCursors: MutableSet<Map<String, String>>, maxPages: Int, action: String
+    ): Map<String, String> = page.continuation.also { next ->
+        if (next.isNotEmpty()) {
+            if (!seenCursors.add(next - "continue")) throw WikiQueryFailure("${action}重复返回分页标记")
+            if (seenCursors.size >= maxPages) throw WikiQueryFailure("${action}分页过多")
+        }
+    }
+
+    private fun JsonObject.resourceTitle(): String = (getValue("title") as JsonPrimitive).content
+
+    private fun matchesFileFilter(url: String, mime: String?, audioOnly: Boolean): Boolean =
+        !audioOnly || mime?.startsWith("audio/") == true || util.isAudioFile("", url.substringBefore('?'))
+
+    private suspend fun fetchResourcePage(
+        url: String, action: String, fetchStringFn: suspend (String) -> String?, jsonParser: Json
+    ): WikiResourcePage {
+        val body = fetchStringFn(url)?.trimStart { it.isWhitespace() || it == '\uFEFF' }
+        currentCoroutineContext().ensureActive()
         if (body.isNullOrBlank()) throw WikiQueryFailure("${action}请求失败")
-        if (body.trimStart().trimStart('\uFEFF').trimStart().startsWith("<")) {
-            throw WikiQueryFailure("${action}返回了 HTML，可能被 CDN 拦截")
-        }
+        if (body.startsWith('<')) throw WikiQueryFailure("${action}返回了 HTML，可能被 CDN 拦截")
         val root = try {
-            SharedJson.parseToJsonElement(body).jsonObject
-        } catch (e: Exception) {
+            jsonParser.parseToJsonElement(body) as? JsonObject
+        } catch (e: IllegalArgumentException) {
             throw WikiQueryFailure("${action}响应不是有效 JSON", e)
-        }
+        } ?: throw WikiQueryFailure("${action}响应不是有效 JSON 对象")
         root["error"]?.let { throw WikiQueryFailure("${action}接口错误: $it") }
-        if ("query" !in root && "batchcomplete" !in root) throw WikiQueryFailure("${action}响应缺少查询结果")
-        return body
+        root["errors"]?.let {
+            if (it !is JsonArray || it.isNotEmpty()) throw WikiQueryFailure("${action}接口错误: $it")
+        }
+        if ("errorCode" in root) throw WikiQueryFailure("${action}接口错误: ${root["errorCode"]}")
+        return checkNotNull(readWikiResourcePage(checkNotNull(url.toHttpUrlOrNull()), root))
     }
 }

@@ -4,6 +4,7 @@ import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -97,6 +98,90 @@ class BalanceDataParsersTest {
     fun parseSettingsThrowsOnServerError() {
         assertFailsWith<IllegalStateException> {
             BalanceDataParsers.parseSettings("""{"code":1,"msg":"失败"}""")
+        }
+    }
+
+    @Test
+    fun parseSettingsRejectsEmptyRequiredModes() {
+        assertFailsWith<IllegalStateException> {
+            BalanceDataParsers.parseSettings(
+                """{"code":0,"data":{"value":{"setting":{"mode":[],"map":[],"rank":[],"season":[]},"role_list":{"position":[],"role_list":[]}}}}"""
+            )
+        }
+    }
+
+    @Test
+    fun separatesMissingSidesAndServerErrorsFromExplicitlyEmptyResults() {
+        val empty = BalanceDataParsers.parseBalanceResult("""{"jData":{"iRet":"0","data1":{"side1":[]}}}""")
+        assertTrue(empty.attackers.isEmpty() && empty.defenders.isEmpty())
+        assertFailsWith<IllegalStateException> {
+            BalanceDataParsers.parseBalanceResult("""{"jData":{"iRet":0,"data1":{}}}""")
+        }
+        assertFailsWith<IllegalStateException> {
+            BalanceDataParsers.parseBalanceResult("""{"jData":{"iRet":0,"data1":{"side1":{}}}}""")
+        }
+        assertFailsWith<IllegalStateException> {
+            BalanceDataParsers.parseBalanceResult("""{"jData":{"data1":{"side1":[]}}}""")
+        }
+        assertEquals("查询失败", assertFailsWith<NoSuchElementException> {
+            BalanceDataParsers.parseBalanceResult("""{"jData":{"iRet":1,"sMsg":"查询失败"}}""")
+        }.message)
+    }
+
+    @Test
+    fun separatesMissingAndMalformedComparisonWithoutLosingPrimaryRows() {
+        fun parse(comparison: String) = BalanceDataParsers.parseBalanceResult(
+            """{"jData":{"iRet":0,"data1":{"side1":[{"id":1,"heroName":"信","winRate":48}]}$comparison}}""",
+            compareRequested = true
+        )
+        for (suffix in listOf("", ""","data2":null""")) {
+            val result = parse(suffix)
+            assertEquals(48.0, result.attackers.single().winRate)
+            assertNull(result.compareData)
+            assertFalse(result.comparisonMalformed)
+        }
+        val malformed = parse(""","data2":{"side1":false}""")
+        assertEquals(48.0, malformed.attackers.single().winRate)
+        assertNull(malformed.compareData)
+        assertTrue(malformed.comparisonMalformed)
+
+        val comparison = assertNotNull(parse(""","data2":{"side1":{},"side2":null}""").compareData)
+        assertTrue(comparison.attackers.isEmpty() && comparison.defenders.isEmpty())
+    }
+
+    @Test
+    fun comparisonUsesMapKeysOrRowIdsAndSkipsNullHeroes() {
+        val result = BalanceDataParsers.parseBalanceResult(
+            """{"jData":{"iRet":0,"data1":{"side1":[]},"data2":{
+                "side1":{"101":{"winRate":0},"104":null},"side2":[null,{"id":104,"kd":1.3}]}}}""",
+            compareRequested = true
+        )
+        val compare = assertNotNull(result.compareData)
+        val baseline = compare.attackers.values.single()
+        assertEquals(101, baseline.id)
+        assertEquals(0.0, baseline.winRate)
+        assertNull(baseline.kd)
+        assertEquals(1.3, compare.defenders.getValue(104).kd)
+    }
+
+    @Test
+    fun rejectsDuplicateAndContradictoryHeroIdentities() {
+        val hero = """{"id":101,"heroName":"米雪儿","winRate":50}"""
+        assertFailsWith<IllegalStateException> {
+            BalanceDataParsers.parseBalanceResult("""{"jData":{"iRet":0,"data1":{"side2":[$hero,$hero]}}}""")
+        }
+        for (comparisonSide in listOf(
+            """{"101":{"id":104,"winRate":40}}""",
+            """{"101":{"winRate":40},"0101":{"winRate":60}}""",
+            """[$hero,$hero]"""
+        )) {
+            val result = BalanceDataParsers.parseBalanceResult(
+                """{"jData":{"iRet":0,"data1":{"side2":[$hero]},"data2":{"side2":$comparisonSide}}}""",
+                compareRequested = true
+            )
+            assertEquals(101, result.defenders.single().id)
+            assertNull(result.compareData)
+            assertTrue(result.comparisonMalformed)
         }
     }
 }

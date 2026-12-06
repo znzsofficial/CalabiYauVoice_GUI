@@ -218,6 +218,30 @@ class BalanceTrendStateTest {
     }
 
     @Test
+    fun onlyExplicitRefreshAndFailedRetryBypassTheSharedResponseCache() = runBlocking {
+        val calls = mutableListOf<Pair<String, Boolean>>()
+        val data = BalanceResult(emptyList(), emptyList())
+        var fail = false
+        val state = BalanceTrendState.withSeasonLoader { query, refresh ->
+            assertEquals("0", query.compareSeason)
+            calls += query.season to refresh
+            if (fail && query.season == "17") ApiResult.Error("超时") else ApiResult.Success(data)
+        }
+        val initial = listOf(season(18))
+        val expanded = (17..18).map(::season)
+        state.load(scope, initial)
+        state.load(scope, expanded)
+        fail = true
+        state.requestRefresh()
+        state.load(scope, expanded)
+        fail = false
+        state.requestFailedRetry()
+        state.load(scope, expanded)
+
+        assertEquals(listOf("18" to false, "17" to false, "18" to true, "17" to true, "17" to true), calls)
+    }
+
+    @Test
     fun trendRefreshRetainsSettingsOnFailureAndKeepsOverlapWhenLatestSixShift() = runBlocking {
         val original = settings((18 downTo 12).map(::season) + season(0))
         val updated = original.copy(seasons = listOf(season(19)) + original.seasons)

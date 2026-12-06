@@ -16,8 +16,8 @@
 - `WikiParseSource` 在发布缓存前验证 `parse`、所需 text/wikitext 字符串字段和 MediaWiki `error`。
   联网与离线读取共用校验规则；无效 JSON/错误 JSON/缺字段响应不得覆盖已有可用缓存。
   `WikiEngine.safeGet` 也拒绝无效 JSON 和 MediaWiki error，不只是检查首字符。
-- `safeGet` 使用共享的可取消正文读取，区分最终 HTTP、HTML 拦截和 MediaWiki 错误，读取失败仍能回退缓存。纯 Parser 不发请求，补图由 API／Source 承担。
-- Android 和桌面共用 `shared` 的 GET／HEAD 状态重试：`403`、`429`、`503` 最多尝试 4 次，搜索与分类不另包一层重试。退避每 100ms 检查取消，`503 Retry-After: 0` 也使用同一个重试额度。
+- `safeGet` 的公共 Wiki API 读取使用共享的可取消正文和冷却策略。由资料页持久缓存决定离线回退及缓存年龄；冷却返回的旧正文不能作为新内容写盘。资源搜索显式重试与武器图片强刷会跳过元数据短缓存；补图各页完成后才更新武器图片的磁盘缓存。清除离线缓存同时使公共元数据记录与在途写入失效。纯 Parser 不发请求，补图由 API／Source 承担。
+- 搜索、分类和台词使用[公共 Wiki 元数据策略](handoffs/2026-12-05-native-request-search.md#请求策略公共元数据与文件传输分开)，直接处理第一个 HTTP 状态。其余继续使用既有 GET／HEAD 状态重试的客户端，`403`、`429`、`503` 最多尝试 4 次，退避期间每 100ms 检查取消；`503 Retry-After: 0` 也计入同一额度。
   POST／PUT／DELETE 关闭连接重放、状态重放与自动重定向；业务写入若要重试，由业务端保证幂等性。
 - `NetworkMonitor` 监听默认网络；只有其能力确认 INTERNET + VALIDATED 后才报告在线。
   已被替换的网络发出的迟到能力/断开回调不能影响新默认网络的状态。

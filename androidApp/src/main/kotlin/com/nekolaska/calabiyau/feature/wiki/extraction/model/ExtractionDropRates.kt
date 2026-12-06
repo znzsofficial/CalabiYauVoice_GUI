@@ -18,6 +18,15 @@ internal data class DropRate(
 internal data class DropRateRow(val key: String, val rate: DropRate)
 internal data class DropRateSelection(val rows: List<DropRateRow>, val total: Int, val allBelowThreshold: Boolean)
 
+/** The rates belong to this exact item name and difficulty. Other displayed grades keep their codes. */
+internal fun ratedQuality(item: ExtractionDropItem, available: Collection<ExtractionDropItem>, rates: List<DropRate>): Int? {
+    if (item.qualityLabel != "臻藏") return item.qualityCode
+    val occupied = available.mapNotNullTo(mutableSetOf()) { variant ->
+        variant.qualityCode.takeIf { variant.name == item.name && variant.qualityLabel != item.qualityLabel }
+    }
+    return rates.mapNotNull { it.quality }.distinct().singleOrNull { (it == 5 || it == 8) && it !in occupied }
+}
+
 /** The Widget's rates are already percentages. Apply its threshold and top-five fallback *within* the selected quality. */
 internal fun selectDropRates(rates: List<DropRate>, quality: Int?, showAll: Boolean): DropRateSelection {
     val keys = catalogKeys(rates) { row ->

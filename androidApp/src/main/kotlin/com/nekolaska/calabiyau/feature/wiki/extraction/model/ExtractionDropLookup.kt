@@ -50,9 +50,43 @@ internal fun linkedDropContainer(source: ExtractionEntry, containers: List<Extra
 internal fun linkedDropSharedPool(source: ExtractionEntry, catalog: List<ExtractionEntry>): ExtractionEntry? =
     source.sharedPoolId?.let { id -> catalog.singleOrNull { it.type == ExtractionEntryType.DROP_POOL && it.id == id } }
 
-/** Known upstream Q8 label change only; preserve displayed labels and fail closed on ambiguity. */
+private val q8QualityLabels = setOf("Q8", "Q8 装备", "Q8 特殊", "Q8 臻藏")
+private val q5ItemQualityLabels = setOf("Q5 臻藏", "Q5 传说")
+private val plainQualityNames = mapOf(
+    "Q1 优秀" to "优秀", "Q2 精致" to "精致", "Q3 卓越" to "卓越", "Q4 完美" to "完美",
+    "Q5 臻藏" to "臻藏", "Q5 传说" to "传说", "Q8" to "臻藏", "Q8 装备" to "臻藏", "Q8 特殊" to "臻藏", "Q8 臻藏" to "臻藏"
+)
+
+/** Restore explicit old labels against the current name-only headings, without merging two numbered grades. */
 internal fun resolveDropQualityLabel(saved: String?, labels: Collection<String>): String? {
     if (saved == null || saved in labels) return saved
-    val q8Labels = setOf("Q8", "Q8 装备", "Q8 特殊")
-    return if (saved in q8Labels) labels.distinct().singleOrNull { it in q8Labels } else null
+    return labels.distinct().singleOrNull { label ->
+        (saved in q8QualityLabels && label in q8QualityLabels) ||
+            plainQualityNames[saved] == label || plainQualityNames[label] == saved
+    }
+}
+
+/** Both Q5 labels are real filters. Only resolve their known rename within one exact item name. */
+private fun resolveDropItemQualityLabel(saved: String?, itemLabels: Collection<String>): String? {
+    // If the same item now has a 传说 group, it owns the old Q5 identity even beside the combined 臻藏 heading.
+    if (saved == "Q5 臻藏" && saved !in itemLabels && "传说" in itemLabels) return "传说"
+    return resolveDropQualityLabel(saved, itemLabels) ?: if (saved in q5ItemQualityLabels) {
+        itemLabels.distinct().singleOrNull { it in q5ItemQualityLabels }
+    } else null
+}
+
+internal fun resolveDropItem(items: Collection<ExtractionDropItem>, name: String?, savedQuality: String?): ExtractionDropItem? {
+    if (name == null || savedQuality == null) return null
+    val matches = items.filter { it.name == name }
+    val label = resolveDropItemQualityLabel(savedQuality, matches.map { it.qualityLabel }) ?: return null
+    return matches.singleOrNull { it.qualityLabel == label }
+}
+
+internal fun resolveDropPoolQualityLabel(saved: String?, groups: List<ExtractionDropPoolGroup>, itemName: String?): String? {
+    if (saved == null) return null
+    if (itemName != null) {
+        val itemLabels = groups.filter { itemName in it.items }.map { it.label }
+        return resolveDropItemQualityLabel(saved, itemLabels)
+    }
+    return resolveDropQualityLabel(saved, groups.map { it.label })
 }

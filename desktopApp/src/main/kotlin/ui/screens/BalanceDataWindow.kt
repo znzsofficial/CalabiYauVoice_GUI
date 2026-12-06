@@ -25,6 +25,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
 import data.BalanceDataApi
 import data.BalanceDataApi.ApiResult
+import data.BalanceQueryKey
 import data.ImageLoader
 import io.github.composefluent.ExperimentalFluentApi
 import io.github.composefluent.FluentTheme
@@ -68,24 +69,60 @@ fun BalanceDataWindow(onCloseRequest: () -> Unit) {
 //  排序
 // ────────────────────────────────────────────
 
-private enum class SortField(val label: String) {
-    WIN_RATE("胜率"),
-    SELECT_RATE("选取率"),
-    KD("KD"),
-    DAMAGE("场均伤害"),
-    SCORE("场均得分")
+internal enum class SortField(
+    val label: String,
+    val value: (BalanceDataApi.HeroBalanceData) -> Double?
+) {
+    WIN_RATE("胜率", BalanceDataApi.HeroBalanceData::winRate),
+    SELECT_RATE("选取率", BalanceDataApi.HeroBalanceData::selectRate),
+    KD("KD", BalanceDataApi.HeroBalanceData::kd),
+    DAMAGE("场均伤害", BalanceDataApi.HeroBalanceData::damageAve),
+    SCORE("场均得分", BalanceDataApi.HeroBalanceData::score)
 }
 
-private enum class SortOrder { ASC, DESC }
+internal enum class SortOrder { ASC, DESC }
+
+internal fun sortBalanceHeroes(
+    heroes: List<BalanceDataApi.HeroBalanceData>,
+    field: SortField,
+    order: SortOrder,
+    scoreAvailable: Boolean
+): List<BalanceDataApi.HeroBalanceData> {
+    val values = if (order == SortOrder.DESC) reverseOrder<Double>() else naturalOrder<Double>()
+    return heroes.filter { it.hasStats(scoreAvailable) }.sortedWith(
+        compareBy<BalanceDataApi.HeroBalanceData, Double?>(nullsLast(values), field.value)
+    )
+}
 
 private data class BalanceDataRequest(
     val settingsVersion: Int,
     val filterVersion: Int,
-    val modeCode: String,
-    val mapCode: String,
-    val rankCodes: List<String>,
-    val seasonCode: String
+    val query: BalanceQueryKey
 )
+
+internal data class BalanceWindowFilters(
+    val mode: String? = null,
+    val season: String? = null,
+    val map: String? = null,
+    val ranks: Set<String> = emptySet()
+) {
+    fun reconcile(settings: BalanceDataApi.BalanceSettings): BalanceWindowFilters = copy(
+        mode = mode?.takeIf { code -> settings.modes.any { it.code == code } }
+            ?: (settings.modes.firstOrNull { it.name == "排位爆破" } ?: settings.modes.firstOrNull())?.code,
+        season = season?.takeIf { code -> settings.seasons.any { it.code == code } }
+            ?: settings.seasons.firstOrNull()?.code,
+        map = map?.takeIf { code -> settings.maps.any { it.code == code } },
+        ranks = ranks.intersect(settings.ranks.map { it.code }.toSet())
+    )
+
+    // A click may have been queued from the previous catalog. Ignore it if its code disappeared.
+    fun acceptChange(next: BalanceWindowFilters, settings: BalanceDataApi.BalanceSettings): BalanceWindowFilters =
+        if (next.reconcile(settings) == next) next else this
+
+    fun queryOrNull(): BalanceQueryKey? {
+        return BalanceQueryKey.of(mode ?: return null, map.orEmpty(), ranks.toList(), season ?: return null)
+    }
+}
 
 // ────────────────────────────────────────────
 //  主内容
@@ -97,17 +134,16 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
     // ── 状态 ──
     var isLoadingSettings by remember { mutableStateOf(true) }
     var isLoadingData by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var settingsError by remember { mutableStateOf<String?>(null) }
+    var dataError by remember { mutableStateOf<Pair<BalanceDataRequest, String>?>(null) }
     var settings by remember { mutableStateOf<BalanceDataApi.BalanceSettings?>(null) }
-    var balanceResult by remember { mutableStateOf<BalanceDataApi.BalanceResult?>(null) }
+    var loadedData by remember { mutableStateOf<Pair<BalanceQueryKey, BalanceDataApi.BalanceResult>?>(null) }
     var settingsVersion by remember { mutableIntStateOf(0) }
     var filterVersion by remember { mutableIntStateOf(0) }
+    var pendingDataRefresh by remember { mutableStateOf(false) }
 
     // 筛选
-    var selectedModeIndex by remember { mutableIntStateOf(-1) }
-    var selectedMapIndex by remember { mutableIntStateOf(0) } // 0 = 全选
-    var selectedSeasonIndex by remember { mutableIntStateOf(-1) }
-    var selectedRankIndices by remember { mutableStateOf<Set<Int>>(emptySet()) } // 空 = 全选
+    var filters by remember { mutableStateOf(BalanceWindowFilters()) }
 
     // 显示
     var showAttackers by remember { mutableStateOf(false) }
@@ -131,31 +167,40 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
         settingsVersion++
         isLoadingSettings = true
         isLoadingData = false
-        errorMessage = null
-        settings = null
-        balanceResult = null
+        settingsError = null
+        dataError = null
+        pendingDataRefresh = true
+    }
+
+    fun changeFilters(proposed: BalanceWindowFilters) {
+        val next = filters.acceptChange(proposed, settings ?: return)
+        if (next == filters) return
+        filters = next
+        pendingDataRefresh = false
+        filterVersion++
     }
 
     // ── 加载设置 ──
-    LaunchedEffect(settingsVersion) {
-        val requestVersion = settingsVersion
+    val requestVersion = settingsVersion
+    LaunchedEffect(requestVersion) {
+        if (requestVersion != settingsVersion) return@LaunchedEffect
         try {
             when (val result = BalanceDataApi.fetchSettings(forceRefresh = requestVersion > 0)) {
                 is ApiResult.Success -> {
                     currentCoroutineContext().ensureActive()
                     if (requestVersion != settingsVersion) return@LaunchedEffect
                     val s = result.data
-                    selectedModeIndex = s.modes.indexOfFirst { it.name == "排位爆破" }
-                        .takeIf { it >= 0 } ?: 0
-                    selectedSeasonIndex = 0
-                    selectedMapIndex = 0
-                    selectedRankIndices = emptySet()
+                    filters = filters.reconcile(s)
                     filterVersion++
                     settings = s
+                    if (result.isOffline) settingsError = "未能读取最新设置，仍使用上次加载的筛选选项。"
                 }
                 is ApiResult.Error -> {
                     currentCoroutineContext().ensureActive()
-                    if (requestVersion == settingsVersion) errorMessage = result.message
+                    if (requestVersion == settingsVersion) {
+                        settingsError = if (settings == null) result.message
+                            else "筛选设置刷新失败，仍使用上次加载的选项：${result.message}"
+                    }
                 }
             }
         } finally {
@@ -164,51 +209,59 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
     }
 
     fun currentDataRequest(): BalanceDataRequest? {
-        val s = settings?.takeUnless { isLoadingSettings } ?: return null
-        val mode = s.modes.getOrNull(selectedModeIndex) ?: return null
-        val season = s.seasons.getOrNull(selectedSeasonIndex) ?: return null
+        if (isLoadingSettings) return null
         return BalanceDataRequest(
             settingsVersion = settingsVersion,
             filterVersion = filterVersion,
-            modeCode = mode.code,
-            mapCode = if (selectedMapIndex == 0) "-255"
-            else s.maps.getOrNull(selectedMapIndex - 1)?.code ?: "-255",
-            rankCodes = if (selectedRankIndices.isEmpty()) listOf("-255")
-            else selectedRankIndices.sorted().mapNotNull { s.ranks.getOrNull(it)?.code },
-            seasonCode = season.code
+            query = filters.queryOrNull() ?: return null
         )
     }
     val dataRequest = currentDataRequest()
+    val balanceResult = loadedData?.takeIf { it.first == filters.queryOrNull() }?.second
+    val errorMessage = listOfNotNull(settingsError, dataError?.takeIf { it.first == dataRequest }?.second)
+        .joinToString("\n").ifEmpty { null }
+    val scoreAvailable = data.BalanceSeasons.supportsScore(filters.season.orEmpty())
 
     // ── 加载数据 ──
     LaunchedEffect(dataRequest) {
         val request = dataRequest
+        if (request != currentDataRequest()) return@LaunchedEffect
         if (request == null) {
             isLoadingData = false
+            if (!isLoadingSettings) {
+                loadedData = null
+                pendingDataRefresh = false
+            }
             return@LaunchedEffect
         }
+        val forceRefresh = pendingDataRefresh
+        pendingDataRefresh = false
+        val query = request.query
 
         isLoadingData = true
-        errorMessage = null
-        if (sortField == SortField.SCORE && !data.BalanceSeasons.supportsScore(request.seasonCode)) {
+        dataError = null
+        if (loadedData?.first != query) loadedData = null
+        if (sortField == SortField.SCORE && !data.BalanceSeasons.supportsScore(query.season)) {
             sortField = SortField.WIN_RATE
             sortOrder = SortOrder.DESC
         }
         try {
             when (val result = BalanceDataApi.fetchBalanceData(
-                modeCode = request.modeCode,
-                mapCode = request.mapCode,
-                rankCodes = request.rankCodes,
-                season1Code = request.seasonCode
+                modeCode = query.mode,
+                mapCode = query.map,
+                rankCodes = query.ranks,
+                season1Code = query.season,
+                forceRefresh = forceRefresh
             )) {
                 is ApiResult.Success -> {
                     currentCoroutineContext().ensureActive()
                     if (request != currentDataRequest()) return@LaunchedEffect
-                    balanceResult = result.data
+                    loadedData = query to result.data
+                    if (result.isOffline) dataError = request to "未能读取最新排名，仍显示上次加载的数据。"
                 }
                 is ApiResult.Error -> {
                     currentCoroutineContext().ensureActive()
-                    if (request == currentDataRequest()) errorMessage = result.message
+                    if (request == currentDataRequest()) dataError = request to result.message
                 }
             }
         } finally {
@@ -217,21 +270,9 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
     }
 
     // 排序
-    val sortedList = remember(balanceResult, showAttackers, sortField, sortOrder) {
+    val sortedList = remember(balanceResult, showAttackers, sortField, sortOrder, scoreAvailable) {
         val list = if (showAttackers) balanceResult?.attackers else balanceResult?.defenders
-        list?.filter { it.winRate > 0 }?.let { filtered ->
-            val comparator = compareBy<BalanceDataApi.HeroBalanceData> {
-                when (sortField) {
-                    SortField.WIN_RATE -> it.winRate
-                    SortField.SELECT_RATE -> it.selectRate
-                    SortField.KD -> it.kd
-                    SortField.DAMAGE -> it.damageAve
-                    SortField.SCORE -> it.score
-                }
-            }
-            if (sortOrder == SortOrder.DESC) filtered.sortedWith(comparator.reversed())
-            else filtered.sortedWith(comparator)
-        } ?: emptyList()
+        sortBalanceHeroes(list.orEmpty(), sortField, sortOrder, scoreAvailable)
     }
 
     Column(modifier.fillMaxSize()) {
@@ -264,7 +305,7 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
 
         // ── 内容区 ──
         when {
-            isLoadingSettings -> {
+            isLoadingSettings && settings == null -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -289,7 +330,7 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
                             tint = Color(0xFFE57373)
                         )
                         Text(
-                            errorMessage!!,
+                            errorMessage,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center,
                             color = FluentTheme.colors.text.text.secondary
@@ -316,28 +357,27 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
                             ComboBox(
                                 header = "模式",
                                 items = s.modes.map { it.name },
-                                selected = selectedModeIndex.takeIf { it >= 0 },
+                                selected = s.modes.indexOfFirst { it.code == filters.mode }.takeIf { it >= 0 },
                                 onSelectionChange = { idx, _ ->
-                                    filterVersion++
-                                    selectedModeIndex = idx
+                                    s.modes.getOrNull(idx)?.let { changeFilters(filters.copy(mode = it.code)) }
                                 }
                             )
                             ComboBox(
                                 header = "赛季",
                                 items = s.seasons.map { it.name },
-                                selected = selectedSeasonIndex.takeIf { it >= 0 },
+                                selected = s.seasons.indexOfFirst { it.code == filters.season }.takeIf { it >= 0 },
                                 onSelectionChange = { idx, _ ->
-                                    filterVersion++
-                                    selectedSeasonIndex = idx
+                                    s.seasons.getOrNull(idx)?.let { changeFilters(filters.copy(season = it.code)) }
                                 }
                             )
                             ComboBox(
                                 header = "地图",
                                 items = mapOptions,
-                                selected = selectedMapIndex,
+                                selected = s.maps.indexOfFirst { it.code == filters.map } + 1,
                                 onSelectionChange = { idx, _ ->
-                                    filterVersion++
-                                    selectedMapIndex = idx
+                                    if (idx == 0 || idx - 1 in s.maps.indices) {
+                                        changeFilters(filters.copy(map = s.maps.getOrNull(idx - 1)?.code))
+                                    }
                                 }
                             )
                         }
@@ -352,22 +392,18 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
                             ) {
                                 // 全选按钮
                                 ToggleButton(
-                                    checked = selectedRankIndices.isEmpty(),
-                                    onCheckedChanged = {
-                                        filterVersion++
-                                        selectedRankIndices = emptySet()
-                                    }
+                                    checked = filters.ranks.isEmpty(),
+                                    onCheckedChanged = { changeFilters(filters.copy(ranks = emptySet())) }
                                 ) {
                                     Text("全选", fontSize = 11.sp)
                                 }
-                                s.ranks.forEachIndexed { idx, rank ->
+                                s.ranks.forEach { rank ->
                                     ToggleButton(
-                                        checked = idx in selectedRankIndices,
+                                        checked = rank.code in filters.ranks,
                                         onCheckedChanged = {
-                                            filterVersion++
-                                            selectedRankIndices = if (idx in selectedRankIndices)
-                                                selectedRankIndices - idx
-                                            else selectedRankIndices + idx
+                                            val ranks = filters.ranks
+                                            val next = if (rank.code in ranks) ranks - rank.code else ranks + rank.code
+                                            changeFilters(filters.copy(ranks = next))
                                         }
                                     ) {
                                         Text(rank.name, fontSize = 11.sp)
@@ -405,7 +441,7 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
 
                     Spacer(Modifier.weight(1f))
 
-                    if (isLoadingData) {
+                    if (isLoadingSettings || isLoadingData) {
                         ProgressRing(Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("加载中…", fontSize = 11.sp, color = FluentTheme.colors.text.text.secondary)
@@ -449,16 +485,14 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
                                         }
                                     },
                                     modifier = Modifier.weight(1f),
-                                    enabled = field != SortField.SCORE || data.BalanceSeasons.supportsScore(
-                                        s.seasons.getOrNull(selectedSeasonIndex)?.code.orEmpty()
-                                    )
+                                    enabled = field != SortField.SCORE || scoreAvailable
                                 )
                             }
                         }
                         Divider(Modifier.padding(horizontal = 12.dp))
 
                         // 数据列表
-                        if (sortedList.isEmpty() && !isLoadingData) {
+                        if (sortedList.isEmpty() && !isLoadingSettings && !isLoadingData) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
                                     errorMessage ?: "当前赛季、筛选条件及攻防方暂无有效数据，请切换赛季或筛选条件。",
@@ -472,7 +506,7 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
                             Column(Modifier.fillMaxSize()) {
                                 if (errorMessage != null) {
                                     Text(
-                                        errorMessage!!,
+                                        errorMessage,
                                         color = Color(0xFFE57373),
                                         fontSize = 12.sp,
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -490,9 +524,7 @@ private fun BalanceDataContent(modifier: Modifier = Modifier) {
                                         meta = meta,
                                         positionName = position?.name ?: "",
                                         highlightField = sortField,
-                                        scoreAvailable = data.BalanceSeasons.supportsScore(
-                                            settings?.seasons?.getOrNull(selectedSeasonIndex)?.code.orEmpty()
-                                        )
+                                        scoreAvailable = scoreAvailable
                                     )
 
                                     if (index < sortedList.lastIndex) {
@@ -647,34 +679,36 @@ private fun HeroRow(
 
         // 数据列
         DataCell(
-            value = "%.1f%%".format(hero.winRate),
+            value = hero.winRate.formatBalanceValue("%.1f%%"),
             isHighlight = highlightField == SortField.WIN_RATE,
-            color = winRateColor(hero.winRate),
+            color = hero.winRate?.let(::winRateColor),
             modifier = Modifier.weight(1f)
         )
         DataCell(
-            value = "%.1f%%".format(hero.selectRate),
+            value = hero.selectRate.formatBalanceValue("%.1f%%"),
             isHighlight = highlightField == SortField.SELECT_RATE,
             modifier = Modifier.weight(1f)
         )
         DataCell(
-            value = "%.2f".format(hero.kd),
+            value = hero.kd.formatBalanceValue("%.2f"),
             isHighlight = highlightField == SortField.KD,
-            color = if (hero.kd >= 1.0) Color(0xFF4CAF50) else Color(0xFFF44336),
+            color = hero.kd?.let { if (it >= 1.0) Color(0xFF4CAF50) else Color(0xFFF44336) },
             modifier = Modifier.weight(1f)
         )
         DataCell(
-            value = "%.0f".format(hero.damageAve),
+            value = hero.damageAve.formatBalanceValue("%.0f"),
             isHighlight = highlightField == SortField.DAMAGE,
             modifier = Modifier.weight(1f)
         )
         DataCell(
-            value = if (scoreAvailable) "%.0f".format(hero.score) else "—",
+            value = hero.score.takeIf { scoreAvailable }.formatBalanceValue("%.0f"),
             isHighlight = highlightField == SortField.SCORE,
             modifier = Modifier.weight(1f)
         )
     }
 }
+
+internal fun Double?.formatBalanceValue(format: String): String = this?.let { format.format(it) } ?: "—"
 
 @OptIn(ExperimentalFluentApi::class)
 @Composable

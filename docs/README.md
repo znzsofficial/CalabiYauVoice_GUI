@@ -4,7 +4,7 @@
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 桌面端可从源码运行，本次发布只分发 Android APK。
 - **接续开发**：常用命令和仓库边界见[根协作指南](../AGENTS.md)。从 [Android 当前架构](android-architecture.md) 找模块；改界面视觉与组件样式先读 [Android 视觉设计规范](android-ui-design-guide.md)；新增 Wiki 页面看[分层与缓存约定](android-wiki-feature-guide.md)、[公共 UI 与状态](android-wiki-ui-architecture.md)。
-- **接续当前开发**：查 [2.3.4 开发交接](handoffs/2026-12-03-post-2.3.3.md)的验证范围与 Wiki 核查截止点；真机事项见[设备验收清单](device-acceptance.md)，日常 Wiki 联网检查见[每日 CI 读法](live-wiki-tests.md#怎样判断每日-ci-是否真的联网)。
+- **接续当前开发**：[弦溯战线武器复查](weapon-parsing-audit.md#弦溯战线武器复查) · [2.3.5 发版准备（暂停）](releases/2.3.5.md) · [Android / Windows 请求与搜索](handoffs/2026-12-05-native-request-search.md) · [网页搜索与联网](handoffs/2026-12-05-web-search.md)。设备操作见[验收清单](device-acceptance.md)。
 - **排查线上问题**：Wiki 登录或投票看[账号会话](android-webview-auth.md#cookie-会话边界)，图鉴读不到数据看[快照索引](live-wiki-tests.md)，后台数字看[统计口径](app-usage.md#面板与口径)。
 - **验证与发版**：[设备验收清单](device-acceptance.md)记录仍需实机操作的项目；[发布清单](release-version-checklist.md)列出签名、迁移和主站核验顺序。
 
@@ -15,7 +15,7 @@
 - [Hub 转场](hub-transition-stability.md)：共享元素、预测返回和迟到回调保护。
 - [缓存、网络与文件管理](android-core-file-manager.md)：取消、清理代数、文件路径边界和安装包清理。
 - [资源下载](resource-download-implementation.md)：按需搜索、任务恢复、完整性清单及原子下载。
-- [Android / Windows 请求与搜索优化交接](handoffs/2026-12-05-native-request-search.md)：文件名批量查询、公共 Wiki 冷却和缓存复用的实施范围与验收。
+- [Android / Windows 请求与搜索](handoffs/2026-12-05-native-request-search.md)：文件名批量查询、共享请求、台词及平衡数据回归。
 - [WebView 与登录](android-webview-auth.md)：Cookie 票据、导航规则、宿主生命周期、弹窗和文件选择。
 - [桌面端指南](desktop-implementation-guide.md)：Windows 窗口、媒体处理及分发。
 - [用户系统后端](user-system-backend.md)：账号、留言/通知、崩溃报告、管理 API 和 D1 迁移。
@@ -48,14 +48,15 @@
 
 - [导航覆盖审计](wiki-navigation-coverage.md)：当时的菜单矩阵和 2.2.1 增量，不是实时全站清单。
 - [2.2.1 架构审查](android-architecture-fixes.md)、[2.2.2 二次复审](android-architecture-round-two.md)：当时修复了什么，以及哪些场景有回归证据。
+- [2.3.4 开发交接](handoffs/2026-12-03-post-2.3.3.md)：该版验证范围与 Wiki 核查截止点。
 - [UI 优化实施记录](android-ui-refactor-plan.md)：2.2.0已完成改动、2.2.1文案更新，以及明确标注的历史计划。
 - [工具视觉回退](tools-mesh-tab-surfaces.md)：保留已确认的视觉选择，避免后续重新引入被否决设计。
 
 ## 发布记录
 
-当前发布：[Android 2.3.4（71）与网站／Worker](releases/2.3.4.md)，2026-12-03。该页保存本版变更、APK 指纹、生产部署与验证结果。查过去某次变更见[历版发布记录](releases/README.md)；客户端读取的版本、下载地址和完整 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+当前 Android 发布：[2.3.4（71）](releases/2.3.4.md)，2026-12-03。该页保存当次变更、APK 指纹与验证结果。查过去某次变更见[历版发布记录](releases/README.md)；客户端读取的版本、下载地址和完整 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
-网站最近一次独立发布：[12 月 5 日搜索与请求可靠性修复](releases/2026-12-05-web-network.md#搜索与请求可靠性修复)。Android 发版前后的历史基线分别见 [11 月 24 日交接](handoffs/2026-11-24-2.3.1.md)和 [11 月 30 日交接](handoffs/2026-11-30-2.3.3.md)。
+网站最近一次独立发布：[12 月 5 日搜索入口与导航补图](releases/2026-12-05-web-network.md#搜索入口与导航补图)。Android 发版前后的历史基线分别见 [11 月 24 日交接](handoffs/2026-11-24-2.3.1.md)和 [11 月 30 日交接](handoffs/2026-11-30-2.3.3.md)。
 
 ## 归档与维护口径
 

@@ -78,6 +78,13 @@ class ExtractionSplitCatalogTest {
         assertEquals("10.6%", stage.field("Q4 完美"))
         assertEquals(DropCountState.UNKNOWN, stage.dropCountState)
         assertFalse('%' in stage.field("件数概率"))
+        val named = table.replace("Q5 臻藏", "臻藏").replace("Q4 完美", "完美")
+            .replace("Q3 卓越", "卓越").replace("Q2 及以下", "精致及以下")
+        val updated = parse(named, DropDifficulty.RISE)
+        assertTrue(updated.canCache, updated.issues.toString())
+        assertEquals("10.6%", updated.entries.single().field("完美"))
+        assertEquals(DropCountState.UNKNOWN, updated.entries.single().dropCountState)
+        assertFalse(parse(named.replace("<th>臻藏</th>", "<th>Q4 完美</th>"), DropDifficulty.RISE).canCache)
         for (invalidCounts in listOf("2件60%、3件50%（合计 110%，超出 100%）", "2件300000%", "2件60%、3件39%", "2件50%、2件50%")) {
             val split = parse(table.replace("2件60%、3件50%", invalidCounts), DropDifficulty.RISE)
             assertTrue(split.canCache, split.issues.toString())

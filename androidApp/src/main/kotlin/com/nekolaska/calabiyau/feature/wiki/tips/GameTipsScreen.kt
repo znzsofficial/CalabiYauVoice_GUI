@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +27,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -50,6 +50,8 @@ import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
+import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import com.nekolaska.calabiyau.feature.wiki.tips.api.GameTipsApi
 import com.nekolaska.calabiyau.feature.wiki.tips.model.GAME_TIPS_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.tips.model.GameTipsSection
@@ -68,11 +70,12 @@ fun GameTipsScreen(
         fetch = { force -> GameTipsApi.fetch(forceRefresh = force) }
     )
 
-    Scaffold(
+    WikiReadingScaffold(
         topBar = {
             TopAppBar(
                 title = { Text("游戏Tips", fontWeight = FontWeight.Bold) },
                 navigationIcon = { BackNavButton(onClick = onBack) },
+                colors = wikiReadingTopBarColors(),
                 actions = {
                     RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
                     OpenWikiActionButton(wikiUrl = GAME_TIPS_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
@@ -82,7 +85,7 @@ fun GameTipsScreen(
     ) { innerPadding ->
         ApiResourceContent(
             state = state,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             loading = { mod -> GameTipsSkeleton(mod) }
         ) { sections ->
             val tips = remember(sections) { sections.flatMap { it.tips } }

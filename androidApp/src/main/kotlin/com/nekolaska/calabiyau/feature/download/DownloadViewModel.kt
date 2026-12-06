@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -42,6 +44,8 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         const val MEDIA_SCAN_BATCH_SIZE = 128
     }
 
+    private class DownloadTarget(val name: String, val directory: File)
+
     // ========== 网络状态 ==========
     val isNetworkAvailable: StateFlow<Boolean> = NetworkMonitor
         .observeNetworkState(application)
@@ -55,7 +59,6 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     private val _recoverableRequest = MutableStateFlow(ResourceDownloadRequest.restore(AppPrefs.pendingResourceDownload))
     val recoverableRequest = _recoverableRequest.asStateFlow()
     private var downloadJob: Job? = null
-    private var activeConcurrency = 1
 
     // ========== 下载状态 ==========
     private val _isDownloading = MutableStateFlow(false)
@@ -142,24 +145,30 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
     private fun startRequest(request: ResourceDownloadRequest) {
         if (_isDownloading.value) return
+        val target = downloadTarget(request)
         _isDownloading.value = true // Claim synchronously, before launch, to reject double taps.
         _recoverableRequest.value = request
-        activeConcurrency = request.maxConcurrency
+        _downloadProgress.value = 0f
+        _downloadStatusText.value = "准备下载..."
         downloadJob = viewModelScope.launch {
-            _downloadProgress.value = 0f
-            _downloadStatusText.value = "准备下载..."
-
             val warnings = mutableListOf<String>()
+            var result: ResourceDownloadResult? = null
             try {
                 val cleared = runResourceDownload(
                     request,
                     persist = { value -> withContext(Dispatchers.IO) { AppPrefs.persistResourceDownload(value) } },
                     download = { active ->
-                        val baseDir = File(active.savePath)
-                        when (val task = active.task) {
-                            is DownloadTask.Portrait -> downloadPortrait(task, baseDir)
-                            is DownloadTask.FileSearch -> downloadFileSearch(task, baseDir)
-                            is DownloadTask.Category -> downloadCategory(task, baseDir)
+                        val downloaded = when (val task = active.task) {
+                            is DownloadTask.Portrait -> downloadPortrait(task, target.directory, active.maxConcurrency)
+                            is DownloadTask.FileSearch -> downloadFileSearch(task.files, target.directory, active.maxConcurrency)
+                            is DownloadTask.ExactFiles -> downloadFileSearch(task.files, target.directory, active.maxConcurrency, exactNames = true)
+                            is DownloadTask.Category -> downloadCategory(task, target.directory, active.maxConcurrency)
+                        }
+                        result = downloaded
+                        downloaded.failure?.let { throw it }
+                        if (downloaded.completedFiles.isNotEmpty()) {
+                            addLog("下载完成！共 ${downloaded.completedFiles.size} 个文件，保存至: ${target.directory.absolutePath}")
+                            recordDownload(target, downloaded)
                         }
                     },
                     warn = { message ->
@@ -173,32 +182,46 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 addLog("下载已取消；已完成文件保留，可继续原任务")
                 throw e
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 val detail = e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName.orEmpty()
                 val transportFailure = generateSequence<Throwable>(e) { it.cause }.take(16).any {
                     it is java.net.SocketException || it is java.io.InterruptedIOException || it is java.net.UnknownHostException
                 }
                 UsageStats.result(UsageFeature.DOWNLOAD, if (transportFailure) Outcome.NETWORK else Outcome.OTHER)
-                val msg = downloadFailureMessage(warnings, detail)
+                val failedResult = ResourceDownloadResult(result?.completedFiles.orEmpty(), e)
+                val msg = downloadFailureMessage(warnings, detail, failedResult.completedFiles.size)
                 _errorEvent.tryEmit(ResourceDownloadFailure(msg, request))
                 addLog("[错误] $msg")
-                addDownloadRecord(DownloadRecord(
-                    name = "下载失败",
-                    fileCount = 0,
-                    timestamp = System.currentTimeMillis(),
-                    status = "error",
-                    savePath = ""
-                ))
+                recordDownload(target, failedResult)
             } finally {
-                _isDownloading.value = false
-                _downloadStatusText.value = ""
                 downloadJob = null
+                _downloadStatusText.value = ""
+                _isDownloading.value = false
             }
         }
     }
 
-    private suspend fun downloadPortrait(task: DownloadTask.Portrait, baseDir: File) {
+    private fun downloadTarget(request: ResourceDownloadRequest): DownloadTarget {
+        val baseDir = File(request.savePath)
+        return when (val task = request.task) {
+            is DownloadTask.Portrait -> DownloadTarget(
+                "${task.characterName} / ${task.costume.name}",
+                File(File(File(baseDir, "立绘"), sanitizeFileName(task.characterName)), sanitizeFileName(task.costume.name))
+            )
+            is DownloadTask.FileSearch -> DownloadTarget(FILE_SEARCH_NAME, File(baseDir, FILE_SEARCH_NAME))
+            is DownloadTask.ExactFiles -> DownloadTarget("按文件名", File(baseDir, FILE_SEARCH_NAME))
+            is DownloadTask.Category -> DownloadTarget(task.group.characterName, File(baseDir, sanitizeFileName(task.group.characterName)))
+        }
+    }
+
+    private fun recordDownload(target: DownloadTarget, result: ResourceDownloadResult) {
+        addDownloadRecord(result.toRecord(target.name, target.directory, System.currentTimeMillis()))
+    }
+
+    private suspend fun downloadPortrait(
+        task: DownloadTask.Portrait, saveDir: File, maxConcurrency: Int
+    ): ResourceDownloadResult {
         val costume = task.costume
-        val characterName = task.characterName
         val assets = buildList {
             costume.illustration?.let { add(it) }
             costume.frontPreview?.let { add(it) }
@@ -206,129 +229,81 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             addAll(costume.extraAssets)
         }
         if (assets.isEmpty()) {
-            addLog("当前服装没有可下载的立绘资产"); return
+            addLog("当前服装没有可下载的立绘资产")
+            return ResourceDownloadResult(emptyList())
         }
         val files = assets.map { it.title to it.url }
-        val saveDir = File(
-            File(File(baseDir, "立绘"), sanitizeFileName(characterName)),
-            sanitizeFileName(costume.name)
-        )
-        addLog("开始下载 [${characterName}/${costume.name}] ${files.size} 个立绘...")
-        val downloadedFiles = WikiEngine.downloadSpecificFiles(
-            files = files,
-            saveDir = saveDir,
-            maxConcurrency = activeConcurrency,
-            onLog = { addLog(it) },
-            onProgress = { current, total, name ->
-                _downloadProgress.value = current.toFloat() / total
-                _downloadStatusText.value = "[$current/$total] $name"
-            }
-        )
-        scanMediaFiles(downloadedFiles)
-        addLog("下载完成！保存至: ${saveDir.absolutePath}")
-        addDownloadRecord(DownloadRecord(
-            name = "$characterName / ${costume.name}",
-            fileCount = downloadedFiles.size,
-            timestamp = System.currentTimeMillis(),
-            status = "success",
-            savePath = saveDir.absolutePath
-        ))
+        addLog("开始下载 [${task.characterName}/${costume.name}] ${files.size} 个立绘...")
+        return downloadFiles(files, saveDir, maxConcurrency)
     }
 
-    private suspend fun downloadFileSearch(task: DownloadTask.FileSearch, baseDir: File) {
-        val files = task.files
+    private suspend fun downloadFileSearch(
+        files: List<Pair<String, String>>, saveDir: File, maxConcurrency: Int, exactNames: Boolean = false
+    ): ResourceDownloadResult {
         if (files.isEmpty()) {
-            addLog("未选择任何文件"); return
+            addLog("未选择任何文件")
+            return ResourceDownloadResult(emptyList())
         }
-        val saveDir = File(baseDir, FILE_SEARCH_NAME)
         addLog("开始下载 ${files.size} 个文件...")
-        val downloadedFiles = WikiEngine.downloadSpecificFiles(
-            files = files,
-            saveDir = saveDir,
-            maxConcurrency = activeConcurrency,
-            onLog = { addLog(it) },
-            onProgress = { current, total, name ->
-                _downloadProgress.value = current.toFloat() / total
-                _downloadStatusText.value = "[$current/$total] $name"
-            }
-        )
-        scanMediaFiles(downloadedFiles)
-        addLog("下载完成！保存至: ${saveDir.absolutePath}")
-        addDownloadRecord(DownloadRecord(
-            name = FILE_SEARCH_NAME,
-            fileCount = downloadedFiles.size,
-            timestamp = System.currentTimeMillis(),
-            status = "success",
-            savePath = saveDir.absolutePath
-        ))
+        return downloadFiles(files, saveDir, maxConcurrency, exactNames)
     }
 
-    private suspend fun downloadCategory(task: DownloadTask.Category, baseDir: File) {
-        val group = task.group
+    private suspend fun downloadFiles(
+        files: List<Pair<String, String>>, saveDir: File, maxConcurrency: Int, exactNames: Boolean = false
+    ): ResourceDownloadResult = collectCompletedDownloads(::scanMediaFiles) {
+        if (exactNames) {
+            WikiEngine.downloadExactFiles(files, saveDir, maxConcurrency, ::addLog, ::updateDownloadProgress)
+        } else {
+            WikiEngine.downloadSpecificFiles(files, saveDir, maxConcurrency, ::addLog, ::updateDownloadProgress)
+        }
+    }
+
+    private suspend fun downloadCategory(
+        task: DownloadTask.Category, charDir: File, maxConcurrency: Int
+    ): ResourceDownloadResult {
         val cats = task.checkedCategories
         if (cats.isEmpty()) {
-            addLog("请至少勾选一个分类"); return
+            addLog("请至少勾选一个分类")
+            return ResourceDownloadResult(emptyList())
         }
-        val charDir = File(baseDir, sanitizeFileName(group.characterName))
         val resolved = resolveCategoryDownloads(cats, task.manualSelectionMap) { cat ->
+            _downloadStatusText.value = "正在读取分类：${categoryDisplayName(cat)}"
             WikiEngine.fetchFilesInCategory(cat, audioOnly = task.voiceOnly)
         }
         resolved.failures.forEach { addLog("[错误] 分类获取失败: $it") }
-        if (resolved.batches.isEmpty()) {
-            if (resolved.failures.isEmpty()) addLog("所选分类没有可下载的文件")
-            else throw java.io.IOException(incompleteDownloadMessage(null, resolved.failures), resolved.firstFailure)
-            return
+        if (resolved.batches.isEmpty() && resolved.failures.isEmpty()) {
+            addLog("所选分类没有可下载的文件")
         }
-        val totalFiles = resolved.batches.sumOf { it.files.size }
-        var progressOffset = 0
-        var totalDownloaded = 0
-        var downloadError: Exception? = null
-        try {
-            for ((category, files) in resolved.batches) {
-                val catName = sanitizeFileName(categoryDisplayName(category))
-                val saveDir = File(charDir, catName)
-                if (category in task.manualSelectionMap) {
-                    addLog("[$catName] 使用手动选择 (${files.size}项)")
-                }
-                addLog("下载分类 [$catName]: ${files.size} 个文件")
-                val downloadedFiles = WikiEngine.downloadSpecificFiles(
-                    files = files,
-                    saveDir = saveDir,
-                    maxConcurrency = activeConcurrency,
-                    onLog = { addLog(it) },
-                    onProgress = { current, _, name ->
-                        val overallCurrent = progressOffset + current
-                        _downloadProgress.value = overallCurrent.toFloat() / totalFiles.coerceAtLeast(1)
-                        _downloadStatusText.value = "[$catName] $overallCurrent/$totalFiles: $name"
-                    }
-                )
-                progressOffset += files.size
-                totalDownloaded += downloadedFiles.size
-                scanMediaFiles(downloadedFiles)
+        return downloadResolvedCategories(
+            resolved,
+            onCompleted = ::scanMediaFiles,
+            onProgress = { category, current, total, name ->
+                updateDownloadProgress(current, total, "${categoryDisplayName(category)}：$name")
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            downloadError = e
+        ) { (category, files), progress ->
+            val catName = categoryDisplayName(category)
+            val saveDir = File(charDir, sanitizeFileName(catName))
+            if (category in task.manualSelectionMap) addLog("[$catName] 使用手动选择 (${files.size}项)")
+            _downloadStatusText.value = "正在下载分类：$catName"
+            addLog("下载分类 [$catName]: ${files.size} 个文件")
+            WikiEngine.downloadSpecificFiles(files, saveDir, maxConcurrency, ::addLog, progress)
         }
-        if (downloadError != null || resolved.failures.isNotEmpty()) {
-            if (totalDownloaded > 0) addLog("已保存 $totalDownloaded 个文件，其余分类未完成")
-            throw java.io.IOException(
-                incompleteDownloadMessage(downloadError?.message, resolved.failures),
-                downloadError ?: resolved.firstFailure
-            )
-        }
-        addLog("全部下载完成！共 $totalDownloaded 个文件，保存至: ${charDir.absolutePath}")
-        addDownloadRecord(DownloadRecord(
-            name = group.characterName,
-            fileCount = totalDownloaded,
-            timestamp = System.currentTimeMillis(),
-            status = "success",
-            savePath = charDir.absolutePath
-        ))
     }
 
-    private suspend fun scanMediaFiles(files: List<File>) = withContext(Dispatchers.IO) {
+    private fun updateDownloadProgress(current: Int, total: Int, name: String) {
+        _downloadProgress.value = current.toFloat() / total
+        _downloadStatusText.value = "[$current/$total] $name"
+    }
+
+    private suspend fun scanMediaFiles(files: List<File>) = try {
+        withContext(Dispatchers.IO) { notifyMediaScanner(files) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        addLog("文件已保存，但无法通知系统媒体库：${e.message ?: e::class.simpleName}")
+    }
+
+    private suspend fun notifyMediaScanner(files: List<File>) {
         val imageExtensions = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
         val app = getApplication<Application>()
         val pathsBatch = ArrayList<String>(MEDIA_SCAN_BATCH_SIZE)
@@ -347,17 +322,14 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             mimeTypesBatch.clear()
         }
 
-        files.asSequence().distinctBy { it.absolutePath }
-            .filter { it.isFile && it.extension.lowercase() in imageExtensions }
-            .forEach { file ->
-                pathsBatch += file.absolutePath
-                mimeTypesBatch += (
-                    MimeTypeMap.getSingleton()
-                        .getMimeTypeFromExtension(file.extension.lowercase())
-                        ?: "image/*"
-                )
-                if (pathsBatch.size >= MEDIA_SCAN_BATCH_SIZE) flushBatch()
-            }
+        for (file in files.asSequence().distinctBy { it.absolutePath }) {
+            currentCoroutineContext().ensureActive()
+            val extension = file.extension.lowercase()
+            if (extension !in imageExtensions || !file.isFile) continue
+            pathsBatch += file.absolutePath
+            mimeTypesBatch += MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "image/*"
+            if (pathsBatch.size >= MEDIA_SCAN_BATCH_SIZE) flushBatch()
+        }
 
         flushBatch()
         if (totalScanned > 0) {

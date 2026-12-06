@@ -13,6 +13,8 @@ sealed class DownloadTask {
     @Serializable
     data class FileSearch(val files: List<Pair<String, String>>) : DownloadTask()
     @Serializable
+    data class ExactFiles(val files: List<Pair<String, String>>) : DownloadTask()
+    @Serializable
     data class Category(
         val group: CharacterGroup,
         val checkedCategories: List<String>,

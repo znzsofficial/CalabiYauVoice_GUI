@@ -11,7 +11,6 @@ import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import util.buildWikiUrl
 import util.executeGet
-import util.executeGetString
 
 object ImageLoader {
 
@@ -127,10 +126,10 @@ object ImageLoader {
      * 规则：角色名 + "头像.png" -> 查询 MediaWiki File 页 -> 返回 CDN URL
      */
     suspend fun getCharacterAvatarUrl(
-        client: OkHttpClient,
         apiBaseUrl: String,
         jsonParser: kotlinx.serialization.json.Json,
-        characterName: String
+        characterName: String,
+        fetch: suspend (String) -> String
     ): String? = withContext(Dispatchers.IO) {
         avatarCache[characterName]?.let { return@withContext it }
 
@@ -138,7 +137,7 @@ object ImageLoader {
         val url = buildWikiUrl(apiBaseUrl, "action" to "query", "titles" to fileName, "prop" to "imageinfo", "iiprop" to "url", "format" to "json")
 
         val jsonStr = try {
-            client.executeGetString(url)
+            fetch(url)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

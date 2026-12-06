@@ -23,14 +23,14 @@ class CategoryScanRetryTest {
 
     @Test
     fun retryScansOnlyTheOriginalSeedsAndKeepsTheDetailOpen() = withScanScope {
-        val calls = mutableListOf<List<String>>()
+        val calls = mutableListOf<Pair<List<String>, Boolean>>()
         val response = CompletableDeferred<List<String>>()
-        val vm = SearchViewModel(this) { roots ->
-            calls.add(roots)
+        val vm = SearchViewModel(this, scanCategoryTrees = { roots, forceRefresh ->
+            calls.add(roots to forceRefresh)
             if (calls.size == 1) error("HTTP 567")
             response.await()
-        }
-        val searchErrors = mutableListOf<String>()
+        })
+        val searchErrors = mutableListOf<ResourceSearchFailure>()
         launch { vm.errorEvent.collect { searchErrors.add(it) } }
         vm.onSearchKeywordChange("语音")
         vm.onSelectGroup(a)
@@ -38,13 +38,13 @@ class CategoryScanRetryTest {
         val failure = assertNotNull(vm.categoryScanFailure.value)
         assertTrue("HTTP 567" in failure.message)
         assertTrue(searchErrors.isEmpty())
-        assertNull(vm.searchError.value)
+        assertNull(vm.searchFailure.value)
         vm.retryCategoryScan(failure)
         vm.retryCategoryScan(failure) // A double tap while the new scan is pending.
         assertNull(vm.categoryScanFailure.value)
         assertTrue(vm.isScanningTree.value)
         val seeds = listOf("分类:A", "分类:A语音")
-        assertEquals(listOf(seeds, seeds), calls)
+        assertEquals(listOf(seeds to false, seeds to true), calls)
 
         val categories = seeds + "分类:语音/中文"
         response.complete(categories)
@@ -108,6 +108,29 @@ class CategoryScanRetryTest {
         assertEquals(b, vm.selectedGroup.value)
         assertEquals(listOf(b.rootCategory), vm.checkedCategories.value)
         assertFalse(vm.isScanningTree.value)
+    }
+
+    @Test
+    fun leavingTheDownloaderCancelsCategoryPublicationAndReopensTheSameGroup() = withScanScope {
+        val late = CompletableDeferred<List<String>>()
+        val calls = mutableListOf<List<String>>()
+        val seeds = listOf(a.rootCategory) + a.subCategories
+        val vm = SearchViewModel(this) { roots ->
+            calls += roots
+            if (calls.size == 1) withContext(NonCancellable) { late.await() } else seeds
+        }
+        vm.onSearchKeywordChange("")
+        vm.ensureLoaded()
+        vm.onSelectGroup(a)
+        vm.onDownloaderHidden()
+        late.complete(listOf("分类:过期结果"))
+        assertTrue(vm.subCategories.value.isEmpty())
+        assertFalse(vm.isScanningTree.value)
+
+        vm.ensureLoaded()
+        assertEquals(listOf(seeds, seeds), calls)
+        assertEquals(a, vm.selectedGroup.value)
+        assertEquals(seeds, vm.subCategories.value)
     }
 
     private fun withScanScope(block: CoroutineScope.() -> Unit) {

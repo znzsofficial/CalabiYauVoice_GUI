@@ -319,7 +319,7 @@ private fun SeriesRow(kind: EquipmentKind, row: EquipmentRow, sort: EquipmentSor
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     when (sort) {
-                        EquipmentSort.VALUE -> EquipmentStatPill("价值", variant.value)
+                        EquipmentSort.VALUE -> EquipmentStatPill("价值", variant.value ?: "未给出")
                         EquipmentSort.RATE -> EquipmentStatPill(
                             label = null,
                             value = variant.lootText.substringBefore('·').trim().ifBlank { "出现率未给出" }

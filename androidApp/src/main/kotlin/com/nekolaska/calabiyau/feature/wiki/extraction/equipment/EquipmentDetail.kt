@@ -238,11 +238,16 @@ internal fun EquipmentDetail(
 
 private fun EquipmentVariant.displayFields(): Map<String, String> = buildMap {
     putAll(attributes)
-    put("价值", if (value.endsWith('万') || value.endsWith('亿')) numericValue.toString() else value)
+    value?.let { caption ->
+        val exact = numericValue?.toString()
+        put("价值", if (exact != null && (caption.endsWith('万') || caption.endsWith('亿'))) exact else caption)
+    }
     if (!containsKey("重量")) put("重量", weight)
     val costs = sourceTags["用途"].orEmpty().split(" · ")
     costs.firstOrNull { it.startsWith("售价 ") }?.let { put("售价", it.removePrefix("售价 ")) }
-    put("搜刮耗时", costs.firstOrNull { it.startsWith("搜刮 ") }?.removePrefix("搜刮 ") ?: "$searchTimeMs ms")
+    val duration = costs.firstOrNull { it.startsWith("搜刮 ") }?.removePrefix("搜刮 ")
+        ?: searchTimeCentiseconds.toBigDecimalOrNull()?.movePointLeft(2)?.stripTrailingZeros()?.toPlainString()?.let { "$it s" }
+    if (duration != null) put("搜刮耗时", duration)
 }
 
 @Composable

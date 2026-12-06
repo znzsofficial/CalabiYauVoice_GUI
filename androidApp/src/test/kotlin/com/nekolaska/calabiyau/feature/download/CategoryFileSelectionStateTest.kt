@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -40,17 +41,54 @@ class CategoryFileSelectionStateTest {
         val scope = CoroutineScope(Dispatchers.Unconfined + Job())
         try {
             var fail = true
-            val state = CategoryFileSelectionState(scope) { _, audio ->
+            val calls = mutableListOf<Pair<String, Boolean>>()
+            val state = CategoryFileSelectionState(scope, { true }) { category, audio, forceRefresh ->
                 assertTrue(audio)
+                calls += category to forceRefresh
                 if (fail) error("HTTP 567") else listOf("A.wav" to "a", "A.wav" to "a")
             }
-            state.open("A", SearchMode.VOICE_ONLY, null)
-            assertEquals("HTTP 567", state.error.value)
+            state.open("A", SearchMode.VOICE_ONLY, emptyList())
+            val first = assertNotNull(state.error.value)
+            assertEquals("HTTP 567", first.message)
             assertNull(state.confirm(SearchMode.VOICE_ONLY))
-            fail = false; state.open("A", SearchMode.VOICE_ONLY, emptyList())
+            state.open("A", SearchMode.VOICE_ONLY, emptyList())
+            state.retry(first)
+            val current = assertNotNull(state.error.value)
+            fail = false
+            state.retry(current)
+            assertEquals(listOf("A" to false, "A" to false, "A" to true), calls)
             assertTrue(state.selected.value.isEmpty())
             state.selectAll(); assertEquals(setOf("a"), state.selected.value)
             assertNull(state.confirm(SearchMode.ALL_CATEGORIES))
+            assertEquals("A" to listOf("A.wav" to "a"), state.confirm(SearchMode.VOICE_ONLY))
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun anInterruptedPickerResumesWithoutRefetchingAUsableSelection() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            val late = CompletableDeferred<List<Pair<String, String>>>()
+            var active = true
+            val calls = mutableListOf<Boolean>()
+            val state = CategoryFileSelectionState(scope, { active }) { _, _, force ->
+                calls += force
+                if (calls.size == 1) withContext(NonCancellable) { late.await() }
+                else listOf("A.wav" to "a", "B.wav" to "b")
+            }
+            state.open("A", SearchMode.VOICE_ONLY, null)
+            active = false
+            state.pause()
+            late.complete(listOf("old.wav" to "old"))
+            active = true
+            state.resume()
+            state.toggle("b")
+            active = false
+            state.pause()
+            active = true
+            state.resume()
+
+            assertEquals(listOf(false, false), calls)
             assertEquals("A" to listOf("A.wav" to "a"), state.confirm(SearchMode.VOICE_ONLY))
         } finally { scope.cancel() }
     }

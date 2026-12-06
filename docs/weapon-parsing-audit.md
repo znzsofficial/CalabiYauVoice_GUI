@@ -2,6 +2,19 @@
 
 本文记录武器详情的解析边界。11 月 2 日全目录巡检随 [2.1.24（54）](releases/2.1.24.md) 交付。
 
+## 弦溯战线武器复查
+
+2026 年 12 月 6 日北京时间 **12:27:16** 核对修订、专题目录及引用关系。**2.3.5 开发版对正式枪械图鉴的适配已覆盖本轮变化。** 正式图鉴、单件样板和普通武器详情的数据来源各自独立。
+
+- **正式枪械图鉴**仍是[正文 `121887`](https://wiki.biligame.com/klbq/index.php?oldid=121887)、[渲染模块 `121938`](https://wiki.biligame.com/klbq/index.php?oldid=121938)及[枪械数据 `121929`](https://wiki.biligame.com/klbq/index.php?oldid=121929)。复用实抓 `guns-current.json`，用 `EquipmentRemoteSource.decode` 和 `EquipmentParser` 逐档对照源数据：**30 系列、180 档**的分组、品质顺序、基础数值、搜刮耗时、流通标签与图片 URL 一致；原页有来源说明的 90 档均保留对应来源和容器数。**30 个传说档缺交易行参考价**，价值排序时按缺值处理，180 档仍有系统售价，售价沿用原页的显示精度。
+- **单件武器样板**：[模板 `121955`](https://wiki.biligame.com/klbq/index.php?oldid=121955)及[样式 `121957`](https://wiki.biligame.com/klbq/index.php?oldid=121957)只查到[样板 `121946`](https://wiki.biligame.com/klbq/index.php?oldid=121946)引用。警探、自由意志、校准仪各有六档伤害、五档交易行参考价和六档系统售价，价格逐档与正式模块一致。样板的耐久消耗按每发显示，配件槽位不含弹药；增幅器仅精致及以上可用。三把枪的优秀档搜刮耗时在样板写成 `0.10s`，正式图鉴按 `searchTime=100` 显示 `1.00s`，Android 沿用图鉴值。
+- **改装预览**：[组件 `121950`](https://wiki.biligame.com/klbq/index.php?oldid=121950)读取[改装数据 `121941`](https://wiki.biligame.com/klbq/index.php?oldid=121941)，包含 30 个系列、129 个可选配件，按品质切换伤害及增幅器可用性。未查到正式页嵌入，样板渲染亦未包含组件。逐档比对时，弹匣、伤害、耐久消耗和槽位均与正式模块对应；谢幕曲精致至传说五档的操控速度在正式图鉴为 **35**，预览却沿用优秀档的 **38**。正式武器页开始引用模板或专题新增改装入口时，再核对这些差异和字段口径。
+- **普通武器详情**：本次 [主武器 `121960`](https://wiki.biligame.com/klbq/index.php?oldid=121960)、[副武器 `121964`](https://wiki.biligame.com/klbq/index.php?oldid=121964)和[近战 `121967`](https://wiki.biligame.com/klbq/index.php?oldid=121967)等模板只调整标题和样式。用独立的 `WeaponDetailApi` 回放警探 `121624`、焚焰者 `121339` 和大剑 `121346`，PC／移动端距离伤害、副武器伤害说明、近战攻击值和判定均可读。大剑原响应和同源码重新渲染后的新标题都已回放。
+
+字段比对、当前修订、样板及普通武器响应和回放结果保存于 `%LOCALAPPDATA%/Temp/opencode/wiki-weapon-recheck-20261206-yr651k4c/`；正式枪械响应及源数据沿用 `%LOCALAPPDATA%/Temp/opencode/wiki-ci-47598599534/`。
+
+**12:38:51 追查**：新增的 [12:33 修订 `121972`](https://wiki.biligame.com/klbq/index.php?oldid=121972)和[12:34 修订 `121973`](https://wiki.biligame.com/klbq/index.php?oldid=121973)均在改装预览组件。组件在嵌入单件武器页时会按当前页面名预选对应武器；后一笔调整页名的读取方式。改装数据仍是 `121941`，未查到组件被正式页嵌入，模板仍只用于样板。正式图鉴、依赖模块及巡检的 42 个普通武器／道具页修订未变，Android 适配结论维持。修订及差异见本机 `%LOCALAPPDATA%/Temp/opencode/wiki-weapon-followup-20261206-tncy6jzf/`。
+
 ## 2026-12-04：移动端字段补录
 
 核对 12 月 3 日晚 [独舞 `121641`](https://wiki.biligame.com/klbq/index.php?oldid=121641) 至 [自由意志 `121653`](https://wiki.biligame.com/klbq/index.php?oldid=121653) 的 12 个武器页面，并用现有 Kotlin 解析器回放，独舞包含渲染 HTML。枫鸣、幻霜、独舞均读出新增的五档移动端伤害；幻霜还读出移动端射速 **870** 和弹匣 **35**。齿锋、鸣火的瞄准速度及鸣火、自由意志的散射控制沿用现有字段。

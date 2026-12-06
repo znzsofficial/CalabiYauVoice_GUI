@@ -13,6 +13,12 @@ class ExtractionCatalogParsersTest {
         assertEquals("臻藏", entry.qualityLabel)
         val zero = fixture("loot").replace("data-sort-value=\"3000\"", "data-sort-value=\"0\"")
         assertEquals(0.0, ExtractionCatalogParsers.parse(zero, ExtractionCatalogKind.LOOT).single().numericValues[ExtractionSort.VALUE])
+
+        val unlisted = "<div class=\"sec-price-note\">价格说明</div>" +
+            zero.replace(Regex("""<\w+ class="sec-card-value">[^<]+</\w+>"""), "")
+        val parsed = ExtractionCatalogParsers.parse(unlisted, ExtractionCatalogKind.LOOT).single()
+        assertNull(parsed.numericValues[ExtractionSort.VALUE])
+        assertTrue(parsed.fields.none { it.label == "价值" })
     }
 
     @Test fun fullDropPoolAndExactDuplicateCardsAreRetainedOnlyOnce() {

@@ -222,15 +222,21 @@ fun MainScreen(
     var hubResetToken by rememberSaveable { mutableIntStateOf(0) }
     val destinationState = rememberSaveableStateHolder()
     val drawerNavigation = remember(coroutineScope) { DrawerNavigationQueue(coroutineScope) }
+    var pendingDrawerNavigation by remember { mutableStateOf<Any?>(null) }
     var drawerWidthPx by remember { mutableIntStateOf(0) }
     var lastHandledShortcutRequestKey by rememberSaveable { mutableIntStateOf(shortcutRequestKey) }
+
+    fun cancelDrawerNavigation() {
+        pendingDrawerNavigation = null
+        drawerNavigation.cancel()
+    }
 
     // ── 自适应布局：平板/折叠屏使用常驻侧栏 ──
     val activity = LocalActivity.current
     val windowSizeClass = activity?.let { calculateWindowSizeClass(it) }
     val useExpandedLayout = windowSizeClass?.widthSizeClass == WindowWidthSizeClass.Expanded
     LaunchedEffect(useExpandedLayout) {
-        drawerNavigation.cancel()
+        cancelDrawerNavigation()
         if (useExpandedLayout) drawerState.snapTo(DrawerValue.Closed)
     }
     var toolFileManagerOverlay by remember { mutableStateOf<ToolFileManagerOverlayState?>(null) }
@@ -259,7 +265,7 @@ fun MainScreen(
         val target = shortcutTarget ?: return@LaunchedEffect
         if (shortcutRequestKey == lastHandledShortcutRequestKey) return@LaunchedEffect
 
-        drawerNavigation.cancel()
+        cancelDrawerNavigation()
         coroutineScope.launch { drawerState.close() }
         toolFileManagerOverlay = null
         when (target) {
@@ -296,9 +302,10 @@ fun MainScreen(
     // ── 预测性返回：手势驱动当前页缩小/平移/淡出，可取消 ──
     var predictiveActive by remember { mutableStateOf(false) }
     var predictiveProgress by remember { mutableFloatStateOf(0f) }
+    var drawerOpening by remember { mutableStateOf(false) }
 
     fun performBack() {
-        drawerNavigation.cancel()
+        cancelDrawerNavigation()
         when (backTarget) {
             MainBackTarget.CloseDrawer -> coroutineScope.launch { drawerState.close() }
             MainBackTarget.CloseToolOverlay -> toolFileManagerOverlay = null
@@ -332,7 +339,13 @@ fun MainScreen(
     }
 
     val openDrawer: () -> Unit = {
-        if (!useExpandedLayout) coroutineScope.launch { drawerState.open() }
+        if (!useExpandedLayout && !drawerOpening) {
+            drawerOpening = true
+            coroutineScope.launch {
+                try { drawerState.open() }
+                finally { drawerOpening = false }
+            }
+        }
     }
 
     // ── 页面内容（Drawer 和 PermanentDrawer 共用） ──
@@ -368,6 +381,10 @@ fun MainScreen(
                     portraitVM = portraitVM,
                     onOpenDrawer = openDrawer,
                     showDrawerButton = !useExpandedLayout,
+                    isActive = {
+                        currentDestination == DrawerDestination.DOWNLOADER && !predictiveActive &&
+                            !drawerOpening && !modalDrawerVisible && pendingDrawerNavigation == null
+                    },
                     onOpenFileManager = { currentDestination = DrawerDestination.FILE_MANAGER },
                     onOpenDownloadHistory = { currentDestination = DrawerDestination.DOWNLOAD_HISTORY }
                 )
@@ -520,9 +537,24 @@ fun MainScreen(
 
     // Finish the drawer motion before constructing a potentially expensive destination.
     fun afterDrawerClosed(action: () -> Unit) {
+        val navigation = Any()
+        pendingDrawerNavigation = navigation
+        fun finishNavigation() {
+            if (pendingDrawerNavigation === navigation) pendingDrawerNavigation = null
+        }
         drawerNavigation.navigate(
-            closeDrawer = { if (!useExpandedLayout) drawerState.close() },
-            action = action
+            closeDrawer = {
+                try {
+                    if (!useExpandedLayout) drawerState.close()
+                } catch (e: CancellationException) {
+                    finishNavigation()
+                    throw e
+                }
+            },
+            action = {
+                try { action() }
+                finally { finishNavigation() }
+            }
         )
     }
 

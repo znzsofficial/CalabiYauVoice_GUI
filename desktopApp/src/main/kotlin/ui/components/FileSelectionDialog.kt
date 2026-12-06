@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -24,8 +23,6 @@ import io.github.composefluent.FluentTheme
 import io.github.composefluent.component.*
 import io.github.composefluent.icons.Icons
 import io.github.composefluent.icons.regular.Search
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import viewmodel.FileDialogContent
 import viewmodel.FileDialogState
 
@@ -33,51 +30,41 @@ import viewmodel.FileDialogState
 @Composable
 internal fun FileSelectionDialog(
     dialog: FileDialogState,
-    onRetry: () -> Unit,
-    onClose: () -> Unit,
-    onConfirm: (Set<String>) -> Unit
+    onRefresh: (Long) -> Unit,
+    onFilterChange: (Long, String) -> Unit,
+    onClose: (Long) -> Unit,
+    onConfirm: (Long, Set<String>) -> Unit
 ) {
+    val requestId = dialog.requestId
     val title = dialog.category
     val ready = dialog.content as? FileDialogContent.Ready
     val files = ready?.files.orEmpty()
-    val selectedUrls = remember(dialog) { ready?.initialUrls.orEmpty().toMutableStateList() }
-    val selectedSet by remember(dialog) { derivedStateOf { selectedUrls.toSet() } }
-    var searchFocused by remember { mutableStateOf(false) }
-    var searchKeyword by remember { mutableStateOf("") }
-    var playingUrl by remember { mutableStateOf<String?>(null) }
-    var loadingUrl by remember { mutableStateOf<String?>(null) }
-    var previewImageUrl by remember { mutableStateOf<String?>(null) }
-    var previewImageName by remember { mutableStateOf("") }
-    val coroutineScope = rememberCoroutineScope()
+    val selectedUrls = remember(requestId, ready) { ready?.initialUrls.orEmpty().toMutableStateList() }
+    val selectedSet by remember(requestId, ready) { derivedStateOf { selectedUrls.toSet() } }
+    var previewImageUrl by remember(requestId) { mutableStateOf<String?>(null) }
+    var previewImageName by remember(requestId) { mutableStateOf("") }
+    val previewOwner = rememberAudioPreviewOwner(requestId)
+    val preview by previewOwner.state.collectAsState()
 
-    DisposableEffect(Unit) {
-        val stoppedListener: (String) -> Unit = { url ->
-            coroutineScope.launch(Dispatchers.Main) {
-                if (playingUrl == url) playingUrl = null
-            }
-        }
-        val loadingListener: (String, Boolean) -> Unit = { url, loading ->
-            coroutineScope.launch(Dispatchers.Main) {
-                loadingUrl = if (loading) url else if (loadingUrl == url) null else loadingUrl
-            }
-        }
-        AudioPlayerManager.addOnPlaybackStopped(stoppedListener)
-        AudioPlayerManager.addOnLoadingChanged(loadingListener)
-        onDispose {
-            AudioPlayerManager.removeOnPlaybackStopped(stoppedListener)
-            AudioPlayerManager.removeOnLoadingChanged(loadingListener)
-        }
+    fun closeDialog() {
+        previewOwner.close()
+        onClose(requestId)
     }
 
     fun confirmSelection() {
         if (ready == null) return
-        AudioPlayerManager.stop()
-        onConfirm(selectedSet)
+        previewOwner.close()
+        onConfirm(requestId, selectedSet)
     }
 
-    val filteredFiles = remember(files, searchKeyword) {
-        if (searchKeyword.isBlank()) files
-        else files.filter { (name, _) -> name.contains(searchKeyword, ignoreCase = true) }
+    fun refreshDialog() {
+        previewOwner.close()
+        onRefresh(requestId)
+    }
+
+    val filteredFiles = remember(files, dialog.filter) {
+        if (dialog.filter.isBlank()) files
+        else files.filter { (name, _) -> name.contains(dialog.filter, ignoreCase = true) }
     }
 
     if (previewImageUrl != null) {
@@ -96,20 +83,23 @@ internal fun FileSelectionDialog(
 
     StyledWindow(
         title = "文件列表: $title",
-        onCloseRequest = {
-            AudioPlayerManager.stop()
-            onClose()
-        },
+        onCloseRequest = ::closeDialog,
         state = windowState,
         onKeyEvent = { keyEvent ->
             if (keyEvent.type != KeyEventType.KeyDown) return@StyledWindow false
             when (keyEvent.key) {
                 Key.Escape -> {
-                    AudioPlayerManager.stop(); onClose(); true
+                    closeDialog()
+                    true
                 }
 
                 Key.Enter if ready != null -> {
                     confirmSelection()
+                    true
+                }
+
+                Key.F5 -> {
+                    refreshDialog()
                     true
                 }
 
@@ -121,21 +111,15 @@ internal fun FileSelectionDialog(
             Modifier
                 .fillMaxSize()
                 .padding(16.dp)
-                .onPreviewKeyEvent { keyEvent ->
-                    if (ready == null || searchFocused || keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when {
-                        keyEvent.isCtrlPressed && !keyEvent.isShiftPressed && keyEvent.key == Key.A -> {
-                            filteredFiles.map { it.second }
-                                .forEach { if (it !in selectedSet) selectedUrls.add(it) }
-                            true
-                        }
-
-                        keyEvent.isCtrlPressed && keyEvent.isShiftPressed && keyEvent.key == Key.A -> {
-                            selectedUrls.clear(); true
-                        }
-
-                        else -> false
+                .onKeyEvent { keyEvent ->
+                    if (ready == null || !keyEvent.isDownloadSelectAll()) return@onKeyEvent false
+                    if (keyEvent.isShiftPressed) {
+                        selectedUrls.clear()
+                    } else {
+                        filteredFiles.map { it.second }
+                            .forEach { if (it !in selectedSet) selectedUrls.add(it) }
                     }
+                    true
                 }
         ) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -177,10 +161,10 @@ internal fun FileSelectionDialog(
 
             // 搜索框
             TextField(
-                value = searchKeyword,
-                onValueChange = { searchKeyword = it },
+                value = dialog.filter,
+                onValueChange = { onFilterChange(requestId, it) },
                 placeholder = { Text("搜索文件名...") },
-                modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.hasFocus },
+                modifier = Modifier.fillMaxWidth().keepSelectAllInTextField(),
                 singleLine = true,
                 leadingIcon = {
                     Image(
@@ -193,6 +177,7 @@ internal fun FileSelectionDialog(
             )
 
             Spacer(Modifier.height(12.dp))
+            AudioPreviewStatus(preview, previewOwner::clear)
 
             // 文件列表
             SubtleBox(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -211,7 +196,7 @@ internal fun FileSelectionDialog(
                     ) {
                         Text("文件列表加载失败：${dialog.content.message}")
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = onRetry) { Text("重试") }
+                        Button(onClick = ::refreshDialog) { Text("重试") }
                     }
 
                     filteredFiles.isEmpty() -> Text(
@@ -240,17 +225,9 @@ internal fun FileSelectionDialog(
                                             if (url in selectedSet) selectedUrls.remove(url)
                                             else selectedUrls.add(url)
                                         },
-                                        playingUrl = playingUrl,
-                                        loadingUrl = loadingUrl,
-                                        onPlayToggle = { u, isActive ->
-                                            if (isActive) {
-                                                AudioPlayerManager.stop()
-                                                playingUrl = null
-                                            } else {
-                                                AudioPlayerManager.play(u, name)
-                                                playingUrl = u
-                                            }
-                                        },
+                                        playingUrl = preview.key,
+                                        loadingUrl = preview.key.takeIf { preview.isLoading },
+                                        onPlayToggle = { previewOwner.toggle(url, name) { url } },
                                         onImageClick = { u, n ->
                                             previewImageUrl = u
                                             previewImageName = n
@@ -273,7 +250,7 @@ internal fun FileSelectionDialog(
                     color = Color.Gray,
                     fontSize = 12.sp
                 )
-                Button(onClick = { AudioPlayerManager.stop(); onClose() }) { Text("取消") }
+                Button(onClick = ::closeDialog) { Text("取消") }
                 Spacer(Modifier.width(12.dp))
                 Button(
                     onClick = ::confirmSelection,

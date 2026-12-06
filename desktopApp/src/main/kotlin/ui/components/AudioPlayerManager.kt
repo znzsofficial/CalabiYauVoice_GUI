@@ -1,14 +1,25 @@
 package ui.components
 
+import data.WikiEngine
 import jna.flac.openNativeFlacPcmStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.Request
+import util.AUDIO_EXTS
 import util.downmixToStereo
+import util.fileExt
 import util.openDesktopStreamingAudioInputStream
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
-import okhttp3.Call
-import okhttp3.Request
-import data.WikiEngine
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
@@ -19,13 +30,10 @@ import javax.sound.sampled.UnsupportedAudioFileException
 /**
  * 全局单例音频播放器，供多处 UI 共享。
  * 同一时刻只播放一个音频，使用流式播放避免卡顿。
- * 支持多个监听者，不会互相覆盖。
  */
 object AudioPlayerManager {
-    private class PlaybackSession(val url: String) {
+    private class PlaybackSession {
         val stopRequested = AtomicBoolean(false)
-        val loading = AtomicBoolean(false)
-        val stoppedNotified = AtomicBoolean(false)
 
         @Volatile var thread: Thread? = null
 
@@ -87,63 +95,35 @@ object AudioPlayerManager {
         }
     }
 
-    private val controlLock = Any()
-    @Volatile private var activeSession: PlaybackSession? = null
+    private val previewPlayback = AudioPreviewPlayback(::startPlayback)
 
-    private val stoppedListeners = mutableListOf<(String) -> Unit>()
-    private val loadingListeners = mutableListOf<(String, Boolean) -> Unit>()
+    internal fun previewOwner(scope: CoroutineScope) = previewPlayback.Owner(scope)
 
-    fun addOnPlaybackStopped(listener: (String) -> Unit) {
-        synchronized(stoppedListeners) { stoppedListeners.add(listener) }
-    }
-    fun removeOnPlaybackStopped(listener: (String) -> Unit) {
-        synchronized(stoppedListeners) { stoppedListeners.remove(listener) }
-    }
-    fun addOnLoadingChanged(listener: (String, Boolean) -> Unit) {
-        synchronized(loadingListeners) { loadingListeners.add(listener) }
-    }
-    fun removeOnLoadingChanged(listener: (String, Boolean) -> Unit) {
-        synchronized(loadingListeners) { loadingListeners.remove(listener) }
-    }
-
-    private fun notifyStopped(url: String) =
-        synchronized(stoppedListeners) { stoppedListeners.toList() }.forEach { it(url) }
-    private fun notifyLoading(url: String, loading: Boolean) =
-        synchronized(loadingListeners) { loadingListeners.toList() }.forEach { it(url, loading) }
-
-    fun play(url: String, fileName: String? = null) {
-        synchronized(controlLock) {
-            val current = activeSession
-            if (current?.url == url && current.thread?.isAlive == true && !current.stopRequested.get()) return
-
-            val session = PlaybackSession(url)
-            val thread = Thread { playSession(session, fileName) }.apply { isDaemon = true }
-            session.thread = thread
-            activeSession = session
-
-            current?.let { stopSession(it) }
-            if (activeSession !== session || session.stopRequested.get()) return
-
-            session.loading.set(true)
-            notifyLoading(url, true)
-            if (activeSession === session && !session.stopRequested.get()) {
-                thread.start()
+    private fun startPlayback(
+        url: String,
+        fileName: String,
+        onPlaying: () -> Unit,
+        onFinished: (String?) -> Unit
+    ): () -> Unit {
+        val session = PlaybackSession()
+        val thread = Thread {
+            var error: String? = null
+            try {
+                error = playSession(session, url, fileName, onPlaying)
+            } finally {
+                onFinished(error)
             }
-        }
+        }.apply { isDaemon = true }
+        session.thread = thread
+        thread.start()
+        return session::requestStop
     }
 
-    fun stop() {
-        synchronized(controlLock) {
-            val session = activeSession ?: return
-            activeSession = null
-            stopSession(session)
-        }
-    }
-
-    private fun playSession(session: PlaybackSession, fileName: String?) {
+    private fun playSession(session: PlaybackSession, url: String, fileName: String, onPlaying: () -> Unit): String? {
+        var failure: String? = null
         try {
-            val call = WikiEngine.client.newCall(Request.Builder().url(session.url).build())
-            if (!session.registerNetworkCall(call)) return
+            val call = WikiEngine.client.newCall(Request.Builder().url(url).build())
+            if (!session.registerNetworkCall(call)) return null
             val response = call.execute()
             if (!response.isSuccessful) {
                 response.close()
@@ -151,13 +131,11 @@ object AudioPlayerManager {
             }
             if (!session.registerInputStream(response)) {
                 response.close()
-                return
+                return null
             }
             val source = BufferedInputStream(response.body.byteStream())
-            val effectiveFileName = fileName ?: session.url.substringAfterLast('/')
-            val isFlac = effectiveFileName.substringBefore('?')
-                .substringAfterLast('.', "")
-                .equals("flac", ignoreCase = true)
+            val effectiveFileName = audioDecoderFileName(response.request.url, fileName)
+            val isFlac = effectiveFileName?.fileExt() == "flac"
             val inputStream = if (isFlac) {
                 openNativeFlacPcmStream(source, outputBits = 16)
             } else {
@@ -165,7 +143,7 @@ object AudioPlayerManager {
             }
             if (!session.registerDecodedStream(inputStream)) {
                 inputStream.close()
-                return
+                return null
             }
 
             val baseFormat = inputStream.format
@@ -195,7 +173,7 @@ object AudioPlayerManager {
             val decodedStream = selectPlaybackStream(channelNormalizedStream)
             if (decodedStream !== inputStream && !session.replaceDecodedStream(decodedStream)) {
                 decodedStream.close()
-                return
+                return null
             }
 
             val playbackFormat = decodedStream.format
@@ -203,10 +181,10 @@ object AudioPlayerManager {
             val sourceLine = AudioSystem.getLine(info) as SourceDataLine
             if (!session.openLine(sourceLine, playbackFormat)) {
                 sourceLine.close()
-                return
+                return null
             }
 
-            finishLoading(session)
+            onPlaying()
 
             val buffer = ByteArray(8192)
             while (!session.stopRequested.get()) {
@@ -224,42 +202,109 @@ object AudioPlayerManager {
                 } else {
                     "${e::class.simpleName}: ${e.message}"
                 }
+                failure = if (isUnsupportedAacProfile) "暂不支持 AAC SSR 音频。" else "无法播放此音频，请稍后重试。"
                 System.err.println("[AudioPlayerManager] Playback failed: $message")
             }
         } finally {
             session.closeResources()
-            synchronized(controlLock) {
-                if (activeSession === session) activeSession = null
-                finishLoading(session)
-                notifyStoppedOnce(session)
+        }
+        return failure
+    }
+}
+
+internal data class AudioPreviewState(
+    val key: String? = null,
+    val fileName: String = "",
+    val isLoading: Boolean = false,
+    val error: String? = null
+)
+
+/** A click claims the shared player before any URL resolution or stream startup. */
+internal class AudioPreviewPlayback(
+    private val start: (String, String, () -> Unit, (String?) -> Unit) -> (() -> Unit)
+) {
+    private class Request(val key: String, val state: MutableStateFlow<AudioPreviewState>) {
+        var lookup: Job? = null
+        var stopPlayback: (() -> Unit)? = null
+    }
+
+    private val lock = Any()
+    private var active: Request? = null
+
+    inner class Owner(private val scope: CoroutineScope) {
+        private val _state = MutableStateFlow(AudioPreviewState())
+        val state = _state.asStateFlow()
+        private var closed = false
+
+        fun toggle(key: String, fileName: String, resolveUrl: suspend () -> String) {
+            synchronized(lock) {
+                if (closed) return
+                val previous = active
+                if (previous != null) {
+                    finish(previous, stop = true)
+                    if (previous.state === _state && previous.key == key) return
+                }
+
+                val request = Request(key, _state)
+                active = request
+                _state.value = AudioPreviewState(key, fileName, isLoading = true)
+                val lookup = scope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        val url = resolveUrl()
+                        ensureActive()
+                        synchronized(lock) {
+                            if (active !== request) return@launch
+                            val stop = start(url, fileName, {
+                                synchronized(lock) {
+                                    if (active === request) _state.value = _state.value.copy(isLoading = false)
+                                }
+                            }, { error ->
+                                synchronized(lock) { finish(request, error) }
+                            })
+                            if (active === request) request.stopPlayback = stop else stop()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        synchronized(lock) { finish(request, e.message ?: "请稍后重试。", stop = true) }
+                    }
+                }
+                request.lookup = lookup
+                lookup.invokeOnCompletion { cause ->
+                    if (cause is CancellationException) {
+                        synchronized(lock) { finish(request, stop = true) }
+                    }
+                }
+                lookup.start()
             }
+        }
+
+        fun clear() = synchronized(lock) {
+            active?.takeIf { it.state === _state }?.let { finish(it, stop = true) }
+            _state.value = AudioPreviewState()
+        }
+
+        fun close() = synchronized(lock) {
+            closed = true
+            clear()
         }
     }
 
-    private fun stopSession(session: PlaybackSession) {
-        session.requestStop()
-        finishLoading(session)
-        notifyStoppedOnce(session)
+    private fun finish(request: Request, error: String? = null, stop: Boolean = false) {
+        if (active !== request) return
+        active = null
+        request.state.value = AudioPreviewState(error = error)
+        if (stop) {
+            request.lookup?.cancel()
+            request.stopPlayback?.invoke()
+        }
     }
+}
 
-    private fun finishLoading(session: PlaybackSession) {
-        if (session.loading.compareAndSet(true, false)) notifyLoading(session.url, false)
-    }
-
-    private fun notifyStoppedOnce(session: PlaybackSession) {
-        if (session.stoppedNotified.compareAndSet(false, true)) notifyStopped(session.url)
-    }
-
-    fun isPlaying(url: String): Boolean {
-        val session = activeSession
-        return session?.url == url && session.thread?.isAlive == true && !session.stopRequested.get()
-    }
-
-    @Suppress("unused")
-    fun isLoading(url: String): Boolean {
-        val session = activeSession
-        return session?.url == url && session.loading.get()
-    }
+internal fun audioDecoderFileName(url: HttpUrl, requestedFileName: String?): String? {
+    val urlFileName = url.pathSegments.last()
+    val extension = urlFileName.substringAfterLast('.', "").lowercase()
+    return if (extension in AUDIO_EXTS) urlFileName else requestedFileName
 }
 
 private fun selectPlaybackStream(source: AudioInputStream): AudioInputStream {

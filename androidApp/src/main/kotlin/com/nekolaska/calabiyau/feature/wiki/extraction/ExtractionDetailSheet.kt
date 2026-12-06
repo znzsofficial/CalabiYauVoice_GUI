@@ -250,7 +250,17 @@ internal fun ExtractionDetailSheet(
     }
     var expandedGroups by rememberSaveable(entry.id) { mutableStateOf(emptyList<String>()) }
     var selectedQuality by rememberSaveable(entry.id) { mutableStateOf(initialPoolQuality) }
-    val effectiveQuality = resolveDropQualityLabel(selectedQuality, entry.dropPoolGroups.map { it.label })
+    var qualityFromItem by rememberSaveable(entry.id) {
+        mutableStateOf(initialPoolQuality != null && selectedQuality == initialPoolQuality && query.isNotBlank())
+    }
+    val itemName = query.takeIf { qualityFromItem }
+    val effectiveQuality = remember(entry.dropPoolGroups, selectedQuality, itemName) {
+        resolveDropPoolQualityLabel(selectedQuality, entry.dropPoolGroups, itemName)
+    }
+    val poolIsCurrent = !pending && !resource.isOffline && resource.error == null
+    LaunchedEffect(poolIsCurrent, qualityFromItem, selectedQuality, effectiveQuality) {
+        if (poolIsCurrent && !qualityFromItem) selectedQuality = effectiveQuality
+    }
     var referenceExpanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     val readingDescription = remember(entry.description, entry.sectionIntroduction) {
         listOf(entry.description, entry.sectionIntroduction).filter { it.isNotBlank() }.joinToString("\n")
@@ -272,15 +282,13 @@ internal fun ExtractionDetailSheet(
     val otherFields = referenceFields.filterNot { it == countRule }
     val visibleContainerId = entry.containerId.takeIf { difficulty.isLegacy }
     val evidence = remember(entry, query, evidenceGroups) { extractionDropMatchEvidence(entry, query, evidenceGroups) }
-    LaunchedEffect(entry.dropPoolGroups) {
-        if (entry.dropPoolGroups.isNotEmpty()) selectedQuality = effectiveQuality
-    }
     val isFiltered = poolQuery.isNotBlank() || effectiveQuality != null
     val totalItems = entry.dropPoolGroups.sumOf { it.items.size }
     val matchingItems = poolGroups.sumOf { it.items.size }
     val showAllItems: () -> Unit = {
         poolQuery = ""
         selectedQuality = null
+        qualityFromItem = false
         expandedGroups = entry.dropPoolGroups.map { it.key }
     }
     val referenceRotation by animateFloatAsState(
@@ -538,7 +546,10 @@ internal fun ExtractionDetailSheet(
                     ExtractionPoolQualityFilter(
                         labels = entry.dropPoolGroups.map { it.label }.distinct(),
                         selectedQuality = effectiveQuality,
-                        onSelect = { selectedQuality = it },
+                        onSelect = {
+                            selectedQuality = it
+                            qualityFromItem = false
+                        },
                         summary = if (isFiltered) "$matchingItems / $totalItems 项" else "$totalItems 项"
                     )
                     if (isFiltered) {
@@ -556,7 +567,10 @@ internal fun ExtractionDetailSheet(
                 ExtractionEmptyResults(
                     message = "没有符合条件的候选物品",
                     onClearQuery = if (poolQuery.isNotEmpty()) ({ poolQuery = "" }) else null,
-                    onClearFilters = if (effectiveQuality != null) ({ selectedQuality = null }) else null
+                    onClearFilters = if (effectiveQuality != null) ({
+                        selectedQuality = null
+                        qualityFromItem = false
+                    }) else null
                 )
             }
             poolGroups.forEach { group ->

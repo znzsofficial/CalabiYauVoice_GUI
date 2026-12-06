@@ -4,7 +4,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -96,23 +98,25 @@ class WikiEngineCoreDownloadTest {
 
     @Test
     fun privateRecordsImportOldManifestWithoutRewritingIt() = runBlocking {
-        val root = Files.createTempDirectory("wiki-manifest-migration").toFile()
+        val root = Files.createTempDirectory("wiki-m").toFile()
         try {
             val media = File(root, "media").apply { mkdirs() }
             val record = File(root, "private/records.tsv")
             val old = File(media, ".calabiyau-downloads.tsv")
-            val text = "old-name.wav\thttps://example.test/voice.wav\n"
+            // Older allocators applied the suffix after truncation, exceeding the current write limit.
+            val oldName = "a".repeat(176) + " (2).wav"
+            val text = "$oldName\thttps://example.test/voice.wav\n"
             old.writeText(text)
-            File(media, "old-name.wav").writeText("unverified")
+            File(media, oldName).writeText("unverified")
             var calls = 0
             suspend fun download() = WikiEngineCore.downloadSpecificFiles(
                 listOf("different-name.wav" to "https://example.test/voice.wav"), media, 1, {}, { _, _, _ -> },
                 { _, target -> calls++; target.writeText("verified") }, manifestFile = record)
-            assertEquals("old-name.wav", download().single().name)
+            assertEquals(oldName, download().single().name)
             assertEquals(text, old.readText())
             // Once migrated, the private record remains authoritative even if the public record changes.
             old.writeText("wrong.wav\thttps://example.test/voice.wav\n")
-            assertEquals("old-name.wav", download().single().name)
+            assertEquals(oldName, download().single().name)
             assertEquals(1, calls)
         } finally { root.deleteRecursively() }
     }
@@ -215,20 +219,272 @@ class WikiEngineCoreDownloadTest {
     fun partialFailureSavesSuccessfulChecksumsForOriginalTaskRetry() = runBlocking {
         val dir = Files.createTempDirectory("wiki-partial-retry").toFile()
         try {
-            val inputs = listOf("good.wav" to "https://example.test/good", "bad.wav" to "https://example.test/bad")
+            val cached = "cached.wav" to "https://example.test/cached"
+            val good = "good.wav" to "https://example.test/good"
+            val bad = "bad.wav" to "https://example.test/bad"
+            val missing = "gone.wav" to "https://example.test/gone"
+            val inputs = listOf(good, bad, cached, missing)
+            val existing = WikiEngineCore.downloadSpecificFiles(listOf(cached), dir, 1, {}, { _, _, _ -> },
+                { _, target -> target.writeText("already verified") }).single()
             val calls = mutableListOf<String>()
-            assertFailsWith<java.io.IOException> {
-                WikiEngineCore.downloadSpecificFiles(inputs, dir, 1, {}, { _, _, _ -> }, { url, target ->
+            val progress = mutableListOf<Triple<Int, Int, String>>()
+            val failure = assertFailsWith<ResourceDownloadBatchFailure> {
+                WikiEngineCore.downloadSpecificFiles(inputs, dir, 1, {}, { current, total, name ->
+                    progress.add(Triple(current, total, name))
+                }, { url, target ->
                     calls.add(url)
-                    if (url.endsWith("bad")) throw java.io.IOException("network error")
+                    if (url == bad.second) throw IOException("network error")
+                    if (url == missing.second) throw util.HttpStatusFailure(410)
                     target.writeText("complete")
                 })
             }
+            assertEquals(2, failure.failedCount)
+            assertEquals(1, failure.missingCount)
+            assertEquals("network error", failure.cause?.message)
+            assertEquals(listOf(File(dir.canonicalFile, good.first), existing), failure.completedFiles)
+            assertEquals(listOf(1 to 4, 2 to 4), progress.map { (current, total, _) -> current to total })
+            assertEquals(setOf(good.first, cached.first), progress.map { it.third }.toSet())
+            assertEquals(setOf(good.second, bad.second, missing.second), calls.toSet())
             calls.clear()
             WikiEngineCore.downloadSpecificFiles(inputs, dir, 1, {}, { _, _, _ -> }, { url, target ->
                 calls.add(url); target.writeText("complete")
             })
-            assertEquals(listOf("https://example.test/bad"), calls)
+            assertEquals(setOf(bad.second, missing.second), calls.toSet())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun namedDownloadKeepsSharedUrlAliasesAndRetriesOnlyTheMissingFile() = runBlocking {
+        val dir = Files.createTempDirectory("wiki-named-alias-retry").toFile()
+        try {
+            val url = "https://example.test/voice.wav"
+            val first = "Voice.wav" to url
+            val alias = "voice.wav" to url
+            val calls = mutableListOf<String>()
+            val existing = WikiEngineCore.downloadSpecificFiles(listOf(first), dir, 1, {}, { _, _, _ -> },
+                { _, file -> file.writeText("clip") }).single()
+
+            suspend fun run(missing: Boolean) = WikiEngineCore.downloadSpecificFiles(
+                listOf(first, alias, first), dir, 1, {}, { _, _, _ -> }, { _, file ->
+                    calls.add(file.name)
+                    if (missing) throw util.HttpStatusFailure(410)
+                    file.writeText("clip")
+                }, keepAliases = true
+            )
+
+            assertTrue(assertFailsWith<java.io.IOException> { run(missing = true) }.message.orEmpty().contains("1 个源文件已不存在"))
+            val files = run(missing = false)
+            assertEquals(listOf("Voice.wav", "voice (2).wav"), files.map { it.name })
+            assertEquals(existing, files.first())
+            assertEquals(listOf("voice (2).wav", "voice (2).wav"), calls)
+            calls.clear()
+            assertEquals(files, run(missing = true))
+            assertTrue(calls.isEmpty())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun bothModesReuseOneRecordForTheSameInputNameEvenWhenTheOutputWasRenamed() = runBlocking {
+        val root = Files.createTempDirectory("wiki-shared-mode-record").toFile()
+        try {
+            for (exactFirst in listOf(true, false)) {
+                val dir = File(root, exactFirst.toString()).apply { mkdir() }
+                val userFile = File(dir, "Song_Mix.mp3").apply { writeText("user file") }
+                val url = "https://example.test/voice.mp3"
+                val original = "Song:Mix.mp3" to url
+                var calls = 0
+                suspend fun download(files: List<Pair<String, String>>, exact: Boolean) =
+                    WikiEngineCore.downloadSpecificFiles(
+                        files, dir, 1, {}, { _, _, _ -> }, { _, file -> calls++; file.writeText("clip") },
+                        keepAliases = exact
+                    )
+
+                val saved = download(listOf(original), exactFirst).single()
+                assertEquals("Song_Mix (2).mp3", saved.name)
+                assertEquals(saved, download(listOf(original), !exactFirst).single())
+                assertEquals(1, calls)
+                val manifest = File(dir, ".calabiyau-downloads.tsv")
+                assertEquals(1, manifest.readLines().size)
+
+                // The allocated output name can itself be a different explicit Wiki name.
+                val alias = saved.name to url
+                val both = download(listOf(original, alias), exact = true)
+                assertEquals(saved, both.first())
+                assertEquals("Song_Mix (2) (2).mp3", both.last().name)
+                assertEquals(both.last(), download(listOf(alias), exact = false).single())
+                assertEquals(2, calls)
+                assertEquals(2, manifest.readLines().size)
+                assertEquals("user file", userFile.readText())
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test
+    fun diskAndBatchReservationsFoldFinalSigmaAndCanonicalUnicodeEquivalents() = runBlocking {
+        val dir = Files.createTempDirectory("wiki-unicode-reservations").toFile()
+        try {
+            val existing = File(dir, "σ.mp3").apply { writeText("user sigma") }
+            val decomposed = File(dir, "e\u0301.mp3").apply { writeText("user accent") }
+            val inputs = listOf("σ.mp3" to "first", "ς.mp3" to "second", "é.mp3" to "third")
+            val files = WikiEngineCore.downloadSpecificFiles(
+                inputs, dir, 3, {}, { _, _, _ -> }, { url, target ->
+                    util.downloadResourceAtomically(url, target, { _, tmp -> tmp.writeText(url); true })
+                }, keepAliases = true
+            )
+            assertEquals(listOf("σ (2).mp3", "ς (3).mp3", "é (2).mp3"), files.map { it.name })
+            assertEquals(listOf("first", "second", "third"), files.map { it.readText() })
+            assertEquals("user sigma", existing.readText())
+            assertEquals("user accent", decomposed.readText())
+            val retried = WikiEngineCore.downloadSpecificFiles(
+                inputs, dir, 3, {}, { _, _, _ -> }, { _, _ -> error("Verified files must not be downloaded again") },
+                keepAliases = true
+            )
+            assertEquals(files.map { it.canonicalFile }, retried.map { it.canonicalFile })
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun equivalentLegacyManifestNamesKeepTheOwnerVerifiedOnDisk() = runBlocking {
+        val dir = Files.createTempDirectory("wiki-unicode-owners").toFile()
+        try {
+            val owner = "σ.mp3" to "https://example.test/owner.mp3"
+            val second = "ς.mp3" to "https://example.test/second.mp3"
+            val saved = WikiEngineCore.downloadSpecificFiles(listOf(owner), dir, 1, {}, { _, _, _ -> },
+                { _, file -> file.writeText("clip") }).single()
+            val manifest = File(dir, ".calabiyau-downloads.tsv")
+            manifest.writeText("${second.first}\t${second.second}\t4\t${"0".repeat(64)}\n" + manifest.readText())
+
+            val transferred = mutableListOf<String>()
+            val files = WikiEngineCore.downloadSpecificFiles(listOf(owner, second), dir, 1, {}, { _, _, _ -> }, { url, file ->
+                transferred.add(url)
+                file.writeText("second clip")
+            })
+            assertEquals(listOf(second.second), transferred)
+            assertEquals(saved, files.first())
+            assertEquals("clip", saved.readText())
+            assertEquals("ς (2).mp3", files.last().name)
+            assertEquals("second clip", files.last().readText())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun separateVerifiedLegacyPathsAreReusedEvenWhenTheirNamesFoldTogether() = runBlocking {
+        val variants = listOf("Voice.wav" to "voice.wav", "é.wav" to "e\u0301.wav")
+        for ((firstName, secondName) in variants) {
+            val dir = Files.createTempDirectory("wiki-folded-legacy-paths").toFile().canonicalFile
+            try {
+                val first = File(dir, firstName).apply { writeText("first file") }
+                val second = File(dir, secondName)
+                // Some filesystems cannot hold two exact spellings for this pair.
+                if (!second.createNewFile()) continue
+                second.writeText("second file")
+                val firstUrl = "https://example.test/first"
+                val secondUrl = "https://example.test/second"
+                val manifest = File(dir, ".calabiyau-downloads.tsv")
+                fun record(file: File, url: String): String {
+                    val digest = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                    val sha = digest.joinToString("") { "%02x".format(it) }
+                    return "${file.name}\t$url\t${file.length()}\t$sha\n"
+                }
+                val original = record(first, firstUrl) + record(second, secondUrl)
+                manifest.writeText(original)
+
+                val inputs = listOf(secondName to secondUrl, firstName to firstUrl)
+                suspend fun retry() = WikiEngineCore.downloadSpecificFiles(inputs, dir, 1, {}, { _, _, _ -> },
+                    { _, target -> error("Verified file was scheduled again: ${target.name}") })
+                repeat(2) {
+                    val files = retry()
+                    assertEquals(listOf(secondName, firstName), files.map { it.name })
+                    assertEquals(listOf("second file", "first file"), files.map { it.readText() })
+                    assertEquals(original, manifest.readText())
+                    assertEquals(setOf(firstName, secondName, manifest.name), dir.list()!!.toSet())
+                }
+
+                second.writeText("user file at an ambiguous old path")
+                val downloads = mutableListOf<String>()
+                val repaired = WikiEngineCore.downloadSpecificFiles(inputs, dir, 1, {}, { _, _, _ -> }, { url, target ->
+                    downloads.add(url)
+                    target.writeText("second file")
+                })
+                assertEquals(listOf(secondUrl), downloads)
+                assertEquals(listOf("${secondName.removeSuffix(".wav")} (2).wav", firstName), repaired.map { it.name })
+                assertEquals("user file at an ambiguous old path", second.readText())
+                assertEquals(repaired.map { it.name }, retry().map { it.name })
+            } finally { dir.deleteRecursively() }
+        }
+    }
+
+    @Test
+    fun extensionAndCollisionSuffixFitWithoutSplittingSupplementaryCharacters() = runBlocking {
+        val dir = Files.createTempDirectory("names").toFile()
+        try {
+            val asciiName = "a".repeat(176) + ".mp3"
+            val utf8Name = "声".repeat(82) + "🎵.mp3" // 254 bytes; the whole emoji may not fit after adding a suffix.
+            val utf16Name = "b".repeat(175) + "🎵.mp3" // The pair straddles the stem's character budget.
+            val fittingPair = "c".repeat(174) + "🎵X.mp3"
+            File(dir, asciiName).writeText("user ASCII")
+            File(dir, utf8Name).writeText("user Unicode")
+            val inputs = listOf(asciiName to "ascii", utf8Name to "utf8", utf16Name to "utf16", fittingPair to "pair")
+            val outputs = WikiEngineCore.downloadSpecificFiles(
+                inputs, dir, 1, {}, { _, _, _ -> }, { url, target -> target.writeText(url) }, keepAliases = true
+            )
+            assertEquals(listOf(
+                "a".repeat(172) + " (2).mp3", "声".repeat(82) + " (2).mp3", "b".repeat(175) + ".mp3",
+                "c".repeat(174) + "🎵.mp3"
+            ), outputs.map { it.name })
+            assertTrue(outputs.all { it.name.length <= 180 && it.name.toByteArray(Charsets.UTF_8).size <= 255 })
+            assertEquals("user ASCII", File(dir, asciiName).readText())
+            assertEquals("user Unicode", File(dir, utf8Name).readText())
+            assertEquals(outputs, WikiEngineCore.downloadSpecificFiles(
+                inputs, dir, 1, {}, { _, _, _ -> }, { _, _ -> error("Verified files must not be downloaded again") },
+                keepAliases = true
+            ))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun aTrackedNameReplacedByASymbolicLinkIsNotADownloadDestination() = runBlocking {
+        val root = Files.createTempDirectory("wiki-linked-download-target").toFile()
+        try {
+            val dir = File(root, "media").apply { mkdir() }
+            val outside = File(root, "user.mp3").apply { writeText("user file") }
+            val input = listOf("voice.mp3" to "https://example.test/voice.mp3")
+            suspend fun download() = WikiEngineCore.downloadSpecificFiles(
+                input, dir, 1, {}, { _, _, _ -> }, { _, file -> file.writeText("clip") }
+            ).single()
+            val original = download()
+            assertTrue(original.delete())
+            try {
+                Files.createSymbolicLink(original.toPath(), outside.toPath())
+            } catch (_: IOException) {
+                return@runBlocking // Windows may deny symlink creation to an unprivileged caller.
+            } catch (_: UnsupportedOperationException) {
+                return@runBlocking
+            }
+            assertEquals("voice (2).mp3", download().name)
+            assertTrue(Files.isSymbolicLink(original.toPath()))
+            assertEquals("user file", outside.readText())
+
+            val manifest = File(dir, ".calabiyau-downloads.tsv")
+            assertTrue(manifest.delete())
+            val missing = File(root, "does-not-exist.tsv")
+            Files.createSymbolicLink(manifest.toPath(), missing.toPath())
+            assertFailsWith<IOException> { download() }
+            assertTrue(Files.isSymbolicLink(manifest.toPath()))
+            assertTrue(!missing.exists())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test
+    fun anExplicitFilenameCannotOverwriteTheDownloadManifest() = runBlocking {
+        val dir = Files.createTempDirectory("wiki-named-manifest").toFile()
+        try {
+            val filename = ".calabiyau-downloads.tsv"
+            val file = WikiEngineCore.downloadSpecificFiles(listOf(filename to "https://example.test/file"),
+                dir, 1, {}, { _, _, _ -> }, { _, target -> target.writeText("downloaded") }, keepAliases = true).single()
+            assertEquals(".calabiyau-downloads (2).tsv", file.name)
+            assertEquals("downloaded", file.readText())
+            assertTrue(File(dir, filename).readText().startsWith("${file.name}\tnamed:"))
         } finally { dir.deleteRecursively() }
     }
 
@@ -297,6 +553,28 @@ class WikiEngineCoreDownloadTest {
             assertEquals("complete", File(dir, "done.wav").readText())
             assertEquals("retried", File(dir, "slow.wav").readText())
             assertTrue(File(dir, "done (2).wav").exists().not())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun cancellationFromAnIndividualTransferIsNotReportedAsBatchSuccess() = runBlocking {
+        val dir = Files.createTempDirectory("wiki-cancel-transfer").toFile()
+        try {
+            val input = listOf("voice.wav" to "https://example.test/voice.wav")
+            var progress = 0
+            assertFailsWith<kotlinx.coroutines.CancellationException> {
+                WikiEngineCore.downloadSpecificFiles(input, dir, 1, {}, { _, _, _ -> progress++ }, { _, file ->
+                    file.writeText("unverified")
+                    throw kotlinx.coroutines.CancellationException("transfer cancelled")
+                })
+            }
+            assertEquals(0, progress)
+            val retried = WikiEngineCore.downloadSpecificFiles(input, dir, 1, {}, { _, _, _ -> progress++ }, { _, target ->
+                target.writeText("verified")
+            }).single()
+            assertEquals("voice.wav", retried.name)
+            assertEquals("verified", retried.readText())
+            assertEquals(1, progress)
         } finally { dir.deleteRecursively() }
     }
 

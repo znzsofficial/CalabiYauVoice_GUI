@@ -1,12 +1,15 @@
 package util
 
+import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.*
 import data.ApiResult
 import data.CustomUserApi
 import data.ErrorKind
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody.Companion.toResponseBody
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -26,6 +29,54 @@ class CancelableTextReadTest {
         } finally { client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll() }
     }
     @Test fun cancellationAfterHeadersClosesBodySocket() = verifyDisconnect { client, origin -> client.awaitSuccessfulGetString(origin) }
+
+    @Test fun knownRateLimitReturnsItsHeadersWithoutWaitingForAnErrorBody() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val release = CountDownLatch(1)
+        server.createContext("/") { exchange ->
+            exchange.responseHeaders.set("Retry-After", "4")
+            exchange.sendResponseHeaders(429, 16)
+            try { release.await(5, TimeUnit.SECONDS) } finally { exchange.close() }
+        }
+        val client = OkHttpClient()
+        server.start()
+        try {
+            val request = okhttp3.Request.Builder().url("http://127.0.0.1:${server.address.port}/").build()
+            val result = withTimeout(3_000) { client.newCall(request).awaitResponseText { status, _ -> status == 429 } }
+            assertEquals(429, result.code)
+            assertEquals("4", result.headers["Retry-After"])
+            assertEquals("", result.body)
+        } finally {
+            release.countDown()
+            server.stop(0)
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
+    @Test fun boundedTextReadAcceptsTheExactByteLimitAndRejectsAnOversizedChunkedBody() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val text = if (exchange.requestURI.path == "/fits") "台词" else "台词！"
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        }
+        val client = OkHttpClient()
+        server.start()
+        try {
+            suspend fun read(path: String): HttpTextResponse {
+                val url = "http://127.0.0.1:${server.address.port}/$path"
+                return client.newCall(okhttp3.Request.Builder().url(url).build()).awaitResponseText(maxBodyBytes = 6)
+            }
+            assertEquals("台词", read("fits").body)
+            assertFailsWith<IOException> { read("oversized") }
+        } finally {
+            server.stop(0)
+            client.dispatcher.executorService.shutdownNow()
+            client.connectionPool.evictAll()
+        }
+        Unit
+    }
 
     @Test fun leavingDiscussionCancelsTheActualRepliesBody() = verifyDisconnect { client, origin ->
         CustomUserApi.fetchCommentsFrom(client, origin, "__public__", 1, 20, null, 17, null)

@@ -158,7 +158,7 @@ CREATE TABLE write_throttle (
 
 ### 崩溃报告
 
-[`0014`](../downloadPage/migrations/0014_app_crash_reports.sql) 保存按应用版本和堆栈合并的诊断。Android 在本机预览后，由用户确认向 `POST /api/app/crashes` 发送独立报告。服务端只接收崩溃时的版本名和版本号、Android API、异常类型及最多 12 个经过筛选的栈帧（类、方法、行号）。不传完整日志、异常消息、近期页面、Wiki 凭据或安装标识。
+[`0014`](../downloadPage/migrations/0014_app_crash_reports.sql) 保存按应用版本和堆栈合并的诊断。Android 在[崩溃恢复页](android-architecture.md#崩溃恢复页)预览后，由用户确认向 `POST /api/app/crashes` 发送独立报告。服务端只接收崩溃时的版本名和版本号、Android API、异常类型及最多 12 个经过筛选的栈帧（类、方法、行号）。不传完整日志、异常消息、近期页面、Wiki 凭据或安装标识。
 
 相同版本和堆栈只保留一份样本，累计收到次数和首末收件时间。报告编号的散列及内容指纹用于 7 天内的幂等确认；同号重试不加次数，同号不同内容返回 `409`。按每日轮换的 IP 散列限流，新报告同一地址最多每 30 秒一份。报告次数只反映主动发送量。
 

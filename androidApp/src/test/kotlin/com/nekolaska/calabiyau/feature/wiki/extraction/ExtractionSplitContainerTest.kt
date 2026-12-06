@@ -78,6 +78,12 @@ class ExtractionSplitContainerTest {
         val uncounted = parse(peakTable.replace("（新增 1）", ""))
         assertTrue(uncounted.canCache, uncounted.issues.toString())
         assertEquals(result.entries, uncounted.entries)
+
+        val joined = peakTable.replace("sec-drop-chip sec-drop-chip--ex", "sec-drop-chipsec-drop-chip--ex")
+        val inline = parse(joined)
+        assertTrue(inline.canCache, inline.issues.toString())
+        assertEquals(result.entries, inline.entries)
+        assertFalse(parse(joined.replace("（新增 1）", "（新增 2）")).canCache)
     }
 
     @Test fun headingToggleAndPanelMustAgreeWithRequestedDifficulty() {

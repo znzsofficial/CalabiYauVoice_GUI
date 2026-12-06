@@ -5,49 +5,66 @@ import androidx.lifecycle.viewModelScope
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import data.CharacterGroup
-import data.PortraitRepository
 import data.SearchMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Identity belongs to a single failed attempt, including when the same group is reopened. */
 internal class CategoryScanFailure(val group: CharacterGroup, val message: String)
 
+/** The emitted object identifies the failed attempt even when its query and message repeat. */
+internal class ResourceSearchFailure(val mode: SearchMode, val keyword: String, val message: String)
+
 /**
  * 搜索 & 分类树相关状态。
  * 管理关键词搜索、角色分组、分类文件选择对话框等。
  */
 class SearchViewModel : ViewModel {
-    private val scanCategoryTrees: suspend (List<String>) -> List<String>
+    private val scanCategoryTrees: suspend (List<String>, Boolean) -> List<String>
+    private val searchForFiles: suspend (String, Boolean) -> List<Pair<String, String>>
+    private val recordSearchHistory: (String) -> Unit
 
-    constructor() : super() { scanCategoryTrees = WikiEngine::scanCategoryTrees }
+    constructor() : super() {
+        scanCategoryTrees = WikiEngine::scanCategoryTrees
+        searchForFiles = { keyword, force ->
+            WikiEngine.searchFiles(keyword, audioOnly = false, onLog = { onLog?.invoke(it) }, forceRefresh = force)
+        }
+        recordSearchHistory = AppPrefs::addSearchHistory
+    }
 
-    internal constructor(scope: CoroutineScope, scanCategoryTrees: suspend (List<String>) -> List<String>) : super(scope) {
+    internal constructor(scope: CoroutineScope, scanCategoryTrees: suspend (List<String>) -> List<String>) :
+        this(scope, scanCategoryTrees = { roots, _ -> scanCategoryTrees(roots) })
+
+    internal constructor(
+        scope: CoroutineScope,
+        scanCategoryTrees: suspend (List<String>, Boolean) -> List<String>,
+        searchForFiles: suspend (String, Boolean) -> List<Pair<String, String>> = { keyword, force ->
+            WikiEngine.searchFiles(keyword, audioOnly = false, forceRefresh = force)
+        }
+    ) : super(scope) {
         this.scanCategoryTrees = scanCategoryTrees
+        this.searchForFiles = searchForFiles
+        this.recordSearchHistory = {}
     }
 
     /** 一次性错误事件（Snackbar 消费后即消失） */
-    private val _errorEvent = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val errorEvent: SharedFlow<String> = _errorEvent.asSharedFlow()
+    private val _errorEvent = MutableSharedFlow<ResourceSearchFailure>(extraBufferCapacity = 1)
+    internal val errorEvent = _errorEvent.asSharedFlow()
 
     /** 最近一次搜索是否因网络问题失败 */
-    private val _searchError = MutableStateFlow<String?>(null)
-    val searchError: StateFlow<String?> = _searchError.asStateFlow()
+    private val _searchFailure = MutableStateFlow<ResourceSearchFailure?>(null)
+    internal val searchFailure = _searchFailure.asStateFlow()
 
     private val _searchKeyword = MutableStateFlow("角色")
     val searchKeyword: StateFlow<String> = _searchKeyword.asStateFlow()
@@ -90,14 +107,20 @@ class SearchViewModel : ViewModel {
     private val _fileSearchSelectedUrls = MutableStateFlow<Set<String>>(emptySet())
     val fileSearchSelectedUrls: StateFlow<Set<String>> = _fileSearchSelectedUrls.asStateFlow()
 
+    private val _fileSearchByName = MutableStateFlow(false)
+    internal val fileSearchByName = _fileSearchByName.asStateFlow()
+    internal val exactFiles = ExactFileSearchState(
+        viewModelScope, { isSearchPageActive() && isExactSearchVisible() }, WikiEngine::lookupExactFiles
+    )
+
     // 分类文件选择对话框
-    private val fileSelection = CategoryFileSelectionState(viewModelScope, WikiEngine::fetchFilesInCategory)
+    private val fileSelection = CategoryFileSelectionState(viewModelScope, { isPageActive() }, WikiEngine::fetchFilesInCategory)
     val showFileDialog = fileSelection.visible
     val dialogCategoryName = fileSelection.category
     val dialogFileList = fileSelection.files
     val dialogIsLoading = fileSelection.loading
     val dialogSelectedUrls = fileSelection.selected
-    val dialogError = fileSelection.error
+    internal val dialogFailure = fileSelection.error
 
     // 手动选择的文件映射 (分类名 -> 选中的文件列表)
     private val _manualSelectionMap = MutableStateFlow<Map<String, List<Pair<String, String>>>>(emptyMap())
@@ -123,66 +146,89 @@ class SearchViewModel : ViewModel {
     private val cachedCheckedCategories = mutableMapOf<SearchMode, List<String>>()
     private val cachedPortraitCharacters = mutableMapOf<SearchMode, List<String>>()
     private var searchJob: Job? = null
+    private var autoSearchJob: Job? = null
     private var searchRequestVersion = 0L
     private var activeSearchMode: SearchMode? = null
     private var activeSearchKeyword: String? = null
+    private var isDownloaderVisible = false
+    private var isPageActive: () -> Boolean = { true }
+    private var resumeFileSearch = false
+    private val hydratedAvatarModes = mutableSetOf<SearchMode>()
+    private var avatarJob: Job? = null
+    private var avatarRequestVersion = 0L
     private var categoryScanJob: Job? = null
     private var categoryScanVersion = 0L
+    private var resumeCategoryScan = false
 
     /** 供 DownloadViewModel 追加日志 */
     var onLog: ((String) -> Unit)? = null
 
-    private var activated = false
-
     /** Called on first download-screen entry, not application construction. */
-    fun ensureLoaded() {
-        if (activated) return
-        activated = true
-        performSearch()
-        observeKeywordForAutoSearch()
+    fun ensureLoaded() = ensureLoaded { true }
+
+    internal fun ensureLoaded(isActive: () -> Boolean) {
+        if (!isActive()) return
+        isPageActive = isActive
+        if (isDownloaderVisible) return
+        isDownloaderVisible = true
+        if (resumeCategoryScan) {
+            resumeCategoryScan = false
+            _selectedGroup.value?.let { scanGroup(it) }
+        }
+        fileSelection.resume()
+        val restartFileSearch = resumeFileSearch
+        resumeFileSearch = false
+        when {
+            isExactSearchVisible() -> exactFiles.resume()
+            _searchMode.value == SearchMode.FILE_SEARCH -> if (restartFileSearch) performSearch()
+            !_hasSearched.value && _selectedGroup.value == null -> performSearch()
+            else -> hydrateAvatars()
+        }
     }
 
-    /**
-     * 关键词变化后自动延迟搜索（FILE_SEARCH 模式除外——遍历分类树开销大，仍需手动触发）。
-     *
-     * 跳过 mode-switch 回显：onSearchModeChange 会把模式缓存的关键词同步到 _searchKeyword，
-     * 若此时的值与当前模式 `cachedKeywords` 一致，则说明该发射是由模式切换触发的回显
-     * （已由 performSearch() 同步处理或走缓存恢复），不应再触发一次网络请求。
-     */
-    @OptIn(FlowPreview::class)
-    private fun observeKeywordForAutoSearch() {
-        viewModelScope.launch {
-            _searchKeyword
-                .drop(1)  // 首次激活已处理当前关键词
-                .distinctUntilChanged()
-                .debounce(300.milliseconds)
-                .collect { kw ->
-                    val mode = _searchMode.value
-                    if (mode == SearchMode.FILE_SEARCH) return@collect
-                    if (kw != _searchKeyword.value) return@collect
-                    if (kw.trim() == cachedKeywords[mode] && mode in hasResultsCache) return@collect
-                    performSearch()
-                }
+    internal fun onDownloaderHidden() {
+        if (!isDownloaderVisible) return
+        isDownloaderVisible = false
+        isPageActive = { false }
+        resumeFileSearch = _searchMode.value == SearchMode.FILE_SEARCH && !isExactSearchVisible() && _isSearching.value
+        if (isExactSearchVisible()) exactFiles.pause() else exactFiles.invalidate()
+        cancelSearch()
+        renewSearchFailure()
+        if (_isScanningTree.value) {
+            cancelCategoryScan()
+            resumeCategoryScan = true
+        } else {
+            fileSelection.pause()
+            _categoryScanFailure.value?.let { _categoryScanFailure.value = CategoryScanFailure(it.group, it.message) }
         }
     }
 
     fun onSearchKeywordChange(value: String) {
-        if (_searchKeyword.value == value) return
+        if (!isPageActive() || _searchKeyword.value == value) return
         _searchKeyword.value = value
         cancelSearch()
         cancelCategoryScan()
         _hasSearched.value = false
-        _searchError.value = null
-        hasResultsCache.remove(_searchMode.value)
-        clearResults(_searchMode.value)
+        _searchFailure.value = null
+        val mode = _searchMode.value
+        hasResultsCache.remove(mode)
+        clearResults(mode)
+        if (mode != SearchMode.FILE_SEARCH && value.isNotBlank() && isSearchPageActive()) {
+            autoSearchJob = viewModelScope.launch {
+                delay(300.milliseconds)
+                autoSearchJob = null
+                performSearch()
+            }
+        }
     }
 
     fun onSearchModeChange(mode: SearchMode) {
         val prev = _searchMode.value
-        if (mode == prev) return
+        if (!isPageActive() || mode == prev) return
 
+        exactFiles.invalidate()
         cancelSearch()
-        _searchError.value = null
+        _searchFailure.value = null
         cachedKeywords[prev] = _searchKeyword.value
         persistManualSelections(prev)
 
@@ -200,6 +246,7 @@ class SearchViewModel : ViewModel {
 
         clearSelectedGroup()
         _searchMode.value = mode
+        _hasSearched.value = false
 
         if (mode == SearchMode.FILE_SEARCH) {
             _searchKeyword.value = cachedKeywords[mode] ?: ""
@@ -218,8 +265,10 @@ class SearchViewModel : ViewModel {
                 _subCategories.value = cachedSubCategories[mode] ?: emptyList()
                 _checkedCategories.value = cachedCheckedCategories[mode] ?: emptyList()
                 _hasSearched.value = true
+                hydrateAvatars()
                 return
             }
+            clearResults(mode)
             performSearch()
         } else {
             _searchKeyword.value = cachedKeywords[mode] ?: "角色"
@@ -227,13 +276,50 @@ class SearchViewModel : ViewModel {
                 _portraitCharacters.value = cachedPortraitCharacters[mode] ?: emptyList()
                 _characterAvatars.value = cachedCharacterAvatars[mode] ?: emptyMap()
                 _hasSearched.value = true
+                hydrateAvatars()
                 return
             }
+            clearResults(mode)
             performSearch()
         }
     }
 
-    fun performSearch() {
+    private fun isExactSearchVisible(): Boolean = _searchMode.value == SearchMode.FILE_SEARCH && _fileSearchByName.value
+    private fun isSearchPageActive(): Boolean = isDownloaderVisible && isPageActive()
+
+    internal fun isKeywordFileSearchActive(): Boolean =
+        isSearchPageActive() && _searchMode.value == SearchMode.FILE_SEARCH && !_fileSearchByName.value
+
+    internal fun setFileSearchByName(byName: Boolean) {
+        if (!isSearchPageActive() || _searchMode.value != SearchMode.FILE_SEARCH || _fileSearchByName.value == byName) return
+        _fileSearchByName.value = byName
+        if (byName) {
+            cancelSearch()
+            renewSearchFailure()
+        } else exactFiles.invalidate()
+    }
+
+    internal fun findExactFiles(expected: ExactFileSearchUiState, forceRefresh: Boolean) {
+        exactFiles.find(expected, forceRefresh)
+    }
+
+    internal fun selectedExactFiles(expected: ExactFileSearchUiState): DownloadTask.ExactFiles? = exactFiles.selectedTask(expected)
+
+    internal fun canRetrySearch(failure: ResourceSearchFailure): Boolean =
+        isSearchPageActive() && !isExactSearchVisible() && !_isSearching.value &&
+            _searchFailure.value === failure && _searchMode.value == failure.mode && _searchKeyword.value.trim() == failure.keyword
+
+    internal fun retrySearch(failure: ResourceSearchFailure) {
+        if (canRetrySearch(failure)) performSearch(forceRefresh = true)
+    }
+
+    /** Preserve the inline failure on return without authorizing an older queued action. */
+    private fun renewSearchFailure() {
+        _searchFailure.value?.let { _searchFailure.value = ResourceSearchFailure(it.mode, it.keyword, it.message) }
+    }
+
+    fun performSearch(forceRefresh: Boolean = false) {
+        if (!isSearchPageActive() || isExactSearchVisible()) return
         val keyword = _searchKeyword.value.trim()
         if (keyword.isBlank()) return
         val mode = _searchMode.value
@@ -241,56 +327,43 @@ class SearchViewModel : ViewModel {
             return
         }
 
-        AppPrefs.addSearchHistory(keyword)
+        recordSearchHistory(keyword)
         hasResultsCache.remove(mode)
         cancelSearch()
         cancelCategoryScan()
         val requestVersion = ++searchRequestVersion
         activeSearchMode = mode
         activeSearchKeyword = keyword
+        _isSearching.value = true
+        _hasSearched.value = false
+        _searchFailure.value = null
+        clearResults(mode)
 
         searchJob = viewModelScope.launch {
             var succeeded = false
-            _isSearching.value = true
-            _hasSearched.value = false
-
-            clearResults(mode)
-
-            _searchError.value = null
-
             try {
                 when (mode) {
-                    SearchMode.VOICE_ONLY -> {
-                        val groups = WikiEngine.searchAndGroupCharacters(keyword, voiceOnly = true)
-                        val avatars = WikiEngine.fetchCharacterAvatars(groups.map { it.characterName })
+                    SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> {
+                        val groups = WikiEngine.searchAndGroupCharacters(
+                            keyword, voiceOnly = mode == SearchMode.VOICE_ONLY, forceRefresh = forceRefresh
+                        )
                         currentCoroutineContext().ensureActive()
+                        if (!ownsSearch(requestVersion)) return@launch
                         _characterGroups.value = groups
-                        _characterAvatars.value = avatars
-                    }
-                    SearchMode.ALL_CATEGORIES -> {
-                        val groups = WikiEngine.searchAndGroupCharacters(keyword, voiceOnly = false)
-                        val avatars = WikiEngine.fetchCharacterAvatars(groups.map { it.characterName })
-                        currentCoroutineContext().ensureActive()
-                        _characterGroups.value = groups
-                        _characterAvatars.value = avatars
                     }
                     SearchMode.PORTRAIT -> {
                         onLog?.invoke("搜索立绘角色: $keyword")
-                        val characters = PortraitRepository.searchCharacters(keyword)
-                        val avatars = WikiEngine.fetchCharacterAvatars(characters)
+                        val characters = WikiEngine.searchPortraitCharacters(keyword, forceRefresh)
                         currentCoroutineContext().ensureActive()
+                        if (!ownsSearch(requestVersion)) return@launch
                         _portraitCharacters.value = characters
-                        _characterAvatars.value = avatars
                         onLog?.invoke("找到 ${characters.size} 个角色")
                     }
                     SearchMode.FILE_SEARCH -> {
                         onLog?.invoke("开始搜索文件: $keyword")
-                        val results = WikiEngine.searchFiles(
-                            keyword = keyword,
-                            audioOnly = false,
-                            onLog = { onLog?.invoke(it) }
-                        )
+                        val results = searchForFiles(keyword, forceRefresh)
                         currentCoroutineContext().ensureActive()
+                        if (!ownsSearch(requestVersion)) return@launch
                         _fileSearchResults.value = results
                         onLog?.invoke("搜索完成，共找到 ${results.size} 个文件")
                     }
@@ -300,15 +373,15 @@ class SearchViewModel : ViewModel {
                 throw e
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (requestVersion != searchRequestVersion) return@launch
+                if (!ownsSearch(requestVersion)) return@launch
                 val msg = "搜索失败: ${e.message}"
-                _searchError.value = msg
-                _errorEvent.tryEmit(msg)
+                _searchFailure.value = ResourceSearchFailure(mode, keyword, msg)
                 onLog?.invoke("[错误] 搜索失败: ${e.message}")
             } finally {
-                if (requestVersion == searchRequestVersion) {
+                if (ownsSearch(requestVersion)) {
+                    val failure = _searchFailure.value
                     _isSearching.value = false
-                    _hasSearched.value = true
+                    _hasSearched.value = succeeded || failure != null
                     if (succeeded) {
                         hasResultsCache.add(mode)
                         cachedKeywords[mode] = keyword
@@ -318,21 +391,65 @@ class SearchViewModel : ViewModel {
                     searchJob = null
                     activeSearchMode = null
                     activeSearchKeyword = null
+                    if (succeeded) hydrateAvatars(forceRefresh)
+                    if (failure != null) _errorEvent.tryEmit(failure)
                 }
             }
         }
     }
 
+    private fun ownsSearch(version: Long): Boolean = version == searchRequestVersion && isSearchPageActive() && !isExactSearchVisible()
+
+    private fun hydrateAvatars(forceRefresh: Boolean = false) {
+        val mode = _searchMode.value
+        if (!isSearchPageActive() || mode !in hasResultsCache || mode in hydratedAvatarModes || avatarJob?.isActive == true) return
+        val names = when (mode) {
+            SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> _characterGroups.value.map { it.characterName }
+            SearchMode.PORTRAIT -> _portraitCharacters.value
+            SearchMode.FILE_SEARCH -> return
+        }
+        if (names.isEmpty()) return
+
+        // One batch after the result is available. This job has no influence on search status or errors.
+        val searchVersion = searchRequestVersion
+        val avatarVersion = ++avatarRequestVersion
+        avatarJob = viewModelScope.launch {
+            try {
+                val avatars = WikiEngine.readCharacterAvatars(names, forceRefresh)
+                currentCoroutineContext().ensureActive()
+                if (ownsSearch(searchVersion) && avatarVersion == avatarRequestVersion) {
+                    _characterAvatars.value = if (avatars.complete) avatars.urls else _characterAvatars.value + avatars.urls
+                    if (avatars.complete) hydratedAvatarModes.add(mode)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The names are usable with placeholders even when the decoration request fails.
+            }
+        }
+    }
+
+    private fun cancelAvatarHydration() {
+        avatarRequestVersion++
+        avatarJob?.cancel()
+        avatarJob = null
+    }
+
     private fun cancelSearch() {
-        searchJob?.cancel()
+        searchRequestVersion++
+        autoSearchJob?.cancel()
+        autoSearchJob = null
+        val previous = searchJob
         searchJob = null
         activeSearchMode = null
         activeSearchKeyword = null
-        searchRequestVersion++
         _isSearching.value = false
+        cancelAvatarHydration()
+        previous?.cancel()
     }
 
     private fun clearResults(mode: SearchMode) {
+        hydratedAvatarModes.remove(mode)
         when (mode) {
             SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> {
                 _characterGroups.value = emptyList()
@@ -353,17 +470,19 @@ class SearchViewModel : ViewModel {
     }
 
     fun onSelectGroup(group: CharacterGroup) {
+        val mode = _searchMode.value
+        if (!isPageActive() || (mode != SearchMode.VOICE_ONLY && mode != SearchMode.ALL_CATEGORIES)) return
         _selectedGroup.value = group
         scanGroup(group)
     }
 
     internal fun retryCategoryScan(failure: CategoryScanFailure) {
-        if (_categoryScanFailure.value === failure && _selectedGroup.value == failure.group) {
-            scanGroup(failure.group)
+        if (isPageActive() && _categoryScanFailure.value === failure && _selectedGroup.value == failure.group) {
+            scanGroup(failure.group, forceRefresh = true)
         }
     }
 
-    private fun scanGroup(group: CharacterGroup) {
+    private fun scanGroup(group: CharacterGroup, forceRefresh: Boolean = false) {
         cancelCategoryScan()
         val scanVersion = categoryScanVersion
         _subCategories.value = emptyList()
@@ -371,28 +490,31 @@ class SearchViewModel : ViewModel {
         _isScanningTree.value = true
         categoryScanJob = viewModelScope.launch {
             try {
-                val cats = scanCategoryTrees(listOf(group.rootCategory) + group.subCategories)
+                val cats = scanCategoryTrees(listOf(group.rootCategory) + group.subCategories, forceRefresh)
                 currentCoroutineContext().ensureActive()
-                if (scanVersion != categoryScanVersion || _selectedGroup.value != group) return@launch
+                if (!ownsCategoryScan(scanVersion, group)) return@launch
                 _subCategories.value = cats
                 _checkedCategories.value = cats.toList()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (scanVersion == categoryScanVersion && _selectedGroup.value == group) {
+                if (ownsCategoryScan(scanVersion, group)) {
                     val message = e.message?.takeIf { it.isNotBlank() }?.let { "分类扫描失败：$it" } ?: "分类扫描失败"
                     _categoryScanFailure.value = CategoryScanFailure(group, message)
                     onLog?.invoke("[错误] $message")
                 }
             } finally {
-                if (scanVersion == categoryScanVersion) {
+                if (ownsCategoryScan(scanVersion, group)) {
                     _isScanningTree.value = false
                     categoryScanJob = null
                 }
             }
         }
     }
+
+    private fun ownsCategoryScan(version: Long, group: CharacterGroup): Boolean =
+        version == categoryScanVersion && _selectedGroup.value == group && isPageActive()
 
     fun clearSelectedGroup() {
         cancelCategoryScan()
@@ -403,6 +525,7 @@ class SearchViewModel : ViewModel {
 
     private fun cancelCategoryScan() {
         categoryScanVersion++
+        resumeCategoryScan = false
         fileSelection.close()
         categoryScanJob?.cancel()
         categoryScanJob = null
@@ -411,27 +534,31 @@ class SearchViewModel : ViewModel {
     }
 
     fun setCategoryChecked(cat: String, checked: Boolean) {
+        if (!isPageActive() || cat !in _subCategories.value) return
         val current = _checkedCategories.value.toMutableList()
         if (checked) { if (cat !in current) current.add(cat) } else current.remove(cat)
         _checkedCategories.value = current
     }
 
-    fun checkAllCategories() { _checkedCategories.value = _subCategories.value.toList() }
-    fun uncheckAllCategories() { _checkedCategories.value = emptyList() }
+    fun checkAllCategories() { if (isPageActive()) _checkedCategories.value = _subCategories.value.toList() }
+    fun uncheckAllCategories() { if (isPageActive()) _checkedCategories.value = emptyList() }
 
     fun toggleFileSearchSelection(url: String) {
+        if (!isKeywordFileSearchActive() || _fileSearchResults.value.none { it.second == url }) return
         val current = _fileSearchSelectedUrls.value.toMutableSet()
         if (url in current) current.remove(url) else current.add(url)
         _fileSearchSelectedUrls.value = current
     }
 
     fun selectAllFileSearchResults() {
+        if (!isKeywordFileSearchActive()) return
         _fileSearchSelectedUrls.value = _fileSearchResults.value.map { it.second }.toSet()
     }
 
-    fun clearFileSearchSelection() { _fileSearchSelectedUrls.value = emptySet() }
+    fun clearFileSearchSelection() { if (isKeywordFileSearchActive()) _fileSearchSelectedUrls.value = emptySet() }
 
     fun invertFileSearchSelection() {
+        if (!isKeywordFileSearchActive()) return
         val current = _fileSearchSelectedUrls.value
         _fileSearchSelectedUrls.value = _fileSearchResults.value
             .map { it.second }
@@ -443,11 +570,11 @@ class SearchViewModel : ViewModel {
 
     fun openFileDialog(cat: String) {
         val selectionMode = _searchMode.value
-        if (cat !in _subCategories.value) return
+        if (!isPageActive() || cat !in _subCategories.value) return
         fileSelection.open(cat, selectionMode, manualSelectionsByMode[selectionMode]?.get(cat))
     }
 
-    fun retryFileDialog() { if (showFileDialog.value) openFileDialog(dialogCategoryName.value) }
+    internal fun retryFileDialog(failure: CategoryFileSelectionFailure) = fileSelection.retry(failure)
     fun closeFileDialog() = fileSelection.close()
 
     fun toggleDialogFileSelection(url: String) {

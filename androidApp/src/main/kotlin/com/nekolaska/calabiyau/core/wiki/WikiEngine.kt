@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.core.wiki
 
 import com.nekolaska.calabiyau.CalabiYauApplication
 import com.nekolaska.calabiyau.CrashContextStore
+import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
 import data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,7 @@ object WikiEngine {
 
     private val browserProfile = WikiUserAgent.randomProfile(desktopMode = false)
 
-    val client: OkHttpClient = OkHttpClient.Builder()
+    private val httpWithWikiHeaders = OkHttpClient.Builder()
         // Mutations share this client; transport recovery must not silently replay them.
         .retryOnConnectionFailure(false)
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -49,23 +50,32 @@ object WikiEngine {
                 .build()
             chain.proceed(req)
         }
-        .withSafeReadRetries()
         .build()
 
+    val client: OkHttpClient = httpWithWikiHeaders.newBuilder().withSafeReadRetries().build()
     private val jsonParser = SharedJson
-    // Only body-less GETs use this client. OkHttp can recover a stale pooled connection or try
-    // another route without enabling transport retries for voting, deck publishing or other writes.
-    private val publicReadClient = client.newBuilder().retryOnConnectionFailure(true).build()
+    private val metadata = publicWikiMetadata(httpWithWikiHeaders)
     private val nameCache = WikiEngineCore.CharacterNameCache()
+
+    init { MemoryCacheRegistry.register("PublicWikiMetadata", metadata::clear) }
 
     /**
      * 安全的 JSON GET 请求。
      * - 自动检测 CDN 拦截页面（返回 HTML 而非 JSON）
      * - 保留取消，读取失败返回 null，供可回退的页面与图片查询使用
      */
-    suspend fun safeGet(url: String): String? {
+    suspend fun safeGet(url: String): String? = safeGet(url, forceRefresh = true)
+
+    internal suspend fun safeGet(url: String, forceRefresh: Boolean): String? {
         return try {
-            val body = fetchString(url)
+            if (url.substringBefore('?') == WikiEngineCore.API_BASE_URL) {
+                // Article sources own their persistent fallback and age. A stale metadata body must not
+                // masquerade as a fresh article when one of those sources is publishing to disk.
+                val result = metadata.get(url, forceRefresh)
+                if (result.stale) return null
+                return result.body
+            }
+            val body = client.awaitSuccessfulGetString(url)
             val root = runCatching { jsonParser.parseToJsonElement(body) as? JsonObject }.getOrNull()
             if (root == null || root["error"] != null) {
                 val outcome = when {
@@ -81,7 +91,7 @@ object WikiEngine {
             throw e
         } catch (e: Exception) {
             val status = (e as? HttpStatusFailure)?.status
-            recordReadFailure(url, if (status != null) "HTTP $status" else "exception=${e::class.java.simpleName}")
+            recordReadFailure(url, status?.let { "HTTP $it" } ?: "exception=${e::class.java.simpleName}")
             null
         }
     }
@@ -94,20 +104,49 @@ object WikiEngine {
 
     // === 委托给 WikiEngineCore 的公共 API ===
 
-    suspend fun getAllCharacterNames(): List<String> =
-        WikiEngineCore.getAllCharacterNames(::fetchString, jsonParser)
+    suspend fun readPublicWiki(url: String, forceRefresh: Boolean = false): String =
+        metadata.read(url, forceRefresh, allowStale = false)
 
-    suspend fun searchAndGroupCharacters(keyword: String, voiceOnly: Boolean = true): List<CharacterGroup> =
-        WikiEngineCore.searchAndGroupCharacters(keyword, voiceOnly, ::fetchString, jsonParser, nameCache)
+    suspend fun lookupExactFiles(input: String, forceRefresh: Boolean = false): ExactFileLookupResult =
+        WikiEngineCore.lookupExactFiles(input, metadata, forceRefresh)
+
+    suspend fun getAllCharacterNames(): List<String> = getAllCharacterNames(forceRefresh = false)
+
+    private suspend fun getAllCharacterNames(forceRefresh: Boolean): List<String> =
+        WikiEngineCore.getAllCharacterNames({ url -> readPublicWiki(url, forceRefresh) }, jsonParser)
+
+    internal suspend fun searchPortraitCharacters(keyword: String, forceRefresh: Boolean): List<String> {
+        if (!forceRefresh) return PortraitRepository.searchCharacters(keyword)
+        return PortraitRepositoryCore.searchCharacters(
+            keyword,
+            fetchFilesInCategory = { category, audioOnly -> fetchFilesInCategory(category, audioOnly, forceRefresh = true) },
+            searchFilesFn = { name, audioOnly -> searchFiles(name, audioOnly, forceRefresh = true) },
+            getAllCharacterNames = { getAllCharacterNames(forceRefresh = true) }
+        )
+    }
+
+    suspend fun searchAndGroupCharacters(
+        keyword: String, voiceOnly: Boolean = true, forceRefresh: Boolean = false
+    ): List<CharacterGroup> = WikiEngineCore.searchAndGroupCharacters(
+        keyword, voiceOnly, { url -> readPublicWiki(url, forceRefresh) }, jsonParser, nameCache
+    )
 
     suspend fun scanCategoryTree(rootCategory: String): List<String> =
         WikiEngineCore.scanCategoryTree(rootCategory, ::fetchString, jsonParser)
 
-    suspend fun scanCategoryTrees(roots: List<String>): List<String> =
-        WikiEngineCore.scanCategoryTrees(roots, ::fetchString, jsonParser)
+    suspend fun scanCategoryTrees(roots: List<String>): List<String> = scanCategoryTrees(roots, forceRefresh = false)
+
+    internal suspend fun scanCategoryTrees(roots: List<String>, forceRefresh: Boolean): List<String> =
+        WikiEngineCore.scanCategoryTrees(roots, { url -> readPublicWiki(url, forceRefresh) }, jsonParser)
 
     suspend fun fetchFilesInCategory(category: String, audioOnly: Boolean = true): List<Pair<String, String>> =
-        WikiEngineCore.fetchFilesInCategory(category, audioOnly, ::fetchString, jsonParser)
+        fetchFilesInCategory(category, audioOnly, forceRefresh = false)
+
+    internal suspend fun fetchFilesInCategory(
+        category: String, audioOnly: Boolean, forceRefresh: Boolean
+    ): List<Pair<String, String>> = WikiEngineCore.fetchFilesInCategory(
+        category, audioOnly, { url -> readPublicWiki(url, forceRefresh) }, jsonParser
+    )
 
     suspend fun downloadSpecificFiles(
         files: List<Pair<String, String>>,
@@ -115,12 +154,31 @@ object WikiEngine {
         maxConcurrency: Int,
         onLog: (String) -> Unit,
         onProgress: (Int, Int, String) -> Unit
-    ) = withContext(Dispatchers.IO) {
+    ): List<File> = downloadBatch(files, saveDir, maxConcurrency, onLog, onProgress, keepAliases = false)
+
+    suspend fun downloadExactFiles(
+        files: List<Pair<String, String>>,
+        saveDir: File,
+        maxConcurrency: Int,
+        onLog: (String) -> Unit,
+        onProgress: (Int, Int, String) -> Unit
+    ): List<File> = downloadBatch(files, saveDir, maxConcurrency, onLog, onProgress, keepAliases = true)
+
+    private suspend fun downloadBatch(
+        files: List<Pair<String, String>>,
+        saveDir: File,
+        maxConcurrency: Int,
+        onLog: (String) -> Unit,
+        onProgress: (Int, Int, String) -> Unit,
+        keepAliases: Boolean
+    ): List<File> = withContext(Dispatchers.IO) {
         val app = checkNotNull(CalabiYauApplication.instanceOrNull) { "Application is not initialized" }
         val staging = util.ResourceDownloadStaging(File(app.filesDir, "download_staging"), saveDir)
         WikiEngineCore.downloadSpecificFiles(files, saveDir, maxConcurrency, onLog, onProgress, { url, target ->
-            downloadResourceAtomically(url, target, fetch = { source, tmp -> client.awaitGetToFile(source, tmp) }, staging = staging)
-        }, manifestFile = privateDownloadManifestFile(app.filesDir, saveDir), staging = staging)
+            downloadResourceAtomically(url, target, fetch = { source, tmp ->
+                client.awaitGetToFile(source, tmp, requireSuccess = true)
+            }, staging = staging)
+        }, manifestFile = privateDownloadManifestFile(app.filesDir, saveDir), staging = staging, keepAliases = keepAliases)
     }
 
     // === Android 专有功能 ===
@@ -131,9 +189,10 @@ object WikiEngine {
     suspend fun searchFiles(
         keyword: String,
         audioOnly: Boolean,
-        onLog: ((String) -> Unit)? = null
+        onLog: ((String) -> Unit)? = null,
+        forceRefresh: Boolean = false
     ): List<Pair<String, String>> = try {
-        WikiEngineCore.searchFiles(keyword, audioOnly, ::fetchString, jsonParser)
+        WikiEngineCore.searchFiles(keyword, audioOnly, { url -> readPublicWiki(url, forceRefresh) }, jsonParser)
     } catch (e: IOException) {
         onLog?.invoke("[文件搜索] ${e.message}")
         throw e
@@ -144,20 +203,30 @@ object WikiEngine {
      * @param fileNames 不含 "文件:" 前缀的文件名列表（如 "壁纸1.png"）
      * @return Map<fileName, url>
      */
-    suspend fun fetchImageUrls(fileNames: List<String>): Map<String, String> {
-        return fetchBatchImageUrls(fileNames, fetchJson = ::safeGet)
-    }
+    suspend fun fetchImageUrls(fileNames: List<String>): Map<String, String> = readImageUrls(fileNames).urls
+
+    internal suspend fun readImageUrls(fileNames: List<String>, forceRefresh: Boolean = false): ImageUrlBatch =
+        readImageUrlBatch(fileNames) { url ->
+            try {
+                readPublicWiki(url, forceRefresh)
+            } catch (error: IOException) {
+                recordReadFailure(url, error.message.orEmpty())
+                null
+            }
+        }
 
     /**
      * Android 专有：批量获取角色头像 URL（基于 fetchImageUrls）。
      */
-    suspend fun fetchCharacterAvatars(characterNames: List<String>): Map<String, String> {
-        if (characterNames.isEmpty()) return emptyMap()
-        val fileNames = characterNames.map { "${it}头像.png" }
-        val urlMap = fetchImageUrls(fileNames)
-        // 将 "xxx头像.png" → url 映射回 "xxx" → url
-        return urlMap.mapKeys { (k, _) -> k.removeSuffix("头像.png") }
+    suspend fun fetchCharacterAvatars(characterNames: List<String>): Map<String, String> =
+        readCharacterAvatars(characterNames).urls
+
+    internal suspend fun readCharacterAvatars(characterNames: List<String>, forceRefresh: Boolean = false): ImageUrlBatch {
+        val batch = readImageUrls(characterNames.map { "${it}头像.png" }, forceRefresh)
+        return batch.copy(urls = characterNames.mapNotNull { name ->
+            batch.urls["${name}头像.png"]?.let { name to it }
+        }.toMap())
     }
 
-    private suspend fun fetchString(url: String): String = publicReadClient.awaitSuccessfulGetString(url)
+    private suspend fun fetchString(url: String): String = readPublicWiki(url)
 }

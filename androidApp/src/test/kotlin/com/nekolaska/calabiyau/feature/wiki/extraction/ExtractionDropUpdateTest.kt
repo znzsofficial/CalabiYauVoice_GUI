@@ -3,6 +3,10 @@ package com.nekolaska.calabiyau.feature.wiki.extraction
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionCatalogParsers
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionContainerParser
+import data.SharedJson
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import org.junit.Assume.assumeTrue
 import java.io.File
@@ -88,10 +92,71 @@ class ExtractionDropUpdateTest {
     @Test fun q8RenameRestoresOnlyKnownLabelsWithoutChangingOtherQualityIdentities() {
         assertEquals("Q8 特殊", resolveDropQualityLabel("Q8 装备", listOf("Q1 优秀", "Q8 特殊")))
         assertEquals("Q8 装备", resolveDropQualityLabel("Q8 特殊", listOf("Q8 装备")))
+        assertEquals("Q8 臻藏", resolveDropQualityLabel("Q8 特殊", listOf("Q5 臻藏", "Q8 臻藏")))
+        assertEquals("Q8 特殊", resolveDropQualityLabel("Q8 臻藏", listOf("Q8 特殊")))
+        assertNull(resolveDropQualityLabel("Q8 特殊", listOf("Q8 装备", "Q8 臻藏")))
         assertNull(resolveDropQualityLabel("Q8 装备", listOf("Q8", "Q8 特殊")))
         assertNull(resolveDropQualityLabel("Q8 未知", listOf("Q8 特殊")))
         assertNull(resolveDropQualityLabel("Q5 装备", listOf("Q5 臻藏")))
         assertEquals("Q8 装备", resolveDropQualityLabel("Q8 装备", listOf("Q8 装备", "Q8 特殊")))
+    }
+
+    @Test fun q5RenameOnlyAppliesToTheSelectedItem() {
+        val armor = ExtractionDropItem("适应性超弦装甲", "Q5 传说", 5)
+        val keepsLabel = ExtractionDropItem("香水", "Q5 臻藏", 5)
+        val otherQuality = armor.copy(qualityLabel = "Q8 臻藏", qualityCode = 8)
+        val options = listOf(armor, keepsLabel, otherQuality)
+        assertEquals(armor, resolveDropItem(options, armor.name, "Q5 臻藏"))
+        assertEquals(keepsLabel, resolveDropItem(options, keepsLabel.name, "Q5 臻藏"))
+        assertEquals(otherQuality, resolveDropItem(options, armor.name, "Q8 特殊"))
+        assertNull(resolveDropItem(options, "超弦装甲", "Q5 臻藏"))
+        assertNull(resolveDropItem(listOf(keepsLabel, otherQuality), armor.name, "Q5 臻藏"))
+
+        val both = options + armor.copy(qualityLabel = "Q5 臻藏")
+        assertEquals("Q5 臻藏", resolveDropItem(both, armor.name, "Q5 臻藏")?.qualityLabel)
+        assertNull(resolveDropQualityLabel("Q5 臻藏", listOf("Q5 传说")))
+
+        val groups = options.map { ExtractionDropPoolGroup(it.qualityLabel, listOf(it.name), it.qualityCode) }
+        assertEquals("Q5 传说", resolveDropPoolQualityLabel("Q5 臻藏", groups, armor.name))
+        assertEquals("Q5 臻藏", resolveDropPoolQualityLabel("Q5 臻藏", groups, itemName = null))
+        assertNull(resolveDropPoolQualityLabel("Q5 臻藏", groups, "不存在的物品"))
+        assertNull(resolveDropPoolQualityLabel("Q8 特殊", groups, keepsLabel.name))
+    }
+
+    @Test fun december5QualityLabelsKeepTheExistingArmorSelectionAndItsContainerPools() {
+        val earlier = System.getenv("WIKI_DEC04_SPLIT_DIR")?.let(::File)
+        val latest = System.getenv("WIKI_DEC05_AUDIT_DIR")?.let(::File)
+        assumeTrue("Set both December drop capture directories", earlier?.isDirectory == true && latest?.isDirectory == true)
+        fun entries(dir: File, file: String, revision: Int, difficulty: DropDifficulty): List<ExtractionEntry> {
+            val page = SharedJson.parseToJsonElement(dir.resolve(file).readText()).jsonObject.getValue("parse").jsonObject
+            assertEquals(revision, page.getValue("revid").jsonPrimitive.int)
+            val parsed = ExtractionContainerParser.parseResult(page.getValue("text").jsonPrimitive.content, difficulty)
+            assertTrue(parsed.canCache, parsed.issues.toString())
+            return parsed.entries
+        }
+
+        val name = "适应性超弦装甲"
+        val base = buildDropLookup(entries(checkNotNull(earlier), "base-table.json", 121775, DropDifficulty.BASE))
+        assertNotNull(resolveDropItem(base.keys, name, "Q3 卓越"))
+        assertNull(resolveDropItem(base.keys, name, "Q5 臻藏"))
+        for ((difficulty, file, revs) in listOf(
+            Triple(DropDifficulty.RISE, "elevated-table.json", 121776 to 121807),
+            Triple(DropDifficulty.PEAK, "danger-table.json", 121777 to 121809)
+        )) {
+            val before = buildDropLookup(entries(checkNotNull(earlier), file, revs.first, difficulty))
+            val after = buildDropLookup(entries(checkNotNull(latest), file, revs.second, difficulty))
+            val oldArmor = before.keys.single { it.name == name && it.qualityLabel == "Q5 臻藏" }
+            val newArmor = assertNotNull(resolveDropItem(after.keys, oldArmor.name, oldArmor.qualityLabel))
+            assertEquals("Q5 传说", newArmor.qualityLabel)
+            assertEquals(oldArmor.qualityCode, newArmor.qualityCode)
+            assertEquals(before.getValue(oldArmor).map { it.source.id }, after.getValue(newArmor).map { it.source.id })
+            assertEquals("Q5 臻藏", resolveDropQualityLabel("Q5 臻藏", after.keys.map { it.qualityLabel }))
+            for (hit in after.getValue(newArmor)) {
+                val groups = hit.source.dropPoolGroups
+                assertEquals("Q5 传说", resolveDropPoolQualityLabel(oldArmor.qualityLabel, groups, name))
+            }
+            assertEquals("Q8 臻藏", resolveDropQualityLabel("Q8 特殊", after.keys.map { it.qualityLabel }))
+        }
     }
 
     @Test fun fullNovember12SnapshotRetainsAllPoolsStagesAndExplicitlyScopedLinks() {

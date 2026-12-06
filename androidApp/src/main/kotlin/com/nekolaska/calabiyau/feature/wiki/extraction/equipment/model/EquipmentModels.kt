@@ -25,12 +25,12 @@ internal sealed interface EquipmentStats {
 
 internal data class EquipmentVariant(
     val id: Int, val quality: EquipmentQuality, val imageUrl: String?, val description: String,
-    val stats: EquipmentStats, val extraStats: Map<String, String>, val value: String,
-    val tags: List<String>, val sourceTags: Map<String, String>, val lootText: String, val weight: String, val searchTimeMs: String,
-    val numericValue: Long, val numericRate: Double
+    val stats: EquipmentStats, val extraStats: Map<String, String>, val value: String?,
+    val tags: List<String>, val sourceTags: Map<String, String>, val lootText: String, val weight: String, val searchTimeCentiseconds: String,
+    val numericValue: Long?, val numericRate: Double
 ) {
     val attributes get() = stats.fields + extraStats
-    val searchText = (listOf(id.toString(), quality.label, description, lootText, value, numericValue.toString()) + tags + sourceTags.values +
+    val searchText = (listOfNotNull(id.toString(), quality.label, description, lootText, value, numericValue?.toString()) + tags + sourceTags.values +
         attributes.map { "${it.key} ${it.value}" }).joinToString("\n")
 }
 
@@ -45,12 +45,12 @@ internal data class EquipmentPage(val series: List<EquipmentSeries>, val categor
 internal enum class EquipmentSort(val label: String) {
     DEFAULT("默认"), DAMAGE("伤害"), ARMOR("护甲"), HP("生命"), VALUE("价值"), RATE("出现率");
 
-    fun rank(item: EquipmentVariant): Double = when (this) {
+    fun rank(item: EquipmentVariant): Double? = when (this) {
         DEFAULT -> 0.0
         DAMAGE -> (item.stats as EquipmentStats.Gun).damage.toDouble()
         ARMOR -> (item.stats as EquipmentStats.Armor).armor.toDouble()
         HP -> (item.stats as EquipmentStats.Armor).health.toDouble()
-        VALUE -> item.numericValue.toDouble()
+        VALUE -> item.numericValue?.toDouble()
         RATE -> item.numericRate
     }
 }
@@ -68,5 +68,6 @@ internal fun EquipmentPage.rows(query: String, category: String?, quality: Int?,
         } ?: return@mapNotNull null
         EquipmentRow(group, variant)
     }
-    return if (sort == EquipmentSort.DEFAULT) result else result.sortedByDescending { sort.rank(it.variant) }
+    return if (sort == EquipmentSort.DEFAULT) result else
+        result.sortedWith(compareBy(nullsLast(reverseOrder<Double>())) { sort.rank(it.variant) })
 }

@@ -22,6 +22,8 @@ class PortraitViewModel : ViewModel() {
 
     private var portraitLoadJob: Job? = null
     private var portraitLoadVersion = 0L
+    private var isPageActive: () -> Boolean = { true }
+    private var resumePortraitLoad = false
 
     private val _selectedPortraitCharacter = MutableStateFlow<String?>(null)
     val selectedPortraitCharacter: StateFlow<String?> = _selectedPortraitCharacter.asStateFlow()
@@ -36,6 +38,8 @@ class PortraitViewModel : ViewModel() {
     val selectedPortraitCostume: StateFlow<PortraitCostume?> = _selectedPortraitCostume.asStateFlow()
 
     fun onSelectPortraitCharacter(characterName: String) {
+        if (!isPageActive()) return
+        resumePortraitLoad = false
         portraitLoadJob?.cancel()
         val loadVersion = ++portraitLoadVersion
         _selectedPortraitCharacter.value = characterName
@@ -46,16 +50,17 @@ class PortraitViewModel : ViewModel() {
             try {
                 val catalog = PortraitRepository.loadCharacterPortraitCatalog(characterName)
                 currentCoroutineContext().ensureActive()
-                if (loadVersion != portraitLoadVersion) return@launch
+                if (!ownsLoad(loadVersion)) return@launch
                 _portraitCatalog.value = catalog
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (loadVersion == portraitLoadVersion) {
+                currentCoroutineContext().ensureActive()
+                if (ownsLoad(loadVersion)) {
                     _portraitCatalog.value = CharacterPortraitCatalog(characterName, emptyList())
                 }
             } finally {
-                if (loadVersion == portraitLoadVersion) {
+                if (ownsLoad(loadVersion)) {
                     _isLoadingPortrait.value = false
                     portraitLoadJob = null
                 }
@@ -63,17 +68,35 @@ class PortraitViewModel : ViewModel() {
         }
     }
 
-    fun clearSelectedPortraitCharacter() {
-        portraitLoadJob?.cancel()
+    private fun ownsLoad(loadVersion: Long) = loadVersion == portraitLoadVersion && isPageActive()
+
+    internal fun onDownloaderShown(isActive: () -> Boolean) {
+        isPageActive = isActive
+        if (resumePortraitLoad && isActive()) _selectedPortraitCharacter.value?.let(::onSelectPortraitCharacter)
+    }
+
+    internal fun onDownloaderHidden() {
+        isPageActive = { false }
+        resumePortraitLoad = resumePortraitLoad || _isLoadingPortrait.value
+        cancelPortraitLoad()
+    }
+
+    private fun cancelPortraitLoad() {
         portraitLoadVersion++
+        portraitLoadJob?.cancel()
         portraitLoadJob = null
-        _selectedPortraitCharacter.value = null
-        _portraitCatalog.value = null
-        _selectedPortraitCostume.value = null
         _isLoadingPortrait.value = false
     }
 
+    fun clearSelectedPortraitCharacter() {
+        resumePortraitLoad = false
+        cancelPortraitLoad()
+        _selectedPortraitCharacter.value = null
+        _portraitCatalog.value = null
+        _selectedPortraitCostume.value = null
+    }
+
     fun selectPortraitCostume(costume: PortraitCostume) {
-        _selectedPortraitCostume.value = costume
+        if (isPageActive()) _selectedPortraitCostume.value = costume
     }
 }

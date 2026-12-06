@@ -8,7 +8,7 @@ enum class DropDifficulty(
 ) {
     BASE("基点", "base", "掉落"),
     RISE("升变", "rise", "升变", "升变新增"),
-    PEAK("危峰", "peak", "危峰", "危峰专属"),
+    PEAK("危峰", "peak", "危峰", "危峰新增"),
     LEGACY("旧版缓存", "legacy", "掉落");
 
     internal val isLegacy get() = this == LEGACY

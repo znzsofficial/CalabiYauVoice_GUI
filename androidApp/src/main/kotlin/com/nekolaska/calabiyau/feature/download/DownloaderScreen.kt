@@ -10,6 +10,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
@@ -38,6 +40,7 @@ import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import data.SearchMode
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private val DownloadToolbarHeight = 64.dp
@@ -50,20 +53,38 @@ internal fun DownloaderScreen(
     portraitVM: PortraitViewModel,
     onOpenDrawer: () -> Unit,
     showDrawerButton: Boolean = true,
+    isActive: () -> Boolean,
     onOpenFileManager: () -> Unit = {},
     onOpenDownloadHistory: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    var showVoiceLines by rememberSaveable { mutableStateOf(false) }
+    val downloaderState = rememberSaveableStateHolder()
+    if (showVoiceLines) {
+        NativeVoiceScreen(isActive = { showVoiceLines && isActive() }, onClose = {
+            if (showVoiceLines && isActive()) showVoiceLines = false
+        })
+        return
+    }
     // Descendant launchers use the page host; full-screen image previews own their window host.
     CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
-        DownloaderContent(
-            searchVM, downloadVM, portraitVM, snackbarHostState,
-            onOpenDrawer, showDrawerButton, onOpenFileManager, onOpenDownloadHistory
-        )
+        downloaderState.SaveableStateProvider("resource-downloads") {
+            DownloaderContent(
+                searchVM, downloadVM, portraitVM, snackbarHostState,
+                onOpenDrawer, showDrawerButton, onOpenFileManager, onOpenDownloadHistory,
+                isActive = { !showVoiceLines && isActive() },
+                onOpenVoiceLines = {
+                    if (!showVoiceLines && isActive() && searchVM.searchMode.value == SearchMode.VOICE_ONLY) {
+                        showVoiceLines = true
+                        searchVM.onDownloaderHidden()
+                    }
+                }
+            )
+        }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DownloaderContent(
     searchVM: SearchViewModel,
@@ -73,31 +94,41 @@ private fun DownloaderContent(
     onOpenDrawer: () -> Unit,
     showDrawerButton: Boolean,
     onOpenFileManager: () -> Unit,
-    onOpenDownloadHistory: () -> Unit
+    onOpenDownloadHistory: () -> Unit,
+    isActive: () -> Boolean,
+    onOpenVoiceLines: () -> Unit
 ) {
+    val pageIsActive by rememberUpdatedState(isActive)
+    val active = pageIsActive()
     // ── SearchViewModel 状态 ──
     val searchKeyword by searchVM.searchKeyword.collectAsState()
-    val searchMode by searchVM.searchMode.collectAsState()
+    val searchMode = searchVM.searchMode.collectAsState().value
     val isSearching by searchVM.isSearching.collectAsState()
     val characterGroups by searchVM.characterGroups.collectAsState()
-    val selectedGroup by searchVM.selectedGroup.collectAsState()
+    val selectedGroup = searchVM.selectedGroup.collectAsState().value
     val subCategories by searchVM.subCategories.collectAsState()
     val checkedCategories by searchVM.checkedCategories.collectAsState()
     val isScanningTree by searchVM.isScanningTree.collectAsState()
     val categoryScanFailure by searchVM.categoryScanFailure.collectAsState()
     val fileSearchResults by searchVM.fileSearchResults.collectAsState()
     val fileSearchSelectedUrls by searchVM.fileSearchSelectedUrls.collectAsState()
+    val fileSearchByName by searchVM.fileSearchByName.collectAsState()
+    val exactFiles = searchVM.exactFiles.state.collectAsState().value
+    val isFileSearch = searchMode == SearchMode.FILE_SEARCH
+    val isExactFileSearch = isFileSearch && fileSearchByName
     val hasSearched by searchVM.hasSearched.collectAsState()
     val characterAvatars by searchVM.characterAvatars.collectAsState()
     val portraitCharacters by searchVM.portraitCharacters.collectAsState()
     val showFileDialog by searchVM.showFileDialog.collectAsState()
-    val dialogCategoryName by searchVM.dialogCategoryName.collectAsState()
+    val dialogCategoryName = searchVM.dialogCategoryName.collectAsState().value
     val dialogFileList by searchVM.dialogFileList.collectAsState()
     val dialogIsLoading by searchVM.dialogIsLoading.collectAsState()
     val dialogSelectedUrls by searchVM.dialogSelectedUrls.collectAsState()
-    val dialogError by searchVM.dialogError.collectAsState()
+    val dialogFailure = searchVM.dialogFailure.collectAsState().value
     val manualSelectionMap by searchVM.manualSelectionMap.collectAsState()
-    val searchError by searchVM.searchError.collectAsState()
+    val searchFailure = searchVM.searchFailure.collectAsState().value
+    val searchError = searchFailure?.message
+    val retrySearch = searchFailure?.let { failure -> { searchVM.retrySearch(failure) } }
 
     // ── DownloadViewModel 状态 ──
     val isDownloading by downloadVM.isDownloading.collectAsState()
@@ -108,7 +139,7 @@ private fun DownloaderContent(
     val recoverableRequest by downloadVM.recoverableRequest.collectAsState()
 
     // ── PortraitViewModel 状态 ──
-    val selectedPortraitCharacter by portraitVM.selectedPortraitCharacter.collectAsState()
+    val selectedPortraitCharacter = portraitVM.selectedPortraitCharacter.collectAsState().value
     val portraitCatalog by portraitVM.portraitCatalog.collectAsState()
     val isLoadingPortrait by portraitVM.isLoadingPortrait.collectAsState()
     val selectedPortraitCostume by portraitVM.selectedPortraitCostume.collectAsState()
@@ -130,43 +161,83 @@ private fun DownloaderContent(
         }
     }
 
-    // 连接 SearchViewModel 的日志到 DownloadViewModel
-    LaunchedEffect(Unit) {
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(searchVM, downloadVM, portraitVM) {
         searchVM.onLog = { downloadVM.addLog(it) }
-        searchVM.ensureLoaded()
+        onDispose {
+            searchVM.onDownloaderHidden()
+            portraitVM.onDownloaderHidden()
+            searchVM.onLog = null
+        }
     }
+    LaunchedEffect(searchVM, portraitVM) {
+        // The route can become inactive while its exit animation still keeps this content composed.
+        snapshotFlow { pageIsActive() }.collect { visible ->
+            if (visible) {
+                searchVM.ensureLoaded { pageIsActive() }
+                portraitVM.onDownloaderShown { pageIsActive() && searchVM.searchMode.value == SearchMode.PORTRAIT }
+            } else {
+                searchVM.onDownloaderHidden()
+                portraitVM.onDownloaderHidden()
+                focusManager.clearFocus()
+            }
+        }
+    }
+
+    fun changeMode(mode: SearchMode) {
+        if (!pageIsActive() || searchVM.searchMode.value == mode) return
+        portraitVM.clearSelectedPortraitCharacter()
+        searchVM.onSearchModeChange(mode)
+        focusManager.clearFocus()
+    }
+
+    fun isKeywordInputCurrent() = pageIsActive() && searchVM.searchMode.value == searchMode &&
+        (!isFileSearch || !searchVM.fileSearchByName.value)
 
     /** 根据当前搜索模式构造下载任务 */
-    fun buildDownloadTask(): DownloadTask? = when (searchMode) {
-        SearchMode.PORTRAIT -> {
-            val costume = selectedPortraitCostume ?: return null
-            val name = selectedPortraitCharacter ?: return null
-            DownloadTask.Portrait(name, costume)
-        }
-        SearchMode.FILE_SEARCH -> {
-            val files = fileSearchResults.filter { it.second in fileSearchSelectedUrls }
-            DownloadTask.FileSearch(files)
-        }
-        else -> {
-            val group = selectedGroup ?: return null
-            DownloadTask.Category(
-                group = group,
-                checkedCategories = checkedCategories,
-                manualSelectionMap = manualSelectionMap,
-                voiceOnly = searchMode == SearchMode.VOICE_ONLY
-            )
+    fun buildDownloadTask(): DownloadTask? {
+        if (!pageIsActive() || searchVM.searchMode.value != searchMode) return null
+        return when (searchMode) {
+            SearchMode.PORTRAIT -> {
+                val name = selectedPortraitCharacter ?: return null
+                if (portraitVM.selectedPortraitCharacter.value != name) return null
+                val costume = portraitVM.selectedPortraitCostume.value ?: return null
+                DownloadTask.Portrait(name, costume)
+            }
+            SearchMode.FILE_SEARCH -> {
+                if (fileSearchByName != searchVM.fileSearchByName.value) return null
+                if (isExactFileSearch) searchVM.selectedExactFiles(exactFiles)
+                else {
+                    val selected = searchVM.fileSearchSelectedUrls.value
+                    val files = searchVM.fileSearchResults.value.filter { it.second in selected }
+                    files.takeIf { it.isNotEmpty() }?.let { DownloadTask.FileSearch(it) }
+                }
+            }
+            SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> {
+                val group = selectedGroup ?: return null
+                if (searchVM.selectedGroup.value != group || searchVM.isScanningTree.value || searchVM.categoryScanFailure.value != null) return null
+                DownloadTask.Category(
+                    group = group,
+                    checkedCategories = searchVM.checkedCategories.value,
+                    manualSelectionMap = searchVM.manualSelectionMap.value,
+                    voiceOnly = searchMode == SearchMode.VOICE_ONLY
+                )
+            }
         }
     }
 
-    val focusManager = LocalFocusManager.current
     val bottomBarStyle by remember { mutableIntStateOf(AppPrefs.bottomBarStyle) }
     val useDockedToolbar = bottomBarStyle == AppPrefs.BAR_STYLE_DOCKED_TOOLBAR
+    val editingWithIme = WindowInsets.isImeVisible
     // Keep this footprint while scrolling hides the toolbar; changing it would move the last row.
     // The measured Scaffold bottomBar already accounts for progress, selection and system insets.
-    val toolbarClearance = if (useDockedToolbar) DownloadToolbarHeight + DownloadToolbarBottomGap else 0.dp
+    val toolbarClearance = if (useDockedToolbar && !editingWithIme) {
+        DownloadToolbarHeight + DownloadToolbarBottomGap
+    } else 0.dp
     val listBottomPadding = AppSpacing.screen + toolbarClearance
-    val showFileDownloadBar = searchMode == SearchMode.FILE_SEARCH &&
-        fileSearchResults.isNotEmpty() && fileSearchSelectedUrls.isNotEmpty()
+    val fileDownloadCount = if (isExactFileSearch) exactFiles.selectedNames.size else fileSearchSelectedUrls.size
+    val showFileDownloadBar = isFileSearch && fileDownloadCount != 0 &&
+        !(isExactFileSearch && exactFiles.isSearching)
     // 搜索历史
     var searchHistoryList by remember { mutableStateOf(AppPrefs.searchHistory) }
     // 每次搜索关键词变化时刷新历史
@@ -175,15 +246,15 @@ private fun DownloaderContent(
     }
 
     // 收集错误事件并显示 Snackbar
-    LaunchedEffect(searchVM, downloadVM, snackbarHostState) {
-        // SharedFlow broadcasts: only this screen subscribes to search errors.
-        launch {
-            searchVM.errorEvent.collect { message ->
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(message, "重试", duration = SnackbarDuration.Short)
-                    .let { if (it == SnackbarResult.ActionPerformed) searchVM.performSearch() }
-            }
+    LaunchedEffect(searchVM, snackbarHostState, active) {
+        if (!active) return@LaunchedEffect
+        searchVM.errorEvent.collectLatest { failure ->
+            if (!searchVM.canRetrySearch(failure)) return@collectLatest
+            val action = snackbarHostState.showSnackbar(failure.message, "重试", duration = SnackbarDuration.Short)
+            if (action == SnackbarResult.ActionPerformed) searchVM.retrySearch(failure)
         }
+    }
+    LaunchedEffect(downloadVM, snackbarHostState) {
         launch {
             downloadVM.noticeEvent.collect { message ->
                 snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
@@ -199,35 +270,51 @@ private fun DownloaderContent(
     }
 
     // 处理返回键
-    BackHandler(enabled = selectedPortraitCharacter != null) {
-        portraitVM.clearSelectedPortraitCharacter()
+    BackHandler(enabled = active && selectedPortraitCharacter != null) {
+        if (pageIsActive()) portraitVM.clearSelectedPortraitCharacter()
     }
-    BackHandler(enabled = selectedGroup != null && selectedPortraitCharacter == null) {
-        searchVM.clearSelectedGroup()
+    BackHandler(enabled = active && selectedGroup != null && selectedPortraitCharacter == null) {
+        if (pageIsActive()) searchVM.clearSelectedGroup()
     }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             DownloaderTopBar(
                 searchKeyword = searchKeyword,
                 isSearching = isSearching,
                 searchHistoryList = searchHistoryList,
-                onOpenDrawer = onOpenDrawer,
+                isFileSearch = isFileSearch,
+                isExactFileSearch = isExactFileSearch,
+                editingWithIme = editingWithIme,
+                onFileSearchKindChange = { byName ->
+                    if (pageIsActive() && searchVM.fileSearchByName.value == isExactFileSearch) {
+                        focusManager.clearFocus()
+                        searchVM.setFileSearchByName(byName)
+                    }
+                },
+                onOpenDrawer = { if (pageIsActive()) onOpenDrawer() },
                 showDrawerButton = showDrawerButton,
-                onOpenDownloadHistory = onOpenDownloadHistory,
-                onKeywordChange = { searchVM.onSearchKeywordChange(it) },
+                onOpenDownloadHistory = { if (pageIsActive()) onOpenDownloadHistory() },
+                onKeywordChange = { if (isKeywordInputCurrent()) searchVM.onSearchKeywordChange(it) },
                 onSearch = {
-                    focusManager.clearFocus()
-                    searchVM.performSearch()
+                    if (isKeywordInputCurrent()) {
+                        focusManager.clearFocus()
+                        searchVM.performSearch()
+                    }
                 },
                 onClearHistory = {
-                    AppPrefs.clearSearchHistory()
-                    searchHistoryList = emptyList()
+                    if (isKeywordInputCurrent()) {
+                        AppPrefs.clearSearchHistory()
+                        searchHistoryList = emptyList()
+                    }
                 },
                 onHistoryItemClick = { item ->
-                    searchVM.onSearchKeywordChange(item)
-                    focusManager.clearFocus()
-                    searchVM.performSearch()
+                    if (isKeywordInputCurrent()) {
+                        searchVM.onSearchKeywordChange(item)
+                        focusManager.clearFocus()
+                        searchVM.performSearch()
+                    }
                 }
             )
         },
@@ -235,7 +322,7 @@ private fun DownloaderContent(
             Column(
                 // BottomAppBar handles these itself in classic mode. In floating mode this
                 // bottomBar owns them, including while there is no active download/selection.
-                modifier = if (useDockedToolbar) Modifier.windowInsetsPadding(BottomAppBarDefaults.windowInsets)
+                modifier = if (useDockedToolbar && !editingWithIme) Modifier.windowInsetsPadding(BottomAppBarDefaults.windowInsets)
                     else Modifier
             ) {
                 AnimatedVisibility(
@@ -244,16 +331,19 @@ private fun DownloaderContent(
                     exit = shrinkVertically() + fadeOut()
                 ) {
                     FileSearchDownloadBar(
-                        selectedCount = fileSearchSelectedUrls.size,
-                        enabled = !isDownloading && showFileDownloadBar,
+                        selectedCount = fileDownloadCount,
+                        enabled = active && !isDownloading && showFileDownloadBar,
                         onDownload = {
-                            if (showFileDownloadBar) buildDownloadTask()?.let { downloadVM.startDownload(it) }
+                            if (showFileDownloadBar) buildDownloadTask()?.let {
+                                focusManager.clearFocus()
+                                downloadVM.startDownload(it)
+                            }
                         }
                     )
                 }
                 // 下载进度条
                 AnimatedVisibility(
-                    visible = isDownloading,
+                    visible = isDownloading && !editingWithIme,
                     enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                     exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
                 ) {
@@ -264,7 +354,7 @@ private fun DownloaderContent(
                     )
                 }
                 // 经典底部应用栏模式
-                if (!useDockedToolbar) {
+                if (!useDockedToolbar && !editingWithIme) {
                     BottomAppBar(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         tonalElevation = 0.dp
@@ -278,10 +368,7 @@ private fun DownloaderContent(
                         modes.forEach { (mode, label, icon) ->
                             NavigationBarItem(
                                 selected = searchMode == mode,
-                                onClick = {
-                                    searchVM.onSearchModeChange(mode)
-                                    focusManager.clearFocus()
-                                },
+                                onClick = { changeMode(mode) },
                                 icon = {
                                     Icon(
                                         if (searchMode == mode) when (mode) {
@@ -315,7 +402,7 @@ private fun DownloaderContent(
     ) { innerPadding ->
         val dlLiquidGlass = LocalLiquidGlassEnabled.current.value
         val dlBgColor = MaterialTheme.colorScheme.surface
-        val dlBackdrop = if (dlLiquidGlass && useDockedToolbar) rememberLayerBackdrop {
+        val dlBackdrop = if (dlLiquidGlass && useDockedToolbar && !editingWithIme) rememberLayerBackdrop {
             drawRect(dlBgColor)
             drawContent()
         } else null
@@ -330,35 +417,69 @@ private fun DownloaderContent(
                     )
             ) {
                 // 无网络横幅
-                NetworkBanner(isNetworkAvailable)
-                recoverableRequest?.takeIf { !isDownloading }?.let { request ->
-                    RecoverableDownloadBanner(
-                        onResume = { downloadVM.retryDownload(request) },
-                        onDiscard = downloadVM::discardRecoverableDownload
-                    )
+                if (!editingWithIme) {
+                    NetworkBanner(isNetworkAvailable)
+                    recoverableRequest?.takeIf { !isDownloading }?.let { request ->
+                        RecoverableDownloadBanner(
+                            onResume = { downloadVM.retryDownload(request) },
+                            onDiscard = downloadVM::discardRecoverableDownload
+                        )
+                    }
                 }
                 // 搜索失败提示横幅
-                SearchErrorBanner(
-                    searchError = searchError,
-                    isNetworkAvailable = isNetworkAvailable,
-                    onRetry = { searchVM.performSearch() }
-                )
+                if (!isExactFileSearch && !editingWithIme) {
+                    SearchErrorBanner(
+                        searchError = searchError,
+                        isNetworkAvailable = isNetworkAvailable,
+                        onRetry = { retrySearch?.invoke() }
+                    )
+                }
+                if (searchMode == SearchMode.VOICE_ONLY && !editingWithIme) {
+                    FilledTonalButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            onOpenVoiceLines()
+                        },
+                        modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall)
+                    ) {
+                        Icon(Icons.Outlined.FormatQuote, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
+                        Spacer(Modifier.width(AppSpacing.itemGap))
+                        Text("角色台词")
+                    }
+                }
                 // 内容区
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(nestedScrollConnection)) {
                     when (searchMode) {
                         SearchMode.FILE_SEARCH -> {
-                            FileSearchList(
-                                results = fileSearchResults,
-                                selectedUrls = fileSearchSelectedUrls,
-                                hasSearched = hasSearched,
-                                bottomContentPadding = listBottomPadding,
-                                searchError = searchError,
-                                onRetry = { searchVM.performSearch() },
-                                onToggle = { searchVM.toggleFileSearchSelection(it) },
-                                onSelectAll = { searchVM.selectAllFileSearchResults() },
-                                onClearSelection = { searchVM.clearFileSearchSelection() },
-                                onInvertSelection = { searchVM.invertFileSearchSelection() }
-                            )
+                            if (isExactFileSearch) {
+                                ExactFileSearchPane(
+                                    state = exactFiles,
+                                    editingWithIme = editingWithIme,
+                                    bottomContentPadding = listBottomPadding,
+                                    onInputChange = searchVM.exactFiles::setInput,
+                                    onFind = { expected, forceRefresh ->
+                                        focusManager.clearFocus()
+                                        searchVM.findExactFiles(expected, forceRefresh)
+                                    },
+                                    onCancel = { searchVM.exactFiles.cancel(exactFiles) },
+                                    onToggle = { searchVM.exactFiles.toggle(it, exactFiles) },
+                                    onToggleAll = { searchVM.exactFiles.toggleAll(exactFiles) }
+                                )
+                            } else {
+                                FileSearchList(
+                                    results = fileSearchResults,
+                                    selectedUrls = fileSearchSelectedUrls,
+                                    hasSearched = hasSearched,
+                                    bottomContentPadding = listBottomPadding,
+                                    searchError = searchError,
+                                    onRetry = retrySearch,
+                                    onToggle = { searchVM.toggleFileSearchSelection(it) },
+                                    onSelectAll = { searchVM.selectAllFileSearchResults() },
+                                    onClearSelection = { searchVM.clearFileSearchSelection() },
+                                    onInvertSelection = { searchVM.invertFileSearchSelection() },
+                                    isActive = { pageIsActive() && searchVM.isKeywordFileSearchActive() }
+                                )
+                            }
                         }
 
                         SearchMode.PORTRAIT -> {
@@ -369,9 +490,9 @@ private fun DownloaderContent(
                                 hasSearched = hasSearched,
                                 favorites = favorites,
                                 searchError = searchError,
-                                onRetry = { searchVM.performSearch() },
+                                onRetry = retrySearch,
                                 onToggleFavorite = { downloadVM.toggleFavorite(it) },
-                                onSelectCharacter = { portraitVM.onSelectPortraitCharacter(it) }
+                                onSelectCharacter = { if (it in searchVM.portraitCharacters.value) portraitVM.onSelectPortraitCharacter(it) }
                             )
                         }
 
@@ -383,9 +504,11 @@ private fun DownloaderContent(
                                 hasSearched = hasSearched,
                                 favorites = favorites,
                                 searchError = searchError,
-                                onRetry = { searchVM.performSearch() },
+                                onRetry = retrySearch,
                                 onToggleFavorite = { downloadVM.toggleFavorite(it) },
-                                onSelectGroup = { searchVM.onSelectGroup(it) }
+                                onSelectGroup = {
+                                    if (searchVM.searchMode.value == searchMode && it in searchVM.characterGroups.value) searchVM.onSelectGroup(it)
+                                }
                             )
                         }
                     }
@@ -393,7 +516,7 @@ private fun DownloaderContent(
             } // Column
 
             // 浮动工具栏模式
-            if (useDockedToolbar) {
+            if (useDockedToolbar && !editingWithIme) {
                 val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
                 val tintColor = MaterialTheme.colorScheme.secondaryContainer
                 AnimatedVisibility(
@@ -444,10 +567,7 @@ private fun DownloaderContent(
                                         SearchMode.PORTRAIT -> Icons.Default.Image
                                     }
                                     IconButton(
-                                        onClick = {
-                                            searchVM.onSearchModeChange(mode)
-                                            focusManager.clearFocus()
-                                        },
+                                        onClick = { changeMode(mode) },
                                         modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
@@ -488,10 +608,7 @@ private fun DownloaderContent(
                                             SearchMode.PORTRAIT -> Icons.Default.Image
                                         }
                                         IconButton(
-                                            onClick = {
-                                                searchVM.onSearchModeChange(mode)
-                                                focusManager.clearFocus()
-                                            },
+                                            onClick = { changeMode(mode) },
                                             modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(
@@ -526,7 +643,7 @@ private fun DownloaderContent(
                                             drawRect(tintColor.copy(alpha = 0.75f))
                                         }
                                     )
-                                    .clickable { onOpenFileManager() },
+                                    .clickable { if (pageIsActive()) onOpenFileManager() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -538,7 +655,7 @@ private fun DownloaderContent(
                             }
                         } else {
                             FloatingActionButton(
-                                onClick = onOpenFileManager,
+                                onClick = { if (pageIsActive()) onOpenFileManager() },
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 shape = MaterialTheme.shapes.medium
@@ -560,9 +677,9 @@ private fun DownloaderContent(
     // 日志弹窗
 
     // 立绘详情 BottomSheet
-    if (selectedPortraitCharacter != null) {
+    if (active && selectedPortraitCharacter != null) {
         ModalBottomSheet(
-            onDismissRequest = { portraitVM.clearSelectedPortraitCharacter() },
+            onDismissRequest = { if (pageIsActive()) portraitVM.clearSelectedPortraitCharacter() },
             sheetState = rememberBottomSheetState(
                 initialValue = SheetValue.Hidden,
                 enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -573,7 +690,7 @@ private fun DownloaderContent(
         ) {
             if (!showFileDialog && selectedGroup == null) DownloadSnackbarHost(snackbarHostState)
             PortraitDetailContent(
-                characterName = selectedPortraitCharacter!!,
+                characterName = selectedPortraitCharacter,
                 catalog = portraitCatalog,
                 isLoading = isLoadingPortrait,
                 selectedCostume = selectedPortraitCostume,
@@ -585,9 +702,9 @@ private fun DownloaderContent(
     }
 
     // 分类详情 BottomSheet
-    if (selectedGroup != null) {
+    if (active && selectedGroup != null) {
         ModalBottomSheet(
-            onDismissRequest = { searchVM.clearSelectedGroup() },
+            onDismissRequest = { if (pageIsActive()) searchVM.clearSelectedGroup() },
             sheetState = rememberBottomSheetState(
                 initialValue = SheetValue.Hidden,
                 enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -597,7 +714,7 @@ private fun DownloaderContent(
         ) {
             if (!showFileDialog) DownloadSnackbarHost(snackbarHostState)
             CategoryDetailContent(
-                group = selectedGroup!!,
+                group = selectedGroup,
                 subCategories = subCategories,
                 checkedCategories = checkedCategories,
                 isScanning = isScanningTree,
@@ -615,7 +732,7 @@ private fun DownloaderContent(
     }
 
     // 分类文件选择 BottomSheet
-    if (showFileDialog) {
+    if (active && showFileDialog) {
         FileSelectionSheet(
             categoryName = dialogCategoryName,
             files = dialogFileList,
@@ -626,21 +743,30 @@ private fun DownloaderContent(
             onClear = { searchVM.clearDialogSelection() },
             onInvert = { searchVM.invertDialogSelection() },
             onConfirm = { searchVM.confirmFileDialog() },
-            onDismiss = { searchVM.closeFileDialog() },
-            error = dialogError,
-            onRetry = searchVM::retryFileDialog,
-            snackbarHost = { DownloadSnackbarHost(snackbarHostState) }
+            onDismiss = { if (pageIsActive()) searchVM.closeFileDialog() },
+            error = dialogFailure?.message,
+            onRetry = { dialogFailure?.let(searchVM::retryFileDialog) },
+            snackbarHost = { DownloadSnackbarHost(snackbarHostState) },
+            isActive = {
+                pageIsActive() && searchVM.showFileDialog.value && searchVM.dialogCategoryName.value == dialogCategoryName &&
+                    searchVM.searchMode.value == searchMode && searchVM.selectedGroup.value == selectedGroup
+            }
         )
     }
 }
 
 // ─────────────────────── 顶栏 ───────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DownloaderTopBar(
     searchKeyword: String,
     isSearching: Boolean,
     searchHistoryList: List<String>,
+    isFileSearch: Boolean,
+    isExactFileSearch: Boolean,
+    editingWithIme: Boolean,
+    onFileSearchKindChange: (Boolean) -> Unit,
     onOpenDrawer: () -> Unit,
     showDrawerButton: Boolean,
     onOpenDownloadHistory: () -> Unit,
@@ -654,12 +780,11 @@ private fun DownloaderTopBar(
         tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
+        Column(Modifier.statusBarsPadding()) {
             // 标题栏
-            Row(
+            if (!editingWithIme) Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .padding(start = 0.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -694,18 +819,35 @@ private fun DownloaderTopBar(
                 }
             }
 
-            // 搜索栏
-            SearchBar(
-                keyword = searchKeyword,
-                onKeywordChange = onKeywordChange,
-                onSearch = onSearch,
-                onClear = { onKeywordChange("") },
-                isSearching = isSearching,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+            if (isFileSearch && !editingWithIme) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen)) {
+                    SegmentedButton(
+                        selected = !isExactFileSearch,
+                        onClick = { onFileSearchKindChange(false) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    ) { Text("关键词") }
+                    SegmentedButton(
+                        selected = isExactFileSearch,
+                        onClick = { onFileSearchKindChange(true) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    ) { Text("按文件名") }
+                }
+            }
+
+            if (!isExactFileSearch) {
+                SearchBar(
+                    keyword = searchKeyword,
+                    onKeywordChange = onKeywordChange,
+                    onSearch = onSearch,
+                    onClear = { onKeywordChange("") },
+                    isSearching = isSearching,
+                    placeholder = if (isFileSearch) "搜索 Wiki 文件" else "搜索角色名称…",
+                    modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = 8.dp)
+                )
+            }
 
             // 搜索历史 chips
-            if (searchHistoryList.isNotEmpty() && searchKeyword.isBlank()) {
+            if (!editingWithIme && !isExactFileSearch && searchHistoryList.isNotEmpty() && searchKeyword.isBlank()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

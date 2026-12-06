@@ -54,7 +54,10 @@ internal object EquipmentParser {
         ensure(gallery.hasClass(kind.gallery) && EquipmentKind.entries.none { it != kind && gallery.hasClass(it.gallery) }, "图鉴类型不符")
         // Jsoup can otherwise repair and accept a string cut inside the final card.
         ensure(gallery.endSourceRange().isTracked && !gallery.endSourceRange().isImplicit, "图鉴截断")
-        val count = catalogCountPrefix.getValue(kind).find(gallery.previousElementSibling()?.text().orEmpty())
+        val previous = gallery.previousElementSibling()
+        val priceNote = previous?.takeIf { it.hasClass("sec-price-note") }
+        val declaration = if (priceNote != null) priceNote.previousElementSibling() else previous
+        val count = catalogCountPrefix.getValue(kind).find(declaration?.text().orEmpty())
             ?.groupValues?.get(1)?.toIntOrNull() ?: invalid("缺少${kind.title}总数")
         val cards = gallery.children().filter { it.hasClass("sec-card") }
         ensure(count > 0 && count == cards.size && count == doc.select(".sec-card").size &&
@@ -83,7 +86,7 @@ internal object EquipmentParser {
             if (kind == EquipmentKind.ARMOR) ensure(category == name, "$name 套装不符")
             val slot = card.attr("data-sort-default").toIntOrNull() ?: invalid("$name 缺少排序组")
             val group = Group(name, category, slot.takeIf { kind == EquipmentKind.GUNS })
-            val item = parseCard(kind, card, category, byCode)
+            val item = parseCard(kind, card, category, byCode, allowUnlistedPrice = priceNote != null)
             val variants = groups.getOrPut(group) { mutableListOf() }
             ensure(ids.add(item.id) && variants.none { it.quality == item.quality }, "$name 品质或编号重复")
             variants += item
@@ -98,15 +101,21 @@ internal object EquipmentParser {
             qualities.filter { q -> series.any { s -> s.variants.any { it.quality == q } } })
     }
 
-    private fun parseCard(kind: EquipmentKind, card: Element, category: String, byCode: Map<Int, EquipmentQuality>): EquipmentVariant {
+    private fun parseCard(
+        kind: EquipmentKind, card: Element, category: String, byCode: Map<Int, EquipmentQuality>, allowUnlistedPrice: Boolean
+    ): EquipmentVariant {
         val id = card.attr("data-sort-id").toIntOrNull()?.takeIf { it > 0 } ?: invalid("装备编号缺失")
         val code = card.attr("data-quality").toIntOrNull() ?: invalid("$id 缺少品质")
         val quality = byCode[code] ?: invalid("$id 品质未声明")
         val qTag = card.only(".sec-card-tags .sec-qtag")
         ensure(card.attr("data-param2") == code.toString() && qTag.attr("data-q") == code.toString() && qTag.text() == quality.name, "$id 品质不符")
-        val value = card.only(".sec-card-value").text().substringAfter("价值 ", "").present("$id 缺少价值")
-        val numericValue = card.attr("data-sort-value").toLongOrNull() ?: invalid("$id 价值异常")
-        ensure(matchesMoney(value, numericValue), "$id 价值不符")
+        val rawValue = card.attr("data-sort-value").toLongOrNull() ?: invalid("$id 价值异常")
+        val priceFields = card.select(".sec-card-value")
+        ensure(priceFields.size <= 1, "$id 价值重复")
+        val value = priceFields.firstOrNull()?.text()?.substringAfter("价值 ", "")?.present("$id 缺少价值")
+        // The new renderer omits the caption for an unlisted reference price and sorts it as zero.
+        if (value == null) ensure(allowUnlistedPrice && rawValue == 0L, "$id 缺少价值")
+        else ensure(matchesMoney(value, rawValue), "$id 价值不符")
         val weight = card.attr("data-sort-weight").number("$id 缺少重量")
         val time = card.attr("data-sort-time").number("$id 缺少搜刮时间")
         val rate = card.attr("data-sort-rate").number("$id 缺少出现率").toDouble()
@@ -133,7 +142,7 @@ internal object EquipmentParser {
         val imageUrl = img?.let { el -> sequenceOf("data-src", "src").filter { el.attr(it).isNotBlank() }.map { el.absUrl(it) }
             .firstOrNull { it.startsWith("https://") || it.startsWith("http://") } }
         return EquipmentVariant(id, quality, imageUrl, HtmlText.detail(description).present("$id 缺少描述"),
-            core, stats - core.fields.keys, value, tags, sourceTags, loot, weight, time, numericValue, rate)
+            core, stats - core.fields.keys, value, tags, sourceTags, loot, weight, time, rawValue.takeIf { value != null }, rate)
     }
 
     private fun parseGun(card: Element, fields: Map<String, String>): EquipmentStats.Gun {

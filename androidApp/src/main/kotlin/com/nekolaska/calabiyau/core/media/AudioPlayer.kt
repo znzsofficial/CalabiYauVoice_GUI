@@ -19,7 +19,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * 支持播放本地文件和网络 URL，同一时间只播放一个音频。
  */
 internal class PlaybackOwnership {
-    var current: Any? = null
+    var current by mutableStateOf<Any?>(null, referentialEqualityPolicy())
         private set
     fun claim(owner: Any?) { current = owner }
     fun releaseIfOwned(owner: Any, release: () -> Unit) { if (current === owner) release() }
@@ -31,12 +31,16 @@ object AudioPlayerManager {
     private var currentSource: String? = null
     private val ownership = PlaybackOwnership()
     private var playbackToken: Long = 0L
+    private var isPrepared = false
     private var _isPlaying = mutableStateOf(false)
     private var _playingSource = mutableStateOf<String?>(null)
     private var _progress = mutableFloatStateOf(0f)
 
     val isPlaying: State<Boolean> = _isPlaying
     val playingSource: State<String?> = _playingSource
+
+    internal fun ownsSource(owner: Any?, source: String): Boolean =
+        ownership.current === owner && playingSource.value == source
 
     private fun isActivePlayback(source: String, token: Long, player: MediaPlayer): Boolean =
         currentSource == source && playbackToken == token && mediaPlayer === player
@@ -45,27 +49,17 @@ object AudioPlayerManager {
         playFrom(source, null)
     }
 
-    fun playFrom(source: String, positionMs: Int?, owner: Any? = null) {
+    fun playFrom(source: String, positionMs: Int?, owner: Any? = null, onError: (() -> Unit)? = null) {
         synchronized(playerLock) {
             val existingPlayer = mediaPlayer
 
-            // 同一来源正在播放 → 暂停
-            if (ownership.current === owner && currentSource == source && existingPlayer?.isPlaying == true && positionMs == null) {
-                try {
-                    existingPlayer.pause()
-                    _isPlaying.value = false
-                    return
-                } catch (_: Exception) {
-                    // 播放器状态异常，释放后重新创建
-                    releaseLocked()
-                }
-            }
-
-            // 同一来源暂停中 → 继续
+            // 同一个预览才可暂停／恢复；准备中的播放器还不能查询或切换播放状态。
             if (ownership.current === owner && currentSource == source && existingPlayer != null && positionMs == null) {
+                if (!isPrepared) return
                 try {
-                    existingPlayer.start()
-                    _isPlaying.value = true
+                    val playing = existingPlayer.isPlaying
+                    if (playing) existingPlayer.pause() else existingPlayer.start()
+                    _isPlaying.value = !playing
                     return
                 } catch (_: Exception) {
                     releaseLocked()
@@ -93,9 +87,11 @@ object AudioPlayerManager {
                                     player.seekTo(target)
                                 }
                                 player.start()
+                                isPrepared = true
                                 _isPlaying.value = true
                             } catch (_: Exception) {
                                 releaseLocked(player)
+                                onError?.invoke()
                             }
                         }
                     }
@@ -109,6 +105,7 @@ object AudioPlayerManager {
                         synchronized(playerLock) {
                             if (isActivePlayback(source, token, player)) {
                                 releaseLocked(player)
+                                onError?.invoke()
                             }
                         }
                         true
@@ -118,6 +115,7 @@ object AudioPlayerManager {
             } catch (_: Exception) {
                 if (currentSource == source && playbackToken == token) {
                     releaseLocked()
+                    onError?.invoke()
                 }
             }
         }
@@ -182,6 +180,7 @@ object AudioPlayerManager {
     }
 
     private fun clearPlaybackState() {
+        isPrepared = false
         _isPlaying.value = false
         _playingSource.value = null
         _progress.floatValue = 0f
@@ -194,16 +193,18 @@ object AudioPlayerManager {
  * 小型音频播放按钮，适用于列表项中（文件管理器、分类文件列表等）。
  * @param source 音频来源（本地路径或网络 URL）
  * @param size 按钮大小
+ * @param owner 预览列表的所有者，销毁时可只停止该列表启动的播放
  */
 @Composable
 fun AudioPlayButton(
     modifier: Modifier = Modifier,
     source: String,
-    size: Int = 36
+    size: Int = 36,
+    owner: Any? = null,
+    isActive: () -> Boolean = { true }
 ) {
     val isPlaying by AudioPlayerManager.isPlaying
-    val playingSource by AudioPlayerManager.playingSource
-    val isThisPlaying = isPlaying && playingSource == source
+    val isThisPlaying = isPlaying && AudioPlayerManager.ownsSource(owner, source)
 
     // 进度条定时刷新
     var progress by remember { mutableFloatStateOf(0f) }
@@ -231,7 +232,10 @@ fun AudioPlayButton(
         }
 
         FilledTonalIconButton(
-            onClick = { AudioPlayerManager.play(source) },
+            onClick = {
+                if (isActive()) AudioPlayerManager.playFrom(source, positionMs = null, owner = owner)
+            },
+            enabled = isActive(),
             modifier = Modifier.size((size - 4).dp),
             colors = IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = if (isThisPlaying)

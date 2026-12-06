@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +52,8 @@ import com.nekolaska.calabiyau.core.ui.WikiIconBox
 import com.nekolaska.calabiyau.core.ui.WikiListSkeleton
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
+import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import com.nekolaska.calabiyau.feature.wiki.playerlevel.api.PlayerLevelApi
 import com.nekolaska.calabiyau.feature.wiki.playerlevel.model.PLAYER_LEVEL_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.playerlevel.model.PlayerLevelEntry
@@ -98,7 +100,8 @@ fun PlayerLevelScreen(
         }
     }
 
-    Scaffold(
+    WikiReadingScaffold(
+        reference = true,
         topBar = {
             TopAppBar(
                 title = { Text("玩家等级", fontWeight = FontWeight.Bold) },
@@ -106,13 +109,14 @@ fun PlayerLevelScreen(
                 actions = {
                     RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
                     OpenWikiActionButton(wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl)
-                }
+                },
+                colors = wikiReadingTopBarColors()
             )
         }
     ) { innerPadding ->
         ApiResourceContent(
             state = state,
-            modifier = Modifier.padding(innerPadding),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             isDataEmpty = { it.levels.isEmpty() && it.rewards.isEmpty() },
             enablePullToRefresh = false,
             loading = { mod -> WikiListSkeleton(modifier = mod, chipRows = 0) }
