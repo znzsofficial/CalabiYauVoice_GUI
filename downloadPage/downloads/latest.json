@@ -1,8 +1,8 @@
 {
-    "versionName": "2.3.4",
-    "versionCode": 71,
-    "apkUrl": "/downloads/CalabiYauVoice-2.3.4.apk?build=076b1caba3361ef9",
-    "apkSize": 4346020,
+    "versionName": "2.3.5",
+    "versionCode": 72,
+    "apkUrl": "/downloads/CalabiYauVoice-2.3.5.apk?build=e356dacb55773826",
+    "apkSize": 4509860,
     "releaseUrl": "/",
     "changelog": [
         "弦溯战线可按基点、升变、危峰查看单件抽中率和候选容器，兼容新版装备、物资、配件和工坊资料。未公布的参考价留空，异常的掉落件数分布标为暂不可用。",
@@ -13,8 +13,15 @@
         "Wiki 遇限流会暂停请求，沿用上次结果时会标明；平衡数据排名和趋势同步主赛季，对比失败时主赛季仍可查看。",
         "崩溃报告先预览、确认后发送，完整日志仍可在本机复制。匿名使用统计新增平衡趋势的打开与加载结果。"
     ],
-    "publishedAt": "2026-12-03",
+    "publishedAt": "2026-12-06",
     "releases": [
+        {
+            "versionName": "2.3.5",
+            "versionCode": 72,
+            "apkUrl": "/downloads/CalabiYauVoice-2.3.5.apk?build=e356dacb55773826",
+            "apkSize": 4509860,
+            "publishedAt": "2026-12-06"
+        },
         {
             "versionName": "2.3.4",
             "versionCode": 71,
