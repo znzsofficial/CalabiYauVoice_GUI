@@ -1,6 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.voting
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -17,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,7 +27,11 @@ import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.ErrorState
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.voting.model.PollConfig
 import com.nekolaska.calabiyau.feature.wiki.voting.model.VoteState
 import kotlinx.coroutines.launch
@@ -111,16 +117,7 @@ fun VotingScreen(onBack: () -> Unit, embedded: Boolean = false) {
         ) {
             when {
                 isLoadingConfig -> {
-                    // 加载中
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            CircularProgressIndicator()
-                            Text("正在加载投票页面…", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
+                    VotingSkeleton()
                 }
                 errorMessage != null && pollConfig == null -> {
                     ErrorState(
@@ -170,8 +167,10 @@ private fun VotingContent(
         total
     } else 0
 
+    val fontScale = LocalDensity.current.fontScale
+
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 120.dp),
+        columns = GridCells.Adaptive(minSize = 120.dp * fontScale.coerceAtLeast(1f)),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -296,7 +295,7 @@ private fun VotingContent(
                             }
                             Text(
                                 text = "累计投票人数：$previewTotal",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall.tacticalTabular(),
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -369,8 +368,12 @@ private fun CandidateCard(
     onClick: () -> Unit
 ) {
     val displayName = remember(name) { splitCandidateDisplayName(name) }
-    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val density = LocalDensity.current
+    val nameStyle = MaterialTheme.typography.labelMedium
+    val titleStyle = MaterialTheme.typography.bodySmall
+    val minTitleHeight = with(density) {
+        nameStyle.lineHeight.toDp() + titleStyle.lineHeight.toDp()
+    }
 
     Card(
         onClick = onClick,
@@ -378,15 +381,13 @@ private fun CandidateCard(
         modifier = Modifier.fillMaxWidth(),
         shape = smoothCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            }
         ),
-        border = BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = borderColor
-        ),
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = if (isSelected) 3.dp else 0.dp
-        )
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column {
             // 图片
@@ -431,13 +432,13 @@ private fun CandidateCard(
             ) {
                 // 时装名称：称号固定放到第二行，避免不同卡片高度跳动。
                 Column(
-                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = minTitleHeight),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
                         text = displayName.name,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = nameStyle,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         color = if (isSelected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface,
@@ -448,7 +449,7 @@ private fun CandidateCard(
                     )
                     Text(
                         text = displayName.title.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = titleStyle,
                         color = if (displayName.title == null) Color.Transparent
                         else if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -464,7 +465,7 @@ private fun CandidateCard(
                     Text(
                         text = if (rate != null) "支持 $votes（${"%.1f".format(rate)}%）"
                         else "支持 $votes",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = if (isSelected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -531,7 +532,7 @@ private fun VotingBottomBar(
             }
             Text(
                 text = "已选 $selectedCount 项",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
@@ -559,6 +560,70 @@ private fun VotingBottomBar(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(if (hasChanges) "提交投票" else "无变更")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VotingSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
+    val nameHeight = with(density) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
+    val subHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 120.dp * fontScale.coerceAtLeast(1f)),
+        modifier = modifier
+            .fillMaxSize()
+            .semantics { contentDescription = "正在加载投票页面" },
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ShimmerBox(
+                    modifier = Modifier.fillMaxWidth(0.68f).height(46.dp),
+                    shape = smoothCornerShape(16.dp)
+                )
+                ShimmerBox(
+                    modifier = Modifier.fillMaxWidth().height(92.dp),
+                    shape = smoothCornerShape(18.dp)
+                )
+                ShimmerBox(
+                    modifier = Modifier.fillMaxWidth(0.55f).height(44.dp),
+                    shape = smoothCornerShape(18.dp)
+                )
+            }
+        }
+        items(6) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = smoothCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column {
+                    ShimmerBox(
+                        modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
+                        shape = smoothCornerShape(18.dp)
+                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SkeletonTextLine(widthFraction = 0.72f, height = nameHeight)
+                        SkeletonTextLine(widthFraction = 0.56f, height = subHeight)
+                        SkeletonTextLine(widthFraction = 0.64f, height = subHeight)
+                    }
                 }
             }
         }

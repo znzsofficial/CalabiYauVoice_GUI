@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -94,10 +93,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
-import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.DetailField
 import com.nekolaska.calabiyau.core.ui.ErrorStateActions
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
@@ -108,6 +105,8 @@ import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.SimpleDropdownSelector
 import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalDot
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
@@ -116,7 +115,6 @@ import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.usage.CardVisit
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioCardApi
@@ -814,7 +812,7 @@ private fun BioDeckItemSkeleton() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ShimmerBox(Modifier.fillMaxWidth(0.58f).height(18.dp))
-                ShimmerBox(Modifier.width(56.dp).height(22.dp), shape = AppShapes.chip)
+                ShimmerBox(Modifier.width(56.dp).height(22.dp), shape = TacticalStyle.badgeShape)
             }
             ShimmerBox(Modifier.fillMaxWidth(0.88f).height(14.dp))
             Row(
@@ -823,7 +821,7 @@ private fun BioDeckItemSkeleton() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ShimmerBox(Modifier.width(110.dp).height(13.dp))
-                ShimmerBox(Modifier.width(86.dp).height(26.dp), shape = AppShapes.chip)
+                ShimmerBox(Modifier.width(86.dp).height(26.dp), shape = TacticalStyle.badgeShape)
             }
         }
     }
@@ -976,7 +974,7 @@ private fun BioDeckItem(
                 if (deck.shareId.isNotBlank()) {
                     Surface(
                         onClick = onCopyShareId,
-                        shape = AppShapes.chip,
+                        shape = TacticalStyle.badgeShape,
                         color = MaterialTheme.colorScheme.tertiaryContainer
                     ) {
                         Row(
@@ -1074,7 +1072,7 @@ private fun DeckShareComposerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(AppShapes.chip)
+                        .clip(TacticalStyle.tileShape)
                         .clickable { onExpandedChange(!isExpanded) }
                         .padding(vertical = 2.dp)
                 ) {
@@ -1104,7 +1102,7 @@ private fun DeckShareComposerCard(
                     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
                         if (!isLoggedIn) {
                             Surface(
-                                shape = AppShapes.chip,
+                                shape = TacticalStyle.tileShape,
                                 color = MaterialTheme.colorScheme.errorContainer
                             ) {
                                 FlowRow(
@@ -1121,8 +1119,8 @@ private fun DeckShareComposerCard(
                                         modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilledTonalButton(onClick = onOpenLogin, shape = AppShapes.capsule) { Text("去登录") }
-                                        OutlinedButton(onClick = onRefreshLoginState, shape = AppShapes.capsule) { Text("刷新") }
+                                        FilledTonalButton(onClick = onOpenLogin, shape = TacticalStyle.tileShape) { Text("去登录") }
+                                        OutlinedButton(onClick = onRefreshLoginState, shape = TacticalStyle.tileShape) { Text("刷新") }
                                     }
                                 }
                             }
@@ -1136,6 +1134,7 @@ private fun DeckShareComposerCard(
                                 loading = false,
                                 title = "卡组编辑所需的卡牌资料加载失败",
                                 modifier = Modifier,
+                                tactical = true,
                                 onRetry = onReloadCardMap
                             )
                         }
@@ -1145,7 +1144,7 @@ private fun DeckShareComposerCard(
                             onValueChange = { deckName = it },
                             label = { Text("卡组名称") },
                             singleLine = true,
-                            shape = AppShapes.compactCard,
+                            shape = TacticalStyle.tileShape,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
@@ -1153,7 +1152,7 @@ private fun DeckShareComposerCard(
                             onValueChange = { author = it },
                             label = { Text("分享作者") },
                             singleLine = true,
-                            shape = AppShapes.compactCard,
+                            shape = TacticalStyle.tileShape,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -1170,7 +1169,7 @@ private fun DeckShareComposerCard(
                             value = intro,
                             onValueChange = { intro = it },
                             label = { Text("卡组介绍") },
-                            shape = AppShapes.compactCard,
+                            shape = TacticalStyle.tileShape,
                             minLines = 3,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1185,7 +1184,7 @@ private fun DeckShareComposerCard(
                                 label = { Text("导入分享码", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("粘贴分享码", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
-                                shape = AppShapes.compactCard,
+                                shape = TacticalStyle.tileShape,
                                 modifier = Modifier.weight(1f)
                             )
                             FilledTonalButton(
@@ -1196,7 +1195,7 @@ private fun DeckShareComposerCard(
                                         statusText = it.message ?: "导入失败"
                                     }
                                 },
-                                shape = AppShapes.capsule
+                                shape = TacticalStyle.tileShape
                             ) { Text("导入") }
                         }
 
@@ -1214,7 +1213,7 @@ private fun DeckShareComposerCard(
                                 ) {
                                     defaultCards.forEach { card ->
                                         Surface(
-                                            shape = AppShapes.chip,
+                                            shape = TacticalStyle.badgeShape,
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                                         ) {
                                             Text(
@@ -1234,7 +1233,7 @@ private fun DeckShareComposerCard(
                         OutlinedButton(
                             onClick = { onShowCardSelectorChange(true) },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = AppShapes.compactCard
+                            shape = TacticalStyle.tileShape
                         ) {
                             Text("选择自定义卡牌（已选 $customCount 张）")
                         }
@@ -1249,7 +1248,7 @@ private fun DeckShareComposerCard(
 
                         if (unindexedCards.isNotEmpty()) {
                             Surface(
-                                shape = AppShapes.chip,
+                                shape = TacticalStyle.tileShape,
                                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
                             ) {
                                 Column(
@@ -1266,7 +1265,7 @@ private fun DeckShareComposerCard(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(AppShapes.chip)
+                                            .clip(TacticalStyle.tileShape)
                                             .clickable { allowCardListOnly = !allowCardListOnly },
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -1289,7 +1288,12 @@ private fun DeckShareComposerCard(
                             Column {
                                 val title = deckPublicationTitle(error)
                                 Text(title, style = MaterialTheme.typography.titleSmall)
-                                ErrorStateActions(title = title, message = error.message, onRetry = null)
+                                ErrorStateActions(
+                                    title = title,
+                                    message = error.message,
+                                    onRetry = null,
+                                    buttonShape = TacticalStyle.tileShape
+                                )
                             }
                         }
 
@@ -1301,7 +1305,7 @@ private fun DeckShareComposerCard(
                             },
                             enabled = !isSubmitting && !isLoadingCardMap && cardMapError == null &&
                                 (unindexedCards.isEmpty() || allowCardListOnly),
-                            shape = AppShapes.capsule,
+                            shape = TacticalStyle.tileShape,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (isSubmitting) {
@@ -1388,7 +1392,7 @@ private fun ProbabilitySection(probability: CardRefreshProbability) {
                     rowItems.forEach { (label, value) ->
                         Surface(
                             modifier = Modifier.weight(1f),
-                            shape = AppShapes.chip,
+                            shape = TacticalStyle.tileShape,
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
                         ) {
                             Column(
@@ -1482,11 +1486,11 @@ private fun DeckDetailSheet(
                     state = tooltipState
                 ) {
                     Surface(
-                        shape = AppShapes.compactCard,
+                        shape = TacticalStyle.compactCardShape,
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(AppShapes.compactCard)
+                            .clip(TacticalStyle.compactCardShape)
                             .clickable(onClick = onCopyShareId)
                     ) {
                         Row(
@@ -1495,7 +1499,7 @@ private fun DeckDetailSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
-                                shape = CircleShape,
+                                shape = TacticalStyle.iconFrameShape,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.12f),
                                 modifier = Modifier.size(36.dp)
                             ) {
@@ -1547,9 +1551,7 @@ private fun CardDetailSheet(
 
     WikiScrollableSheet(onDismiss = onDismiss) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
+            modifier = Modifier.fillMaxWidth()
         ) {
             if (hasHero) {
                 Box(
@@ -1582,7 +1584,7 @@ private fun CardDetailSheet(
                         )
                         if (onPreviewImage != null) {
                             Surface(
-                                shape = smoothCapsuleShape(),
+                                shape = TacticalStyle.badgeShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
@@ -1651,12 +1653,9 @@ private fun CardDetailSheet(
 
             Spacer(Modifier.height(AppSpacing.xLarge))
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpacing.screen),
-                shape = AppShapes.card,
-                color = MaterialTheme.colorScheme.surfaceContainer
+            TacticalCard(
+                modifier = Modifier.padding(horizontal = AppSpacing.screen),
+                compact = true
             ) {
                 Column(
                     modifier = Modifier.padding(AppSpacing.cardContent),
@@ -1672,7 +1671,7 @@ private fun CardDetailSheet(
 private fun DetailBadge(text: String, color: Color, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = smoothCapsuleShape(),
+        shape = TacticalStyle.badgeShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
     ) {
@@ -1681,11 +1680,7 @@ private fun DetailBadge(text: String, color: Color, modifier: Modifier = Modifie
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .background(color, CircleShape)
-            )
+            TacticalDot(color)
             Text(
                 text,
                 style = MaterialTheme.typography.labelMedium,
@@ -1716,7 +1711,7 @@ private fun ChipSection(title: String, items: List<String>) {
         ) {
             items.forEach { item ->
                 Surface(
-                    shape = AppShapes.chip,
+                    shape = TacticalStyle.badgeShape,
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
                     border = BorderStroke(
                         1.dp,
@@ -1738,7 +1733,7 @@ private fun ChipSection(title: String, items: List<String>) {
 
 @Composable
 private fun EmptyBioCardState(text: String, onClear: (() -> Unit)? = null) {
-    CatalogEmptyResults(message = text, onClear = onClear)
+    TacticalEmptyResults(message = text, onClear = onClear)
 }
 
 private fun rarityLabel(rarity: Int): String = bioRarityLabel(rarity)

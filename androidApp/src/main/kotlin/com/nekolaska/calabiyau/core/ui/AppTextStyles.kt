@@ -5,7 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 
 object AppTextStyles {
     val sectionTitle: TextStyle
@@ -56,7 +56,7 @@ object AppTextStyles {
     val monoLog: TextStyle
         @Composable get() = MaterialTheme.typography.bodySmall.copy(
             fontFamily = FontFamily.Monospace,
-            lineHeight = 18.sp
+            lineHeight = 1.5.em
         )
 }
 

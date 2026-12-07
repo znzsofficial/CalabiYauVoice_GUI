@@ -98,12 +98,21 @@ object CharacterDetailApi {
         val relations: List<InfoPair> = emptyList(),
         val updateHistory: List<UpdateEntry> = emptyList(),
         val settingLoadError: String? = null,
-        val isSuperstring: Boolean = false
+        val isSuperstring: Boolean = false,
+        val crystalDossier: CrystalDossier? = null
     )
 
     data class InfoPair(
         val label: String,
         val value: String
+    )
+
+    data class CrystalDossier(
+        val id: String?,
+        val zodiac: String?,
+        val combatValues: List<InfoPair>,
+        val cnVoiceActorUrl: String?,
+        val jpVoiceActorUrl: String?
     )
 
     /** 更新改动历史条目 */
@@ -302,6 +311,8 @@ object CharacterDetailApi {
             jpVoice = clean(params["日文声优"])
         }
 
+        val traitKey = if (isCrystal) "晶源体特性" else "超弦体特性"
+        val fallbackTraitKey = if (isCrystal) "超弦体特性" else "晶源体特性"
         return CharacterDetail(
             name = name,
             englishName = clean(params["英文名"]),
@@ -321,7 +332,7 @@ object CharacterDetailApi {
             weaponName = clean(params["武器名称"]),
             weaponType = clean(params["武器类型"]),
             weaponIntro = clean(params["武器介绍"]),
-            traits = clean(params["超弦体特性"].takeUnless { it.isNullOrBlank() } ?: params["晶源体特性"]),
+            traits = clean(params[traitKey].takeUnless { it.isNullOrBlank() } ?: params[fallbackTraitKey]),
             hobbies = clean(params["兴趣爱好"]),
             diet = clean(params["饮食习惯"]),
             quote = clean(params["个性语录"]),
@@ -334,7 +345,8 @@ object CharacterDetailApi {
             augmentationModes = augmentationModes,
             stories = stories,
             updateHistory = document?.let(::parseUpdateHistory).orEmpty(),
-            isSuperstring = !isCrystal && role != "晶源体"
+            isSuperstring = !isCrystal && role != "晶源体",
+            crystalDossier = if (isCrystal) CrystalDossierParser.parse(params, document, cnVoice, jpVoice, ::clean) else null
         )
     }
 

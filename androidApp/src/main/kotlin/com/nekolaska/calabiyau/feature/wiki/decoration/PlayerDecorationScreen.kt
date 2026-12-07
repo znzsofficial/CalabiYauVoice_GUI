@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -131,7 +132,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                             if (state.isLoading && groups.isEmpty()) "正在读取图鉴…"
                             else "$categoryLabel · ${filtered.sumOf { it.entries.size }} 条记录",
                             Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Medium
                         )
@@ -142,9 +143,10 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                         shape = AppShapes.capsule
                     ) { Text("重置") }
                 }
+                val fontScale = LocalDensity.current.fontScale
                 ApiResourceContent(state, modifier = Modifier.weight(1f), retainedErrorMessage = ::retainedWikiPageError,
                     loading = { DecorationCatalogSkeleton(it, hasCategories) }) {
-                    LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), state = gridState,
+                    LazyVerticalGrid(columns = GridCells.Adaptive(150.dp * fontScale.coerceAtLeast(1f)), state = gridState,
                         modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (notices.isNotEmpty()) item("notice", span = { GridItemSpan(maxLineSpan) }) {
@@ -192,7 +194,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                                         Text(
                                             "${group.entries.size}",
                                             Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = FontWeight.SemiBold
                                         )

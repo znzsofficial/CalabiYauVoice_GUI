@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Article
@@ -421,7 +422,7 @@ internal fun WeaponDetailContent(
                         if (detail.itemEffect.isNotBlank()) item("item_effect") { WeaponDescriptionCard(detail.itemEffect, "道具效果") }
                         if (detail.mechanics.isNotEmpty() || detail.diagrams.isNotEmpty()) item("weapon_mechanics") {
                             WeaponSupplementaryCard(if (detail.itemEffect.isNotBlank()) "道具数据" else "武器机制", detail.mechanics,
-                                diagramCount = detail.diagrams.size, initiallyExpanded = true) {
+                                diagramCount = detail.diagrams.size, useSpecGrid = true, initiallyExpanded = true) {
                                 detail.diagrams.forEach { diagram -> WeaponDiagramPreview(diagram) { previewImage = it } }
                             }
                         }
@@ -436,7 +437,15 @@ internal fun WeaponDetailContent(
                         if (detail.damageDescription.isNotBlank()) item("damage_description") { WeaponDescriptionCard(detail.damageDescription, "伤害说明") }
                         if (detail.cooldowns.isNotEmpty()) item("cooldowns") { WeaponCooldownCard(detail.cooldowns) }
                         if (stats.isNotEmpty()) item("stats") { WeaponStatsCard(stats) }
-                        if (detail.performanceData.isNotEmpty()) item("reference") { WeaponSupplementaryCard("详细性能（Wiki 参考）", detail.performanceData) }
+                        if (detail.performanceData.isNotEmpty()) {
+                            item("reference") {
+                                WeaponSupplementaryCard(
+                                    title = "详细性能（Wiki 参考）",
+                                    sections = detail.performanceData,
+                                    useSpecGrid = true
+                                )
+                            }
+                        }
                     }
                     WeaponSection.EXTRACTION -> detail.extraction?.let { weaponExtractionItems(it, onOpenWikiUrl) }
                     WeaponSection.UPGRADES -> detail.augmentations.forEach { network ->
@@ -779,6 +788,7 @@ private fun WeaponSupplementaryCard(
     sections: List<WeaponDataSection>,
     diagramCount: Int = 0,
     initiallyExpanded: Boolean = false,
+    useSpecGrid: Boolean = false,
     diagrams: @Composable () -> Unit = {}
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
@@ -838,27 +848,93 @@ private fun WeaponSupplementaryCard(
                 enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
                 exit = fadeOut(tween(140)) + shrinkVertically(tween(180, easing = FastOutSlowInEasing))
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (useSpecGrid) 14.dp else 10.dp)) {
                     diagrams()
-                    sections.forEach { section ->
-                        Text(section.title, style = MaterialTheme.typography.titleSmall.tacticalTabular(), fontWeight = FontWeight.SemiBold)
-                        if (section.notice.isNotBlank()) {
+                    if (useSpecGrid) {
+                        val sharedNotices = sections.mapNotNull { it.notice.takeIf(String::isNotBlank) }.distinct()
+                        sharedNotices.forEach { notice ->
                             Surface(
                                 shape = smoothCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    section.notice,
+                                    notice,
                                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
                         }
-                        section.values.forEach { stat ->
-                            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                                Text(stat.label, style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(stat.value, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+                        sections.forEach { section ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                    Text(
+                                        section.title,
+                                        style = MaterialTheme.typography.titleSmall.tacticalTabular(),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                val isProseBlock = section.title == "参考公式" || section.values.any { it.value.length > 24 }
+                                if (isProseBlock) {
+                                    section.values.forEach { stat ->
+                                        Surface(
+                                            shape = smoothCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    stat.label,
+                                                    style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    stat.value,
+                                                    style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    WeaponSpecGrid(section.values.map { it.label to it.value })
+                                }
+                            }
+                        }
+                    } else {
+                        sections.forEach { section ->
+                            Text(section.title, style = MaterialTheme.typography.titleSmall.tacticalTabular(), fontWeight = FontWeight.SemiBold)
+                            if (section.notice.isNotBlank()) {
+                                Surface(
+                                    shape = smoothCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer
+                                ) {
+                                    Text(
+                                        section.notice,
+                                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                            section.values.forEach { stat ->
+                                Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                    Text(stat.label, style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(stat.value, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+                                }
                             }
                         }
                     }

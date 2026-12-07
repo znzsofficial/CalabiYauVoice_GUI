@@ -23,12 +23,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.LoadState
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.activity.api.ActivityDetailApi
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityDetailBlock
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityDetailBlock.*
@@ -61,8 +63,11 @@ internal fun ActivityDetailSheet(
     )
     ActivityReaderWindow(isActive) { listState, visit ->
         WikiSheetFrame(onDismiss = { visit.leave(onDismiss) }) {
-            ActivityArticle(activity, state, listState, isCurrent = visit::isCurrent,
-                onOpenWiki = { url -> visit.leave { onOpenWikiUrl(url) } })
+            ActivityArticle(
+                activity, state, listState, isCurrent = visit::isCurrent,
+                onOpenWiki = { url -> visit.leave { onOpenWikiUrl(url) } },
+                onDismiss = { visit.leave(onDismiss) }
+            )
         }
     }
 }
@@ -118,7 +123,7 @@ internal fun activitySectionUrl(articleUrl: String, anchor: String): String =
 @Composable
 internal fun ActivityArticle(
     activity: ActivityEntry, state: LoadState<List<ActivityDetailBlock>>, listState: LazyListState,
-    isCurrent: () -> Boolean, onOpenWiki: (String) -> Unit
+    isCurrent: () -> Boolean, onOpenWiki: (String) -> Unit, onDismiss: () -> Unit = {}
 ) {
     val dates = listOf(activity.startTime, activity.endTime).filter(String::isNotBlank).joinToString(" 至 ")
     val hasIntro = dates.isNotEmpty() || activity.description.isNotBlank()
@@ -126,9 +131,18 @@ internal fun ActivityArticle(
     val currentIndex by rememberUpdatedState(index)
     val parseError = state.error?.kind == ErrorKind.PARSE
     Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(activity.title, Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                activity.title,
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
             if (index.headings.size > 1) {
                 var expanded by remember(index) { mutableStateOf(false) }
                 Box {
@@ -143,43 +157,66 @@ internal fun ActivityArticle(
                     }
                 }
             }
-            if (parseError) {
-                FilledTonalButton(onClick = { onOpenWiki(activity.wikiUrl) }, enabled = activity.wikiUrl.isNotBlank()) { Text("Wiki 原文") }
-            } else {
-                OpenWikiActionButton(activity.wikiUrl, onOpenWiki, "查看 Wiki 原文")
-            }
         }
-        ApiResourceContent(state, retainedErrorMessage = ::retainedWikiPageError) { blocks ->
-            val bodySize = MaterialTheme.typography.bodyMedium.fontSize
-            val minCellWidth = with(LocalDensity.current) { bodySize.toDp() } * 10
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                // Account for article and cell padding before splitting the remaining width into columns.
-                val tableWidth = maxWidth - 36.dp - 16.dp
-                LazyColumn(state = listState, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 24.dp)) {
-                    if (hasIntro) item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (dates.isNotEmpty()) Text(dates, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                            if (activity.description.isNotBlank()) Text(activity.description, style = MaterialTheme.typography.bodyMedium)
+        Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            ApiResourceContent(state, retainedErrorMessage = ::retainedWikiPageError) { blocks ->
+                val bodySize = MaterialTheme.typography.bodyMedium.fontSize
+                val minCellWidth = with(LocalDensity.current) { bodySize.toDp() } * 10
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // Account for article and cell padding before splitting the remaining width into columns.
+                    val tableWidth = maxWidth - 36.dp - 16.dp
+                    LazyColumn(state = listState, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 16.dp)) {
+                        if (hasIntro) item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (dates.isNotEmpty()) Text(dates, style = MaterialTheme.typography.labelLarge.tacticalTabular(), color = MaterialTheme.colorScheme.primary)
+                                if (activity.description.isNotBlank()) Text(activity.description, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
-                    }
-                    itemsIndexed(blocks, contentType = { _, block -> block.javaClass }) { position, block ->
-                        when (block) {
-                            is Heading -> Text(block.text, Modifier.padding(top = 10.dp, bottom = 3.dp).semantics { heading() },
-                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            is Paragraph -> Text(block.text, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyMedium)
-                            is TableRow -> ActivityTableRow(block, index.rowLabels[position].orEmpty(),
-                                stacked = tableWidth < minCellWidth * block.cells.size + 12.dp * (block.cells.size - 1))
-                            is Image -> AsyncImage(model = block.url, contentDescription = block.label,
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = ContentScale.Fit)
-                            is WikiSection -> TextButton(onClick = { onOpenWiki(activitySectionUrl(activity.wikiUrl, block.anchor)) }) {
-                                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("在 Wiki 查看${block.title}")
+                        itemsIndexed(blocks, contentType = { _, block -> block.javaClass }) { position, block ->
+                            when (block) {
+                                is Heading -> Text(block.text, Modifier.padding(top = 10.dp, bottom = 3.dp).semantics { heading() },
+                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                is Paragraph -> Text(block.text, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.bodyMedium)
+                                is TableRow -> ActivityTableRow(block, index.rowLabels[position].orEmpty(),
+                                    stacked = tableWidth < minCellWidth * block.cells.size + 12.dp * (block.cells.size - 1))
+                                is Image -> AsyncImage(model = block.url, contentDescription = block.label,
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = ContentScale.Fit)
+                                is WikiSection -> TextButton(onClick = { onOpenWiki(activitySectionUrl(activity.wikiUrl, block.anchor)) }) {
+                                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("在 Wiki 查看${block.title}")
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (activity.wikiUrl.isNotBlank()) {
+                if (parseError) {
+                    FilledTonalButton(
+                        onClick = { onOpenWiki(activity.wikiUrl) },
+                        shape = AppShapes.capsule
+                    ) { Text("Wiki 原文") }
+                } else {
+                    TextButton(
+                        onClick = { onOpenWiki(activity.wikiUrl) },
+                        shape = AppShapes.capsule
+                    ) { Text("Wiki 原文") }
+                }
+            }
+            FilledTonalButton(
+                onClick = onDismiss,
+                shape = AppShapes.capsule
+            ) { Text("关闭") }
         }
     }
 }

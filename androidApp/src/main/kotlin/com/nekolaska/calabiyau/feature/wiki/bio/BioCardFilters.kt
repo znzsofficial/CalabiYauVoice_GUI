@@ -3,19 +3,16 @@ package com.nekolaska.calabiyau.feature.wiki.bio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,15 +20,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.AppSpacing
-import com.nekolaska.calabiyau.core.ui.QualityFilterChips
 import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
 import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
-import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
 
 @Composable
 internal fun BioFilterStatusRow(
@@ -80,92 +80,60 @@ internal fun BioCardFilterSheet(
     onDismiss: () -> Unit
 ) {
     val hasFilter = selectedFaction != "全部阵营" || selectedCategory != "全部分类" || selectedRarity != 0
-    WikiScrollableSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = AppSpacing.cardContent),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.xLarge)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+    BioFilterSheetScaffold(
+        title = "筛选卡牌",
+        hasFilter = hasFilter,
+        onReset = onReset,
+        onDismiss = onDismiss
+    ) {
+        if (factions.size > 1) {
+            FilterSection(title = "阵营") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
+                ) {
+                    factions.forEach { faction ->
+                        TacticalFilterChip(
+                            label = faction,
+                            selected = faction == selectedFaction,
+                            onClick = { onFactionChange(faction) },
+                            colorDot = if (faction == "全部阵营") null else bioFactionColor(faction)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (categories.size > 1) {
+            FilterSection(title = "分类") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
+                ) {
+                    categories.forEach { category ->
+                        TacticalFilterChip(
+                            label = category,
+                            selected = category == selectedCategory,
+                            onClick = { onCategoryChange(category) }
+                        )
+                    }
+                }
+            }
+        }
+
+        FilterSection(title = "品质") {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
             ) {
-                Text(
-                    "筛选卡牌",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (hasFilter) {
-                    TextButton(onClick = onReset) { Text("重置") }
+                listOf(0 to "全部品质", 2 to "精致", 3 to "卓越", 4 to "完美").forEach { (level, label) ->
+                    TacticalFilterChip(
+                        label = label,
+                        selected = selectedRarity == level,
+                        onClick = { onRarityChange(if (level != 0 && selectedRarity == level) 0 else level) },
+                        colorDot = if (level == 0) null else bioRarityColor(level)
+                    )
                 }
-            }
-
-            if (factions.size > 1) {
-                FilterSection(title = "阵营") {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
-                        verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
-                    ) {
-                        factions.forEach { faction ->
-                            val selected = faction == selectedFaction
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onFactionChange(faction) },
-                                shape = TacticalStyle.badgeShape,
-                                label = { Text(faction) },
-                                leadingIcon = if (selected) {
-                                    {
-                                        Icon(
-                                            Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(FilterChipDefaults.IconSize)
-                                        )
-                                    }
-                                } else null
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (categories.size > 1) {
-                FilterSection(title = "分类") {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
-                        verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
-                    ) {
-                        categories.forEach { category ->
-                            val selected = category == selectedCategory
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onCategoryChange(category) },
-                                shape = TacticalStyle.badgeShape,
-                                label = { Text(category) },
-                                leadingIcon = if (selected) {
-                                    {
-                                        Icon(
-                                            Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(FilterChipDefaults.IconSize)
-                                        )
-                                    }
-                                } else null
-                            )
-                        }
-                    }
-                }
-            }
-
-            FilterSection(title = "品质") {
-                QualityFilterChips(
-                    selectedLevel = selectedRarity.takeIf { it != 0 },
-                    levels = listOf(2 to "精致", 3 to "卓越", 4 to "完美"),
-                    onSelectedLevelChange = { onRarityChange(it ?: 0) },
-                    colorForLevel = ::bioRarityColor
-                )
             }
         }
     }
@@ -180,52 +148,76 @@ internal fun BioDeckFilterSheet(
     onDismiss: () -> Unit
 ) {
     val hasFilter = selectedFaction != "全部卡组"
-    WikiScrollableSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = AppSpacing.cardContent),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.xLarge)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+    BioFilterSheetScaffold(
+        title = "筛选卡组",
+        hasFilter = hasFilter,
+        onReset = onReset,
+        onDismiss = onDismiss
+    ) {
+        FilterSection(title = "阵营") {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
             ) {
-                Text(
-                    "筛选卡组",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (hasFilter) {
-                    TextButton(onClick = onReset) { Text("重置") }
+                factions.forEach { faction ->
+                    TacticalFilterChip(
+                        label = faction,
+                        selected = faction == selectedFaction,
+                        onClick = { onFactionChange(faction) },
+                        colorDot = if (faction == "全部卡组") null else bioFactionColor(faction)
+                    )
                 }
             }
-            FilterSection(title = "阵营") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
-                    verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
-                ) {
-                    factions.forEach { faction ->
-                        val selected = faction == selectedFaction
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onFactionChange(faction) },
-                            shape = TacticalStyle.badgeShape,
-                            label = { Text(faction) },
-                            leadingIcon = if (selected) {
-                                {
-                                    Icon(
-                                        Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(FilterChipDefaults.IconSize)
-                                    )
-                                }
-                            } else null
-                        )
-                    }
-                }
+        }
+    }
+}
+
+@Composable
+private fun BioFilterSheetScaffold(
+    title: String,
+    hasFilter: Boolean,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    WikiSheetFrame(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = AppSpacing.cardContent, vertical = AppSpacing.large),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xLarge)
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                content()
+            }
+            HorizontalDivider(color = TacticalStyle.dividerColor())
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpacing.cardContent, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onReset,
+                    enabled = hasFilter,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = TacticalStyle.tileShape
+                ) { Text("重置") }
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = TacticalStyle.tileShape
+                ) { Text("完成") }
             }
         }
     }
@@ -240,11 +232,14 @@ private fun FilterSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun bioRarityColor(rarity: Int): Color = when (rarity) {
-    4 -> Color(0xFFF59E0B)
-    3 -> Color(0xFFAB47BC)
-    2 -> Color(0xFF42A5F5)
-    else -> MaterialTheme.colorScheme.primary
+internal fun bioRarityColor(rarity: Int): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when (rarity) {
+        4 -> if (dark) Color(0xFFFBBF24) else Color(0xFF9E5600)
+        3 -> if (dark) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
+        2 -> if (dark) Color(0xFF64B5F6) else Color(0xFF1565C0)
+        else -> MaterialTheme.colorScheme.primary
+    }
 }
 
 internal fun bioRarityLabel(rarity: Int): String = when (rarity) {
@@ -255,8 +250,11 @@ internal fun bioRarityLabel(rarity: Int): String = when (rarity) {
 }
 
 @Composable
-internal fun bioFactionColor(faction: String): Color = when {
-    faction.contains("晶源体") -> Color(0xFFF06A6A)
-    faction.contains("超弦体") -> Color(0xFF8B5CF6)
-    else -> MaterialTheme.colorScheme.primary
+internal fun bioFactionColor(faction: String): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when {
+        faction.contains("晶源体") -> if (dark) Color(0xFFFF8A80) else Color(0xFFC62828)
+        faction.contains("超弦体") -> if (dark) Color(0xFFA78BFA) else Color(0xFF6D28D9)
+        else -> MaterialTheme.colorScheme.primary
+    }
 }

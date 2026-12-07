@@ -34,6 +34,7 @@
 | `WIKI_TALENT_NOV28_AUDIT_FILE` | 超弦体天赋新版卡片 | 修订 121200 的 `parse.text.*` HTML。`StringerParsersTest` 核对四组共 24 张卡、逐级数值顺序以及缺卡或缺数值时拒收。 |
 | `WIKI_PUSH_CARD_AUDIT_DIR` | 超弦推进图库与渲染用数据 | `push.html`（渲染正文）和 `data-current.lua`（数据模块修订 98002）。`StringerParsersTest` 对照快照中 127 张卡的名称、分类和品质；生产读取不固定卡数。 |
 | `WEAPON_AUDIT_DIR` / `MAP_BIO_AUDIT_DIR` | 武器、地图、生化 | [武器](weapon-parsing-audit.md)、[地图与卡池](rift-bio-pool-followup.md) |
+| `WIKI_WEAPON_MODES_AUDIT_DIR` | 12 月 6 日武器分模式与改装预览 | `revisions.json`、`122104.wiki` 至 `122133.wiki`，另有 `primary.json`、`fushan.json`、`secondary.json`、`bee.json` 四份渲染响应；`WeaponExtractionProfileTest` 按[当时正式页](weapon-parsing-audit.md#12-月-6-日下午正式武器页已接入弦溯数据)核对。 |
 | `WIKI_NOV21_AUDIT_DIR` | 11 月 21 日弦溯、指南、伏闪 | 弦溯读 `drops.html`、`table.html`、`loot.html`、`attachments.html`；指南读 `beginner.html`、`review-1121/120474.html`、`review-1121/historical-120474.json`；伏闪优先读 `fushan-current.json`，也可用 `fushan.html` 与 `120510.txt`。 |
 
 **2026-11-21 白天（[2.2.3](releases/2.2.3.md)）：** 使用新版完整页面及旧快照，Android 武器详情 43 项、新人指南与容器表 34 项、其余弦溯专项 80 项通过，三组筛选不重叠，均无跳过。Debug 编译通过，Lint 0 错误，5 个既有警告（4 UseKtx、1 ModifierParameter）。此处验证的是源码对真实页面的解析和缓存行为。
@@ -51,10 +52,10 @@
 汇总按名称校验全部九项；缺项、同名重复或跳过都不能将运行标为通过。活动详情和防具的样本还要包含页名与探针要求的正文视图。
 
 - **失败且仅出现 HTTP 403／429／567**：停止继续请求，记作上游限制访问，不自动开解析问题。没有实抓结论，不反复重试。
-- **用例断言失败**：从 Actions 的测试报告定位页名和字段；如有本次保存的原始响应，先回放再改解析器。已有同类开放 issue 时不重复建单。
+- **用例断言失败**：从 Actions 的测试报告定位页名和字段；如有本次保存的原始响应，先回放再改解析器。已有同类开放 issue 时不重复建单。修复入主线后，以完整联网检查通过且原失败探针实际执行为准，在 issue 补上原因和成功运行链接后关闭。工作流遇到仍开放的同类 issue 会跳过新建。
 - **构建失败、必需用例缺失或跳过、缺少实抓证据**：先看 Gradle 日志和[汇总脚本](../scripts/report_wiki_smoke.py)，不能据此判断 Wiki 是否改版。另一个 [Android regex compatibility](../.github/workflows/android-regex.yml) 工作流在相关代码变更时检查 ICU 语法，不联网，也不代替此任务。
 
-12 月 6 日的[定时失败](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/47598599534)是在编译成功后：防具探针已保存正式响应，解析器因新增的价格说明找不到相邻的总数声明。先回放原失败快照，再单跑 `fetchesAndParsesExtractionArmorWhenEnabled` 确认修订 `121888` 通过。该次本地单探针通过不代表 GitHub 九项探针重跑通过；见[弦溯上游适配](extraction-mode-implementation.md#2026-12-06参考价和掉落品质标签改版)。
+12 月 6 日的[定时失败](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/47598599534)发生在防具解析：新增价格说明使旧解析器找不到相邻的总数声明。原失败快照和修订 `121888` 已在[弦溯适配](extraction-mode-implementation.md#2026-12-06参考价和掉落品质标签改版)中回放。[12 月 7 日定时检查](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/47737623204)实际执行 9 项联网探针并通过，防具图鉴响应为 89,684 字节；已[说明原因并关闭 #5](https://github.com/znzsofficial/CalabiYauVoice_GUI/issues/5#issuecomment-7476320608)。
 
 ## 主动联网抓取
 

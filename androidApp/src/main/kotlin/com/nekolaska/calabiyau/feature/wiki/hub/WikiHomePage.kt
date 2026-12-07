@@ -11,8 +11,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -87,6 +90,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -381,29 +385,42 @@ private fun QuickAccessEditPill(
             colors.secondaryContainer.copy(alpha = 0.76f)
         }
     }
-    Row(
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
         modifier = modifier
-            .heightIn(min = 34.dp)
-            .clip(AppShapes.capsule)
-            .background(containerColor)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "编辑快捷入口" }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .minimumInteractiveComponentSize()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { contentDescription = "编辑快捷入口" },
+        contentAlignment = Alignment.Center
     ) {
-        Icon(
-            Icons.Outlined.Tune,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = colors.onSecondaryContainer
-        )
-        Text(
-            "编辑",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = colors.onSecondaryContainer
-        )
+        Row(
+            modifier = Modifier
+                .heightIn(min = 34.dp)
+                .clip(AppShapes.capsule)
+                .background(containerColor)
+                .indication(interactionSource, LocalIndication.current)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                Icons.Outlined.Tune,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = colors.onSecondaryContainer
+            )
+            Text(
+                "编辑",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSecondaryContainer
+            )
+        }
     }
 }
 
@@ -1097,30 +1114,36 @@ internal fun HomePreviewCard(
                     onShowMapsChanged = onShowMapsChanged,
                     modifier = Modifier.align(Alignment.CenterVertically)
                 )
-                Row(
+                Box(
                     modifier = Modifier
                         .align(Alignment.CenterVertically)
-                        .heightIn(min = 40.dp)
+                        .minimumInteractiveComponentSize()
                         .clip(AppShapes.capsule)
-                        .clickable(role = Role.Button, onClick = onOpenAll)
-                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        .clickable(role = Role.Button, onClick = onOpenAll),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        if (showMaps) "全部地图" else "全部角色",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = actionColor,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = actionColor
-                    )
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            if (showMaps) "全部地图" else "全部角色",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = actionColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = actionColor
+                        )
+                    }
                 }
             }
             content()
@@ -1179,7 +1202,7 @@ private fun PreviewTogglePill(
     )
     Box(
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 42.dp)
             .clip(AppShapes.capsule)
             .background(containerColor)
             .selectable(
@@ -1252,7 +1275,7 @@ private fun CharacterPreviewSection(
             .fillMaxWidth()
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         factions.forEachIndexed { index, faction ->
             val selected = currentIndex == index
@@ -1268,32 +1291,42 @@ private fun CharacterPreviewSection(
                 accent != null -> colors.onSurface
                 else -> colors.onPrimaryContainer
             }
-            Row(
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
                 modifier = Modifier
-                    .heightIn(min = 34.dp)
-                    .clip(AppShapes.capsule)
-                    .background(pillBg)
+                    .minimumInteractiveComponentSize()
                     .selectable(
                         selected = selected,
+                        interactionSource = interactionSource,
+                        indication = null,
                         role = Role.Tab,
                         onClick = { onSelectedFactionChanged(index) }
-                    )
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(if (selected) 7.dp else 6.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) dotColor else dotColor.copy(alpha = 0.55f))
-                )
-                Text(
-                    faction.faction,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = pillFg
-                )
+                        .heightIn(min = 34.dp)
+                        .clip(AppShapes.capsule)
+                        .background(pillBg)
+                        .indication(interactionSource, LocalIndication.current)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (selected) 7.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) dotColor else dotColor.copy(alpha = 0.55f))
+                    )
+                    Text(
+                        faction.faction,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = pillFg
+                    )
+                }
             }
         }
     }

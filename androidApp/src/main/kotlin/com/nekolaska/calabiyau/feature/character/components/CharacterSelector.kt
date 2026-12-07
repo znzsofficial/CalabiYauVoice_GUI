@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -38,11 +40,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSizes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
@@ -100,57 +112,91 @@ fun CharacterSelector(
     label: String = "角色",
     allLabel: String = "全部角色",
     groupMode: CharacterSelectorGroupMode = CharacterSelectorGroupMode.FACTION,
-    showAllOption: Boolean = true
+    showAllOption: Boolean = true,
+    compact: Boolean = false
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val selectedOption = remember(options, selectedName) {
         options.firstOrNull { it.name == selectedName }
     }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        onClick = { showSheet = true },
-        shape = smoothCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+    if (compact) {
+        val activeName = selectedOption?.name ?: selectedName?.takeIf(String::isNotBlank)
+        val hasFilter = activeName != null
+        val selection = activeName ?: allLabel
+        val colors = MaterialTheme.colorScheme
+        Surface(
+            onClick = { showSheet = true },
+            modifier = modifier.semantics {
+                role = Role.Button
+                contentDescription = "按${label}筛选：$selection"
+            },
+            shape = AppShapes.capsule,
+            color = if (hasFilter) colors.secondaryContainer else colors.surfaceContainer,
+            contentColor = if (hasFilter) colors.onSecondaryContainer else colors.onSurfaceVariant
         ) {
-            CharacterAvatar(option = selectedOption, modifier = Modifier.size(40.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Row(
+                Modifier.heightIn(min = 48.dp).padding(horizontal = AppSpacing.large),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
+            ) {
                 Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    selectedOption?.name ?: allLabel,
-                    style = MaterialTheme.typography.bodyLarge,
+                    selection,
+                    Modifier.weight(1f, fill = false).clearAndSetSemantics {},
+                    style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val meta = selectedOption?.let { option ->
-                    listOf(option.faction, option.positionName).filter { it.isNotBlank() }.joinToString(" · ")
-                }.orEmpty()
-                if (meta.isNotBlank()) {
+                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(AppSizes.iconXSmall))
+            }
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            onClick = { showSheet = true },
+            shape = smoothCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CharacterAvatar(option = selectedOption, modifier = Modifier.size(40.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
                     Text(
-                        meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        selectedOption?.name ?: allLabel,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val meta = selectedOption?.let { option ->
+                        listOf(option.faction, option.positionName).filter { it.isNotBlank() }.joinToString(" · ")
+                    }.orEmpty()
+                    if (meta.isNotBlank()) {
+                        Text(
+                            meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+                Icon(
+                    Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Icon(
-                Icons.Outlined.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 
@@ -319,8 +365,9 @@ private fun CharacterOptionCard(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(76.dp)
+            .widthIn(min = 76.dp)
             .clip(smoothCornerShape(16.dp))
+            .semantics { this.selected = selected }
             .clickable(onClick = onClick)
             .padding(4.dp)
     ) {

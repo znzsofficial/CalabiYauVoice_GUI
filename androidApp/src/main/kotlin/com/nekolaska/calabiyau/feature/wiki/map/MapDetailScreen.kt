@@ -2,11 +2,12 @@ package com.nekolaska.calabiyau.feature.wiki.map
 
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -23,18 +24,18 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.FrostedOverlayPill
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.PreviewImage
@@ -46,6 +47,7 @@ import com.nekolaska.calabiyau.core.ui.SkeletonChipRow
 import com.nekolaska.calabiyau.core.ui.SkeletonSectionTitle
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.WikiContentSheet
 import com.nekolaska.calabiyau.feature.wiki.game.fieldGuideContent
 import com.nekolaska.calabiyau.feature.wiki.map.api.MapDetailApi
@@ -64,8 +66,6 @@ private val HeaderCardPadding = 16.dp
 private val HeaderCardVerticalPadding = 10.dp
 private val MapCardRadius = 22.dp
 private val MapMediaRadius = 18.dp
-private val MapFrostedSurface = Color(0xCC141720)
-private val MapFrostedRim = Color.White.copy(alpha = 0.14f)
 
 @Composable
 private fun mapCardShape() = smoothCornerShape(MapCardRadius)
@@ -134,6 +134,18 @@ fun MapDetailScreen(
         ) {
             // 图片 sharedElement 提到 ApiResourceContent 外，loading/content 切换不影响过渡
             val imageUrl = mapImageUrl ?: state.data?.overviewImageUrl ?: state.data?.terrainMapUrl
+            val sharedImageModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                with(sharedTransitionScope) {
+                    Modifier.sharedElement(
+                        sharedContentState = rememberSharedContentState(key = sharedElementKey),
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        boundsTransform = { _, _ -> tween(350) },
+                        clipInOverlayDuringTransition = remember(sharedTransitionScope, cardShape) {
+                            OverlayClip(cardShape)
+                        }
+                    )
+                }
+            } else Modifier
             Card(
                 onClick = {
                     if (imageUrl != null) previewImage = PreviewImage(imageUrl, mapName)
@@ -141,18 +153,7 @@ fun MapDetailScreen(
                 shape = cardShape,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = HeaderCardPadding, vertical = HeaderCardVerticalPadding)
-                    .then(
-                        if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                            with(sharedTransitionScope) {
-                                Modifier.sharedElement(
-                                    sharedContentState = rememberSharedContentState(key = sharedElementKey),
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                    boundsTransform = { _, _ -> tween(500) }
-                                )
-                            }
-                        } else Modifier
-                    ),
+                    .padding(horizontal = HeaderCardPadding, vertical = HeaderCardVerticalPadding),
                 colors = mapCardColors()
             ) {
                 if (imageUrl != null) {
@@ -163,13 +164,15 @@ fun MapDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
+                            .then(sharedImageModifier)
                             .clip(cardShape)
                     )
                 } else if (state.isLoading) {
                     ShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f),
+                            .aspectRatio(16f / 9f)
+                            .then(sharedImageModifier),
                         shape = cardShape
                     )
                 } else {
@@ -258,8 +261,7 @@ private fun MapDetailBody(
                     Text(
                         detail.description,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 24.sp
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -418,10 +420,7 @@ private fun MapTerrainCard(terrainMapUrl: String, onPreview: () -> Unit) {
                             .fillMaxWidth()
                             .clip(mediaShape)
                     )
-                    Surface(
-                        shape = AppShapes.capsule,
-                        color = MapFrostedSurface,
-                        border = BorderStroke(0.5.dp, MapFrostedRim),
+                    FrostedOverlayPill(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(10.dp)
@@ -434,14 +433,12 @@ private fun MapTerrainCard(terrainMapUrl: String, onPreview: () -> Unit) {
                             Icon(
                                 Icons.Outlined.ZoomIn,
                                 contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = Color.White
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 "放大",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -465,24 +462,27 @@ private fun MapGalleryCard(galleryUrls: List<String>, onPreview: (String) -> Uni
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SectionTitle(Icons.Outlined.PhotoLibrary, "地图概览")
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(galleryUrls, key = { it }) { url ->
-                    Card(
-                        shape = mediaShape,
-                        onClick = { onPreview(url) },
-                        modifier = Modifier.width(280.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-                    ) {
-                        AsyncImage(
-                            model = url,
-                            contentDescription = "地图概览",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                        )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val itemWidth = minOf(280.dp, maxWidth * 0.88f)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(galleryUrls, key = { it }) { url ->
+                        Surface(
+                            shape = mediaShape,
+                            onClick = { onPreview(url) },
+                            modifier = Modifier.width(itemWidth),
+                            color = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = "地图概览",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                            )
+                        }
                     }
                 }
             }
@@ -495,6 +495,9 @@ private fun MapGalleryCard(galleryUrls: List<String>, onPreview: (String) -> Uni
 private fun MapUpdateHistoryCard(updateHistory: List<UpdateEntry>) {
     var expanded by remember { mutableStateOf(false) }
     val visibleHistory = if (expanded) updateHistory else updateHistory.take(3)
+    val bulletTopPadding = with(LocalDensity.current) {
+        ((MaterialTheme.typography.bodySmall.lineHeight.toDp() - 5.dp) / 2).coerceAtLeast(0.dp)
+    }
 
     Card(
         shape = mapCardShape(),
@@ -512,7 +515,7 @@ private fun MapUpdateHistoryCard(updateHistory: List<UpdateEntry>) {
                         ) {
                             Text(
                                 text = entry.date,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -521,17 +524,17 @@ private fun MapUpdateHistoryCard(updateHistory: List<UpdateEntry>) {
 
                         entry.changes.forEach { change ->
                             Row(Modifier.padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.Top) {
-                                Text(
-                                    "•",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(end = 8.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 8.dp, top = bulletTopPadding)
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.onSurfaceVariant)
                                 )
                                 Text(
                                     text = change,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    lineHeight = 20.sp
+                                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -545,7 +548,10 @@ private fun MapUpdateHistoryCard(updateHistory: List<UpdateEntry>) {
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                     shape = AppShapes.capsule
                 ) {
-                    Text(if (expanded) "收起" else "查看全部 ${updateHistory.size} 条更新")
+                    Text(
+                        if (expanded) "收起" else "查看全部 ${updateHistory.size} 条更新",
+                        style = MaterialTheme.typography.labelLarge.tacticalTabular()
+                    )
                 }
             }
         }

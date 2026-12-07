@@ -379,6 +379,7 @@ fun FileSelectionSheet(
                         loading = false,
                         title = "分类文件列表加载失败",
                         retryLabel = "重试加载",
+                        tactical = true,
                         onRetry = { if (isActive()) onRetry() }
                     )
                 }

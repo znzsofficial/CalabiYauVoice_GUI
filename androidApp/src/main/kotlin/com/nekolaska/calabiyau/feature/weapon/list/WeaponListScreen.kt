@@ -178,9 +178,10 @@ private fun WeaponGrid(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
 ) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     LazyVerticalGrid(
         state = gridState ?: rememberLazyGridState(),
-        columns = GridCells.Adaptive(minSize = 140.dp),
+        columns = GridCells.Adaptive(minSize = 140.dp * fontScale),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -313,13 +314,14 @@ private fun WeaponCard(
 @Composable
 private fun WeaponGridSkeleton(category: WeaponListApi.WeaponCategory) = ShimmerGroup {
     val density = LocalDensity.current
+    val fontScale = density.fontScale.coerceAtLeast(1f)
     val type = MaterialTheme.typography
     val titleHeight = with(density) { type.titleSmall.lineHeight.toDp() }
     val bodyHeight = with(density) { type.bodySmall.lineHeight.toDp() }
     val badgeHeight = with(density) { type.labelSmall.lineHeight.toDp() } + 4.dp
     LazyVerticalGrid(
         modifier = Modifier.fillMaxSize(),
-        columns = GridCells.Adaptive(minSize = 140.dp),
+        columns = GridCells.Adaptive(minSize = 140.dp * fontScale),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

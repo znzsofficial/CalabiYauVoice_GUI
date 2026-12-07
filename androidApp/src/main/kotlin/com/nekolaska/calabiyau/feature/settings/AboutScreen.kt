@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,7 +40,6 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +58,7 @@ import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +70,7 @@ import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 
 internal data class AboutVersionInfo(
     val name: String,
@@ -112,7 +116,6 @@ fun AboutScreen(onBack: () -> Unit) {
     val versionProtection = aboutTextProtection(scheme.secondaryContainer, scheme.onSecondaryContainer)
     val tagProtection = aboutTextProtection(scheme.surfaceContainerHigh, scheme.onSurfaceVariant)
     val iconProtection = aboutTextProtection(scheme.primary, Color.White)
-    val sectionHeaderProtection = aboutTextProtection(pageBackground, scheme.primary)
     val footerProtection = aboutTextProtection(pageBackground, scheme.onSurfaceVariant)
 
     Scaffold(
@@ -166,19 +169,17 @@ fun AboutScreen(onBack: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (SHOW_SETTINGS_DEBUG_ITEM) {
-                    Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.card, color = cardProtection.background) {
+                    SettingsCard(insetHorizontal = false) {
                         SettingsDebugItem(currentVersion = version.name, showSnack = showSnack)
                     }
                     Spacer(Modifier.height(AppSpacing.sectionGap))
                 }
-                // Hero 卡片：网格渐变仅烘托顶部图标区并平滑淡入卡片底色，正文与标题无需零碎底框。
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.sheet,
-                    color = cardProtection.background
-                ) {
+                // Hero 卡片：网格渐变仅烘托顶部图标区并平滑淡入卡片底色，与设置页统一 B 语域卡片容器。
+                SettingsCard(insetHorizontal = false) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(cardProtection.background),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
@@ -241,7 +242,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             ) {
                                 Text(
                                     text = version.label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                                     fontWeight = FontWeight.Medium,
                                     color = versionProtection.foreground,
                                     modifier = Modifier.padding(
@@ -272,94 +273,72 @@ fun AboutScreen(onBack: () -> Unit) {
                     }
                 }
 
-                Spacer(Modifier.height(AppSpacing.sectionGap))
-
-                Text(
-                    text = "相关链接",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = sectionHeaderProtection.foreground,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = AppSpacing.large, bottom = AppSpacing.medium)
+                SettingsGroupHeader(
+                    title = "相关链接",
+                    modifier = Modifier.fillMaxWidth(),
+                    insetHorizontal = false
                 )
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.card,
-                    color = cardProtection.background
-                ) {
-                    val dividerColor = scheme.outlineVariant.copy(alpha = 0.5f)
-                    Column {
-                        LinkItem(
-                            title = "发布页",
-                            subtitle = "wiki.nekolaska.vip · 历史版本与安装说明",
-                            icon = Icons.Outlined.Language,
-                            onClick = {
+                SettingsCard(insetHorizontal = false) {
+                    LinkItem(
+                        title = "发布页",
+                        subtitle = "wiki.nekolaska.vip · 历史版本与安装说明",
+                        icon = Icons.Outlined.Language,
+                        onClick = {
+                            openExternalUri(
+                                context = context,
+                                uri = "https://wiki.nekolaska.vip/".toUri(),
+                                onError = { showSnack("未找到可用的浏览器") }
+                            )
+                        }
+                    )
+                    SettingsDivider()
+                    LinkItem(
+                        title = "开源仓库",
+                        subtitle = "github.com/znzsofficial/CalabiYauVoice_GUI",
+                        icon = Icons.Outlined.Code,
+                        onClick = {
+                            openExternalUri(
+                                context = context,
+                                uri = "https://github.com/znzsofficial/CalabiYauVoice_GUI".toUri(),
+                                onError = { showSnack("未找到可用的浏览器") }
+                            )
+                        }
+                    )
+                    SettingsDivider()
+                    LinkItem(
+                        title = "问题反馈",
+                        subtitle = "GitHub Issues",
+                        icon = Icons.Outlined.BugReport,
+                        onClick = {
+                            openExternalUri(
+                                context = context,
+                                uri = "https://github.com/znzsofficial/CalabiYauVoice_GUI/issues".toUri(),
+                                onError = { showSnack("未找到可用的浏览器") }
+                            )
+                        }
+                    )
+                    SettingsDivider()
+                    LinkItem(
+                        title = "作者 B 站",
+                        subtitle = "NekoLaska",
+                        icon = Icons.Outlined.Person,
+                        onClick = {
+                            // 优先尝试 bilibili 客户端 URI，打不开再用网页
+                            val openedClient = openExternalUri(
+                                context = context,
+                                uri = "bilibili://space/15544900".toUri(),
+                                newTask = true
+                            )
+                            if (!openedClient) {
                                 openExternalUri(
                                     context = context,
-                                    uri = "https://wiki.nekolaska.vip/".toUri(),
+                                    uri = "https://space.bilibili.com/15544900".toUri(),
                                     onError = { showSnack("未找到可用的浏览器") }
                                 )
                             }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = AppSpacing.cardContent),
-                            color = dividerColor
-                        )
-                        LinkItem(
-                            title = "开源仓库",
-                            subtitle = "github.com/znzsofficial/CalabiYauVoice_GUI",
-                            icon = Icons.Outlined.Code,
-                            onClick = {
-                                openExternalUri(
-                                    context = context,
-                                    uri = "https://github.com/znzsofficial/CalabiYauVoice_GUI".toUri(),
-                                    onError = { showSnack("未找到可用的浏览器") }
-                                )
-                            }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = AppSpacing.cardContent),
-                            color = dividerColor
-                        )
-                        LinkItem(
-                            title = "问题反馈",
-                            subtitle = "GitHub Issues",
-                            icon = Icons.Outlined.BugReport,
-                            onClick = {
-                                openExternalUri(
-                                    context = context,
-                                    uri = "https://github.com/znzsofficial/CalabiYauVoice_GUI/issues".toUri(),
-                                    onError = { showSnack("未找到可用的浏览器") }
-                                )
-                            }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = AppSpacing.cardContent),
-                            color = dividerColor
-                        )
-                        LinkItem(
-                            title = "作者 B 站",
-                            subtitle = "NekoLaska",
-                            icon = Icons.Outlined.Person,
-                            onClick = {
-                                // 优先尝试 bilibili 客户端 URI，打不开再用网页
-                                val openedClient = openExternalUri(
-                                    context = context,
-                                    uri = "bilibili://space/15544900".toUri(),
-                                    newTask = true
-                                )
-                                if (!openedClient) {
-                                    openExternalUri(
-                                        context = context,
-                                        uri = "https://space.bilibili.com/15544900".toUri(),
-                                        onError = { showSnack("未找到可用的浏览器") }
-                                    )
-                                }
-                            }
-                        )
-                    }
+                        }
+                    )
                 }
 
                 Spacer(Modifier.height(AppSpacing.xxLarge))
@@ -405,54 +384,45 @@ private fun LinkItem(
     val scheme = MaterialTheme.colorScheme
     val titleProtection = aboutTextProtection(scheme.surfaceContainerLow, scheme.onSurface)
     val subtitleProtection = aboutTextProtection(scheme.surfaceContainerLow, scheme.onSurfaceVariant)
-    val iconProtection = aboutTextProtection(scheme.surfaceContainerHigh, scheme.onSurfaceVariant)
-    Surface(
-        onClick = onClick,
-        color = titleProtection.background
+    val iconProtection = aboutTextProtection(scheme.surfaceContainerHigh, scheme.primary)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = SettingsRowHorizontalPadding, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AppSpacing.cardContent, vertical = AppSpacing.xLarge),
-            verticalAlignment = Alignment.CenterVertically
+        SettingsFramedIcon(
+            icon = icon,
+            containerColor = iconProtection.background,
+            iconTint = iconProtection.foreground
+        )
+        Spacer(Modifier.width(SettingsRowIconGap))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
         ) {
-            Surface(
-                modifier = Modifier.size(AppSizes.iconButton),
-                shape = CircleShape,
-                color = iconProtection.background
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconProtection.foreground,
-                        modifier = Modifier.size(AppSizes.iconMedium)
-                    )
-                }
-            }
-            Spacer(Modifier.width(AppSpacing.sectionGap))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = AppTextStyles.settingsItemTitle,
-                    color = titleProtection.foreground
-                )
-                Text(
-                    text = subtitle,
-                    style = AppTextStyles.settingsItemSubtitle,
-                    color = subtitleProtection.foreground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(AppSpacing.medium))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                contentDescription = null,
-                tint = subtitleProtection.foreground,
-                modifier = Modifier.size(AppSizes.iconSmall)
+            Text(
+                text = title,
+                style = AppTextStyles.settingsItemTitle,
+                color = titleProtection.foreground
+            )
+            Text(
+                text = subtitle,
+                style = AppTextStyles.settingsItemSubtitle,
+                color = subtitleProtection.foreground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        Spacer(Modifier.width(AppSpacing.medium))
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+            contentDescription = null,
+            tint = subtitleProtection.foreground,
+            modifier = Modifier.size(AppSizes.iconSmall)
+        )
     }
 }
 

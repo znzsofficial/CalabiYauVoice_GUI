@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,7 +31,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
@@ -42,6 +48,7 @@ import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.InfoChip
@@ -54,11 +61,13 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonChipRow
 import com.nekolaska.calabiyau.core.ui.SkeletonSectionTitle
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
+import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import util.wikiPathEncode
 
 private val CharacterHeaderPortraitHeight = 440.dp
@@ -274,7 +283,19 @@ private fun CharacterDetailContent(
 
         // ── 详细属性 ──
         item(key = "attributes") {
-            Box(Modifier.padding(horizontal = 16.dp)) { AttributesCard(detail = detail) }
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                AttributesCard(detail = detail, onOpenWikiUrl = onOpenWikiUrl)
+            }
+        }
+
+        // ── 晶源体数值（独立卡片，局部借用 TacticalSpecTile） ──
+        val crystalCombat = detail.crystalDossier?.combatValues.orEmpty()
+        if (crystalCombat.isNotEmpty()) {
+            item(key = "crystal_stats") {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    CrystalStatsCard(values = crystalCombat)
+                }
+            }
         }
 
         val hasSettings = detail.settingSummary.isNotBlank() || detail.settingObserverQuote.isNotBlank() ||
@@ -317,15 +338,14 @@ private fun CharacterDetailContent(
         if (showCostumes || showWeaponSkins) {
             item(key = "skin_nav") {
                 val bothShown = showCostumes && showWeaponSkins
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                 ) {
-                    if (showCostumes) {
+                    val stackButtons = !bothShown || maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < 260.dp
+                    val costumeButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                         FilledTonalButton(
-                            onClick = { onOpenCostumes.invoke(detail.name) },
-                            modifier = (if (bothShown) Modifier.weight(1f) else Modifier.fillMaxWidth())
-                                .heightIn(min = 50.dp),
+                            onClick = { onOpenCostumes?.invoke(detail.name) },
+                            modifier = buttonModifier.heightIn(min = 50.dp),
                             shape = smoothCornerShape(18.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
@@ -338,11 +358,10 @@ private fun CharacterDetailContent(
                             Text("角色时装", fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    if (showWeaponSkins) {
+                    val weaponSkinButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                         FilledTonalButton(
-                            onClick = { onOpenWeaponSkins.invoke(detail.weaponName) },
-                            modifier = (if (bothShown) Modifier.weight(1f) else Modifier.fillMaxWidth())
-                                .heightIn(min = 50.dp),
+                            onClick = { onOpenWeaponSkins?.invoke(detail.weaponName) },
+                            modifier = buttonModifier.heightIn(min = 50.dp),
                             shape = smoothCornerShape(18.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
@@ -355,13 +374,31 @@ private fun CharacterDetailContent(
                             Text("武器外观", fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    if (stackButtons) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (showCostumes) costumeButton(Modifier.fillMaxWidth())
+                            if (showWeaponSkins) weaponSkinButton(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            costumeButton(Modifier.weight(1f))
+                            weaponSkinButton(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
 
-        // ── 超弦体特性 / 兴趣爱好 / 饮食习惯 ──
+        // ── 角色特性 / 兴趣爱好 / 饮食习惯 ──
         val personalItems = buildList {
-            if (detail.traits.isNotBlank()) add("超弦体特性" to detail.traits)
+            val traitLabel = if (detail.crystalDossier != null) "晶源体特性" else "超弦体特性"
+            if (detail.traits.isNotBlank()) add(traitLabel to detail.traits)
             if (detail.hobbies.isNotBlank()) add("兴趣爱好" to detail.hobbies)
             if (detail.diet.isNotBlank()) add("饮食习惯" to detail.diet)
         }
@@ -775,17 +812,25 @@ private fun DescriptionCard(
 //  详细属性卡片（网格布局）
 // ────────────────────────────────────────────
 
+private data class AttributeField(val label: String, val value: String, val articleUrl: String?)
+
 @Composable
-private fun AttributesCard(detail: CharacterDetail) {
-    val attributes = buildList {
-        if (detail.gender.isNotBlank()) add("性别" to detail.gender)
-        if (detail.age.isNotBlank()) add("年龄" to detail.age)
-        if (detail.height.isNotBlank()) add("身高" to detail.height)
-        if (detail.weight.isNotBlank()) add("体重" to detail.weight)
-        if (detail.birthday.isNotBlank()) add("生日" to detail.birthday)
-        if (detail.activeArea.isNotBlank()) add("活动区域" to detail.activeArea)
-        if (detail.cnVoiceActor.isNotBlank()) add("中文声优" to detail.cnVoiceActor)
-        if (detail.jpVoiceActor.isNotBlank()) add("日文声优" to detail.jpVoiceActor)
+private fun AttributesCard(detail: CharacterDetail, onOpenWikiUrl: (String) -> Unit) {
+    val dossier = detail.crystalDossier
+    val attributes = buildList<AttributeField> {
+        fun field(label: String, value: String?, articleUrl: String? = null) {
+            if (!value.isNullOrBlank()) add(AttributeField(label, value, articleUrl))
+        }
+        field("编号", dossier?.id?.let { "#$it" })
+        field("性别", detail.gender)
+        field("年龄", detail.age)
+        field("身高", detail.height)
+        field("体重", detail.weight)
+        field("生日", detail.birthday)
+        field("星座", dossier?.zodiac)
+        field("活动区域", detail.activeArea)
+        field("中文声优", detail.cnVoiceActor, dossier?.cnVoiceActorUrl)
+        field("日文声优", detail.jpVoiceActor, dossier?.jpVoiceActorUrl)
     }
     if (attributes.isEmpty()) return
 
@@ -797,11 +842,20 @@ private fun AttributesCard(detail: CharacterDetail) {
         Column(Modifier.padding(20.dp)) {
             SectionTitle(icon = Icons.Outlined.Info, title = "基本信息")
             Spacer(Modifier.height(14.dp))
+            CharacterAttributeRows(attributes, onOpenWikiUrl)
+        }
+    }
+}
 
-            // 两列网格
-            val rows = attributes.chunked(2)
-            rows.forEachIndexed { rowIndex, row ->
-                if (rowIndex > 0) {
+@Composable
+private fun CharacterAttributeRows(fields: List<AttributeField>, onOpenWikiUrl: (String) -> Unit) {
+    val valueStyle = MaterialTheme.typography.bodyMedium.tacticalTabular().copy(fontWeight = FontWeight.Medium)
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth / fontScale >= 240.dp) 2 else 1
+        Column {
+            fields.chunked(columns).forEachIndexed { index, row ->
+                if (index > 0) {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 10.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
@@ -809,25 +863,132 @@ private fun AttributesCard(detail: CharacterDetail) {
                 }
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    row.forEach { (label, value) ->
-                        Column(Modifier.weight(1f)) {
+                    row.forEach { (label, value, articleUrl) ->
+                        if (articleUrl == null) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(value, style = valueStyle)
+                            }
+                        } else {
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(smoothCornerShape(10.dp))
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "打开 $value 的 Wiki 页面"
+                                    ) { onOpenWikiUrl(articleUrl) }
+                                    .heightIn(min = 48.dp)
+                                    .padding(vertical = 4.dp),
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        value,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        style = valueStyle,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CrystalStatsCard(values: List<CharacterDetailApi.InfoPair>) {
+    val (rules, stats) = values.partition { it.label == "每提升1级" }
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Card(
+        shape = characterCardShape(),
+        colors = characterCardColors(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+        ) {
+            SectionTitle(icon = Icons.Outlined.BarChart, title = "晶源体数值")
+            if (stats.isNotEmpty()) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth / fontScale >= 240.dp) 2 else 1
+                    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
+                        stats.chunked(columns).forEach { row ->
+                            Row(
+                                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+                            ) {
+                                row.forEach { stat ->
+                                    TacticalSpecTile(
+                                        label = stat.label,
+                                        value = stat.value,
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    )
+                                }
+                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
+            rules.forEach { rule ->
+                Surface(
+                    shape = smoothCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.TrendingUp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                label,
+                                rule.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(Modifier.height(3.dp))
                             Text(
-                                value,
-                                style = MaterialTheme.typography.bodyMedium,
+                                rule.value,
+                                style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
                                 fontWeight = FontWeight.Medium
                             )
                         }
                     }
-                    // 填充空位
-                    if (row.size < 2) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -1251,14 +1412,14 @@ private fun SubPagesCard(
                         Surface(
                             modifier = Modifier.size(34.dp),
                             shape = smoothCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     icon,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.primary
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -1448,24 +1609,47 @@ private fun SkillValuesSection(groups: List<CharacterDetailApi.SkillValueGroup>)
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    group.values.forEach { item ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text(
-                                item.label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.widthIn(min = 84.dp, max = 132.dp)
-                            )
-                            Text(
-                                item.value,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val stackValues = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < 240.dp
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            group.values.forEach { item ->
+                                if (stackValues) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            item.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            item.value,
+                                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            item.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.widthIn(min = 84.dp, max = 132.dp)
+                                        )
+                                        Text(
+                                            item.value,
+                                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1558,7 +1742,7 @@ private fun AugmentationGroup(
                     if (!expanded) {
                         Text(
                             augmentationPreview(entries),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1587,7 +1771,7 @@ private fun AugmentationGroup(
                         )
                         Text(
                             entry.value,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1666,13 +1850,11 @@ private fun StoryCard(
     story: CharacterDetailApi.StoryEntry,
     onClick: () -> Unit
 ) {
-    Card(
+    Surface(
         onClick = onClick,
         shape = smoothCornerShape(CharacterMediaRadius),
         modifier = Modifier.width(200.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Box {
             // 封面图
@@ -1757,6 +1939,9 @@ private fun UpdateHistoryCard(history: List<CharacterDetailApi.UpdateEntry>) {
     var expanded by remember { mutableStateOf(false) }
     // 默认只显示前 3 条
     val visibleHistory = if (expanded) history else history.take(3)
+    val bulletTopPadding = with(LocalDensity.current) {
+        ((MaterialTheme.typography.bodySmall.lineHeight.toDp() - 5.dp) / 2).coerceAtLeast(0.dp)
+    }
 
     Card(
         shape = characterCardShape(),
@@ -1779,7 +1964,7 @@ private fun UpdateHistoryCard(history: List<CharacterDetailApi.UpdateEntry>) {
                 ) {
                     Text(
                         entry.date,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1792,15 +1977,16 @@ private fun UpdateHistoryCard(history: List<CharacterDetailApi.UpdateEntry>) {
                         Modifier.padding(start = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        Text(
-                            "•",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 6.dp, top = 1.dp)
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 8.dp, top = bulletTopPadding)
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant)
                         )
                         Text(
                             change,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -1816,7 +2002,10 @@ private fun UpdateHistoryCard(history: List<CharacterDetailApi.UpdateEntry>) {
                     shape = AppShapes.capsule,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
-                    Text(if (expanded) "收起" else "查看全部 ${history.size} 条更新")
+                    Text(
+                        if (expanded) "收起" else "查看全部 ${history.size} 条更新",
+                        style = MaterialTheme.typography.labelLarge.tacticalTabular()
+                    )
                 }
             }
         }
@@ -1837,7 +2026,10 @@ private fun CharacterDetailSkeleton(
     val cardColors = characterCardColors()
     LazyColumn(
         state = skeletonListState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .clearAndSetSemantics { contentDescription = "正在加载角色详情" },
+        userScrollEnabled = false,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 头部骨架：立绘 + 基本信息

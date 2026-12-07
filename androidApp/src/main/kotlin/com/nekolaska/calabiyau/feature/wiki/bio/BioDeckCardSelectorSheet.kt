@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Icon
@@ -26,14 +27,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.AppSpacing
-import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
 import com.nekolaska.calabiyau.core.ui.catalogKeys
@@ -74,7 +74,7 @@ internal fun BioDeckCardSelectorSheet(
         item(key = "quality-summary") { BioDeckQualitySummary(rarityCounts, minimums) }
         if (filteredCards.isEmpty()) {
             item(key = "empty") {
-                CatalogEmptyResults(
+                TacticalEmptyResults(
                     message = if (cards.isEmpty()) "当前阵营无可选卡牌" else "没有匹配的卡牌"
                 )
             }
@@ -91,13 +91,18 @@ internal fun BioDeckCardSelectorSheet(
             val imageUrl = images[card.cardId]
             val isSelected = card.cardId in selectedIds
             TacticalCard(
-                modifier = Modifier.semantics { selected = isSelected },
-                onClick = { onToggle(card) },
                 compact = true,
                 highlighted = isSelected
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(12.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = isSelected,
+                            role = Role.Checkbox,
+                            onValueChange = { onToggle(card) }
+                        )
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
                 ) {

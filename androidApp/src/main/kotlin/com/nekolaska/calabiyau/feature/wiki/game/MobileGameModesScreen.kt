@@ -32,6 +32,7 @@ import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
@@ -273,19 +274,30 @@ private fun MobileModesSkeleton(modifier: Modifier) {
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }, contentAlignment = Alignment.TopCenter) {
         ShimmerGroup {
-            Column(
-                Modifier.fillMaxWidth().padding(AppSpacing.screen),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = false,
+                contentPadding = PaddingValues(AppSpacing.screen),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
             ) {
-                SkeletonTextLine(widthFraction = .36f, height = 24.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
-                    Box(Modifier.weight(1f)) { SkeletonTextLine(widthFraction = 1f, height = 76.dp) }
-                    Box(Modifier.weight(1f)) { SkeletonTextLine(widthFraction = 1f, height = 76.dp) }
+                item { SkeletonTextLine(widthFraction = .36f, height = 24.dp) }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
+                    ) {
+                        ShimmerBox(Modifier.weight(1f).height(76.dp), AppShapes.card)
+                        ShimmerBox(Modifier.weight(1f).height(76.dp), AppShapes.card)
+                    }
                 }
-                Spacer(Modifier.height(AppSpacing.small))
-                SkeletonTextLine(widthFraction = 1f, height = 68.dp)
-                SkeletonTextLine(widthFraction = .32f, height = 24.dp)
-                repeat(2) { SkeletonTextLine(widthFraction = 1f, height = 52.dp) }
+                item {
+                    Spacer(Modifier.height(AppSpacing.small))
+                    ShimmerBox(Modifier.fillMaxWidth().height(68.dp), AppShapes.card)
+                }
+                item { SkeletonTextLine(widthFraction = .32f, height = 24.dp) }
+                items(2) {
+                    ShimmerBox(Modifier.fillMaxWidth().height(52.dp), AppShapes.card)
+                }
             }
         }
     }

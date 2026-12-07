@@ -73,6 +73,7 @@ import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryById
 import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryColumns
 import kotlinx.coroutines.launch
@@ -380,9 +381,8 @@ private fun QuickEntryPreview(draft: QuickEntryDraft, selected: Int, onSelect: (
                         Box(cellModifier) {
                             Text(
                                 text = "${position + 1}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum"
+                                style = MaterialTheme.typography.labelSmall.tacticalTabular().copy(
+                                    fontWeight = FontWeight.SemiBold
                                 ),
                                 color = if (isSelected) {
                                     colors.onPrimaryContainer.copy(alpha = 0.8f)
@@ -471,7 +471,7 @@ private fun SlotControls(
                     TextButton(enabled = active, onClick = { expanded = true }) {
                         Text(
                             text = ids.getOrNull(slot)?.let { "位置 ${slot + 1}：${quickEntryById.getValue(it).label}" } ?: "选择位置",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelLarge.tacticalTabular(),
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Icon(Icons.Default.ArrowDropDown, null)
@@ -522,7 +522,7 @@ private fun SlotMenu(
                 text = {
                     Text(
                         text = "位置 ${index + 1}：${quickEntryById.getValue(id).label}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+                        style = MaterialTheme.typography.bodyMedium.tacticalTabular()
                     )
                 },
                 enabled = index != slot,
@@ -592,7 +592,7 @@ private fun CandidateRow(
                 if (status != null) {
                     Text(
                         text = status,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = if (isCurrentSlot) colors.primary else colors.onSurfaceVariant
                     )
                 }

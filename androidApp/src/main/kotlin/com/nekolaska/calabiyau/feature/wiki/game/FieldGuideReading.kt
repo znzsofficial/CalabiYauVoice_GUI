@@ -114,23 +114,41 @@ private fun FieldGuideContents(
     val activeIndex = sections.indexOf(current).coerceAtLeast(0)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (activeIndex - 1).coerceAtLeast(0))
     WikiSheetFrame(onDismiss) {
-        Text("章内目录", Modifier.padding(horizontal = AppSpacing.screen).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 600.dp), state = listState,
-            contentPadding = PaddingValues(AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-            sections.forEachIndexed { index, section ->
-                val isParent = (sections.getOrNull(index + 1)?.depth ?: -1) > section.depth
-                val row: @Composable () -> Unit = {
-                    SelectionOptionRow(
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(start = (section.depth * 14).dp,
-                                top = if (section.depth == 0 && index > 0) AppSpacing.medium else 0.dp)
-                            .then(if (isParent) Modifier.semantics { heading() } else Modifier),
-                        label = section.label, selected = section == current, onClick = { onSelect(section) }
-                    )
+        Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
+            Text("章内目录", Modifier.padding(horizontal = AppSpacing.screen).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f, fill = false),
+                state = listState,
+                contentPadding = PaddingValues(AppSpacing.screen),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
+            ) {
+                sections.forEachIndexed { index, section ->
+                    val isParent = (sections.getOrNull(index + 1)?.depth ?: -1) > section.depth
+                    val row: @Composable () -> Unit = {
+                        SelectionOptionRow(
+                            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(start = (section.depth * 14).dp,
+                                    top = if (section.depth == 0 && index > 0) AppSpacing.medium else 0.dp)
+                                .then(if (isParent) Modifier.semantics { heading() } else Modifier),
+                            label = section.label, selected = section == current, onClick = { onSelect(section) }
+                        )
+                    }
+                    if (section.depth == 0) stickyHeader(key = section.blocks.first) { row() }
+                    else item(key = section.blocks.first) { row() }
                 }
-                if (section.depth == 0) stickyHeader(key = section.blocks.first) { row() }
-                else item(key = section.blocks.first) { row() }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpacing.screen, vertical = 10.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(onClick = onDismiss, shape = AppShapes.capsule) {
+                    Text("关闭")
+                }
             }
         }
     }

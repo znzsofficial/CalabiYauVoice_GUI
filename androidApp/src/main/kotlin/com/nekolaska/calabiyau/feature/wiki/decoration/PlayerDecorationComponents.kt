@@ -2,7 +2,6 @@ package com.nekolaska.calabiyau.feature.wiki.decoration
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -20,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -32,16 +32,29 @@ import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationItem
 
 private val DecorationCardRadius = 18.dp
 private val DecorationStageRadius = 22.dp
-private val FrostedPillBackground = Color(0xCC141720)
-private val FrostedPillRim = Color.White.copy(alpha = 0.14f)
 
-private fun decorationQualityColor(quality: Int): Color = when (quality) {
-    6 -> Color(0xFFFF6B2C)
-    5 -> Color(0xFFEF4444)
-    4 -> Color(0xFFF59E0B)
-    3 -> Color(0xFFAB47BC)
-    2 -> Color(0xFF42A5F5)
-    else -> Color(0xFF90A4AE)
+@Composable
+private fun decorationQualityColor(quality: Int): Color {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return if (isDark) {
+        when (quality) {
+            6 -> Color(0xFFFF7A45)
+            5 -> Color(0xFFF87171)
+            4 -> Color(0xFFFBBF24)
+            3 -> Color(0xFFC084FC)
+            2 -> Color(0xFF60A5FA)
+            else -> Color(0xFF94A3B8)
+        }
+    } else {
+        when (quality) {
+            6 -> Color(0xFFD9480F)
+            5 -> Color(0xFFDC2626)
+            4 -> Color(0xFFD97706)
+            3 -> Color(0xFF8E24AA)
+            2 -> Color(0xFF1D4ED8)
+            else -> Color(0xFF64748B)
+        }
+    }
 }
 
 @Composable
@@ -107,10 +120,7 @@ private fun BoxScope.FrostedZoomPill(
     label: String = "放大",
     padding: Dp = 12.dp
 ) {
-    Surface(
-        shape = AppShapes.capsule,
-        color = FrostedPillBackground,
-        border = BorderStroke(0.5.dp, FrostedPillRim),
+    FrostedOverlayPill(
         modifier = Modifier
             .align(Alignment.BottomEnd)
             .padding(padding)
@@ -338,13 +348,15 @@ private fun DecorationDetailCardField(label: String, value: String) {
 
 @Composable
 internal fun DecorationCatalogSkeleton(modifier: Modifier = Modifier, withGroupHeading: Boolean = false) = ShimmerGroup {
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
     val typography = MaterialTheme.typography
-    val titleHeight = with(LocalDensity.current) { typography.bodyMedium.lineHeight.toDp() } * 2
-    val sourceHeight = with(LocalDensity.current) { typography.bodySmall.lineHeight.toDp() }
-    val headingHeight = with(LocalDensity.current) { typography.titleMedium.lineHeight.toDp() }
+    val titleHeight = with(density) { typography.bodyMedium.lineHeight.toDp() } * 2
+    val sourceHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
+    val headingHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
     val cardShape = smoothCornerShape(DecorationCardRadius)
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp),
+        columns = GridCells.Adaptive(150.dp * fontScale.coerceAtLeast(1f)),
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

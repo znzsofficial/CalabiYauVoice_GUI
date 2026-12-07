@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.tools.getWritablePathFromTreeUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -177,7 +178,7 @@ internal fun DownloadSettingsSection(
                             value = draft,
                             onValueChange = { draft = it.filter(Char::isDigit) },
                             label = { Text("并发数") },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                            textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,6 +95,7 @@ import com.nekolaska.calabiyau.core.ui.LocalSeedColor
 import com.nekolaska.calabiyau.core.ui.LocalThemeMode
 import com.nekolaska.calabiyau.core.ui.LocalWallpaperSeedColor
 import com.nekolaska.calabiyau.core.ui.WallpaperSeedColor
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.feature.tools.rememberSyncedSliderState
 import com.nekolaska.calabiyau.feature.wiki.gallery.WallpaperApi
@@ -479,6 +481,7 @@ private fun ThemeColorPicker(
                             .fillMaxWidth()
                             .clip(SettingsIconFrameShape)
                             .clickable { showCustomPicker = !showCustomPicker }
+                            .heightIn(min = 48.dp)
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -521,9 +524,8 @@ private fun ThemeColorPicker(
                                 Text(
                                     text = String.format("#%06X", customColor.toArgb() and 0xFFFFFF),
                                     color = swatchInk(customColor),
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum"
+                                    style = MaterialTheme.typography.labelLarge.tacticalTabular().copy(
+                                        fontWeight = FontWeight.Bold
                                     )
                                 )
                             }
@@ -1163,9 +1165,7 @@ private fun PaletteStylePicker(
                                     } else {
                                         Text(
                                             text = "${info.index}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFeatureSettings = "tnum"
-                                            ),
+                                            style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                                             color = colors.onSurfaceVariant
                                         )
                                     }

@@ -76,6 +76,7 @@ import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.AndroidVoiceCache
 import com.nekolaska.calabiyau.feature.tools.formatFileSize
 import kotlinx.coroutines.CancellationException
@@ -188,9 +189,8 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                                         current.knownSize > 0 -> "已统计 ${formatFileSize(current.knownSize)}"
                                         else -> "用量未知"
                                     },
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum"
+                                    style = MaterialTheme.typography.headlineSmall.tacticalTabular().copy(
+                                        fontWeight = FontWeight.Bold
                                     ),
                                     color = colors.onSurface
                                 )
@@ -418,9 +418,8 @@ private fun StorageUsageChart(segments: List<StorageSegment>) {
                     Spacer(Modifier.width(AppSpacing.medium))
                     Text(
                         text = formatFileSize(segment.size),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum"
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular().copy(
+                            fontWeight = FontWeight.Medium
                         ),
                         color = colors.onSurface,
                         textAlign = TextAlign.End
@@ -428,9 +427,7 @@ private fun StorageUsageChart(segments: List<StorageSegment>) {
                     Spacer(Modifier.width(AppSpacing.medium))
                     Text(
                         text = "${String.format(Locale.ROOT, "%.1f", percent)}%",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
+                        style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.End,
                         modifier = Modifier.widthIn(min = 42.dp)
@@ -482,7 +479,7 @@ private fun StorageStatisticsCard(download: DownloadStorageInfo?, onRetry: () ->
                             else "部分内容无法读取，已统计 ${formatFileSize(download.totalSize)} · ${download.fileCount} 个文件"
                         ScanCoverage.Complete -> "${formatFileSize(download.totalSize)} · ${download.fileCount} 个文件"
                     },
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = colors.onSurfaceVariant
                 )
             }
@@ -529,9 +526,8 @@ private fun StorageStatisticsCard(download: DownloadStorageInfo?, onRetry: () ->
                                 dirInfo.size > 0 -> "已统计 ${formatFileSize(dirInfo.size)}"
                                 else -> "用量未知"
                             },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum"
+                            style = MaterialTheme.typography.bodySmall.tacticalTabular().copy(
+                                fontWeight = FontWeight.Medium
                             ),
                             color = colors.onSurfaceVariant,
                             textAlign = TextAlign.End
@@ -586,9 +582,8 @@ private fun CacheCategoryRow(
         Spacer(Modifier.width(AppSpacing.medium))
         Text(
             text = formatFileSize(size),
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontWeight = FontWeight.Medium,
-                fontFeatureSettings = "tnum"
+            style = MaterialTheme.typography.bodySmall.tacticalTabular().copy(
+                fontWeight = FontWeight.Medium
             ),
             color = if (size > 0) colors.onSurface else colors.onSurfaceVariant,
             textAlign = TextAlign.End

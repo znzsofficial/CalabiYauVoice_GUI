@@ -266,6 +266,7 @@ private fun NativeVoiceCatalog(
                                         loading = false,
                                         title = if (catalog.data.isEmpty()) "角色目录加载失败" else "角色目录刷新失败，已保留上次目录",
                                         retryLabel = "重试目录",
+                                        tactical = true,
                                         onRetry = reloadCatalog
                                     )
                                     !catalog.isLoading && catalog.data.isEmpty() -> TacticalEmptyResults("暂无角色台词目录")
@@ -441,6 +442,7 @@ internal fun VoiceSearchStatus(
                 title = title,
                 retryLabel = "重试搜索",
                 supportingText = details.takeIf { state.error == null && it.isNotEmpty() },
+                tactical = true,
                 onRetry = onRetry
             )
         } else if (state.hasNoMatches) {

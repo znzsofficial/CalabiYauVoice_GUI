@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.Person
@@ -68,6 +70,7 @@ import com.nekolaska.calabiyau.core.ui.WikiListTabs
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
 import com.nekolaska.calabiyau.core.ui.rememberGroupedWikiListState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
@@ -213,7 +216,10 @@ private fun BirthdayDialog(onDismiss: () -> Unit) {
         icon = { Icon(Icons.Outlined.Cake, contentDescription = null) },
         title = { Text("${today.month}月角色生日") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 BirthdayAlert(nearest)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 if (thisMonthBirthdays.isEmpty()) {
@@ -245,8 +251,8 @@ private fun BirthdayAlert(nearest: Pair<CharacterBirthday, Int>?) {
                 Text("今天!", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Text("是 ${nearest.first.name} 的生日", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             } else {
-                Text("${nearest.second} 天", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("距离 ${nearest.first.name} (${nearest.first.dateText}) 生日", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("${nearest.second} 天", style = MaterialTheme.typography.headlineSmall.tacticalTabular(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("距离 ${nearest.first.name} (${nearest.first.dateText}) 生日", style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
     }
@@ -261,14 +267,14 @@ private fun BirthdayRow(birthday: CharacterBirthday, today: Today) {
         else -> "${diff}天后"
     }
     val color = when {
-        diff < 0 -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        diff < 0 -> MaterialTheme.colorScheme.onSurfaceVariant
         diff == 0 -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurface
     }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(birthday.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color, modifier = Modifier.weight(1f))
-        Text("${birthday.dateText} ($status)", style = MaterialTheme.typography.bodySmall, color = color)
+        Text("${birthday.dateText} ($status)", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = color)
     }
 }
 

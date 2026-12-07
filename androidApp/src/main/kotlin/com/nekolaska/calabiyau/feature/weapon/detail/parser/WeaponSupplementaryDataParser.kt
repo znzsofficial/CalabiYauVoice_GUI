@@ -11,6 +11,8 @@ internal object WeaponSupplementaryDataParser {
     private val detailHeadings = setOf("武器详细数据", "武器伤害")
     private val basicHeadings = setOf("武器", "武器数据", "道具数据")
     private val performanceTerms = listOf("间隔", "换弹", "拉栓", "散布", "后坐力", "切枪", "射速", "弹匣", "射程")
+    private val directionalRecoilTitles = setOf("垂直后坐力", "水平后坐力")
+    private val unitOnlyValues = setOf("秒", "秒/发")
 
     fun performance(html: String, detailParams: Map<String, String>): List<WeaponDataSection> =
         performance(WeaponArticleSections(Jsoup.parse(html)), detailParams, html.isBlank())
@@ -20,10 +22,13 @@ internal object WeaponSupplementaryDataParser {
         var sourceNotice = ""
         for (heading in article.dataHeadings(detailHeadings)) {
             val elements = article.content(heading, includeSubsections = true).toList()
-            val notice = elements.firstOrNull {
-                it.hasClass("alert") && it.text().contains("仅供参考") && it.text().contains("分析")
-            }?.let(::clean).orEmpty()
+            val notice = elements.asSequence().flatMap { it.select(".alert, .klbq-detail-empty").asSequence() }
+                .map(::clean).firstOrNull { "仅供参考" in it && "分析" in it }.orEmpty()
             if (notice.isNotBlank()) sourceNotice = notice
+            val cards = elements.flatMap { it.select(".klbq-detail-overview") }.flatMap(::readPerformanceCards)
+            cards.firstOrNull()?.let { sections += it.copy(notice = notice) }
+            sections += cards.drop(1)
+            val cardFields = representedFields(cards)
             val tables = elements.flatMap { element ->
                 if (element.tagName() == "table") listOf(element) else element.select("table.klbqtable")
             }.filter { it.hasClass("klbqtable") }
@@ -34,18 +39,18 @@ internal object WeaponSupplementaryDataParser {
                     if (cells.size != 2) return@mapNotNull null
                     val label = clean(cells[0]).trimEnd('：', ':')
                     val value = clean(cells[1])
-                    if (value.isBlank() || performanceTerms.none { label.contains(it) }) return@mapNotNull null
+                    if (!hasRenderedValue(value) || performanceTerms.none { label.contains(it) }) return@mapNotNull null
                     WeaponDataValue(label, value)
                 }.distinct()
-                if (rows.isNotEmpty()) sections += WeaponDataSection(
-                    table.selectFirst("caption")?.text()?.takeIf { it.isNotBlank() }
-                        ?: if (rows.any { it.label.contains("后坐力") }) "后坐力" else "射击、换弹与散布", rows, notice
-                )
+                val title = table.selectFirst("caption")?.text()?.takeIf { it.isNotBlank() }
+                    ?: if (rows.any { "后坐力" in it.label }) "后坐力" else "射击、换弹与散布"
+                val missingRows = rows.filterNot { canonical(it.label, title) in cardFields }
+                if (missingRows.isNotEmpty()) sections += WeaponDataSection(title, missingRows, notice)
             }
         }
         // A wikitext-only cache still has exact source numbers, but not the rendered units.
         // Do not infer units from a stat name (some values are coefficients, not seconds).
-        val represented = sections.flatMap { it.values }.map { canonical(it.label) }.toSet()
+        val represented = representedFields(sections)
         val fallback = detailParams.mapNotNull { (key, value) ->
             if (performanceTerms.none { key.contains(it) } || canonical(key) in represented) return@mapNotNull null
             val text = TacticalItemEffectParser.parse("", value)
@@ -54,6 +59,29 @@ internal object WeaponSupplementaryDataParser {
         if (fallback.isNotEmpty()) sections += WeaponDataSection("详细参数（Wiki 原值）", fallback,
             sourceNotice.ifBlank { if (hasOnlyWikitext) "Wiki 模板原值，单位及来源说明请以原页面为准。" else "" })
         return sections.distinct()
+    }
+
+    private fun readPerformanceCards(overview: Element): List<WeaponDataSection> = buildList {
+        for (heading in overview.select("> .klbq-detail-grid > .klbq-detail-panel > .klbq-detail-section-title")) {
+            val title = clean(heading)
+            val stats = heading.nextElementSibling()?.takeIf { it.hasClass("klbq-detail-stats") } ?: continue
+            if (title.isBlank()) continue
+            val values = stats.select("> .klbq-detail-stat").mapNotNull { row ->
+                val label = row.selectFirst("> .klbq-detail-stat__label")?.let(::clean).orEmpty()
+                val value = row.selectFirst("> .klbq-detail-stat__val")?.let(::clean).orEmpty()
+                if (label.isBlank() || !hasRenderedValue(value)) null
+                else WeaponDataValue(label, value)
+            }.distinct()
+            if (values.isNotEmpty()) add(WeaponDataSection(title, values))
+        }
+
+        val note = overview.selectFirst("> .klbq-detail-note") ?: return@buildList
+        val formula = note.selectFirst("> code")?.let(::clean).orEmpty()
+        val labelElement = note.clone().also { it.select(".klbq-detail-note__symbol, code").remove() }
+        val label = clean(labelElement).trimEnd('：', ':')
+        if (label.isNotBlank() && formula.isNotBlank()) {
+            add(WeaponDataSection("参考公式", listOf(WeaponDataValue(label, formula))))
+        }
     }
 
     fun mechanics(html: String): List<WeaponDataSection> = mechanics(WeaponArticleSections(Jsoup.parse(html)))
@@ -98,8 +126,20 @@ internal object WeaponSupplementaryDataParser {
         return if (parts.size == 2 && parts.none { it.isBlank() }) WeaponDataValue(parts[0].trim(), parts[1].trim()) else null
     }
 
-    private fun canonical(label: String) = label.removeSuffix("时间").replace(" ", "")
-        .replace("移动时散布增量", "移动散布增量").replace("静止时散布衰减", "静止散布衰减")
+    private fun representedFields(sections: List<WeaponDataSection>) = sections.flatMap { section ->
+        section.values.map { canonical(it.label, section.title) }
+    }.toSet()
+
+    // A blank template parameter can still render its unit suffix.
+    private fun hasRenderedValue(value: String) = value.isNotBlank() && value !in unitOnlyValues && "{{" !in value
+
+    private fun canonical(label: String, title: String = ""): String {
+        val key = label.removeSuffix("时间").replace(" ", "")
+            .replace("移动时散布增量", "移动散布增量").replace("静止时散布衰减", "静止散布衰减")
+        if (title !in directionalRecoilTitles || "后坐力" in key) return key
+        // The new cards use short labels such as “随机值下限” under both recoil directions.
+        return title + key.removePrefix(title.removeSuffix("后坐力"))
+    }
 
     private fun clean(element: Element): String {
         val copy = element.clone()

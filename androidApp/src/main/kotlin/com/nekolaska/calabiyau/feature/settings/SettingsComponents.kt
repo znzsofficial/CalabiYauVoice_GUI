@@ -79,6 +79,7 @@ import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 
 // ════════════════════════════════════════════════════════
 //  Direction B · Tactical Precision Design Tokens
@@ -335,12 +336,11 @@ internal fun SettingsItem(
     val titleColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.55f)
     val secondaryColor = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f)
     val subtitleStyle = MaterialTheme.typography.bodySmall.let { base ->
-        if (tabularSubtitle) base.copy(fontFeatureSettings = "tnum") else base
+        if (tabularSubtitle) base.tacticalTabular() else base
     }
-    val valueStyle = MaterialTheme.typography.bodySmall.copy(
-        fontWeight = FontWeight.Medium,
-        fontFeatureSettings = if (tabularValue) "tnum" else null
-    )
+    val valueStyle = MaterialTheme.typography.bodySmall
+        .copy(fontWeight = FontWeight.Medium)
+        .let { base -> if (tabularValue) base.tacticalTabular() else base }
 
     Row(
         modifier = Modifier
@@ -482,7 +482,7 @@ internal fun SettingsToggleItem(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val subtitleStyle = MaterialTheme.typography.bodySmall.let { base ->
-        if (tabularSubtitle) base.copy(fontFeatureSettings = "tnum") else base
+        if (tabularSubtitle) base.tacticalTabular() else base
     }
     Row(
         modifier = Modifier

@@ -35,8 +35,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,9 +50,11 @@ import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.activity.api.ActivityApi
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ACTIVITY_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityEntry
@@ -243,7 +250,7 @@ private fun TimeInfoRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 value,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -251,27 +258,35 @@ private fun TimeInfoRow(
 }
 
 @Composable
-private fun ActivitySkeleton(modifier: Modifier = Modifier) {
-    Column(
+private fun ActivitySkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .clearAndSetSemantics {
+                contentDescription = "正在加载活动"
+                progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+            },
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        repeat(4) {
+        items(3) {
             Card(
                 shape = smoothCornerShape(24.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
             ) {
                 Column {
                     ShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(180.dp),
-                        shape = smoothCornerShape(24.dp)
+                        shape = RectangleShape
                     )
                     Column(Modifier.padding(20.dp)) {
-                        SkeletonTextLine(widthFraction = 0.7f)
+                        SkeletonTextLine(widthFraction = 0.7f, height = 20.dp)
                         Spacer(Modifier.height(12.dp))
                         SkeletonTextLine(widthFraction = 0.45f)
                         Spacer(Modifier.height(8.dp))
@@ -280,6 +295,13 @@ private fun ActivitySkeleton(modifier: Modifier = Modifier) {
                         SkeletonTextLine()
                         Spacer(Modifier.height(6.dp))
                         SkeletonTextLine(widthFraction = 0.8f)
+                        Spacer(Modifier.height(16.dp))
+                        ShimmerBox(
+                            modifier = Modifier
+                                .fillMaxWidth(0.42f)
+                                .height(40.dp),
+                            shape = smoothCornerShape(24.dp)
+                        )
                     }
                 }
             }

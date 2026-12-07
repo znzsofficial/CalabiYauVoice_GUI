@@ -190,6 +190,89 @@ class WeaponSupplementaryDataParsingTest {
         assertEquals(listOf("2.25 秒", "2.45 秒"), sections.single().values.map { it.value })
     }
 
+    @Test fun publishedPerformanceCardsRetainGroupsUnitsAndReferenceNotice() {
+        val source = """
+            == 常规模式 ==
+            === 武器数据 ===
+            {{武器|类型=突击步枪|基础伤害=24}}
+            === 武器详细数据 ===
+            {{武器详细数据|快速换弹=2.25|空仓换弹=0|移动散布增量=4
+            |垂直后坐力随机值下限=0.27|垂直后坐力上限=1.8|水平后坐力随机值下限=0.027}}
+        """.trimIndent()
+        val overview = """
+            <div class="klbq-detail-overview"><div class="klbq-detail-grid">
+              <div class="klbq-detail-panel">
+                <div class="klbq-detail-section-title">射击散布与装填</div>
+                <div class="klbq-detail-stats">
+                  <div class="klbq-detail-stat"><span class="klbq-detail-stat&#95;_label">快速换弹</span>
+                    <code class="klbq-detail-mono klbq-detail-stat&#95;_val">2.25 秒</code></div>
+                  <div class="klbq-detail-stat"><span class="klbq-detail-stat__label">空仓换弹</span>
+                    <code class="klbq-detail-stat__val">0 秒</code></div>
+                </div>
+                <div class="klbq-detail-section-title">散布模型</div>
+                <div class="klbq-detail-stats"><div class="klbq-detail-stat">
+                  <span class="klbq-detail-stat__label">移动时散布增量<span class="smwttcontent">移动时散布增加速度</span></span>
+                  <code class="klbq-detail-stat__val">4</code>
+                </div></div>
+              </div>
+              <div class="klbq-detail-panel">
+                <div class="klbq-detail-section-title">垂直后坐力</div>
+                <div class="klbq-detail-stats">
+                  <div class="klbq-detail-stat"><span class="klbq-detail-stat__label">随机值下限</span><code class="klbq-detail-stat__val">0.27</code></div>
+                  <div class="klbq-detail-stat"><span class="klbq-detail-stat__label">垂直上限</span><code class="klbq-detail-stat__val">1.8</code></div>
+                </div>
+                <div class="klbq-detail-section-title">水平后坐力</div>
+                <div class="klbq-detail-stats"><div class="klbq-detail-stat">
+                  <span class="klbq-detail-stat__label">随机值下限</span><code class="klbq-detail-stat__val">0.027</code>
+                </div></div>
+              </div>
+            </div><div class="klbq-detail-note"><span class="klbq-detail-note__symbol">ƒ</span> 实际散布公式（推测）：<code>最终散布 = 测算值</code></div></div>
+        """.trimIndent()
+        val notice = "本章节内容使用Deepseek分析游戏数据获得，仅供参考。"
+        val html = """
+            <div class="mw-parser-output">
+              <h2>常规模式</h2><h3>武器详细数据</h3>
+              $overview<div class="klbq-detail-empty">$notice</div>
+              <h2>弦溯战线模式</h2><h3>武器详细数据</h3>
+              ${overview.replace("2.25 秒", "999 秒")}
+            </div>
+        """.trimIndent()
+
+        val detail = assertNotNull(WeaponDetailApi.parseWeaponWikitext("警探", source, renderedHtml = html))
+        assertEquals("24", detail.baseDamage)
+        val sections = detail.performanceData
+        assertEquals(listOf("射击散布与装填", "散布模型", "垂直后坐力", "水平后坐力", "参考公式"), sections.map { it.title })
+        assertEquals(notice, sections.first().notice)
+        assertEquals(listOf("2.25 秒", "0 秒"), sections[0].values.map { it.value })
+        assertEquals("移动时散布增量", sections[1].values.single().label)
+        assertEquals(listOf("随机值下限" to "0.27", "垂直上限" to "1.8"), sections[2].values.map { it.label to it.value })
+        assertEquals("0.027", sections[3].values.single().value)
+        assertEquals("实际散布公式（推测）" to "最终散布 = 测算值", sections.last().values.single().let { it.label to it.value })
+    }
+
+    @Test fun performanceCardsSkipUnitOnlyFieldsAndOnlyUseLegacySourcesForGaps() {
+        val html = """
+            <h2>武器详细数据</h2>
+            <div class="klbq-detail-overview"><div class="klbq-detail-grid"><div class="klbq-detail-panel">
+              <div class="klbq-detail-section-title">射击散布与装填</div>
+              <div class="klbq-detail-stats">
+                <div class="klbq-detail-stat"><span class="klbq-detail-stat__label">快速换弹</span><code class="klbq-detail-stat__val">2.25 秒</code></div>
+                <div class="klbq-detail-stat"><span class="klbq-detail-stat__label">空仓换弹</span><code class="klbq-detail-stat__val"> 秒</code></div>
+                <div class="klbq-detail-stat"><span class="klbq-detail-stat__label">拉栓时间</span><code class="klbq-detail-stat__val">{{{拉栓时间}}} 秒</code></div>
+              </div>
+            </div></div></div>
+            <div class="klbq-detail-empty">以下数据由 AI 分析，仅供参考。</div>
+            <table class="klbqtable"><tr><th>快速换弹时间</th><td>9 秒</td></tr>
+              <tr><th>空仓换弹时间</th><td> 秒</td></tr>
+              <tr><th>最小散布</th><td>0.3</td></tr></table>
+        """.trimIndent()
+        val sections = WeaponSupplementaryDataParser.performance(html,
+            mapOf("快速换弹" to "2.25", "空仓换弹" to "0", "后坐力恢复时间" to "1.5"))
+        assertEquals(listOf("快速换弹" to "2.25 秒", "最小散布" to "0.3", "空仓换弹" to "0", "后坐力恢复时间" to "1.5"),
+            sections.flatMap { it.values }.map { it.label to it.value })
+        assertTrue(sections.all { "仅供参考" in it.notice })
+    }
+
     @Test fun mechanicsPreserveSeparateModeContextAndAvoidAugmentationHistory() {
         val sections = WeaponSupplementaryDataParser.mechanics("""
             <h2><span class="mw-headline">武器</span></h2>

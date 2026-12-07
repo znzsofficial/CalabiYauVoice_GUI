@@ -334,6 +334,7 @@ internal fun NativeVoiceDetail(
                                 loading = false,
                                 title = "台词刷新失败，正在显示上次内容",
                                 retryLabel = "重试台词",
+                                tactical = true,
                                 onRetry = ::refreshDetail
                             )
                         }
@@ -378,6 +379,7 @@ internal fun NativeVoiceDetail(
                                 loading = false,
                                 title = "暂时无法试听${failure.target.language.label}音频",
                                 retryLabel = "重新试听",
+                                tactical = true,
                                 onRetry = { if (previewFailure === failure) playOrStop(failure.target) }
                             )
                         }
@@ -640,7 +642,11 @@ internal fun VoiceSubtitleBar(exporting: Boolean, errorDetails: String?, enabled
                     })
                 }
                 if (errorDetails != null) {
-                    ErrorDetailsButton(errorDetails, contentColor = colors.onSurfaceVariant)
+                    ErrorDetailsButton(
+                        errorDetails,
+                        contentColor = colors.onSurfaceVariant,
+                        buttonShape = TacticalStyle.tileShape
+                    )
                 } else {
                     Text(
                         "不含音频",

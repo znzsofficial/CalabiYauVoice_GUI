@@ -205,6 +205,7 @@ internal fun CategoryDetailContent(
                     message = wikiReadFailureDetails(failure.message),
                     loading = false,
                     title = "角色分类加载失败",
+                    tactical = true,
                     onRetry = { onRetryScan(failure) }
                 )
             }

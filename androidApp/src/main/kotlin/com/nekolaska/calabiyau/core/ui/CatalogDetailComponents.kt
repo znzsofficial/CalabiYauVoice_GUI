@@ -501,7 +501,7 @@ fun CatalogDetailRow(
             color = if (imageUrl != null) {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             } else {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                MaterialTheme.colorScheme.primaryContainer
             }
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -523,7 +523,7 @@ fun CatalogDetailRow(
                         icon,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }

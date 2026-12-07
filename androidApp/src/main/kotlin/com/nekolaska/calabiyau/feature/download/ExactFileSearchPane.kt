@@ -76,6 +76,7 @@ internal fun ExactFileSearchPane(
                         message = wikiReadFailureDetails(error),
                         loading = false,
                         title = title,
+                        tactical = true,
                         onRetry = { onFind(state, true) }
                     )
                 }

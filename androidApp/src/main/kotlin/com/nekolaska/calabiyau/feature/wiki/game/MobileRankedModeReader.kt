@@ -68,8 +68,13 @@ private fun MobileSeasonList(ranked: MobileRankedSections, onOpenLink: (String) 
         verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
     ) {
         item("season-heading") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { MobileModesHeading("赛季时间") }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                MobileModesHeading("赛季时间")
                 ranked.rewardsSource?.let { ModeWikiLink("全部奖励", it, onOpenLink) }
             }
         }

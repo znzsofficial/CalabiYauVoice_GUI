@@ -87,6 +87,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -869,7 +870,7 @@ fun WikiWebViewScreen(
     val isSidebarMode = onExitWiki != null && !useTopBarMode
     val overflowMenu: @Composable () -> Unit = {
         Box {
-            IconButton(onClick = { showMenu = true }, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = { showMenu = true }) {
                 Icon(
                     Icons.Default.MoreVert,
                     contentDescription = "更多",
@@ -918,28 +919,28 @@ fun WikiWebViewScreen(
                     ) {
                         if (onExitWiki != null) {
                             // 有退出回调：显示退出按钮（侧栏模式 & 顶栏模式共用）
-                            Surface(
-                                onClick = { onExitWiki.invoke() },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.ExitToApp,
-                                        contentDescription = "退出 Wiki",
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                            IconButton(onClick = { onExitWiki.invoke() }) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.AutoMirrored.Outlined.ExitToApp,
+                                            contentDescription = "退出 Wiki",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(4.dp))
                         } else {
                             // 无退出回调：后退按钮
                             IconButton(
                                 onClick = goBack,
-                                enabled = canGoBack,
-                                modifier = Modifier.size(40.dp)
+                                enabled = canGoBack
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
@@ -984,8 +985,7 @@ fun WikiWebViewScreen(
                         if (!isSidebarMode) {
                             // 主页模式：刷新/停止 + 溢出菜单
                             IconButton(
-                                onClick = performPageAction,
-                                modifier = Modifier.size(40.dp)
+                                onClick = performPageAction
                             ) {
                                 Icon(
                                     pageAction.icon,
@@ -998,8 +998,7 @@ fun WikiWebViewScreen(
                             // 侧栏模式：加载和错误时，也能从顶栏操作。
                             if (isLoading || pageLoad.problem != null) {
                                 IconButton(
-                                    onClick = performPageAction,
-                                    modifier = Modifier.size(32.dp)
+                                    onClick = performPageAction
                                 ) {
                                     Icon(
                                         pageAction.icon,
@@ -1358,15 +1357,14 @@ private fun WikiBottomToolbar(
         ) {
             // 等距分布 5 个按钮
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // ← 后退
                 IconButton(
                     onClick = onGoBack,
-                    enabled = canGoBack,
-                    modifier = Modifier.size(40.dp)
+                    enabled = canGoBack
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
@@ -1378,8 +1376,7 @@ private fun WikiBottomToolbar(
                 // → 前进
                 IconButton(
                     onClick = onGoForward,
-                    enabled = canGoForward,
-                    modifier = Modifier.size(40.dp)
+                    enabled = canGoForward
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowForward,
@@ -1389,24 +1386,25 @@ private fun WikiBottomToolbar(
                 }
 
                 // 🏠 首页 (稍微突出一点的视觉设计)
-                Surface(
-                    onClick = onGoHome,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Home,
-                            contentDescription = "首页",
-                            modifier = Modifier.size(22.dp)
-                        )
+                IconButton(onClick = onGoHome) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Home,
+                                contentDescription = "首页",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
 
                 // 刷新、停止或错误恢复
-                IconButton(onClick = onPageAction, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onPageAction) {
                     Icon(
                         pageAction.icon,
                         contentDescription = pageAction.label,

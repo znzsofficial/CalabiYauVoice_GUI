@@ -490,6 +490,7 @@ private fun DownloaderContent(
                                     start = AppSpacing.screen, end = AppSpacing.screen,
                                     top = AppSpacing.itemGap, bottom = listBottomPadding
                                 ),
+                                tactical = true,
                                 onRetry = { searchVM.retrySearch(searchFailure) }
                             )
                         }
