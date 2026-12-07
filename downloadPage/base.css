@@ -1,46 +1,98 @@
 :root {
+    color-scheme: light dark;
     --radius: 0.625rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+    /* Hue-255 冷静中性阶（与管理后台同源，保证正文与次要文本 ≥ 4.5:1） */
+    --background: oklch(0.976 0.003 255);
+    --foreground: oklch(0.165 0.008 255);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --primary: oklch(0.21 0 0);
+    --card-foreground: oklch(0.165 0.008 255);
+    --surface-subtle: oklch(0.958 0.004 255);
+    --surface-hover: oklch(0.942 0.006 255);
+    --border: oklch(0.892 0.006 255);
+    --border-strong: oklch(0.805 0.009 255);
+    --input: oklch(0.885 0.007 255);
+
+    --primary: oklch(0.215 0.01 255);
+    --primary-hover: oklch(0.295 0.012 255);
     --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.96 0 0);
-    --secondary-foreground: oklch(0.21 0 0);
-    --muted: oklch(0.96 0 0);
-    --muted-foreground: oklch(0.55 0 0);
-    --accent: oklch(0.94 0 0);
-    --accent-foreground: oklch(0.21 0 0);
-    --ring: oklch(0.55 0 0);
+    --secondary: oklch(0.955 0.004 255);
+    --secondary-foreground: oklch(0.215 0.01 255);
+    --muted: oklch(0.952 0.004 255);
+    --muted-foreground: oklch(0.465 0.01 255);
+    --accent: oklch(0.938 0.006 255);
+    --accent-foreground: oklch(0.20 0.01 255);
+
+    /* 卡丘弦能青蓝强调色 + 语义色 */
+    --brand-accent: oklch(0.51 0.125 218);
+    --brand-accent-soft: oklch(0.51 0.125 218 / 0.11);
+    --brand-accent-ink: oklch(0.36 0.11 218);
+    --ring: var(--brand-accent);
+
+    --success: oklch(0.45 0.12 152);
+    --success-bg: oklch(0.55 0.12 152 / 0.12);
+    --warn: oklch(0.49 0.12 72);
+    --warn-bg: oklch(0.66 0.13 78 / 0.16);
+    --danger: oklch(0.49 0.175 24);
+    --danger-bg: oklch(0.55 0.18 24 / 0.10);
+    --destructive: var(--danger);
+
+    /* 游戏内 4 大阵营识别色（浅色高对比） */
+    --faction-opal: oklch(0.46 0.16 258);
+    --faction-scissors: oklch(0.49 0.19 25);
+    --faction-urbino: oklch(0.48 0.14 70);
+    --faction-crystalline: oklch(0.47 0.18 302);
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --background: oklch(0.12 0 0);
-        --foreground: oklch(0.985 0 0);
-        --card: oklch(0.15 0 0);
-        --card-foreground: oklch(0.985 0 0);
-        --border: oklch(0.25 0 0);
-        --input: oklch(0.25 0 0);
-        --primary: oklch(0.985 0 0);
-        --primary-foreground: oklch(0.145 0 0);
-        --secondary: oklch(0.22 0 0);
-        --secondary-foreground: oklch(0.985 0 0);
-        --muted: oklch(0.22 0 0);
-        --muted-foreground: oklch(0.65 0 0);
-        --accent: oklch(0.25 0 0);
-        --accent-foreground: oklch(0.985 0 0);
-        --ring: oklch(0.55 0 0);
+        --background: oklch(0.125 0.006 255);
+        --foreground: oklch(0.962 0.004 255);
+        --card: oklch(0.168 0.007 255);
+        --card-foreground: oklch(0.962 0.004 255);
+        --surface-subtle: oklch(0.204 0.008 255);
+        --surface-hover: oklch(0.236 0.009 255);
+        --border: oklch(0.275 0.009 255);
+        --border-strong: oklch(0.368 0.011 255);
+        --input: oklch(0.285 0.009 255);
+
+        --primary: oklch(0.962 0.004 255);
+        --primary-hover: oklch(0.885 0.006 255);
+        --primary-foreground: oklch(0.155 0.007 255);
+        --secondary: oklch(0.215 0.008 255);
+        --secondary-foreground: oklch(0.962 0.004 255);
+        --muted: oklch(0.212 0.008 255);
+        --muted-foreground: oklch(0.69 0.01 255);
+        --accent: oklch(0.242 0.009 255);
+        --accent-foreground: oklch(0.962 0.004 255);
+
+        --brand-accent: oklch(0.75 0.12 212);
+        --brand-accent-soft: oklch(0.75 0.12 212 / 0.16);
+        --brand-accent-ink: oklch(0.85 0.095 212);
+        --ring: var(--brand-accent);
+
+        --success: oklch(0.76 0.125 152);
+        --success-bg: oklch(0.72 0.12 152 / 0.16);
+        --warn: oklch(0.80 0.125 78);
+        --warn-bg: oklch(0.78 0.12 78 / 0.16);
+        --danger: oklch(0.74 0.155 22);
+        --danger-bg: oklch(0.66 0.16 22 / 0.16);
+        --destructive: var(--danger);
+
+        --faction-opal: oklch(0.75 0.14 252);
+        --faction-scissors: oklch(0.74 0.16 22);
+        --faction-urbino: oklch(0.80 0.14 76);
+        --faction-crystalline: oklch(0.77 0.15 302);
     }
 }
 
 * {
     box-sizing: border-box;
-    -ms-overflow-style: none;
-    scrollbar-width: none;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -54,26 +106,27 @@
 }
 
 *::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--foreground) 15%, transparent);
+    background: color-mix(in oklch, var(--foreground) 18%, transparent);
     border-radius: 99px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--foreground) 30%, transparent);
+    background: color-mix(in oklch, var(--foreground) 32%, transparent);
 }
 
 html, body {
     width: 100%;
     height: 100%;
     margin: 0;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 20%, transparent) transparent;
 }
 
 body {
-    font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+    font-family: var(--font-sans);
     background-color: var(--background);
-    background-attachment: fixed;
     color: var(--foreground);
-    line-height: 1.5;
+    line-height: 1.55;
     font-weight: 400;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -81,69 +134,12 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
-/* Vercel 级精密网格背景 (升级版 3D 透视) */
-body::before {
-    content: "";
-    position: fixed;
-    /* 1. 扩大下半部分以覆盖 3D 旋转后产生的留白 */
-    top: 0; left: -50%; right: -50%; bottom: -100%;
-    z-index: -2;
-    pointer-events: none;
-    /* 2. 缩小网格尺寸以适应透视带来的拉伸 */
-    background-size: 30px 30px;
-    background-image:
-        linear-gradient(to right, color-mix(in srgb, var(--foreground) 4%, transparent) 1px, transparent 1px),
-        linear-gradient(to bottom, color-mix(in srgb, var(--foreground) 4%, transparent) 1px, transparent 1px);
-    
-    /* 3. 引入 3D 透视：让网格向屏幕深处倒下，形成科幻“地板” */
-    transform: perspective(100vh) rotateX(60deg) translateY(-100px);
-    transform-origin: top center;
-    
-    /* 4. 修改遮罩：只让上半部分（远端）渐隐，底部保持清晰 */
-    mask-image: linear-gradient(to bottom, transparent 0%, black 50%, black 100%);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 50%, black 100%);
-    
-    /* 5. 修改网格运动：变成向用户迎面而来的无限前进感 */
-    animation: grid-march 10s linear infinite;
+h1, h2, h3 {
+    text-wrap: balance;
 }
 
-@keyframes grid-march {
-    0% { background-position: 0 0; }
-    100% { background-position: 0 30px; } /* 移动一个网格单位 */
-}
-
-/* 顶部边缘环境高光：已由下载页 .bg 灵动光斑层取代 */
-.layout-wrapper::before {
-    display: none;
-}
-
-@media (prefers-color-scheme: dark) {
-    .layout-wrapper::before {
-        display: none;
-    }
-}
-
-/* 全局 SVG 噪点材质 */
-body::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    /* 降低噪点对比度和不透明度，消除脏污感 */
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-    opacity: 0.02; 
-}
-
-@media (prefers-color-scheme: dark) {
-    body::after {
-        opacity: 0.035; 
-    }
-}
-
-@keyframes ambient-breathe {
-    0% { transform: scale(1) translate(0, 0); }
-    100% { transform: scale(1.05) translate(-2%, 2%); }
+p {
+    text-wrap: pretty;
 }
 
 img {
@@ -160,54 +156,57 @@ button, a, input, select, textarea, label {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 2.25rem;
-    padding: 0 0.75rem;
-    border-radius: calc(var(--radius) - 4px);
+    gap: 6px;
+    min-height: 2.25rem;
+    padding: 0 0.85rem;
+    border-radius: var(--radius-md);
     font-size: 0.875rem;
     font-weight: 500;
-    transition: background-color 0.15s, color 0.15s, transform 0.1s;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
     cursor: pointer;
     text-decoration: none;
-    border: none;
+    border: 1px solid transparent;
     user-select: none;
     font-family: inherit;
+    line-height: 1;
 }
 
-.btn:active {
-    transform: scale(0.98);
+.btn:active:not(:disabled) {
+    transform: translateY(0.5px);
+}
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 .btn:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring);
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
 }
 
-/* 修复 base.css 中 primary btn 的 focus / shadow，以免冲突 */
 .btn.primary {
-    position: relative;
-    /* 1. 将绝对的不透明背景色替换为半透明底色，开启玻璃材质的物理属性 */
-    background-color: color-mix(in srgb, var(--primary) 85%, transparent);
+    background-color: var(--primary);
     color: var(--primary-foreground);
-    /* 2. 边框保留，但使用更柔和的透明度 */
-    border: 1px solid color-mix(in srgb, var(--primary) 60%, transparent);
-    /* 3. 使用毛玻璃滤镜处理按钮后方的背景 */
-    backdrop-filter: blur(12px) saturate(150%);
-    -webkit-backdrop-filter: blur(12px) saturate(150%);
+    border-color: var(--primary);
+    font-weight: 600;
 }
 
-.btn.primary:hover {
-    opacity: 0.9;
+.btn.primary:hover:not(:disabled) {
+    background-color: var(--primary-hover);
+    border-color: var(--primary-hover);
 }
 
 .btn.outline {
-    background-color: transparent;
-    border: 1px solid var(--input);
+    background-color: var(--card);
+    border-color: var(--border);
     color: var(--foreground);
 }
 
-.btn.outline:hover {
-    background-color: var(--accent);
-    color: var(--accent-foreground);
+.btn.outline:hover:not(:disabled) {
+    background-color: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--foreground);
 }
 
 .chip-group {
@@ -231,19 +230,28 @@ button, a, input, select, textarea, label {
     font-size: 0.75rem;
     font-family: inherit;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     user-select: none;
 }
 
 .chip:hover {
-    background-color: var(--accent);
-    color: var(--accent-foreground);
+    background-color: var(--surface-hover);
+    color: var(--foreground);
+}
+
+.chip:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
 }
 
 .chip.active {
     background-color: var(--primary);
     color: var(--primary-foreground);
     border-color: var(--primary);
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
 }
 
 @keyframes shimmer {
@@ -254,7 +262,17 @@ button, a, input, select, textarea, label {
 .skeleton-line {
     height: 14px;
     border-radius: 4px;
-    background: linear-gradient(90deg, var(--muted) 25%, color-mix(in srgb, var(--muted) 60%, var(--background)) 50%, var(--muted) 75%);
+    background: linear-gradient(90deg, var(--surface-subtle) 25%, var(--surface-hover) 50%, var(--surface-subtle) 75%);
     background-size: 200% 100%;
     animation: shimmer 1.5s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton-line {
+        animation: none;
+        background: var(--surface-subtle);
+    }
+    .btn {
+        transition: none;
+    }
 }

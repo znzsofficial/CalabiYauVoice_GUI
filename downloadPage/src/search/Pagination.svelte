@@ -14,12 +14,13 @@
 </script>
 
 <nav class="pagination" aria-label="分页">
-  <button class="page-btn" disabled={currentPage <= 1} aria-label="上一页" onclick={() => onGoPage(currentPage - 1)}>‹</button>
+  <button type="button" class="page-btn" disabled={currentPage <= 1} aria-label="上一页" onclick={() => onGoPage(currentPage - 1)}>‹</button>
   {#each pages as page, i (i)}
     {#if page === '...'}
       <span class="page-ellipsis" aria-hidden="true">…</span>
     {:else}
       <button
+        type="button"
         class="page-btn"
         class:active={page === currentPage}
         aria-current={page === currentPage ? 'page' : undefined}
@@ -28,5 +29,5 @@
       >{page}</button>
     {/if}
   {/each}
-  <button class="page-btn" disabled={currentPage >= totalPages} aria-label="下一页" onclick={() => onGoPage(currentPage + 1)}>›</button>
+  <button type="button" class="page-btn" disabled={currentPage >= totalPages} aria-label="下一页" onclick={() => onGoPage(currentPage + 1)}>›</button>
 </nav>

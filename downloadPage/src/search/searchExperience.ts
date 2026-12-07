@@ -20,29 +20,51 @@ export function initialSearchProfile(params: URLSearchParams): ProfileValue {
   return params.get('q')?.trim() ? 'default' : 'voiceSubtitle';
 }
 
+const FILE_EXT_PATTERN = /\.(png|jpe?g|webp|gif|svg|mp3|wav|ogg|flac|m4a|mp4|webm)\b/i;
+const FILE_PREFIX_PATTERN = /^\s*(?:File|文件|檔案|档案|Image|图像|圖像)\s*[:：]/i;
+const MULTI_FILE_SEP_PATTERN = /[\r\n,，、;；]/;
+
+export function looksLikeFileListInput(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (FILE_EXT_PATTERN.test(trimmed) || FILE_PREFIX_PATTERN.test(trimmed)) return true;
+  if (MULTI_FILE_SEP_PATTERN.test(trimmed)) {
+    const parts = trimmed.split(/[\r\n,，、;；]+/).map(part => part.trim()).filter(Boolean);
+    if (parts.length >= 2 && (/[\r\n]/.test(trimmed) || parts.some(part => FILE_EXT_PATTERN.test(part) || FILE_PREFIX_PATTERN.test(part)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function searchGuide(profile: ProfileValue) {
   if (profile === 'voiceSubtitle') return {
     description: '中、日、英角色台词试听 · 音频与 TXT 字幕下载',
-    placeholder: '角色名或台词关键词…',
+    capabilities: ['WAV 转换', '音频合并', 'TXT 字幕', '别名检索'],
+    placeholder: '角色名、昵称或台词关键词…',
     examples: ['星绘', '信', '芙拉薇娅']
   };
   if (profile === 'categoryDownload' || profile === 'voiceCategory') return {
     description: 'Wiki 分类素材 · 批量下载 ZIP',
+    capabilities: ['子分类树展开', '文件预览', '含子分类打包 ZIP'],
     placeholder: '搜索分类名…',
     examples: profile === 'voiceCategory' ? ['语音', '星绘'] : ['角色', '武器', '地图', '时装', '语音']
   };
   if (profile === 'exactFiles') return {
     description: '按完整文件名匹配 Wiki 素材 · 批量下载 ZIP',
+    capabilities: ['批量校验', 'CDN 直连打包', '自动忽略前缀'],
     placeholder: '',
     examples: []
   };
   if (profile === 'images') return {
     description: '立绘、壁纸、背景音乐及其他 Wiki 附件',
+    capabilities: ['在线试听', '大图预览', '跨页多选 ZIP'],
     placeholder: '搜索素材关键词…',
     examples: ['星绘', '壁纸', '香奈美 BGM']
   };
   return {
     description: '角色设定、武器数据、地图与玩法资料',
+    capabilities: ['别名联想', '多命名空间', '自定义排序'],
     placeholder: '搜索角色、武器、地图、玩法…',
     examples: ['星绘', '北极星', '空间实验室']
   };

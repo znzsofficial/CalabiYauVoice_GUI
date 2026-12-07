@@ -47,8 +47,8 @@
         </label>
         {#if activeProfile === 'advanced'}
           <p class="task-advanced-note">页面类型</p>
-          <div class="chip-group"><button class="chip" disabled={disabled} onclick={onToggleAllNS}>全选 / 清空</button>
-            {#each nsList as ns (ns.id)}<button class:active={selectedNS.includes(ns.id)} aria-pressed={selectedNS.includes(ns.id)} class="chip" disabled={disabled} onclick={() => onToggleNS(ns.id)}>{ns.name}</button>{/each}
+          <div class="chip-group"><button type="button" class="chip" disabled={disabled} onclick={onToggleAllNS}>全选 / 清空</button>
+            {#each nsList as ns (ns.id)}<button type="button" class:active={selectedNS.includes(ns.id)} aria-pressed={selectedNS.includes(ns.id)} class="chip" disabled={disabled} onclick={() => onToggleNS(ns.id)}>{ns.name}</button>{/each}
           </div>
           <button class="search-tool" type="button" disabled={disabled} onclick={onToggleNSExpanded}>
             <iconify-icon icon={nsExpanded ? 'lucide:chevron-up' : 'lucide:chevron-down'} aria-hidden="true"></iconify-icon>

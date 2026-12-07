@@ -292,7 +292,7 @@ function cachedWikiResponse(hit, stale, retryAfter) {
   const cached = new Response(hit.body, hit);
   cached.headers.delete("X-Wiki-Fresh-Until");
   cached.headers.set("Cache-Control", stale ? "no-store" : "public, max-age=30");
-  if (stale) cached.headers.set("X-Wiki-Cache", "stale");
+  cached.headers.set("X-Wiki-Cache", stale ? "stale" : "hit");
   if (retryAfter) cached.headers.set("Retry-After", retryAfter);
   return cached;
 }
@@ -331,7 +331,7 @@ async function proxyWiki(request, url, ctx, db) {
       return takeCached(true, blocked.headers.get("Retry-After")) ?? blocked;
     }
     settleProbe = watchWikiProbe(request, ctx, db, host, token);
-    const signal = proxySignal(request, 10000);
+    const signal = proxySignal(request, 15000);
     signal.throwIfAborted();
     const reply = await fetchWikiMetadata(target, signal, directive);
     retryAfter = reply.retryAfter;

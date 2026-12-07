@@ -12,7 +12,7 @@
 ## 接续时从哪里读
 
 - **搜索界面与导览**：从 [`SearchApp.svelte`](../../downloadPage/src/search/SearchApp.svelte)、[`searchExperience.ts`](../../downloadPage/src/search/searchExperience.ts)、[`SearchTour.svelte`](../../downloadPage/src/search/SearchTour.svelte) 入手。语音字幕保持首位与默认入口，旧 `?q=` 链接继续进入 Wiki 搜索。四个任务直接出现在首屏，分类、排序等作为次要操作。操作教学集中在可跳过的导览；常规界面使用功能名和状态，按钮不用下划线。
-- **搜索、语音与导航请求**：现行规则见[下载站搜索](../android-navigation-followup.md#下载站搜索)。已知文件名直接批量查地址；普通搜索和分类先展示，详情随后加载。语音全文与详情共用章节缓存，字幕单独导出不拉音频；命中按章节和台词内容定位。无缓存的角色详情仍需向 Wiki 请求。导航图片按视口补载，关闭壁纸时不自动查询；平衡数据相同条件复用 60 秒，手动刷新仍联网。
+- **搜索、语音与导航请求**：现行规则见[下载站维护说明](../../downloadPage/README.md#下载站搜索)。
 - **冷却与部署**：现行契约见[后端运维](../user-system-backend.md#8-部署与运维)，实现见 [`proxy.js`](../../downloadPage/src/api/proxy.js) 和 [`wikiUpstreamGate.js`](../../downloadPage/src/api/wikiUpstreamGate.js)。缓存命中优先；上游拒绝访问按主机共享冷却，到期只放一个探测。普通文件 `404` / `410` 不延长冷却；忙碌、明确冷却与共享状态不可用分开处理。下一次发布先按[发布清单](../release-version-checklist.md)核对改动范围与是否需要迁移。
 
 ## 本地复审

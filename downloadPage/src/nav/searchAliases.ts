@@ -401,27 +401,111 @@ const canonicalNames = new Set(
   Object.values(SYNONYM_MAP).flat().map(value => value.toLowerCase())
 );
 
-export function resolveSearchAlias(rawQuery: string): SearchAliasResolution | null {
-  const q = rawQuery.trim().toLowerCase();
-  if (!q || q.length < 2) return null;
-
-  for (const [key, targets] of Object.entries(SYNONYM_MAP)) {
-    if (q === key.toLowerCase() && targets.length > 0) {
-      return { from: rawQuery.trim(), primary: targets[0], alternates: targets.slice(1) };
-    }
+const aliasLookupMap = new Map<string, { primary: string; alternates: string[] }>();
+for (const [key, targets] of Object.entries(SYNONYM_MAP)) {
+  const lowered = key.toLowerCase();
+  if (targets.length > 0 && !aliasLookupMap.has(lowered)) {
+    aliasLookupMap.set(lowered, { primary: targets[0], alternates: targets.slice(1) });
   }
-  for (const [title, aliases] of Object.entries(TITLE_ALIASES)) {
+}
+for (const [title, aliases] of Object.entries(TITLE_ALIASES)) {
+  for (const alias of aliases) {
+    const lowered = alias.toLowerCase();
     // 若别名本身是另一个词条的正式名称（如 星绘/警探），不能当别名劫持——
     // 用户搜的就是那个词条，全文搜索自己能找到
-    const hit = aliases.find(alias => {
-      const lowered = alias.toLowerCase();
-      return lowered === q && !canonicalNames.has(lowered);
-    });
-    if (hit) {
-      return { from: rawQuery.trim(), primary: title, alternates: aliases.filter(a => a.toLowerCase() !== q) };
+    if (!canonicalNames.has(lowered) && !aliasLookupMap.has(lowered)) {
+      aliasLookupMap.set(lowered, {
+        primary: title,
+        alternates: aliases.filter(a => a.toLowerCase() !== lowered),
+      });
     }
   }
-  return null;
+}
+
+const normalizedTitleAliases = new Map<string, string[]>(
+  Object.entries(TITLE_ALIASES).map(([title, aliases]) => [title, aliases.map(a => a.toLowerCase())]),
+);
+const normalizedSynonyms: Array<{ key: string; targets: string[] }> = Object.entries(SYNONYM_MAP).map(
+  ([key, targets]) => ({ key: key.toLowerCase(), targets: targets.map(t => t.toLowerCase()) }),
+);
+
+const canonicalEntries: Array<{ canonical: string; lower: string; order: number }> = [];
+const aliasEntries: Array<{ canonical: string; alias: string; aliasLower: string; order: number }> = [];
+{
+  const seenCanonical = new Set<string>();
+  let order = 0;
+  const addCanonical = (name: string) => {
+    if (seenCanonical.has(name)) return;
+    seenCanonical.add(name);
+    canonicalEntries.push({ canonical: name, lower: name.toLowerCase(), order: order++ });
+  };
+  for (const title of Object.keys(TITLE_ALIASES)) addCanonical(title);
+  for (const targets of Object.values(SYNONYM_MAP)) {
+    for (const target of targets) addCanonical(target);
+  }
+
+  let aliasOrder = 0;
+  const seenPairs = new Set<string>();
+  const addAlias = (canonical: string, alias: string) => {
+    const aliasLower = alias.toLowerCase();
+    if (aliasLower === canonical.toLowerCase()) return;
+    const pairKey = `${canonical}\0${aliasLower}`;
+    if (seenPairs.has(pairKey)) return;
+    seenPairs.add(pairKey);
+    aliasEntries.push({ canonical, alias, aliasLower, order: aliasOrder++ });
+  };
+  for (const [key, targets] of Object.entries(SYNONYM_MAP)) {
+    for (const target of targets) addAlias(target, key);
+  }
+  for (const [title, aliases] of Object.entries(TITLE_ALIASES)) {
+    for (const alias of aliases) addAlias(title, alias);
+  }
+}
+
+export function resolveSearchAlias(rawQuery: string): SearchAliasResolution | null {
+  const trimmed = rawQuery.trim();
+  const q = trimmed.toLowerCase();
+  if (!q || q.length < 2) return null;
+  const hit = aliasLookupMap.get(q);
+  if (!hit) return null;
+  return { from: trimmed, primary: hit.primary, alternates: [...hit.alternates] };
+}
+
+/**
+ * 本地别名与正式词条联想：按精确/前缀/子串匹配别名与正式词条，
+ * 大小写不敏感，按 canonical 去重，精确和前缀命中优先。
+ */
+export function searchLocalAliases(
+  query: string,
+  limit = 6,
+): Array<{ canonical: string; matchedAlias: string }> {
+  const q = query.trim().toLowerCase();
+  if (!q || limit <= 0) return [];
+
+  const bestByCanonical = new Map<string, { canonical: string; matchedAlias: string; rank: number; order: number }>();
+  const record = (canonical: string, matchedAlias: string, rank: number, order: number) => {
+    const prev = bestByCanonical.get(canonical);
+    if (!prev || rank < prev.rank || (rank === prev.rank && order < prev.order)) {
+      bestByCanonical.set(canonical, { canonical, matchedAlias, rank, order });
+    }
+  };
+
+  for (const item of canonicalEntries) {
+    if (item.lower === q) record(item.canonical, item.canonical, 0, item.order);
+    else if (item.lower.startsWith(q)) record(item.canonical, item.canonical, 2, item.order);
+    else if (item.lower.includes(q)) record(item.canonical, item.canonical, 4, item.order);
+  }
+
+  for (const item of aliasEntries) {
+    if (item.aliasLower === q) record(item.canonical, item.alias, 1, item.order);
+    else if (item.aliasLower.startsWith(q)) record(item.canonical, item.alias, 3, item.order);
+    else if (item.aliasLower.includes(q)) record(item.canonical, item.alias, 5, item.order);
+  }
+
+  return [...bestByCanonical.values()]
+    .sort((a, b) => a.rank - b.rank || a.order - b.order)
+    .slice(0, limit)
+    .map(({ canonical, matchedAlias }) => ({ canonical, matchedAlias }));
 }
 
 /** 把查询在标题中的直接命中拆成可渲染片段；别名命中但标题不含查询时原样返回 */
@@ -471,16 +555,15 @@ export function matchNavTitle(title: string, rawQuery: string): boolean {
   if (lowerTitle.includes(q)) return true;
 
   // 2. 别名反向查找：词条自身的已知别名是否命中查询
-  const aliases = TITLE_ALIASES[title] || TITLE_ALIASES[title.split('·')[0]];
-  if (aliases && aliases.some(a => a.toLowerCase().includes(q) || q.includes(a.toLowerCase()))) {
+  const aliases = normalizedTitleAliases.get(title) || normalizedTitleAliases.get(title.split('·')[0]);
+  if (aliases && aliases.some(a => a.includes(q) || q.includes(a))) {
     return true;
   }
 
   // 3. 同义词查询展开：用户输入的词是否在同义词表中映射到了该词条
-  for (const [synonymKey, targetList] of Object.entries(SYNONYM_MAP)) {
-    const lowerKey = synonymKey.toLowerCase();
-    if (q === lowerKey || q.includes(lowerKey) || lowerKey.includes(q)) {
-      if (targetList.some(target => lowerTitle.includes(target.toLowerCase()) || target.toLowerCase().includes(lowerTitle))) {
+  for (const { key, targets } of normalizedSynonyms) {
+    if (q === key || q.includes(key) || key.includes(q)) {
+      if (targets.some(target => lowerTitle.includes(target) || target.includes(lowerTitle))) {
         return true;
       }
     }

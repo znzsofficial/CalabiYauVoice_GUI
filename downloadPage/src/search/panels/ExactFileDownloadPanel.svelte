@@ -17,6 +17,7 @@
   let status = $state('');
   let request: AbortController | undefined;
   let submittedText: string | undefined;
+  const EXAMPLE_FILES = '香奈美角色曲.mp3\n香奈美角色曲伴奏.mp3\n星绘头像.png';
 
   onDestroy(() => {
     request?.abort();
@@ -28,6 +29,12 @@
     error = '';
     status = '';
     submittedText = undefined;
+  }
+
+  function fillExample(): void {
+    if (busy) return;
+    text = EXAMPLE_FILES;
+    clearResult();
   }
 
   function lookupError(failure: Error): string {
@@ -112,7 +119,13 @@
 
 <section class="exact-files" aria-label="按文件名批量下载">
   <form onsubmit={lookup}>
-    <label class="field-label" for="exact-file-names">文件名清单</label>
+    <div class="field-header">
+      <label class="field-label" for="exact-file-names">文件名清单</label>
+      <button class="search-tool" type="button" disabled={busy} onclick={fillExample}>
+        <iconify-icon icon="lucide:file-plus-2" aria-hidden="true"></iconify-icon>
+        <span>填入示例</span>
+      </button>
+    </div>
     <div class="file-editor">
       <textarea id="exact-file-names" data-search-tour="exact-file-names" rows="5" spellcheck="false" autocomplete="off" readonly={busy}
         placeholder="例如：香奈美角色曲.mp3，香奈美角色曲伴奏.mp3" bind:value={text} oninput={clearResult}></textarea>
@@ -126,10 +139,16 @@
         </div>
       </div>
     </div>
+    <p class="format-hint">支持换行、逗号或顿号分隔，自动忽略 File: / 文件: 前缀</p>
   </form>
 
   <p class="activity" role="status">{status}</p>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}
+    <p class="error" role="alert">
+      <iconify-icon icon="lucide:alert-circle" aria-hidden="true"></iconify-icon>
+      <span>{error}</span>
+    </p>
+  {/if}
 
   {#if matches.length > 0}
     <div class="exact-results">
@@ -149,9 +168,11 @@
             <iconify-icon class="file-icon" icon={fileIcon(match)} aria-hidden="true"></iconify-icon>
             <span class="file-name">{match.name}</span>
             {#if match.status === 'found'}
-              <span class="file-meta" aria-label={match.stale ? '沿用缓存' : '已找到'}>{match.stale ? '沿用缓存' : formatFileSize(match.file.size ?? 0, '已找到')}</span>
+              <span class="file-meta" class:stale={match.stale} aria-label={match.stale ? '沿用缓存' : '已找到'}>{match.stale ? '沿用缓存' : formatFileSize(match.file.size ?? 0, '已找到')}</span>
+            {:else if match.status === 'unresolved'}
+              <span class="file-meta unresolved">未完成查询</span>
             {:else}
-              <span class="file-meta missing">{match.status === 'invalid' ? '文件名无效' : match.status === 'unresolved' ? '未完成查询' : '未找到'}</span>
+              <span class="file-meta missing">{match.status === 'invalid' ? '文件名无效' : '未找到'}</span>
             {/if}
           </li>
         {/each}
@@ -167,11 +188,26 @@
     color: var(--foreground);
   }
 
+  .field-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
   .field-label {
     display: block;
-    margin-bottom: 8px;
+    margin: 0;
     font-size: .875rem;
     font-weight: 600;
+  }
+
+  .format-hint {
+    margin: 8px 0 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--search-secondary-text);
   }
 
   .file-editor {
@@ -273,20 +309,48 @@
     font-size: .875rem;
   }
 
+  .file-meta.stale,
+  .file-meta.unresolved {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
   .file-meta.missing {
-    color: var(--foreground);
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-size: 0.75rem;
     font-weight: 500;
   }
 
   .activity { margin: 0; }
-  .activity:not(:empty), .error {
+  .activity:not(:empty) {
     margin: 12px 0 0;
     overflow-wrap: anywhere;
   }
 
   .error {
-    color: var(--foreground);
-    font-size: .875rem;
-    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in oklch, var(--danger) 35%, transparent);
+    border-radius: var(--radius-md);
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .error iconify-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
   }
 </style>

@@ -77,9 +77,9 @@
         aria-label={`${expanded ? '收起' : '展开'} ${displayName}`}
       >
         {#if loading}
-          <span class="suggest-spinner tree-spinner"></span>
+          <span class="suggest-spinner tree-spinner" aria-hidden="true"></span>
         {:else}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d={expanded ? 'm18 15-6-6-6 6' : 'm9 18 6-6-6-6'} />
           </svg>
         {/if}
@@ -104,7 +104,7 @@
     </button>
 
     <button class="tree-files" type="button" onclick={handleOpenFiles} title="查看文件" aria-label={`查看 ${displayName} 文件`}>
-      <iconify-icon icon="lucide:files"></iconify-icon>
+      <iconify-icon icon="lucide:files" aria-hidden="true"></iconify-icon>
       <span>文件</span>
     </button>
   </div>
@@ -112,9 +112,9 @@
   {#if expanded}
     <div class="tree-children" role="group">
       {#if loading && !children}
-        <div class="tree-note" role="status"><span class="suggest-spinner"></span><span>加载子分类…</span></div>
+        <div class="tree-note" role="status"><span class="suggest-spinner" aria-hidden="true"></span><span>加载子分类…</span></div>
       {:else if error}
-        <div class="tree-note error">
+        <div class="tree-note error" role="alert">
           <span>{error}</span>
           <button class="tree-retry" type="button" onclick={handleRetry}>重试</button>
         </div>
@@ -132,7 +132,7 @@
 
 <style>
   .tree-node {
-    --indent: calc(var(--tree-depth) * 14px);
+    --indent: calc(min(var(--tree-depth), 4) * 12px);
   }
 
   .tree-row {
@@ -141,16 +141,20 @@
     gap: 4px;
     min-height: 36px;
     padding: 2px 4px 2px calc(4px + var(--indent));
-    border-radius: 8px;
-    transition: background-color 0.15s;
+    border-radius: var(--radius-sm);
+    transition: background-color 0.15s ease;
   }
 
   .tree-node.checked > .tree-row {
-    background: color-mix(in srgb, var(--primary) 7%, transparent);
+    background: var(--brand-accent-soft);
   }
 
   .tree-row:hover {
-    background: color-mix(in srgb, var(--accent) 80%, transparent);
+    background: var(--surface-hover);
+  }
+
+  .tree-node.checked > .tree-row:hover {
+    background: color-mix(in oklch, var(--brand-accent) 16%, transparent);
   }
 
   .tree-toggle,
@@ -164,10 +168,18 @@
     cursor: pointer;
   }
 
+  .tree-toggle:focus-visible,
+  .tree-files:focus-visible,
+  .tree-select:focus-visible,
+  .tree-retry:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
   .tree-toggle {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -183,7 +195,7 @@
   .tree-toggle:hover,
   .tree-toggle.active {
     color: var(--foreground);
-    background: var(--background);
+    background: var(--card);
   }
 
   .tree-spinner {
@@ -192,8 +204,8 @@
   }
 
   .tree-spacer {
-    width: 24px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     flex-shrink: 0;
   }
 
@@ -203,8 +215,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-height: 32px;
     padding: 4px 6px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     text-align: left;
   }
 
@@ -214,13 +227,13 @@
   }
 
   .tree-check {
-    font-size: 15px;
+    font-size: 16px;
     color: var(--muted-foreground);
     flex-shrink: 0;
   }
 
   .tree-node.checked > .tree-row .tree-check {
-    color: var(--foreground);
+    color: var(--brand-accent);
   }
 
   .tree-folder {
@@ -234,7 +247,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--foreground);
   }
 
@@ -242,9 +255,11 @@
     margin-left: 2px;
     padding: 0 6px;
     border-radius: 999px;
-    background: var(--muted);
+    background: var(--card);
+    border: 1px solid var(--border);
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
     line-height: 18px;
     flex-shrink: 0;
   }
@@ -253,13 +268,14 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 28px;
-    padding: 0 8px;
+    min-height: 30px;
+    padding: 0 9px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 0.75rem;
     flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
 
   .tree-files iconify-icon {
@@ -269,7 +285,7 @@
   .tree-files:hover {
     color: var(--foreground);
     border-color: var(--border);
-    background: var(--background);
+    background: var(--card);
   }
 
   .tree-children {
@@ -279,51 +295,74 @@
   .tree-children::before {
     content: '';
     position: absolute;
-    left: calc(15px + var(--indent));
+    left: calc(17px + var(--indent));
     top: 0;
     bottom: 8px;
     width: 1px;
-    background: color-mix(in srgb, var(--border) 80%, transparent);
+    background: var(--border);
   }
 
   .tree-note {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 30px;
-    margin-left: calc(28px + var(--indent));
+    min-height: 32px;
+    margin-left: calc(30px + var(--indent));
     padding: 4px 8px;
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .tree-note.error {
-    color: var(--destructive, #dc2626);
+    color: var(--danger);
   }
 
   .tree-retry {
-    height: 24px;
-    padding: 0 8px;
+    min-height: 28px;
+    padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--background);
+    border-radius: var(--radius-sm);
+    background: var(--card);
     color: var(--foreground);
-    font-size: 11px;
+    font-size: 0.75rem;
   }
 
   .tree-retry:hover {
-    background: var(--accent);
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
   }
 
   @media (max-width: 640px) {
+    .tree-row {
+      min-height: 42px;
+    }
+
+    .tree-folder {
+      display: none;
+    }
+
+    .tree-toggle,
+    .tree-spacer {
+      width: 36px;
+      height: 36px;
+    }
+
+    .tree-select {
+      min-height: 38px;
+      padding: 4px;
+    }
+
     .tree-files span {
       display: none;
     }
 
     .tree-files {
-      width: 28px;
+      width: 36px;
+      min-height: 36px;
       padding: 0;
       justify-content: center;
+      border-color: var(--border);
+      background: var(--card);
     }
   }
 </style>

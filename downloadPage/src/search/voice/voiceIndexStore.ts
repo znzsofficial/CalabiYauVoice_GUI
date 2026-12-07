@@ -12,8 +12,11 @@ const RECORD_KEY = 'main';
 // Both parsed details and the index need to be rebuilt when the parser retains new rows.
 const CACHE_KEY_PREFIX = `v${VOICE_INDEX_SCHEMA_VERSION}:`;
 
+let dbPromise: Promise<IDBDatabase> | null = null;
+
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  const promise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB unavailable'));
       return;
@@ -26,8 +29,19 @@ function openDb(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB is blocked'));
     };
     request.onsuccess = () => {
-      if (blocked) request.result.close();
-      else resolve(request.result);
+      const db = request.result;
+      if (blocked) {
+        db.close();
+        return;
+      }
+      db.onclose = () => {
+        if (dbPromise === promise) dbPromise = null;
+      };
+      db.onversionchange = () => {
+        if (dbPromise === promise) dbPromise = null;
+        db.close();
+      };
+      resolve(db);
     };
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -36,12 +50,25 @@ function openDb(): Promise<IDBDatabase> {
       }
     };
   });
+  dbPromise = promise;
+  promise.catch(() => {
+    if (dbPromise === promise) dbPromise = null;
+  });
+  return promise;
 }
 
 function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error || new Error('IndexedDB request failed'));
+  });
+}
+
+function txDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -63,16 +90,30 @@ export async function loadVoiceIndexCache(): Promise<VoiceIndexCacheRecord | nul
 export async function readVoiceCache(key: string): Promise<unknown> {
   try {
     const db = await openDb();
-    try {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      return await idbRequest(store.get(CACHE_KEY_PREFIX + key));
-    } finally {
-      db.close();
-    }
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const store = tx.objectStore(STORE_NAME);
+    return await idbRequest(store.get(CACHE_KEY_PREFIX + key));
   } catch {
     return null;
   }
+}
+
+export async function readVoiceCacheMany(keys: string[]): Promise<Map<string, unknown>> {
+  const result = new Map<string, unknown>();
+  if (keys.length === 0) return result;
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const store = tx.objectStore(STORE_NAME);
+    const uniqueKeys = [...new Set(keys)];
+    const values = await Promise.all(uniqueKeys.map(key => idbRequest(store.get(CACHE_KEY_PREFIX + key))));
+    for (let i = 0; i < uniqueKeys.length; i++) {
+      if (values[i] !== undefined) result.set(uniqueKeys[i], values[i]);
+    }
+  } catch {
+    // read is best-effort
+  }
+  return result;
 }
 
 export async function saveVoiceIndexCache(input: {
@@ -94,14 +135,28 @@ export async function saveVoiceIndexCache(input: {
 export async function writeVoiceCache(key: string, value: unknown, isCurrent = () => true): Promise<void> {
   try {
     const db = await openDb();
-    try {
-      if (!isCurrent()) return;
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      await idbRequest(store.put(value, CACHE_KEY_PREFIX + key));
-    } finally {
-      db.close();
+    if (!isCurrent()) return;
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const done = txDone(tx);
+    store.put(value, CACHE_KEY_PREFIX + key);
+    await done;
+  } catch {
+    // persistence is best-effort
+  }
+}
+
+export async function writeVoiceCacheMany(entries: Array<[string, unknown]>): Promise<void> {
+  if (entries.length === 0) return;
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const done = txDone(tx);
+    for (const [key, value] of entries) {
+      store.put(value, CACHE_KEY_PREFIX + key);
     }
+    await done;
   } catch {
     // persistence is best-effort
   }
@@ -110,13 +165,11 @@ export async function writeVoiceCache(key: string, value: unknown, isCurrent = (
 export async function clearVoiceIndexCache(): Promise<void> {
   try {
     const db = await openDb();
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      await idbRequest(store.delete(CACHE_KEY_PREFIX + RECORD_KEY));
-    } finally {
-      db.close();
-    }
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const done = txDone(tx);
+    store.delete(CACHE_KEY_PREFIX + RECORD_KEY);
+    await done;
   } catch {
     // ignore
   }

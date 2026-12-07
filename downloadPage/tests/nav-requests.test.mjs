@@ -12,7 +12,7 @@ const bundle = await build({
   bundle: true, write: false, format: 'esm', platform: 'browser',
 });
 const { fetchNavSections, readCachedNavSections, createNavMediaLoader, getRandomWallpaper, isWallpaperEnabled, readCurrentWallpaper,
-  getAvatarAsset, getGameAsset, getFilterToolsModal, isFilterToolsGroup, parseSidebar } =
+  getAvatarAsset, getGameAsset, getFilterToolsModal, isFilterToolsGroup, parseSidebar, saveCurrentWallpaper, discardWallpaper } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
 const SIDEBAR_KEY = 'downloadPage.nav.sidebar';
@@ -24,7 +24,7 @@ function mockStorage(t, name) {
   const values = new Map();
   Object.defineProperty(globalThis, name, {
     configurable: true,
-    value: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }
+    value: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) }
   });
   t.after(() => {
     if (descriptor) Object.defineProperty(globalThis, name, descriptor);
@@ -381,6 +381,11 @@ test('disabled wallpaper preference and cached selection are readable without me
     : json({ query: { pages: { 1: { imageinfo: [{ url: 'https://example.test/new.png' }] } } } });
   const next = await getRandomWallpaper(true, current, signal);
   assert.equal(next.fileName, '壁纸-新.png');
+  assert.deepEqual(readCurrentWallpaper(), current, 'resolving a candidate does not publish it before image decoding');
+  assert.equal(local.has('calabiyau.nav.wallpaper.url.壁纸-新.png'), false);
+  saveCurrentWallpaper(next);
+  discardWallpaper(current);
   assert.deepEqual(readCurrentWallpaper(), next);
+  assert.equal(local.get('calabiyau.nav.wallpaper.url.壁纸-新.png'), next.url);
   assert.equal(isWallpaperEnabled(), false);
 });

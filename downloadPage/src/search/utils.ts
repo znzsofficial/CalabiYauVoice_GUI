@@ -43,3 +43,8 @@ export function highlightMatch(text: string, q: string): string {
 export function categoryDisplayName(category: string): string {
   return category.replace(/^(Category:|分类:)/, '');
 }
+
+export function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}

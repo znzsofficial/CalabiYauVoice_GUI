@@ -1,8 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { highlightMatch } from './utils';
-  import type { Suggestion } from './searchApi';
+  import { WIKI_BASE, type Suggestion } from './searchApi';
   import type { Status } from './searchTypes';
+  import { readVoiceCatalog } from './voice/voiceData';
+  import { searchLocalAliases } from '../nav/searchAliases';
+  import { looksLikeFileListInput } from './searchExperience';
+
+  type SuggestionItem = Suggestion & {
+    localKind?: 'character' | 'alias';
+    aliasHint?: string;
+  };
 
   let {
     value = $bindable(),
@@ -10,12 +18,16 @@
     voiceSubtitleActive,
     categorySearchActive,
     suggestionScope,
+    allowLocalSuggestions,
+    aliasSearchEnabled,
     placeholder,
     showSearchMode,
     disabled,
     status,
     onSubmit,
     onClear,
+    onRawPaste,
+    onUserInput,
     fetchSuggestions,
   }: {
     value: string;
@@ -23,29 +35,50 @@
     voiceSubtitleActive: boolean;
     categorySearchActive: boolean;
     suggestionScope: string;
+    allowLocalSuggestions: boolean;
+    aliasSearchEnabled: boolean;
     placeholder: string;
     showSearchMode: boolean;
     disabled: boolean;
     status: Status;
     onSubmit: (value: string) => void;
     onClear: () => void;
+    onRawPaste?: (rawText: string) => void;
+    onUserInput?: () => void;
     fetchSuggestions: (value: string, modePrefix: string, signal: AbortSignal) => Promise<Suggestion[]>;
   } = $props();
 
-  const DEBOUNCE_MS = 300;
+  const DEBOUNCE_MS = 650;
+  const LOCAL_SUFFICIENT_COUNT = 4;
   const modes = [['', '全文'], ['intitle:', '标题'], ['insource:', '源码']] as const;
+  const localCharacters = readVoiceCatalog().characters;
 
   let modeOpen = $state(false);
   let modeLabel = $derived(modes.find(([prefix]) => prefix === modePrefix)?.[1] ?? '全文');
-  let suggestions: Suggestion[] = $state([]);
-  let suggestionStatus = $state<'closed' | 'waiting' | 'loading' | 'ready' | 'error'>('closed');
+  let localSuggestions: SuggestionItem[] = $state([]);
+  let remoteSuggestions: Suggestion[] = $state([]);
+  let remoteStatus = $state<'idle' | 'waiting' | 'loading' | 'ready' | 'error'>('idle');
+  let dropdownOpen = $state(false);
   let suggestIdx = $state(-1);
   let savedValue: string | undefined;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let suggestionController: AbortController | null = null;
 
+  let suggestions = $derived.by((): SuggestionItem[] => {
+    if (localSuggestions.length === 0) return remoteSuggestions;
+    if (remoteSuggestions.length === 0) return localSuggestions;
+    const seen = new Set(localSuggestions.map(item => item.title.toLowerCase()));
+    return [
+      ...localSuggestions,
+      ...remoteSuggestions.filter(item => !seen.has(item.title.toLowerCase())),
+    ];
+  });
+
   let showSuggestDropdown = $derived(
-    !voiceSubtitleActive && value.trim() !== '' && suggestionStatus !== 'closed' && suggestionStatus !== 'waiting'
+    !voiceSubtitleActive &&
+    value.trim() !== '' &&
+    dropdownOpen &&
+    (suggestions.length > 0 || remoteStatus === 'loading' || remoteStatus === 'ready' || remoteStatus === 'error')
   );
 
   onMount(() => {
@@ -59,9 +92,57 @@
   $effect(() => {
     void suggestionScope;
     void disabled;
+    void aliasSearchEnabled;
     modeOpen = false;
     closeSuggestions();
   });
+
+  function computeLocalSuggestions(draft: string): SuggestionItem[] {
+    const raw = draft.trim();
+    const q = raw.toLowerCase();
+    if (!allowLocalSuggestions || modePrefix || !q || looksLikeFileListInput(raw)) return [];
+
+    const items: SuggestionItem[] = [];
+    const seen = new Set<string>();
+
+    const prefixChars: typeof localCharacters = [];
+    const containsChars: typeof localCharacters = [];
+    for (const c of localCharacters) {
+      const lower = c.title.toLowerCase();
+      if (lower.startsWith(q)) prefixChars.push(c);
+      else if (lower.includes(q)) containsChars.push(c);
+    }
+    for (const c of [...prefixChars, ...containsChars].slice(0, 6)) {
+      const key = c.title.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        title: c.title,
+        desc: '角色',
+        url: c.url,
+        ns: 0,
+        pageid: c.pageid,
+        localKind: 'character',
+      });
+    }
+
+    const aliases = aliasSearchEnabled ? searchLocalAliases(raw, 6) : [];
+    for (const hit of aliases) {
+      const key = hit.canonical.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const isAliasMatch = hit.matchedAlias.toLowerCase() !== key;
+      items.push({
+        title: hit.canonical,
+        desc: isAliasMatch ? '别名' : '词条',
+        url: WIKI_BASE + encodeURIComponent(hit.canonical.replace(/ /g, '_')),
+        ns: 0,
+        localKind: 'alias',
+        aliasHint: isAliasMatch ? hit.matchedAlias : undefined,
+      });
+    }
+    return items.slice(0, 8);
+  }
 
   function setMode(prefix: string): void {
     if (disabled) return;
@@ -73,18 +154,53 @@
   function handleInput(draft: string): void {
     if (disabled) return;
     value = draft;
-    closeSuggestions();
-    if (voiceSubtitleActive || !draft.trim()) return;
+    onUserInput?.();
+    cancelRemoteSuggestions();
+    suggestIdx = -1;
+    if (voiceSubtitleActive || !draft.trim()) {
+      localSuggestions = [];
+      dropdownOpen = false;
+      savedValue = undefined;
+      return;
+    }
     savedValue = draft;
-    suggestionStatus = 'waiting';
-    searchTimer = setTimeout(loadSuggestions, DEBOUNCE_MS);
+    const locals = computeLocalSuggestions(draft);
+    localSuggestions = locals;
+    if (locals.length > 0) dropdownOpen = true;
+    else dropdownOpen = false;
+
+    if (locals.length < LOCAL_SUFFICIENT_COUNT && !looksLikeFileListInput(draft)) {
+      remoteStatus = 'waiting';
+      searchTimer = setTimeout(loadSuggestions, DEBOUNCE_MS);
+    }
+  }
+
+  function handlePaste(event: ClipboardEvent): void {
+    if (disabled || voiceSubtitleActive) return;
+    const clip = event.clipboardData?.getData('text') ?? '';
+    if (!clip) return;
+    if (/[\r\n]/.test(clip)) {
+      event.preventDefault();
+      const compact = clip.split(/\r?\n+/).map(line => line.trim()).filter(Boolean).join(', ');
+      handleInput(compact);
+      onRawPaste?.(clip);
+      return;
+    }
+    if (looksLikeFileListInput(clip)) {
+      onRawPaste?.(clip);
+    }
   }
 
   function handleInputFocus(): void {
-    if (disabled || voiceSubtitleActive || suggestionStatus !== 'closed' || status !== 'idle') return;
+    if (disabled || voiceSubtitleActive || dropdownOpen || status !== 'idle') return;
     if (!value.trim()) return;
-    savedValue = value;
-    void loadSuggestions();
+    // Show instant local suggestions only; never auto-fire remote prefixsearch on focus.
+    const locals = computeLocalSuggestions(value);
+    if (locals.length > 0) {
+      savedValue = value;
+      localSuggestions = locals;
+      dropdownOpen = true;
+    }
   }
 
   function handleKeydown(event: KeyboardEvent): void {
@@ -100,14 +216,14 @@
       return;
     }
 
-    if (suggestions.length > 0 && event.key === 'ArrowDown') {
+    if (suggestions.length > 0 && dropdownOpen && event.key === 'ArrowDown') {
       event.preventDefault();
       if (suggestIdx === -1) savedValue = value;
       suggestIdx = Math.min(suggestIdx + 1, suggestions.length - 1);
       value = suggestions[suggestIdx].title;
       return;
     }
-    if (suggestions.length > 0 && event.key === 'ArrowUp') {
+    if (suggestions.length > 0 && dropdownOpen && event.key === 'ArrowUp') {
       event.preventDefault();
       if (suggestIdx <= 0) {
         suggestIdx = -1;
@@ -120,14 +236,14 @@
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (suggestIdx >= 0 && suggestions[suggestIdx]) {
+      if (dropdownOpen && suggestIdx >= 0 && suggestions[suggestIdx]) {
         selectSuggestion(suggestions[suggestIdx]);
         return;
       }
       submit();
     }
     if (event.key === 'Escape') {
-      if (suggestionStatus !== 'closed') {
+      if (dropdownOpen || remoteStatus !== 'idle') {
         value = savedValue ?? value;
         closeSuggestions();
       } else if (value || status !== 'idle') {
@@ -143,18 +259,24 @@
     onClear();
   }
 
-  function closeSuggestions(): void {
+  function cancelRemoteSuggestions(): void {
     clearTimeout(searchTimer);
     suggestionController?.abort();
     suggestionController = null;
-    suggestionStatus = 'closed';
-    suggestions = [];
+    remoteSuggestions = [];
+    remoteStatus = 'idle';
+  }
+
+  function closeSuggestions(): void {
+    cancelRemoteSuggestions();
+    localSuggestions = [];
+    dropdownOpen = false;
     suggestIdx = -1;
     savedValue = undefined;
   }
 
   function handleDocumentClick(event: MouseEvent): void {
-    if (suggestionStatus === 'closed') return;
+    if (!dropdownOpen && remoteStatus === 'idle') return;
     if (event.target instanceof Element && event.target.closest('.search-box')) return;
     closeSuggestions();
   }
@@ -170,7 +292,8 @@
     const requestValue = value;
     const requestModePrefix = modePrefix;
     const requestScope = suggestionScope;
-    suggestionStatus = 'loading';
+    remoteStatus = 'loading';
+    dropdownOpen = true;
     let nextSuggestions: Suggestion[] = [];
     let failed = false;
     try {
@@ -184,8 +307,9 @@
       return;
     }
     suggestionController = null;
-    suggestions = nextSuggestions;
-    suggestionStatus = failed ? 'error' : 'ready';
+    remoteSuggestions = nextSuggestions;
+    remoteStatus = failed ? 'error' : 'ready';
+    dropdownOpen = true;
   }
 
   function submit(): void {
@@ -194,7 +318,7 @@
     onSubmit(value);
   }
 
-  function selectSuggestion(suggestion: Suggestion): void {
+  function selectSuggestion(suggestion: SuggestionItem): void {
     closeSuggestions();
     onSubmit(suggestion.title);
   }
@@ -243,6 +367,7 @@
     <input
       bind:value={() => value, handleInput}
       onfocus={handleInputFocus}
+      onpaste={handlePaste}
       onkeydown={handleKeydown}
       type="text"
       class="search-input"
@@ -266,17 +391,37 @@
   {/if}
   {#if showSuggestDropdown}
     <div class="suggest-dropdown" role="listbox" tabindex="-1" onmousedown={handleSuggestMousedown}>
-      {#if suggestionStatus === 'loading'}
-        <div class="suggest-state"><span class="suggest-spinner"></span><span>正在查找建议…</span></div>
-      {:else if suggestions.length > 0}
+      {#if suggestions.length > 0}
         {#each suggestions as suggestion, index (suggestion.title)}
           <button class:highlighted={suggestIdx === index} class="suggest-item" type="button" role="option" aria-selected={suggestIdx === index} onmouseenter={() => suggestIdx = index} onclick={() => selectSuggestion(suggestion)}>
-            <svg class="suggest-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <span class="suggest-text"><span class="suggest-title">{@html highlightMatch(suggestion.title, value)}</span><span class="suggest-meta"><span class="suggest-ns">{suggestion.desc}</span><span>{suggestionPath(suggestion.title)}</span>{#if suggestion.pageid}<span>#{suggestion.pageid}</span>{/if}</span></span>
+            {#if suggestion.localKind === 'character'}
+              <iconify-icon class="suggest-icon suggest-icon-local" icon="lucide:user-round" aria-hidden="true"></iconify-icon>
+            {:else if suggestion.localKind === 'alias'}
+              <iconify-icon class="suggest-icon suggest-icon-local" icon="lucide:sparkles" aria-hidden="true"></iconify-icon>
+            {:else}
+              <svg class="suggest-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            {/if}
+            <span class="suggest-text">
+              <span class="suggest-title">{@html highlightMatch(suggestion.title, value)}</span>
+              <span class="suggest-meta">
+                <span class="suggest-ns" class:is-local={!!suggestion.localKind}>{suggestion.desc}</span>
+                {#if suggestion.aliasHint}
+                  <span>匹配「{suggestion.aliasHint}」</span>
+                {:else}
+                  <span>{suggestionPath(suggestion.title)}</span>
+                {/if}
+                {#if suggestion.pageid}<span>#{suggestion.pageid}</span>{/if}
+              </span>
+            </span>
           </button>
         {/each}
+        {#if remoteStatus === 'loading'}
+          <div class="suggest-state suggest-state-inline"><span class="suggest-spinner"></span><span>正在补充更多 Wiki 建议…</span></div>
+        {/if}
+      {:else if remoteStatus === 'loading'}
+        <div class="suggest-state"><span class="suggest-spinner"></span><span>正在查找建议…</span></div>
       {:else}
-        <div class="suggest-state">{suggestionStatus === 'error' ? '实时建议暂不可用' : '暂无实时建议'}</div>
+        <div class="suggest-state">{remoteStatus === 'error' ? '实时建议暂不可用' : '暂无实时建议'}</div>
       {/if}
     </div>
   {/if}
@@ -321,9 +466,16 @@
     padding: 10px 14px;
   }
 
+  button.mode-trigger:focus-visible,
+  button.mode-option:focus-visible,
+  button.suggest-item:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
   button.suggest-item:hover,
   button.suggest-item.highlighted {
-    background-color: var(--accent);
+    background-color: var(--surface-hover);
   }
 
   @media (max-width: 640px) {

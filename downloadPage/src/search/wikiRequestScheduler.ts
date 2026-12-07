@@ -75,7 +75,12 @@ export function createWikiRequestScheduler(clock: Clock = {
       timer = undefined;
       return backoff;
     },
-    schedule<T>(run: () => Promise<T>, signal?: AbortSignal, readCache?: () => T | undefined): Promise<T> {
+    schedule<T>(
+      run: () => Promise<T>,
+      signal?: AbortSignal,
+      readCache?: () => T | undefined,
+      shouldSkipGap?: (result: T) => boolean,
+    ): Promise<T> {
       if (signal?.aborted) return Promise.reject(abortError());
       const cooldown = currentBackoff();
       if (cooldown) return Promise.reject(cooldown);
@@ -102,13 +107,16 @@ export function createWikiRequestScheduler(clock: Clock = {
             active = true;
             // A rejected/aborted request still gets a full quiet period after settling.
             void (async () => {
+              let skipGap = false;
               try {
                 if (signal?.aborted) throw abortError();
-                resolve(await run());
+                const result = await run();
+                skipGap = shouldSkipGap?.(result) === true;
+                resolve(result);
               } catch (error) {
                 reject(error);
               } finally {
-                nextAllowed = clock.now() + WIKI_REQUEST_GAP_MS;
+                if (!skipGap) nextAllowed = clock.now() + WIKI_REQUEST_GAP_MS;
                 active = false;
                 pump();
               }

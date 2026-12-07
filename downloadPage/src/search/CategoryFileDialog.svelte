@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ensureProxyDownloadUrl, proxyMediaUrl } from './searchApi';
+  import { ensureProxyDownloadUrl, proxyMediaUrl, type CategoryFile as ApiCategoryFile } from './searchApi';
   import { downloadBlob, downloadUrlWithRetry } from './download';
   import { formatFileSize } from './utils';
-  import { createAudioPreview, idleAudioPreview } from './preview';
+  import AudioPlayButton from './voice/AudioPlayButton.svelte';
 
-  type CategoryFile = { name: string; url: string; mime?: string; size?: number };
+  type CategoryFile = ApiCategoryFile & { thumb?: string };
   type FileFilter = 'all' | 'image' | 'audio' | 'other';
+  const PAGE_STEP = 60;
 
   let {
     title = '',
@@ -17,6 +18,7 @@
     error = '',
     missing = 0,
     previewOpen = false,
+    previewFailedUrl = '',
     onClose = () => {},
     onPreview = (_url: string) => {},
     onRetry = () => {},
@@ -29,6 +31,7 @@
     error?: string;
     missing?: number;
     previewOpen?: boolean;
+    previewFailedUrl?: string;
     onClose?: () => void;
     onPreview?: (url: string) => void;
     onRetry?: () => void;
@@ -36,24 +39,16 @@
 
   let filter = $state('all' as FileFilter);
   let query = $state('');
+  let visibleLimit = $state(PAGE_STEP);
   let downloadingUrl = $state('');
   let downloadController: AbortController | undefined;
-  let playback = $state(idleAudioPreview);
-  let dialogRoot: HTMLDivElement | null = $state(null);
-  const preview = createAudioPreview(next => playback = next);
+  let dialogEl: HTMLDialogElement | undefined = $state();
 
   onMount(() => {
-    dialogRoot?.focus();
-    const onKeydown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !previewOpen && !e.defaultPrevented) {
-        e.preventDefault();
-        close();
-      }
-    };
-    window.addEventListener('keydown', onKeydown);
+    if (dialogEl && !dialogEl.open) dialogEl.showModal();
     return () => {
-      window.removeEventListener('keydown', onKeydown);
       stopDialogWork();
+      if (dialogEl?.open) dialogEl.close();
     };
   });
 
@@ -62,7 +57,14 @@
     void title;
     filter = 'all';
     query = '';
+    visibleLimit = PAGE_STEP;
     stopDialogWork();
+  });
+
+  $effect(() => {
+    void query;
+    void filter;
+    visibleLimit = PAGE_STEP;
   });
 
   function isAudioFile(url: string, mime?: string): boolean {
@@ -103,8 +105,10 @@
     });
   });
 
+  let visibleFiles = $derived(filteredFiles.slice(0, visibleLimit));
+  let remainingFiles = $derived(Math.max(0, filteredFiles.length - visibleFiles.length));
+
   function stopDialogWork(): void {
-    preview.stop();
     downloadController?.abort();
     downloadController = undefined;
     downloadingUrl = '';
@@ -112,7 +116,18 @@
 
   function close(): void {
     stopDialogWork();
-    onClose();
+    if (dialogEl?.open) dialogEl.close();
+    else onClose();
+  }
+
+  function handleBackdropClick(event: MouseEvent): void {
+    if (event.target === dialogEl) close();
+  }
+
+  function handleCancel(event: Event): void {
+    event.preventDefault();
+    if (previewOpen) return;
+    close();
   }
 
   async function downloadOne(file: CategoryFile): Promise<void> {
@@ -134,12 +149,21 @@
   }
 </script>
 
-<div class="category-file-dialog" role="dialog" aria-modal="true" aria-label="分类文件列表" tabindex="-1" bind:this={dialogRoot}>
-  <button class="category-file-backdrop" type="button" aria-label="关闭" onclick={close}></button>
+<dialog
+  class="category-file-dialog"
+  bind:this={dialogEl}
+  aria-labelledby="category-file-dialog-title"
+  onclick={handleBackdropClick}
+  oncancel={handleCancel}
+  onclose={() => {
+    stopDialogWork();
+    onClose();
+  }}
+>
   <section class="category-file-panel">
     <div class="category-file-header">
       <div class="category-file-heading">
-        <h2>{title}</h2>
+        <h2 id="category-file-dialog-title">{title}</h2>
         <p>
           {subtitle}
           {#if files.length > 0}
@@ -157,76 +181,79 @@
     {#if files.length > 0}
       <div class="category-file-toolbar">
         <div class="category-file-filters" role="group" aria-label="文件类型">
-          <button class:active={filter === 'all'} type="button" onclick={() => filter = 'all'}>全部 {counts.all}</button>
+          <button class:active={filter === 'all'} aria-pressed={filter === 'all'} type="button" onclick={() => filter = 'all'}>全部 {counts.all}</button>
           {#if counts.image > 0}
-            <button class:active={filter === 'image'} type="button" onclick={() => filter = 'image'}>图片 {counts.image}</button>
+            <button class:active={filter === 'image'} aria-pressed={filter === 'image'} type="button" onclick={() => filter = 'image'}>图片 {counts.image}</button>
           {/if}
           {#if counts.audio > 0}
-            <button class:active={filter === 'audio'} type="button" onclick={() => filter = 'audio'}>音频 {counts.audio}</button>
+            <button class:active={filter === 'audio'} aria-pressed={filter === 'audio'} type="button" onclick={() => filter = 'audio'}>音频 {counts.audio}</button>
           {/if}
           {#if counts.other > 0}
-            <button class:active={filter === 'other'} type="button" onclick={() => filter = 'other'}>其他 {counts.other}</button>
+            <button class:active={filter === 'other'} aria-pressed={filter === 'other'} type="button" onclick={() => filter = 'other'}>其他 {counts.other}</button>
           {/if}
         </div>
         <label class="category-file-search">
-          <iconify-icon icon="lucide:search"></iconify-icon>
-          <input bind:value={query} type="search" placeholder="筛选文件名…" autocomplete="off">
+          <iconify-icon icon="lucide:search" aria-hidden="true"></iconify-icon>
+          <input bind:value={query} type="search" aria-label="筛选文件名" placeholder="筛选文件名…" autocomplete="off">
         </label>
       </div>
     {/if}
 
-    <div class="category-file-list">
+    <div class="category-file-list" aria-busy={loading || undefined}>
       {#if loading}
-        <div class="category-file-state">
-          <span class="suggest-spinner"></span>
-          <span>正在加载文件…</span>
+        <div class="category-file-skeletons" role="status" aria-label="正在加载分类文件">
+          {#each Array(6) as _, i (i)}
+            <div class="category-file-skeleton">
+              <span class="skeleton-line skel-media"></span>
+              <div class="skel-meta">
+                <span class="skeleton-line skel-name" style:width={`${56 + (i % 3) * 14}%`}></span>
+                <span class="skeleton-line skel-size"></span>
+              </div>
+              <div class="skel-actions">
+                <span class="skeleton-line skel-btn"></span>
+                <span class="skeleton-line skel-btn"></span>
+              </div>
+            </div>
+          {/each}
         </div>
       {:else if error}
-        <div class="category-file-state error">
-          <iconify-icon icon="lucide:alert-circle"></iconify-icon>
+        <div class="category-file-state error" role="alert">
+          <iconify-icon icon="lucide:alert-circle" aria-hidden="true"></iconify-icon>
           <span>{error}</span>
           <button class="btn outline" type="button" onclick={onRetry}>重试</button>
         </div>
       {/if}
       {#if !loading && !error && files.length === 0}
         <div class="category-file-state">
-          <iconify-icon icon="lucide:folder-open"></iconify-icon>
+          <iconify-icon icon="lucide:folder-open" aria-hidden="true"></iconify-icon>
           <span>{emptyMessage}</span>
         </div>
-      {:else if files.length > 0 && filteredFiles.length === 0}
+      {:else if !loading && files.length > 0 && filteredFiles.length === 0}
         <div class="category-file-state">
-          <iconify-icon icon="lucide:search-x"></iconify-icon>
+          <iconify-icon icon="lucide:search-x" aria-hidden="true"></iconify-icon>
           <span>没有匹配的文件</span>
           <button class="btn outline" type="button" onclick={() => { filter = 'all'; query = ''; }}>清除筛选</button>
         </div>
-      {:else}
-        {#each filteredFiles as file (file.url)}
+      {:else if !loading}
+        {#each visibleFiles as file (file.url)}
           {@const mediaUrl = proxyMediaUrl(file.url)}
+          {@const thumbUrl = file.thumb ? proxyMediaUrl(file.thumb) : mediaUrl}
           {@const kind = fileKind(file)}
           <div class="category-file-item">
             {#if kind === 'image'}
-              <button class="category-file-preview" type="button" onclick={() => onPreview(mediaUrl)} title="预览">
-                <img src={mediaUrl} alt="" loading="lazy">
+              <button
+                class="category-file-preview"
+                type="button"
+                onclick={() => onPreview(mediaUrl)}
+                aria-label={`预览图片 ${file.name}`}
+                title="预览"
+              >
+                <img src={thumbUrl} alt="" loading="lazy" decoding="async" width="48" height="48">
               </button>
             {:else if kind === 'audio'}
-              {@const pct = playback.url === mediaUrl && playback.duration > 0 ? Math.max(0, Math.min(100, (playback.currentTime / playback.duration) * 100)) : 0}
-              {@const isActive = playback.url === mediaUrl && playback.playing}
-              {@const C = 2 * Math.PI * 21}
-              <button class="category-audio-ring" class:playing={isActive} type="button" aria-label={isActive ? '暂停' : '播放'} onclick={() => preview.toggle(mediaUrl)}>
-                <svg class="audio-ring-svg" viewBox="0 0 48 48" fill="none">
-                  <circle cx="24" cy="24" r="21" stroke="var(--border)" stroke-width="3" fill="none" />
-                  <circle cx="24" cy="24" r="21" stroke="var(--muted-foreground)" stroke-width="3" fill="none" stroke-linecap="round" stroke-dasharray={C} stroke-dashoffset={C * (1 - pct / 100)} />
-                </svg>
-                <span class="category-audio-ring-core">
-                  {#if isActive}
-                    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
-                  {:else}
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                  {/if}
-                </span>
-              </button>
+              <AudioPlayButton src={mediaUrl} size="md" label={file.name} />
             {:else}
-              <span class="category-file-icon">
+              <span class="category-file-icon" aria-hidden="true">
                 <iconify-icon icon="lucide:file"></iconify-icon>
               </span>
             {/if}
@@ -234,94 +261,148 @@
             <div class="category-file-meta">
               <span class="category-file-name">{file.name}</span>
               <small>{formatFileSize(file.size || 0) || file.mime || '文件'}</small>
+              {#if kind === 'image' && mediaUrl === previewFailedUrl}
+                <p class="dialog-load-error" role="alert">图片预览加载失败。<a href={mediaUrl} target="_blank" rel="noopener noreferrer">打开原图</a></p>
+              {/if}
             </div>
 
             <div class="category-file-actions">
-              <a class="category-file-action" href={mediaUrl} target="_blank" rel="noopener noreferrer" title="新标签打开">
-                <iconify-icon icon="lucide:external-link"></iconify-icon>
+              <a
+                class="category-file-action"
+                href={mediaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`新标签打开 ${file.name}`}
+                title="新标签打开"
+              >
+                <iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon>
               </a>
               <button
                 class="category-file-action primary"
                 type="button"
+                aria-label={`下载 ${file.name}`}
                 title="下载"
                 disabled={downloadingUrl === file.url}
                 onclick={() => downloadOne(file)}
               >
                 {#if downloadingUrl === file.url}
-                  <span class="suggest-spinner"></span>
+                  <span class="suggest-spinner" aria-hidden="true"></span>
                 {:else}
-                  <iconify-icon icon="lucide:download"></iconify-icon>
+                  <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>
                 {/if}
               </button>
             </div>
           </div>
         {/each}
+        {#if remainingFiles > 0}
+          <div class="category-file-more">
+            <button class="btn outline" type="button" onclick={() => visibleLimit += PAGE_STEP}>
+              显示更多（剩余 {remainingFiles} 个文件）
+            </button>
+          </div>
+        {/if}
       {/if}
     </div>
   </section>
-</div>
+</dialog>
 
 <style>
-  .category-file-dialog { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; }
-  .category-file-backdrop { position: absolute; inset: 0; border: 0; background: color-mix(in srgb, var(--background) 30%, #000 55%); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
-  .category-file-panel {
-    position: relative;
-    width: min(760px, 100%);
-    max-height: min(780px, 90vh);
+  .category-file-dialog {
+    width: min(760px, calc(100% - 32px));
+    max-width: none;
+    max-height: min(780px, calc(100dvh - 40px));
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--card);
+    color: var(--card-foreground);
+    box-shadow: 0 20px 44px -16px oklch(0 0 0 / 0.28);
+    overflow: hidden;
+  }
+
+  .category-file-dialog::backdrop {
+    background: oklch(0.1 0.005 255 / 0.56);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  .category-file-dialog[open] {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    background: var(--background);
-    box-shadow: 0 24px 80px color-mix(in srgb, var(--foreground) 22%, transparent);
-    animation: dialogIn 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: dialogIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
+
+  .category-file-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: inherit;
+    overflow: hidden;
+  }
+
   .category-file-header {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
-    padding: 16px 16px 12px;
+    padding: 14px 16px 12px;
     border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
   }
+
   .category-file-heading { min-width: 0; }
   .category-file-header h2 { margin: 0; font-size: 1.0625rem; line-height: 1.3; }
-  .category-file-header p { margin: 4px 0 0; color: var(--muted-foreground); font-size: 0.8125rem; }
+  .category-file-header p {
+    margin: 4px 0 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+
   .category-file-toolbar {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 10px 16px;
     border-bottom: 1px solid var(--border);
-    background: color-mix(in srgb, var(--muted) 55%, var(--background));
+    background: var(--surface-subtle);
+    flex-shrink: 0;
   }
+
   .category-file-filters {
     display: inline-flex;
     align-items: center;
     gap: 2px;
     padding: 2px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     background: var(--muted);
     flex-wrap: wrap;
   }
+
   .category-file-filters button {
+    min-height: 28px;
     border: 0;
-    border-radius: 6px;
-    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    padding: 4px 10px;
     background: transparent;
     color: var(--muted-foreground);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
     cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
+
   .category-file-filters button:hover { color: var(--foreground); }
+  .category-file-filters button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   .category-file-filters button.active {
     background: var(--card);
     color: var(--foreground);
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 8%, transparent);
+    font-weight: 600;
+    box-shadow: 0 1px 2px oklch(0 0 0 / 0.06);
   }
+
   .category-file-search {
     margin-left: auto;
     min-width: 0;
@@ -333,10 +414,16 @@
     height: 34px;
     padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--background);
+    border-radius: var(--radius-md);
+    background: var(--card);
     color: var(--muted-foreground);
+    transition: border-color 0.15s ease;
   }
+
+  .category-file-search:focus-within {
+    border-color: var(--ring);
+  }
+
   .category-file-search iconify-icon { font-size: 14px; flex-shrink: 0; }
   .category-file-search input {
     min-width: 0;
@@ -346,9 +433,59 @@
     background: transparent;
     color: var(--foreground);
     font: inherit;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
-  .category-file-list { overflow: auto; padding: 8px; flex: 1 1 auto; }
+
+  .category-file-list {
+    overflow: auto;
+    padding: 8px;
+    flex: 1 1 auto;
+    overscroll-behavior: contain;
+  }
+
+  .category-file-skeletons {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .category-file-skeleton {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+  }
+
+  .skel-media {
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-md);
+    flex-shrink: 0;
+  }
+
+  .skel-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .skel-name { height: 14px; }
+  .skel-size { width: 72px; height: 11px; }
+
+  .skel-actions {
+    display: inline-flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .skel-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-md);
+  }
+
   .category-file-state {
     display: grid;
     justify-items: center;
@@ -358,79 +495,59 @@
     text-align: center;
     font-size: 0.875rem;
   }
-  .category-file-state.error { color: var(--destructive, #dc2626); }
+
+  .category-file-state.error { color: var(--danger); }
   .category-file-state iconify-icon { font-size: 1.25rem; }
+
   .category-file-item {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    transition: background-color 0.15s;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    transition: background-color 0.15s ease;
   }
-  .category-file-item:hover { background: var(--accent); }
+
+  .category-file-item:hover { background: var(--surface-hover); }
+
   .category-file-preview {
     width: 48px;
     height: 48px;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     overflow: hidden;
-    background: var(--muted);
+    background: var(--surface-subtle);
     flex: 0 0 auto;
     cursor: pointer;
-    transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+    transition: transform 0.18s ease, border-color 0.18s ease;
     appearance: none;
-    outline: none;
   }
+
   .category-file-preview:hover {
-    transform: scale(1.06);
-    border-color: color-mix(in srgb, var(--border) 60%, var(--foreground));
-    box-shadow: 0 8px 18px -12px color-mix(in srgb, var(--foreground) 18%, transparent);
+    transform: scale(1.04);
+    border-color: var(--border-strong);
   }
+
+  .category-file-preview:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
   .category-file-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .category-audio-ring {
-    position: relative;
-    width: 48px;
-    height: 48px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: inherit;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    cursor: pointer;
-  }
-  .audio-ring-svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; }
-  .category-audio-ring-core {
-    position: relative;
-    z-index: 1;
-    width: 36px;
-    height: 36px;
-    border-radius: 999px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--background);
-    color: var(--foreground);
-    transition: background 0.2s, transform 0.2s;
-  }
-  .category-audio-ring-core svg { width: 16px; height: 16px; }
-  .category-audio-ring:hover .category-audio-ring-core { background: var(--accent); transform: scale(1.05); }
-  .category-audio-ring.playing .category-audio-ring-core { background: var(--primary); color: var(--primary-foreground); }
+
   .category-file-icon {
     width: 48px;
     height: 48px;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     display: grid;
     place-items: center;
-    background: var(--muted);
+    background: var(--surface-subtle);
     color: var(--muted-foreground);
     font-size: 1.1rem;
     flex: 0 0 auto;
   }
+
   .category-file-meta { min-width: 0; display: grid; gap: 3px; flex: 1 1 auto; }
   .category-file-name {
     overflow: hidden;
@@ -439,60 +556,102 @@
     font-size: 0.875rem;
     color: var(--foreground);
   }
-  .category-file-meta small { color: var(--muted-foreground); font-size: 0.75rem; }
-  .category-file-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+  .category-file-meta small {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .category-file-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .category-file-action {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--background);
+    background: var(--card);
     color: var(--muted-foreground);
     text-decoration: none;
     cursor: pointer;
-    transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
-  .category-file-action:hover {
+
+  .category-file-action:hover:not(:disabled) {
     color: var(--foreground);
-    border-color: color-mix(in srgb, var(--border) 50%, var(--foreground));
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
   }
+
+  .category-file-action:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
   .category-file-action.primary {
     color: var(--primary-foreground);
     background: var(--primary);
     border-color: var(--primary);
   }
-  .category-file-action.primary:hover {
-    filter: brightness(1.05);
+
+  .category-file-action.primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+    color: var(--primary-foreground);
   }
+
   .category-file-action:disabled {
     opacity: 0.6;
     cursor: wait;
   }
+
   .category-file-action iconify-icon,
   .category-file-action .suggest-spinner {
     font-size: 15px;
   }
 
-  @keyframes dialogIn {
-    from { opacity: 0; transform: scale(0.96) translateY(8px); }
-    to { opacity: 1; transform: scale(1) translateY(0); }
+  .category-file-more {
+    display: flex;
+    justify-content: center;
+    padding: 12px 8px 6px;
   }
 
-  @media (prefers-color-scheme: dark) {
-    .category-file-panel {
-      border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
-      box-shadow: 0 0 20px -5px color-mix(in srgb, var(--primary) 15%, transparent);
-    }
+  .category-file-more .btn {
+    min-height: 36px;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
   }
 
   @media (max-width: 640px) {
-    .category-file-dialog { padding: 10px; }
-    .category-file-toolbar { flex-direction: column; align-items: stretch; }
+    .category-file-dialog {
+      width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+    }
+
+    .category-file-toolbar {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 8px 12px;
+    }
+
     .category-file-search { max-width: none; margin-left: 0; }
     .category-file-filters { width: 100%; }
-    .category-file-filters button { flex: 1; }
+    .category-file-filters button { flex: 1; min-height: 32px; }
+    .category-file-item { padding: 8px; gap: 10px; }
+    .category-file-action { width: 40px; height: 40px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .category-file-dialog[open] { animation: none; }
+    .category-file-preview,
+    .category-file-action,
+    .category-file-item { transition: none; }
+    .category-file-preview:hover { transform: none; }
   }
 </style>

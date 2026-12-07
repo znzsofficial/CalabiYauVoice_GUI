@@ -8,9 +8,11 @@
     findVoiceIndexMatch, VOICE_INDEX_TTL_MS, type VoiceIndexFailure, type VoiceIndexHit, type VoiceIndexSections,
   } from '../voice/voiceIndexTypes';
   import { readVoiceCatalog, refreshVoiceCatalog } from '../voice/voiceData';
+  import { resolveSearchAlias, searchLocalAliases } from '../../nav/searchAliases';
+  import { lazyDialog } from '../lazyDialog';
   import { toError } from '../utils';
-  import VoiceCharacterDialog from '../voice/VoiceCharacterDialog.svelte';
 
+  type VoiceCharacterDialogComponent = typeof import('../voice/VoiceCharacterDialog.svelte').default;
   type VoiceSearchResult = VoiceIndexHit & { character: CategoryPage };
 
   let { query = '' }: { query?: string } = $props();
@@ -33,6 +35,9 @@
   let voiceDialogCharacter = $state(null) as CategoryPage | null;
   let voiceDialogHit = $state<VoiceIndexHit | undefined>(undefined);
   let voiceDialogRequest = $state(0);
+  let VoiceCharacterDialogComp = $state<VoiceCharacterDialogComponent | null>(null);
+  const loadVoiceCharacterDialog = lazyDialog(() => import('../voice/VoiceCharacterDialog.svelte'));
+  let voiceDialogLoadFailed = $state(false);
   let indexAbortController: AbortController | null = null;
   let catalogRefresh: AbortController | undefined;
   let catalogRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -73,21 +78,64 @@
     return () => clearTimeout(voiceDebounceTimer);
   });
 
+  function matchCharactersWithAliases(
+    characters: CategoryPage[],
+    rawQuery: string,
+  ): { matched: Set<CategoryPage>; aliasHints: Map<string, string> } {
+    const q = rawQuery.trim().toLowerCase();
+    const matched = new Set<CategoryPage>();
+    const aliasHints = new Map<string, string>();
+    if (!q) return { matched, aliasHints };
+
+    for (const c of characters) {
+      if (c.title.toLowerCase().includes(q)) matched.add(c);
+    }
+
+    const targetToAlias = new Map<string, string>();
+    const resolved = resolveSearchAlias(rawQuery);
+    if (resolved) {
+      for (const target of [resolved.primary, ...resolved.alternates]) {
+        const key = target.toLowerCase();
+        if (!targetToAlias.has(key)) targetToAlias.set(key, resolved.from);
+      }
+    }
+    for (const hit of searchLocalAliases(rawQuery, 12)) {
+      const key = hit.canonical.toLowerCase();
+      if (!targetToAlias.has(key)) targetToAlias.set(key, hit.matchedAlias);
+    }
+
+    if (targetToAlias.size > 0) {
+      for (const c of characters) {
+        if (matched.has(c)) continue;
+        const lowerTitle = c.title.toLowerCase();
+        const baseTitle = lowerTitle.split('·')[0];
+        const alias = targetToAlias.get(lowerTitle) ?? targetToAlias.get(baseTitle);
+        if (alias) {
+          matched.add(c);
+          aliasHints.set(c.title, alias);
+        }
+      }
+    }
+
+    return { matched, aliasHints };
+  }
+
   let voiceFilterResult = $derived.by((): {
     characters: CategoryPage[];
+    aliasHints: Map<string, string>;
     hits: VoiceSearchResult[] | null;
     hitTotal: number;
   } => {
     const q = voiceSearchQuery.toLowerCase();
-    if (!q) return { characters: voiceCharacters, hits: null, hitTotal: 0 };
+    if (!q) return { characters: voiceCharacters, aliasHints: new Map(), hits: null, hitTotal: 0 };
+
+    const { matched: matchedChars, aliasHints } = matchCharactersWithAliases(voiceCharacters, voiceSearchQuery);
     if (!voiceIndexReady && voiceSearchIndex.size === 0) {
-      return { characters: voiceCharacters.filter(c => c.title.toLowerCase().includes(q)), hits: null, hitTotal: 0 };
+      return { characters: [...matchedChars], aliasHints, hits: null, hitTotal: 0 };
     }
 
-    const matchedChars = new Set<CategoryPage>();
     const hits: VoiceSearchResult[] = [];
     for (const c of voiceCharacters) {
-      if (c.title.toLowerCase().includes(q)) matchedChars.add(c);
       const sections = voiceSearchIndex.get(c.title);
       if (!sections) continue;
       for (let si = 0; si < sections.length; si++) {
@@ -103,7 +151,7 @@
         }
       }
     }
-    return { characters: [...matchedChars], hits: hits.slice(0, VOICE_HIT_LIMIT), hitTotal: hits.length };
+    return { characters: [...matchedChars], aliasHints, hits: hits.slice(0, VOICE_HIT_LIMIT), hitTotal: hits.length };
   });
 
   onMount(() => {
@@ -309,12 +357,24 @@
     runIndexBuild(voiceCharacters, { keepExisting: true, revalidateAll: true });
   }
 
+  export async function prepareVoiceDialog(): Promise<void> {
+    VoiceCharacterDialogComp ??= await loadVoiceCharacterDialog();
+  }
+
   function openVoiceDialog(character: CategoryPage, hit?: VoiceIndexHit): void {
+    voiceDialogLoadFailed = false;
     pauseCatalogRefresh();
     voiceDialogCharacter = character;
     voiceDialogHit = hit;
-    voiceDialogRequest++;
+    const request = ++voiceDialogRequest;
     voiceDialogOpen = true;
+    if (!VoiceCharacterDialogComp) {
+      void prepareVoiceDialog().catch(() => {
+        if (disposed || request !== voiceDialogRequest) return;
+        closeVoiceDialog(request);
+        voiceDialogLoadFailed = true;
+      });
+    }
   }
 
   function closeVoiceDialog(request: number): void {
@@ -334,6 +394,7 @@
 </script>
 
 <div class="voice-char-section" data-search-tour="character-list-region">
+  {#if voiceDialogLoadFailed}<p class="dialog-load-error" role="alert">角色详情加载失败，刷新页面后可重试。</p>{/if}
   {#if voiceCharacters.length > 0}
     <div class="voice-workbench">
       <section class="voice-character-pane">
@@ -345,10 +406,11 @@
           <div class="voice-char-grid">
             {#each voiceFilterResult.characters as character (character.pageid)}
               {@const state = characterIndexState(character.title)}
+              {@const aliasHint = voiceFilterResult.aliasHints.get(character.title)}
               <button aria-label={`${character.title}：语音与字幕`} data-search-tour={state === 'no-voice' ? undefined : 'character'} class:is-failed={state === 'failed'} class:is-no-voice={state === 'no-voice'} class:is-pending={state === 'pending' && voiceIndexAttempted} class="voice-char-item" onclick={() => openVoiceDialog(character)}>
                 <div class="voice-char-avatar">
                   {#if character.thumbnail}
-                    <img src={character.thumbnail} alt="" loading="lazy">
+                    <img src={character.thumbnail} alt="" loading="lazy" decoding="async" width="48" height="48">
                   {:else}
                     <span class="hero-avatar-fallback">{character.title.charAt(0)}</span>
                   {/if}
@@ -361,8 +423,25 @@
                   {/if}
                 </div>
                 <span class="voice-char-name">{character.title}</span>
+                {#if aliasHint}
+                  <span class="voice-char-alias" title={`别名匹配：${aliasHint}`}>别名 · {aliasHint}</span>
+                {/if}
               </button>
             {/each}
+          </div>
+        {:else if voiceSearchQuery && !voiceIndexReady && !voiceIndexLoading}
+          <div class="voice-pane-empty voice-pane-empty-bridge">
+            <div class="voice-pane-empty-copy">
+              <iconify-icon icon="lucide:text-search" aria-hidden="true"></iconify-icon>
+              <div>
+                <strong>未找到同名角色——要按台词内容跨角色检索吗？</strong>
+                <p>启用台词搜索后，可直接在全角色中、日、英语音台词里查找「{voiceSearchQuery}」。</p>
+              </div>
+            </div>
+            <button class="btn primary search-action" type="button" onclick={resumeIndexBuild}>
+              <iconify-icon icon="lucide:sparkles" aria-hidden="true"></iconify-icon>
+              <span>立即启用台词搜索</span>
+            </button>
           </div>
         {:else}
           <div class="voice-pane-empty">
@@ -389,7 +468,7 @@
               <button class="voice-hit-item" onclick={() => openVoiceDialog(hit.character, hit)}>
                 <div class="voice-hit-avatar">
                   {#if hit.character.thumbnail}
-                    <img src={hit.character.thumbnail} alt="" loading="lazy">
+                    <img src={hit.character.thumbnail} alt="" loading="lazy" decoding="async" width="34" height="34">
                   {:else}
                     <span class="hero-avatar-fallback">{hit.character.title.charAt(0)}</span>
                   {/if}
@@ -423,10 +502,12 @@
             {/snippet}
           </NoticeCard>
         {:else if voiceIndexReady}
-          <button class="notice-card tone-success notice-card-action" type="button" onclick={rebuildVoiceIndex} title="重新构建索引">
-            <div class="notice-card-head notice-card-head-default">
-              <span class="notice-card-icon success"><iconify-icon icon={voiceIndexFromCache ? 'lucide:database' : 'lucide:check-circle-2'}></iconify-icon></span>
-              <span>
+          <div class="notice-card tone-success" role="status">
+            <div class="notice-card-head">
+              <span class="notice-card-icon success" aria-hidden="true">
+                <iconify-icon icon={voiceIndexFromCache ? 'lucide:database' : 'lucide:check-circle-2'}></iconify-icon>
+              </span>
+              <span class="notice-card-copy">
                 <strong class="notice-card-title">{voiceIndexPending || voiceIndexFailed || voiceIndexError ? '台词索引未完成' : voiceIndexFromCache ? '已载入本地索引' : '台词索引已就绪'}</strong>
                 <small class="notice-card-desc">
                   已读取 {voiceSearchIndex.size} 个角色
@@ -434,22 +515,29 @@
                   {#if voiceIndexPending > 0} · 未索引 {voiceIndexPending}{/if}
                 </small>
               </span>
+              <button
+                class="btn outline notice-refresh-btn"
+                type="button"
+                onclick={rebuildVoiceIndex}
+                aria-label="重新构建台词索引"
+                title="刷新全部角色台词数据"
+              >
+                <iconify-icon icon="lucide:refresh-cw" aria-hidden="true"></iconify-icon>
+                <span>刷新</span>
+              </button>
             </div>
-            <div class="notice-card-head notice-card-head-hover" aria-hidden="true">
-              <span class="notice-card-icon success"><iconify-icon icon="lucide:refresh-cw"></iconify-icon></span>
-              <span>
-                <strong class="notice-card-title">重新构建索引</strong>
-                <small class="notice-card-desc">刷新全部角色台词数据</small>
-              </span>
-            </div>
-          </button>
+            {#if voiceIndexPending > 0}
+              <div class="notice-card-actions">
+                <button class="btn outline" type="button" onclick={indexMissingCharacters}>
+                  <iconify-icon icon="lucide:list-plus" aria-hidden="true"></iconify-icon>
+                  补齐待查台词（{voiceIndexPending}）
+                </button>
+              </div>
+            {/if}
+          </div>
 
           {#if voiceIndexError}
             <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title="索引未完成" desc={voiceIndexError} />
-          {/if}
-
-          {#if voiceIndexPending > 0}
-            <button class="btn outline search-action" type="button" onclick={indexMissingCharacters}>补齐待查台词</button>
           {/if}
 
           {#if voiceIndexFailed > 0}
@@ -502,16 +590,18 @@
       </aside>
     </div>
   {:else}
-    <div class="balance-placeholder text-muted">
-      <iconify-icon icon="lucide:users"></iconify-icon>
-      <p>暂无角色数据</p>
+    <div class="empty-state">
+      <div class="empty-icon" aria-hidden="true">
+        <iconify-icon icon="lucide:users"></iconify-icon>
+      </div>
+      <p class="text-muted">暂无角色数据</p>
     </div>
   {/if}
 </div>
 
-{#if voiceDialogOpen && voiceDialogCharacter}
+{#if voiceDialogOpen && voiceDialogCharacter && VoiceCharacterDialogComp}
   {@const request = voiceDialogRequest}
   {#key request}
-    <VoiceCharacterDialog character={voiceDialogCharacter} initialHit={voiceDialogHit} onClose={() => closeVoiceDialog(request)} />
+    <VoiceCharacterDialogComp character={voiceDialogCharacter} initialHit={voiceDialogHit} onClose={() => closeVoiceDialog(request)} />
   {/key}
 {/if}

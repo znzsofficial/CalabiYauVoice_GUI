@@ -37,10 +37,10 @@
   role={role}
 >
   <div class="notice-card-head">
-    <span class="notice-card-icon {tone}">
+    <span class="notice-card-icon {tone}" aria-hidden="true">
       {#if iconSnippet}{@render iconSnippet()}{:else}<iconify-icon {icon}></iconify-icon>{/if}
     </span>
-    <span>
+    <span class="notice-card-copy">
       <strong class="notice-card-title">{title}</strong>
       {#if desc}<small class="notice-card-desc">{desc}</small>{/if}
     </span>

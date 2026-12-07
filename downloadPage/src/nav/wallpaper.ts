@@ -141,9 +141,6 @@ async function fetchWallpaperUrl(fileName: string, signal: AbortSignal): Promise
   signal.throwIfAborted();
   const url = Object.values(data.query?.pages || {})[0]?.imageinfo?.[0]?.url;
   if (!url) throw new Error('Wiki 壁纸文件不可用');
-  try {
-    localStorage.setItem(cacheKey, url);
-  } catch {}
   return url;
 }
 
@@ -153,6 +150,21 @@ export function readCurrentWallpaper(): WallpaperInfo | null {
     if (stored?.url && stored.fileName && stored.title) return stored;
   } catch {}
   return null;
+}
+
+export function saveCurrentWallpaper(wallpaper: WallpaperInfo): void {
+  try { sessionStorage.setItem(SESSION_CURRENT_KEY, JSON.stringify(wallpaper)); } catch {}
+  try { localStorage.setItem(CACHE_URL_PREFIX + wallpaper.fileName, wallpaper.url); } catch {}
+}
+
+export function discardWallpaper(wallpaper: WallpaperInfo): void {
+  try {
+    if (readCurrentWallpaper()?.url === wallpaper.url) sessionStorage.removeItem(SESSION_CURRENT_KEY);
+  } catch {}
+  try {
+    const key = CACHE_URL_PREFIX + wallpaper.fileName;
+    if (localStorage.getItem(key) === wallpaper.url) localStorage.removeItem(key);
+  } catch {}
 }
 
 /** 随机抽取一张壁纸。请求失败时保留上次的壁纸，首次离线则用内置壁纸。 */
@@ -166,11 +178,7 @@ export async function getRandomWallpaper(forceRefresh: boolean, current: Wallpap
     const fileName = otherFiles[Math.floor(Math.random() * otherFiles.length)];
     const url = await fetchWallpaperUrl(fileName, signal);
     signal.throwIfAborted();
-    const result = { fileName, title: cleanWallpaperTitle(fileName), url, totalCount: list.length };
-    try {
-      sessionStorage.setItem(SESSION_CURRENT_KEY, JSON.stringify(result));
-    } catch {}
-    return result;
+    return { fileName, title: cleanWallpaperTitle(fileName), url, totalCount: list.length };
   } catch (error) {
     signal.throwIfAborted();
     if (current || (forceRefresh && error instanceof WikiBackoffError)) throw error;

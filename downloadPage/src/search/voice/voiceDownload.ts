@@ -38,7 +38,11 @@ function buildFolderPath(folderMode: FolderMode, langKey: LangKey, category: str
 }
 
 /** Decode MP3 (or other browser-supported audio) to AudioBuffer. Sample rate is the decoded native rate. */
-export async function decodeAudioData(data: ArrayBuffer): Promise<AudioBuffer> {
+export async function decodeAudioData(data: ArrayBuffer, sharedCtx?: AudioContext): Promise<AudioBuffer> {
+  if (sharedCtx) {
+    // decodeAudioData may detach the buffer; always pass a copy
+    return await sharedCtx.decodeAudioData(data.slice(0));
+  }
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AC();
   try {
@@ -106,8 +110,8 @@ export function audioBufferToWav(buffer: AudioBuffer, bitDepth: WavBitDepth = 16
   return ab;
 }
 
-export async function mp3BufferToWavBlob(data: ArrayBuffer, bitDepth: WavBitDepth = 16): Promise<Blob> {
-  const audio = await decodeAudioData(data);
+export async function mp3BufferToWavBlob(data: ArrayBuffer, bitDepth: WavBitDepth = 16, sharedCtx?: AudioContext): Promise<Blob> {
+  const audio = await decodeAudioData(data, sharedCtx);
   const wav = audioBufferToWav(audio, bitDepth);
   return new Blob([wav], { type: 'audio/wav' });
 }
@@ -156,13 +160,20 @@ export async function concatAudioBuffers(buffers: AudioBuffer[], signal?: AbortS
 }
 
 export async function mergeMp3BuffersToWav(buffers: ArrayBuffer[], bitDepth: WavBitDepth = 16, signal?: AbortSignal): Promise<Blob> {
+  signal?.throwIfAborted();
+  const nonEmpty = buffers.filter(buf => buf.byteLength > 0);
+  if (nonEmpty.length === 0) throw new Error('没有可合并的音频');
+  const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new AC();
   const decoded: AudioBuffer[] = [];
-  for (const buf of buffers) {
-    signal?.throwIfAborted();
-    if (buf.byteLength === 0) continue;
-    decoded.push(await decodeAudioData(buf));
+  try {
+    for (const buf of nonEmpty) {
+      signal?.throwIfAborted();
+      decoded.push(await decodeAudioData(buf, ctx));
+    }
+  } finally {
+    await ctx.close().catch(() => {});
   }
-  if (decoded.length === 0) throw new Error('没有可合并的音频');
   const merged = await concatAudioBuffers(decoded, signal);
   signal?.throwIfAborted();
   return new Blob([audioBufferToWav(merged, bitDepth)], { type: 'audio/wav' });

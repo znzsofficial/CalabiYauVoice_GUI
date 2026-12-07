@@ -3,9 +3,10 @@
   import type { SearchTourStep } from './searchExperience';
   import { layoutSearchTour, type TourLayout } from './searchTourLayout';
 
-  let { scope, steps, onDismiss }: {
+  let { scope, steps, onPrepareCharacter, onDismiss }: {
     scope: HTMLElement;
     steps: SearchTourStep[];
+    onPrepareCharacter: () => Promise<void> | undefined;
     onDismiss: () => void;
   } = $props();
 
@@ -22,10 +23,12 @@
   let targetLoadError = $state('');
   let lineSelected = $state(false);
   let openingCharacter = $state(false);
+  let characterOpenRequest = 0;
   let openFailed = $state(false);
   let canSelectLine = $derived(step.action === 'select-line' && actionTarget !== null && !lineSelected);
   let targetStatus = $derived.by(() => {
-    if (openFailed) return '未能打开角色详情。';
+    if (openingCharacter) return '正在打开角色详情…';
+    if (openFailed) return '角色详情加载失败，可重试或跳过指引。';
     if (target) return '';
     if (targetLoadError) return targetLoadError;
     if (step.inCharacter) return loadingTarget ? '正在加载语音台词…' : '暂无可选台词。';
@@ -136,6 +139,8 @@
   });
 
   async function goTo(index: number): Promise<void> {
+    characterOpenRequest++;
+    openingCharacter = false;
     if (characterDialog && !steps[index].inCharacter) {
       characterDialog.close();
       characterDialog = null;
@@ -152,9 +157,27 @@
   async function openCharacter(): Promise<void> {
     const button = actionTarget;
     if (!button?.isConnected || button.disabled || openingCharacter) return;
+    const request = ++characterOpenRequest;
     openingCharacter = true;
-    // Open the real dialog, then put the guide back on top. Only explicit dismissal
-    // ends the guide; the close event from this handoff has no dismissal handler.
+    openFailed = false;
+    try {
+      // Keep the guide on top while the detail component is being fetched.
+      await onPrepareCharacter();
+    } catch {
+      if (request === characterOpenRequest && dialog?.open) {
+        openFailed = true;
+        openingCharacter = false;
+      }
+      return;
+    }
+    if (request !== characterOpenRequest || !dialog?.open) return;
+    if (!button.isConnected || button.disabled) {
+      openingCharacter = false;
+      schedulePosition();
+      return;
+    }
+
+    // Mount the already-loaded detail, then put the guide back above its dialog.
     dialog.close();
     button.focus({ preventScroll: true });
     button.click();
@@ -178,6 +201,7 @@
   }
 
   function dismiss(): void {
+    characterOpenRequest++;
     dialog.close();
     onDismiss();
   }
@@ -235,8 +259,8 @@
 
 <style>
   .search-tour {
-    --tour-dim: rgb(0 0 0 / 65%);
-    --tour-muted: color-mix(in srgb, var(--foreground) 68%, var(--card));
+    --tour-dim: oklch(0.1 0.005 255 / 0.65);
+    --tour-muted: var(--muted-foreground);
     position: fixed;
     inset: 0;
     width: 100%;
@@ -257,7 +281,7 @@
   .tour-shade.tour-spotlight {
     background: radial-gradient(circle at var(--spot-x) var(--spot-y),
       transparent calc(var(--spot-radius) - 1px),
-      rgb(255 255 255 / 82%) var(--spot-radius),
+      oklch(1 0 0 / 0.82) var(--spot-radius),
       var(--tour-dim) calc(var(--spot-radius) + 1px));
   }
 
@@ -307,9 +331,9 @@
     cursor: pointer;
   }
   .tour-skip:hover { background: var(--muted); color: var(--foreground); }
-  .tour-skip:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+  .tour-skip:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   .tour-progress { height: 2px; border-radius: 2px; overflow: hidden; background: var(--border); }
-  .tour-progress span { display: block; height: 100%; background: var(--foreground); transform-origin: left center; transition: transform 180ms cubic-bezier(.22, 1, .36, 1); }
+  .tour-progress span { display: block; height: 100%; background: var(--brand-accent); transform-origin: left center; transition: transform 180ms cubic-bezier(.22, 1, .36, 1); }
   h2 { margin: 12px 0 6px; font-size: 1.0625rem; font-weight: 650; }
   h2:focus { outline: none; }
   p { margin: 0; color: var(--tour-muted); font-size: .875rem; line-height: 1.6; }

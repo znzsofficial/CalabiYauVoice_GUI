@@ -1,5 +1,5 @@
 export type FileAsset = { mime?: string; size?: number; url: string };
-export type CategoryFile = { name: string; url: string; mime?: string; size?: number };
+export type CategoryFile = { name: string; url: string; mime?: string; size?: number; thumb?: string };
 export type ResultImage = { thumb: string; full: string; size?: number };
 export type WikiSearchItem = {
   title: string;
@@ -63,7 +63,13 @@ export const WIKI_BASE = 'https://wiki.biligame.com/klbq/';
 const API = '/api/wiki';
 const CACHE_TTL = 60_000;
 const MAX_CACHE = 100;
+type InFlightEntry = {
+  promise: Promise<Response>;
+  controller: AbortController;
+  waiters: number;
+};
 const requestCache = new Map<string, { response: Response; time: number }>();
+const inFlightRequests = new Map<string, InFlightEntry>();
 const wikiRequests = createWikiRequestScheduler();
 
 type WikiApiError = { code?: string; info?: string };
@@ -219,9 +225,52 @@ async function responseErrorMessage(response: Response): Promise<string> {
   return fallback;
 }
 
+function awaitInFlight(url: string, entry: InFlightEntry, signal?: AbortSignal): Promise<Response> {
+  entry.waiters++;
+  return new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      entry.waiters--;
+      if (entry.waiters <= 0) {
+        if (inFlightRequests.get(url) === entry) inFlightRequests.delete(url);
+        entry.controller.abort();
+      }
+      reject(abortError());
+    };
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    entry.promise.then(
+      response => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(response.clone());
+      },
+      error => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
 export async function fetchWithTimeout(url: string, timeoutMs: number, signal?: AbortSignal, fresh = false): Promise<Response> {
   if (signal?.aborted) throw abortError();
-  if (fresh) requestCache.delete(url);
+  if (fresh) {
+    requestCache.delete(url);
+    inFlightRequests.delete(url);
+  }
   const readCache = () => {
     if (fresh) return undefined;
     const cached = requestCache.get(url);
@@ -230,11 +279,37 @@ export async function fetchWithTimeout(url: string, timeoutMs: number, signal?: 
   const cached = readCache();
   if (cached) return cached;
   const isWiki = new URL(url, WIKI_BASE).pathname === '/api/wiki';
-  const request = async () => {
-    if (signal?.aborted) throw abortError();
-    return await fetchNow(url, timeoutMs, signal, isWiki, fresh);
-  };
-  return isWiki ? wikiRequests.schedule(request, signal, readCache) : request();
+  if (isWiki) {
+    const cooldown = wikiRequests.currentBackoff();
+    if (cooldown) throw cooldown;
+  }
+  const skipGap = (response: Response) => response.headers.get('x-wiki-cache') === 'hit';
+  if (fresh) {
+    const request = async () => {
+      if (signal?.aborted) throw abortError();
+      return await fetchNow(url, timeoutMs, signal, isWiki, true);
+    };
+    return isWiki ? wikiRequests.schedule(request, signal, readCache, skipGap) : request();
+  }
+  let entry = inFlightRequests.get(url);
+  if (!entry) {
+    const controller = new AbortController();
+    const request = async () => {
+      if (controller.signal.aborted) throw abortError();
+      return await fetchNow(url, timeoutMs, controller.signal, isWiki, false);
+    };
+    const rawPromise = isWiki
+      ? wikiRequests.schedule(request, controller.signal, readCache, skipGap)
+      : request();
+    entry = { promise: rawPromise, controller, waiters: 0 };
+    const created = entry;
+    created.promise = rawPromise.finally(() => {
+      if (inFlightRequests.get(url) === created) inFlightRequests.delete(url);
+    });
+    created.promise.catch(() => {});
+    inFlightRequests.set(url, created);
+  }
+  return awaitInFlight(url, entry, signal);
 }
 
 // The browser's short cache must not replay an error that only the result reader can see.
@@ -275,7 +350,10 @@ async function fetchNow(url: string, timeoutMs: number, signal: AbortSignal | un
   if (fresh) requestCache.delete(url); // A previous queued read could have filled it while waiting.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const abort = () => controller.abort();
+  const abort = () => {
+    clearTimeout(timer);
+    controller.abort();
+  };
   signal?.addEventListener('abort', abort, { once: true });
   try {
     const response = await fetch(url, {
@@ -326,7 +404,7 @@ export async function searchWiki(params: {
     srprop: 'snippet|timestamp|wordcount|sectiontitle|redirecttitle|size', srsort: params.sort, format: 'json'
   });
   if (params.continueToken !== undefined) query.set('continue', params.continueToken);
-  const response = await fetchWithTimeout(`${API}?${query}`, 10_000, params.signal, params.fresh);
+  const response = await fetchWithTimeout(`${API}?${query}`, 18_000, params.signal, params.fresh);
   const data = await response.json() as SearchResponse & PaginationResponse;
   params.signal?.throwIfAborted();
   const apiError = apiErrorMessage(data);
@@ -518,7 +596,7 @@ export async function fetchCategoryFiles(category: string, audioOnly: boolean, s
   let error: Error | undefined;
   try {
     do {
-      const params = new URLSearchParams({ action: 'query', generator: 'categorymembers', gcmtitle: category, gcmnamespace: '6', gcmlimit: '500', prop: 'imageinfo', iiprop: 'url|mime|size', format: 'json', ...cursor });
+      const params = new URLSearchParams({ action: 'query', generator: 'categorymembers', gcmtitle: category, gcmnamespace: '6', gcmlimit: '500', prop: 'imageinfo', iiprop: 'url|mime|size', iiurlwidth: '120', format: 'json', ...cursor });
       const response = await fetchWithTimeout(`${API}?${params}`, 10000, signal, fresh);
       const stale = isStaleWikiResponse(response);
       if (stale && (fresh || cursor)) throw new WikiUpstreamError('Wiki 暂只返回缓存，分类文件未更新');
@@ -553,7 +631,7 @@ export async function fetchCategoryFiles(category: string, audioOnly: boolean, s
           continue;
         }
         if (!files.has(title)) {
-          files.set(title, { name, url: info.url, mime: info.mime, size: info.size });
+          files.set(title, { name, url: info.url, mime: info.mime, size: info.size, thumb: info.thumburl || undefined });
           missing.delete(title);
           newRows++;
         }

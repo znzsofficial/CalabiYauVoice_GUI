@@ -23,8 +23,30 @@ export type VoiceIndexHit = VoiceIndexPosition & {
   query: string;
 };
 
+const lowerFieldCache = new WeakMap<VoiceIndexLine, [string, string, string, string]>();
+
+function getLowerFields(line: VoiceIndexLine): [string, string, string, string] {
+  let cached = lowerFieldCache.get(line);
+  if (!cached) {
+    cached = [
+      line.cnText.toLowerCase(),
+      line.jpText.toLowerCase(),
+      line.enText.toLowerCase(),
+      line.category.toLowerCase(),
+    ];
+    lowerFieldCache.set(line, cached);
+  }
+  return cached;
+}
+
 export function findVoiceIndexMatch(line: VoiceIndexLine, lowerQuery: string): VoiceIndexHit['matchField'] | undefined {
-  return lowerQuery ? voiceIndexLineFields.find(field => line[field].toLowerCase().includes(lowerQuery)) : undefined;
+  if (!lowerQuery) return undefined;
+  const [cn, jp, en, cat] = getLowerFields(line);
+  if (cn && cn.includes(lowerQuery)) return 'cnText';
+  if (jp && jp.includes(lowerQuery)) return 'jpText';
+  if (en && en.includes(lowerQuery)) return 'enText';
+  if (cat && cat.includes(lowerQuery)) return 'category';
+  return undefined;
 }
 
 export function resolveVoiceIndexHit(sections: VoiceIndexSections, hit: VoiceIndexHit): VoiceIndexPosition | undefined {

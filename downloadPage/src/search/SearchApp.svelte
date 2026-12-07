@@ -60,8 +60,6 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import CategoryFileDialog from './CategoryFileDialog.svelte';
-  import Lightbox from './Lightbox.svelte';
   import Pagination from './Pagination.svelte';
   import SearchResults from './SearchResults.svelte';
   import {
@@ -73,22 +71,27 @@
     fetchPrefixSuggestions, formatFileSize, httpErrorMessage, hydrateSearchResultMetadata,
     mediaFileNameFromUrl, searchWiki, WIKI_BASE,
   } from './searchApi';
-  import type { CategoryFile, CategoryFileListing, FileAsset, SearchCursor, Suggestion, WikiSearchItem } from './searchApi';
+  import type { CategoryFile, CategoryFileListing, CategoryPage, FileAsset, SearchCursor, Suggestion, WikiSearchItem } from './searchApi';
   import type {
     CategoryTree, NamespaceOption, ProfileValue, ResultSelection, SearchResult, SortValue, Status,
   } from './searchTypes';
-  import { fileNameFromTitle, safeFileName, toError } from './utils';
+  import { fileNameFromTitle, prefersReducedMotion, safeFileName, toError } from './utils';
   import { WikiBackoffError } from './wikiRequestScheduler';
   import { claimPreview, releasePreview } from './preview';
-  import { isAliasSearchEnabled, resolveSearchAlias, setAliasSearchEnabled, type SearchAliasResolution } from '../nav/searchAliases';
+  import { lazyDialog } from './lazyDialog';
+  import { isAliasSearchEnabled, resolveSearchAlias, searchLocalAliases, setAliasSearchEnabled, type SearchAliasResolution } from '../nav/searchAliases';
   import SearchFilters from './SearchFilters.svelte';
-  import { SEARCH_TASKS, initialSearchProfile, searchGuide, searchTask, searchTourSteps } from './searchExperience';
+  import { SEARCH_TASKS, initialSearchProfile, looksLikeFileListInput, searchGuide, searchTask, searchTourSteps } from './searchExperience';
   import SearchBox from './SearchBox.svelte';
-  import SearchTour from './SearchTour.svelte';
   import VoiceSubtitlePanel from './panels/VoiceSubtitlePanel.svelte';
   import WikiSearchPanel from './panels/WikiSearchPanel.svelte';
   import CategoryDownloadPanel from './panels/CategoryDownloadPanel.svelte';
   import ExactFileDownloadPanel from './panels/ExactFileDownloadPanel.svelte';
+  import { readVoiceCatalog } from './voice/voiceData';
+
+  type CategoryFileDialogComponent = typeof import('./CategoryFileDialog.svelte').default;
+  type LightboxComponent = typeof import('./Lightbox.svelte').default;
+  type SearchTourComponent = typeof import('./SearchTour.svelte').default;
 
   const PAGE_SIZE = 20;
   const SUGGEST_LIMIT = 8;
@@ -115,7 +118,9 @@
 
   const initialParams = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
   const initialQuery = initialParams.get('q') ?? '';
+  const voiceCatalogCharacters = readVoiceCatalog().characters;
   let inputValue = $state(initialQuery);
+  let rawPastedQuery = $state('');
   let exactFileNames = $state('');
   let exactDownloading = $state(false);
   let submittedSearch = $state<SubmittedSearch | null>(null);
@@ -123,7 +128,15 @@
   let activeProfile = $state<ProfileValue>(initialSearchProfile(initialParams));
   let guide = $derived(searchGuide(activeProfile));
   let searchMain: HTMLElement | undefined = $state();
+  let voicePanel: ReturnType<typeof VoiceSubtitlePanel> | undefined = $state();
   let tourOpen = $state(false);
+  let CategoryFileDialogComp = $state<CategoryFileDialogComponent | null>(null);
+  let LightboxComp = $state<LightboxComponent | null>(null);
+  let SearchTourComp = $state<SearchTourComponent | null>(null);
+  const loadCategoryFileDialog = lazyDialog(() => import('./CategoryFileDialog.svelte'));
+  const loadLightbox = lazyDialog(() => import('./Lightbox.svelte'));
+  const loadSearchTour = lazyDialog(() => import('./SearchTour.svelte'));
+  let tourLoadFailed = $state(false);
   let selectedNS = $state([0]) as number[];
   let nsExpanded = $state(false);
   let activeSort = $state('relevance' as SortValue);
@@ -159,6 +172,8 @@
   let lightboxDownload: AbortController | undefined;
   let lightboxImages = $state([]) as string[];
   let lightboxIndex = $state(-1);
+  let lightboxRequest = 0;
+  let previewFailedUrl = $state('');
   let categoryDownloading = $state(false);
   let categoryAbortController = $state(null) as AbortController | null;
   let categoryStatusText = $state('');
@@ -181,6 +196,8 @@
   let categoryFileDialogFiles = $state([]) as CategoryFile[];
   let categoryFileDialogLoading = $state(false);
   let categoryFileDialogError = $state('');
+  let categoryDialogRequest = 0;
+  let categoryDialogLoadFailed = $state(false);
   let categoryFileDialogMissing = $state(0);
   let categoryFileDialogController: AbortController | null = null;
   let categoryFilesInFlight = new Map<string, {
@@ -189,11 +206,14 @@
     waiters: number;
   }>();
   let nsList = $derived(nsExpanded ? NS_EXTENDED : NS_PRIMARY);
+  const suggestionNamespace = $derived(getActiveNSParam());
   let pages = $derived(paginationPages(currentPage, totalPages));
   let fileResults = $derived(results.filter(result => result.ns === 6 && result.file));
   let selectedFilesOnPage = $derived(fileResults.filter(result => selectedFiles.has(result.title)).length);
   let selectedFilesTotal = $derived(selectedFiles.size);
-  let fileSelectionEnabled = $derived(activeProfile === 'images' && (fileResults.length > 0 || selectedFilesTotal > 0));
+  let fileSelectionEnabled = $derived(
+    activeProfile === 'images' && (fileResults.length > 0 || selectedFilesTotal > 0 || (status === 'ready' && fileDetailsStatus === 'loading'))
+  );
   let categorySearchActive = $derived(isCategorySearchProfile(activeProfile));
   let categoryResults = $derived(results.filter(result => result.ns === 14));
   let selectedCategoriesOnPage = $derived(categoryResults.filter(result => selectedCategoryResults.has(result.title)).length);
@@ -201,6 +221,52 @@
   let categorySelectionEnabled = $derived(categorySearchActive && (categoryResults.length > 0 || selectedCategoriesTotal > 0));
   let voiceSubtitleActive = $derived(activeProfile === 'voiceSubtitle');
   let downloadBusy = $derived(zipDownloading || categoryDownloading || exactDownloading);
+  let fileListIntentText = $derived.by(() => {
+    if (voiceSubtitleActive || activeProfile === 'exactFiles') return '';
+    const candidate = rawPastedQuery || inputValue;
+    return looksLikeFileListInput(candidate) ? candidate.trim() : '';
+  });
+  let pivotCharacter = $derived.by((): CategoryPage | null => {
+    if (voiceSubtitleActive || activeProfile === 'exactFiles') return null;
+    const raw = query.trim();
+    if (!raw) return null;
+    const alias = aliasSearchEnabled ? aliasNotice ?? resolveSearchAlias(raw) : null;
+    const candidates = [raw, ...(alias ? [alias.primary, ...alias.alternates] : [])]
+      .map(item => item.trim().toLowerCase())
+      .filter(Boolean);
+    for (const candidate of candidates) {
+      for (const character of voiceCatalogCharacters) {
+        const lowerTitle = character.title.toLowerCase();
+        const baseTitle = lowerTitle.split('·')[0];
+        if (candidate === lowerTitle || candidate === baseTitle) return character;
+      }
+    }
+    const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
+    for (const character of voiceCatalogCharacters) {
+      const lowerTitle = character.title.toLowerCase();
+      const baseTitle = lowerTitle.split('·')[0];
+      if (tokens.includes(lowerTitle) || tokens.includes(baseTitle)) return character;
+      if (lowerTitle.length >= 2 && raw.toLowerCase().startsWith(lowerTitle)) return character;
+      if (baseTitle.length >= 2 && raw.toLowerCase().startsWith(baseTitle)) return character;
+    }
+    return null;
+  });
+  let errorFallback = $derived.by(() => {
+    const raw = query.trim();
+    if (!raw) return undefined;
+    const localHit = aliasSearchEnabled ? searchLocalAliases(raw, 1)[0]?.canonical : undefined;
+    const canonical = pivotCharacter?.title || aliasNotice?.primary || localHit;
+    const isSimpleTitle = !searchModePrefix && !/\s|[:：]/.test(raw) && raw.length <= 40;
+    const directTitle = canonical || (!categorySearchActive && activeProfile !== 'images' && isSimpleTitle ? raw : '');
+    const navTerm = canonical || raw;
+    return {
+      directTitle: directTitle || undefined,
+      directUrl: directTitle ? WIKI_BASE + encodeURIComponent(directTitle.replace(/ /g, '_')) : undefined,
+      navUrl: `/nav/?q=${encodeURIComponent(navTerm)}`,
+      voiceCharacter: pivotCharacter?.title,
+      onPivotVoice: pivotCharacter ? pivotToVoice : undefined,
+    };
+  });
   let fileSelection: ResultSelection | undefined = $derived(fileSelectionEnabled ? {
     selected: selectedFiles,
     disabled: downloadBusy,
@@ -227,13 +293,10 @@
   onMount(() => {
     aliasSearchEnabled = isAliasSearchEnabled();
     setProfile(activeProfile);
-    if (!initialQuery.trim() && !initialParams.has('mode')) {
-      try { tourOpen = localStorage.getItem(TOUR_SEEN_KEY) !== '1'; } catch { /* Help remains available manually. */ }
-    }
     return () => {
+      tourOpen = false;
       abortActiveSearch();
       resetCategoryView();
-      closeLightbox();
       for (const entry of categoryFilesInFlight.values()) entry.controller.abort();
       zipAbortController?.abort();
       zipAbortController = null;
@@ -242,9 +305,50 @@
     };
   });
 
+  async function openTour(): Promise<void> {
+    if (tourOpen) return;
+    tourLoadFailed = false;
+    tourOpen = true;
+    if (SearchTourComp) return;
+    try {
+      SearchTourComp = await loadSearchTour();
+    } catch {
+      if (tourOpen) tourLoadFailed = true;
+      tourOpen = false;
+    }
+  }
+
   function dismissTour(): void {
     tourOpen = false;
     try { localStorage.setItem(TOUR_SEEN_KEY, '1'); } catch { /* Storage may be disabled. */ }
+  }
+
+  function routeToExactFiles(): void {
+    if (downloadBusy || !fileListIntentText) return;
+    exactFileNames = fileListIntentText;
+    rawPastedQuery = '';
+    setProfile('exactFiles');
+  }
+
+  function pivotToVoice(charName: string): void {
+    if (downloadBusy) return;
+    rawPastedQuery = '';
+    inputValue = charName;
+    setProfile('voiceSubtitle');
+  }
+
+  function pivotToImages(charName: string): void {
+    if (downloadBusy) return;
+    rawPastedQuery = '';
+    inputValue = charName;
+    setProfile('images');
+  }
+
+  function pivotToCategory(charName: string): void {
+    if (downloadBusy) return;
+    rawPastedQuery = '';
+    inputValue = charName;
+    setProfile('categoryDownload');
   }
 
   function toggleAliasSearch(): void {
@@ -267,8 +371,11 @@
 
   function setProfile(value: ProfileValue): void {
     if (downloadBusy) return;
+    tourOpen = false;
+    tourLoadFailed = false;
     activeProfile = value;
     searchModePrefix = '';
+    rawPastedQuery = '';
     if (value === 'voiceSubtitle') {
       selectedNS = [0];
       nsExpanded = false;
@@ -344,6 +451,7 @@
   function clearSearch(): void {
     if (downloadBusy) return;
     inputValue = '';
+    rawPastedQuery = '';
     resetSearch();
   }
 
@@ -396,12 +504,14 @@
     expandedCategories = new Set();
     expandedRootCategories = new Set();
     categorySubcatLoading = new Set();
+    if (!categoryFileDialogOpen) closeLightbox();
     closeCategoryFileDialog();
   }
 
   function submitSearch(value: string, skipAlias = false): void {
     const term = value.trim();
     if (voiceSubtitleActive || activeProfile === 'exactFiles' || downloadBusy || !term) return;
+    rawPastedQuery = '';
     // 别名联想开启且整词命中时，以主词条搜索，其余展开项做相关推荐。
     const alias = aliasSearchEnabled && !skipAlias ? resolveSearchAlias(term) : null;
     inputValue = value;
@@ -710,6 +820,18 @@
 
   async function openCategoryFileDialog(category: string, fresh = false): Promise<void> {
     if (status !== 'ready' || !categorySearchActive || !categoryViewController) return;
+    if (!CategoryFileDialogComp) {
+      const request = ++categoryDialogRequest;
+      categoryDialogLoadFailed = false;
+      try {
+        const component = await loadCategoryFileDialog();
+        if (request !== categoryDialogRequest) return;
+        CategoryFileDialogComp = component;
+      } catch {
+        if (request === categoryDialogRequest) categoryDialogLoadFailed = true;
+        return;
+      }
+    }
     if (fresh) categoryFileDialogController?.abort();
     else closeCategoryFileDialog();
     categoryFileDialogOpen = true;
@@ -791,6 +913,8 @@
   }
 
   function closeCategoryFileDialog(): void {
+    categoryDialogRequest++;
+    categoryDialogLoadFailed = false;
     if (categoryFileDialogOpen) closeLightbox();
     categoryFileDialogController?.abort();
     categoryFileDialogController = null;
@@ -823,6 +947,7 @@
         fileName: `klbq-files-${new Date().toISOString().slice(0, 10)}.zip`,
         concurrency: downloadConcurrency,
         signal: controller.signal,
+        preferDirect: true,
         missing,
         onProgress: ({ finished, total, failed }) => {
           if (zipAbortController !== controller || controller.signal.aborted) return;
@@ -963,7 +1088,8 @@
             ? `正在下载 ${displayName} ${progress.finished}/${progress.total}，失败 ${progress.failed}（分类 ${index + 1}/${categories.length}）`
             : `正在下载 ${displayName} ${progress.finished}/${progress.total}（分类 ${index + 1}/${categories.length}）`;
         }, {
-          signal: controller.signal
+          signal: controller.signal,
+          preferDirect: true,
         });
         if (controller.signal.aborted) throw new Error('已取消下载');
         const usedNames = new Set<string>();
@@ -1026,7 +1152,7 @@
     if (nextPage === currentPage) return;
     // Keep cross-page selections; only the visible page changes.
     void doSearch(false, nextPage);
-    document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('results')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   }
 
   function clearAllSelections(): void {
@@ -1034,7 +1160,23 @@
     clearSelections();
   }
 
-  function openLightbox(src: string): void {
+  async function openLightbox(src: string): Promise<void> {
+    const request = ++lightboxRequest;
+    previewFailedUrl = '';
+    claimPreview(closeLightbox);
+    if (!LightboxComp) {
+      try {
+        const component = await loadLightbox();
+        if (request !== lightboxRequest) return;
+        LightboxComp = component;
+      } catch {
+        if (request === lightboxRequest) {
+          releasePreview(closeLightbox);
+          previewFailedUrl = src;
+        }
+        return;
+      }
+    }
     // 图片 profile 下在结果序列内打开，支持 ‹ › 翻页；其它入口（如分类弹窗预览）退化为单张
     const list = activeProfile === 'images'
       ? results.filter(result => result.image).map(result => result.image!.full)
@@ -1042,9 +1184,7 @@
     const index = list.indexOf(src);
     lightboxImages = index >= 0 ? list : [src];
     lightboxIndex = index >= 0 ? index : 0;
-    claimPreview(closeLightbox);
     setLightboxSource(src);
-    if (!lightboxOpen) document.body.style.overflow = 'hidden';
     lightboxOpen = true;
   }
 
@@ -1070,13 +1210,14 @@
   }
 
   function closeLightbox(): void {
+    lightboxRequest++;
+    previewFailedUrl = '';
     releasePreview(closeLightbox);
     if (!lightboxOpen) return;
     lightboxOpen = false;
     setLightboxSource('');
     lightboxImages = [];
     lightboxIndex = -1;
-    document.body.style.overflow = '';
   }
 
   async function downloadLightboxImage(): Promise<void> {
@@ -1116,7 +1257,7 @@
     <h1 class="header-title"><img src="/icon.svg" alt="" class="header-logo">卡拉彼丘搜索</h1>
     <div class="header-actions">
       <a class="header-link" href="/nav/" title="前往全站 Wiki 导航目录">
-        <iconify-icon icon="lucide:compass" class="ext-icon"></iconify-icon>
+        <iconify-icon icon="lucide:compass" class="ext-icon" aria-hidden="true"></iconify-icon>
         <span>Wiki 导航</span>
       </a>
       <a class="header-link header-source" href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer" aria-label="访问原站" title="前往哔哩哔哩卡拉彼丘官方BWiki">
@@ -1138,12 +1279,22 @@
       {/each}
     </nav>
     <div class="search-task-intro">
-      <p>{guide.description}</p>
-      <button class="search-tool" type="button" aria-haspopup="dialog" onclick={() => tourOpen = true}>
+      <div class="search-task-intro-copy">
+        <p>{guide.description}</p>
+        {#if guide.capabilities.length > 0}
+          <div class="search-task-caps">
+            {#each guide.capabilities as cap (cap)}
+              <span class="search-task-cap">{cap}</span>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <button class="search-tool" type="button" aria-haspopup="dialog" aria-busy={tourOpen && !SearchTourComp || undefined} onclick={openTour}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.6-2.5 2-2.5 4M12 17h.01"/></svg>
-        使用指引
+        {tourOpen && !SearchTourComp ? '正在打开指引…' : '使用指引'}
       </button>
     </div>
+    {#if tourLoadFailed}<p class="dialog-load-error" role="alert">使用指引加载失败，刷新页面后可重试。</p>{/if}
     {#if searchTask(activeProfile) === 'images'}
       <div class="task-subnav task-file-modes" role="group" aria-label="素材查找方式">
         <button class:active={!categorySearchActive} aria-pressed={!categorySearchActive} type="button" disabled={downloadBusy} onclick={() => { if (categorySearchActive) setProfile('images'); }}>
@@ -1159,7 +1310,9 @@
         bind:value={inputValue}
         bind:modePrefix={searchModePrefix}
         {voiceSubtitleActive}
-        suggestionScope={`${activeProfile}:${getActiveNSParam()}`}
+        suggestionScope={`${activeProfile}:${suggestionNamespace}`}
+        allowLocalSuggestions={suggestionNamespace.split('|').includes('0')}
+        {aliasSearchEnabled}
         placeholder={guide.placeholder}
         {categorySearchActive}
         showSearchMode={activeProfile === 'advanced'}
@@ -1168,7 +1321,19 @@
         fetchSuggestions={fetchSearchSuggestions}
         onSubmit={submitSearch}
         onClear={clearSearch}
+        onRawPaste={text => rawPastedQuery = text}
+        onUserInput={() => { if (rawPastedQuery) rawPastedQuery = ''; }}
       />
+      {#if fileListIntentText}
+        <div class="intent-banner" role="status">
+          <iconify-icon icon="lucide:file-down" aria-hidden="true"></iconify-icon>
+          <span class="intent-banner-copy">检测到文件名清单</span>
+          <button class="btn outline intent-banner-action" type="button" disabled={downloadBusy} onclick={routeToExactFiles}>
+            <span>转到「按文件名下载」并填入</span>
+            <iconify-icon icon="lucide:arrow-right" aria-hidden="true"></iconify-icon>
+          </button>
+        </div>
+      {/if}
       {#if !inputValue.trim()}
         <div class="search-task-examples"><span>快捷搜索：</span>{#each guide.examples as example (example)}<button type="button" disabled={downloadBusy} onclick={() => { if (voiceSubtitleActive) inputValue = example; else submitSearch(example); }}>{example}<iconify-icon icon="lucide:arrow-up-left" aria-hidden="true"></iconify-icon></button>{/each}</div>
       {/if}
@@ -1191,7 +1356,7 @@
   </div>
 
   {#if voiceSubtitleActive}
-    <VoiceSubtitlePanel query={inputValue} />
+    <VoiceSubtitlePanel bind:this={voicePanel} query={inputValue} />
   {:else if activeProfile === 'exactFiles'}
     <ExactFileDownloadPanel concurrency={downloadConcurrency} bind:text={exactFileNames} bind:downloading={exactDownloading} />
   {:else if categorySearchActive}
@@ -1211,7 +1376,10 @@
       {categoryDownloading}
       {downloadConcurrency}
       {aliasNotice}
+      {pivotCharacter}
       onSearchTerm={searchCanonical}
+      onPivotVoice={pivotToVoice}
+      onPivotImages={pivotToImages}
       onSelectPage={setAllCategoryResultSelection}
       onClearAllSelections={clearAllSelections}
       onDownloadCategories={downloadSelectedCategoriesZip}
@@ -1222,7 +1390,8 @@
         if (!downloadBusy) categoryIncludeSubcats = !categoryIncludeSubcats;
       }}
     >
-      <SearchResults {status} {query} {errorMessage} {results} {categoryTree} onRetry={retrySearch} />
+      {#if categoryDialogLoadFailed}<p class="dialog-load-error" role="alert">分类文件窗口加载失败，刷新页面后可重试。</p>{/if}
+      <SearchResults {status} {query} {errorMessage} {results} {categoryTree} fallback={errorFallback} onRetry={retrySearch} />
       {@render resultPagination()}
     </CategoryDownloadPanel>
   {:else}
@@ -1240,8 +1409,13 @@
       {zipDownloading}
       {downloadConcurrency}
       {aliasNotice}
+      {pivotCharacter}
       onSuggestion={submitSearch}
       onSearchTerm={searchCanonical}
+      onSwitchProfile={setProfile}
+      onPivotVoice={pivotToVoice}
+      onPivotImages={pivotToImages}
+      onPivotCategory={pivotToCategory}
       onSelectPage={setAllFileSelection}
       onClearAllSelections={clearAllSelections}
       onDownloadFiles={downloadSelectedFilesZip}
@@ -1254,7 +1428,10 @@
         {query}
         {errorMessage}
         {results}
+        assetsMode={activeProfile === 'images'}
+        {previewFailedUrl}
         {fileSelection}
+        fallback={errorFallback}
         onRetry={retrySearch}
         onOpenLightbox={openLightbox}
         suggestion={resultSuggestion ? { text: resultSuggestion, select: submitSearch } : undefined}
@@ -1264,30 +1441,40 @@
   {/if}
 </main>
 
-{#if tourOpen && searchMain}
-  <SearchTour scope={searchMain} steps={searchTourSteps(activeProfile)} onDismiss={dismissTour} />
+{#if tourOpen && searchMain && SearchTourComp}
+  <SearchTourComp scope={searchMain} steps={searchTourSteps(activeProfile)} onPrepareCharacter={() => voicePanel?.prepareVoiceDialog()} onDismiss={dismissTour} />
 {/if}
 
 <footer class="footer"><p>数据来源：<a href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer">卡拉彼丘 Wiki<iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon></a></p></footer>
 
-{#if lightboxOpen}
-  {#key lightboxSrc}
-  <Lightbox src={lightboxSrc} downloading={lightboxDownloading} hasPrev={lightboxIndex > 0} hasNext={lightboxIndex < lightboxImages.length - 1} counter={lightboxImages.length > 1 ? `${lightboxIndex + 1} / ${lightboxImages.length}` : ''} onPrev={lightboxPrev} onNext={lightboxNext} onClose={closeLightbox} onDownload={downloadLightboxImage} />
-  {/key}
+{#if lightboxOpen && LightboxComp}
+  <LightboxComp
+    open={lightboxOpen}
+    src={lightboxSrc}
+    downloading={lightboxDownloading}
+    hasPrev={lightboxIndex > 0}
+    hasNext={lightboxIndex < lightboxImages.length - 1}
+    counter={lightboxImages.length > 1 ? `${lightboxIndex + 1} / ${lightboxImages.length}` : ''}
+    onPrev={lightboxPrev}
+    onNext={lightboxNext}
+    onClose={closeLightbox}
+    onDownload={downloadLightboxImage}
+  />
 {/if}
 
-  {#if categoryFileDialogOpen}
-    <CategoryFileDialog
-      title={categoryDisplayName(categoryFileDialogTitle)}
-      subtitle={activeProfile === 'voiceCategory' ? '音频文件' : '分类文件'}
-      emptyMessage={activeProfile === 'voiceCategory' ? '该分类下没有可下载音频（可能不是语音分类，或音频未挂到此分类）' : '分类内没有可显示文件'}
-      files={categoryFileDialogFiles}
-      loading={categoryFileDialogLoading}
-      error={categoryFileDialogError}
-      missing={categoryFileDialogMissing}
-      previewOpen={lightboxOpen}
-      onClose={closeCategoryFileDialog}
-      onPreview={openLightbox}
-      onRetry={() => openCategoryFileDialog(categoryFileDialogTitle, true)}
-    />
-  {/if}
+{#if categoryFileDialogOpen && CategoryFileDialogComp}
+  <CategoryFileDialogComp
+    {previewFailedUrl}
+    title={categoryDisplayName(categoryFileDialogTitle)}
+    subtitle={activeProfile === 'voiceCategory' ? '音频文件' : '分类文件'}
+    emptyMessage={activeProfile === 'voiceCategory' ? '该分类下没有可下载音频（可能不是语音分类，或音频未挂到此分类）' : '分类内没有可显示文件'}
+    files={categoryFileDialogFiles}
+    loading={categoryFileDialogLoading}
+    error={categoryFileDialogError}
+    missing={categoryFileDialogMissing}
+    previewOpen={lightboxOpen}
+    onClose={closeCategoryFileDialog}
+    onPreview={openLightbox}
+    onRetry={() => openCategoryFileDialog(categoryFileDialogTitle, true)}
+  />
+{/if}
