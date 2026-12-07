@@ -50,7 +50,6 @@ button, a, input, select {
 .wp-ctrl-btn:focus-visible,
 .header-link:focus-visible,
 .search-bar-clear:focus-visible,
-.hero-wp-swatch-pill:focus-visible,
 .quick-tag-chip:focus-visible,
 .birthday-inline-bar:focus-visible,
 .quick-shortcut-link:focus-visible,
@@ -254,7 +253,7 @@ button, a, input, select {
     justify-content: center;
     width: 36px;
     height: 36px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     border: 1px solid var(--border);
     background-color: var(--card);
     color: var(--foreground);
@@ -465,7 +464,7 @@ button, a, input, select {
     min-height: 36px;
     min-width: 36px;
     padding: 0 10px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     border: 1px solid var(--border);
     background-color: var(--card);
     font-size: 0.8125rem;
@@ -519,110 +518,7 @@ button, a, input, select {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    margin-bottom: 16px;
-}
-
-/* 顶部上下文元信息条与壁纸色卡入口 */
-.hero-meta-strip {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.hero-meta-ident {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 28px;
-    padding: 0 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background-color: var(--card);
-    color: var(--muted-foreground);
-    font-family: var(--mono);
-    font-size: 0.6875rem;
-    line-height: 1;
-    letter-spacing: 0.06em;
-}
-
-.hero-meta-kicker {
-    font-weight: 700;
-    color: var(--foreground);
-}
-
-.hero-meta-sep {
-    opacity: 0.55;
-}
-
-.hero-meta-count {
-    font-weight: 600;
-    color: var(--brand-accent-ink);
-}
-
-.hero-wp-swatch-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 28px;
-    max-width: 260px;
-    padding: 0 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background-color: var(--card);
-    color: var(--foreground);
-    font-size: 0.75rem;
-    font-weight: 500;
-    font-family: inherit;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.hero-wp-swatch-pill:hover {
-    background-color: var(--surface-hover);
-    border-color: var(--border-strong);
-}
-
-.hero-wp-swatch-pill.wp-muted {
-    color: var(--muted-foreground);
-}
-
-.hero-wp-swatch-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background-color: var(--brand-accent);
-    box-shadow: 0 0 0 2px var(--brand-accent-soft);
-}
-
-#nav-app[data-wp-tint] .hero-wp-swatch-dot {
-    background-color: rgb(var(--wp-tint));
-    box-shadow: 0 0 0 2px rgb(var(--wp-tint) / 0.24);
-}
-
-.hero-wp-swatch-pill.wp-muted .hero-wp-swatch-dot {
-    background-color: var(--muted-foreground);
-    box-shadow: none;
-    opacity: 0.55;
-}
-
-.hero-wp-swatch-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
-}
-
-.hero-wp-swatch-icon {
-    font-size: 0.75rem;
-    color: var(--muted-foreground);
-    flex-shrink: 0;
-}
-
-.hero-wp-swatch-pill:hover .hero-wp-swatch-icon {
-    color: var(--foreground);
+    margin-bottom: 14px;
 }
 
 .search-bar-wrap {
@@ -1012,7 +908,7 @@ button, a, input, select {
     display: inline-flex;
     align-items: stretch;
     padding: 3px;
-    border-radius: 999px;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--border);
     background-color: var(--card);
     overflow-x: auto;
@@ -1027,16 +923,12 @@ button, a, input, select {
 
 .category-tabs-scroller.is-floating {
     border-color: var(--border-strong);
-    box-shadow:
-        0 8px 24px -6px rgba(0, 0, 0, 0.16),
-        0 2px 6px -1px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.12);
 }
 
 @media (prefers-color-scheme: dark) {
     .category-tabs-scroller.is-floating {
-        box-shadow:
-            0 10px 28px -6px rgba(0, 0, 0, 0.52),
-            0 0 0 1px oklch(1 0 0 / 0.06);
+        box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.36);
     }
 }
 
@@ -1063,7 +955,7 @@ button, a, input, select {
     left: 0;
     height: 36px;
     width: var(--tab-w, 0px);
-    border-radius: 999px;
+    border-radius: var(--radius-md);
     background-color: var(--primary);
     pointer-events: none;
     z-index: 0;
@@ -1087,7 +979,7 @@ button, a, input, select {
     gap: 6px;
     height: 36px;
     padding: 0 14px;
-    border-radius: 999px;
+    border-radius: var(--radius-md);
     border: none;
     background-color: transparent;
     color: var(--muted-foreground);
@@ -1880,7 +1772,7 @@ mark.nav-hit {
     right: 5px;
     padding: 2px 6px;
     border-radius: 999px;
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     font-weight: 700;
     line-height: 1.2;
     z-index: 2;
@@ -3032,7 +2924,7 @@ mark.nav-hit {
     place-items: center;
     background-color: var(--surface-subtle);
     color: var(--muted-foreground);
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     font-weight: 700;
 }
 
@@ -3055,7 +2947,7 @@ mark.nav-hit {
 .bday-status-pill {
     padding: 2px 6px;
     border-radius: 999px;
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     font-weight: 700;
     line-height: 1.1;
     white-space: nowrap;
@@ -3247,6 +3139,12 @@ mark.nav-hit {
 
     .category-tabs-scroller {
         width: 100%;
+        -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent 100%);
+        mask-image: linear-gradient(90deg, #000 92%, transparent 100%);
+    }
+
+    .category-tabs-track {
+        padding-right: 18px;
     }
 
     .coll-tools-grid {
@@ -3327,25 +3225,48 @@ mark.nav-hit {
     .bday-inline-note {
         display: none;
     }
+
+    .quick-tags-wrap,
+    .quick-shortcuts-section {
+        flex-wrap: nowrap;
+        gap: 6px;
+    }
+
+    .quick-tags-list,
+    .quick-shortcuts-list {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        padding-right: 16px;
+        -webkit-mask-image: linear-gradient(90deg, #000 90%, transparent 100%);
+        mask-image: linear-gradient(90deg, #000 90%, transparent 100%);
+    }
+
+    .quick-tags-list::-webkit-scrollbar,
+    .quick-shortcuts-list::-webkit-scrollbar {
+        display: none;
+    }
+
+    .quick-tag-chip {
+        min-height: 32px;
+        padding: 0 11px;
+        flex-shrink: 0;
+    }
+
+    .quick-shortcut-link {
+        min-height: 32px;
+        padding: 0 10px;
+        flex-shrink: 0;
+    }
+
+    .quick-shortcuts-section {
+        margin-bottom: 12px;
+    }
 }
 
 /* 小屏手机（含 360px，<= 480px） */
 @media (max-width: 480px) {
-    .hero-meta-strip {
-        gap: 6px;
-    }
-
-    .hero-meta-ident {
-        padding: 0 8px;
-        font-size: 0.625rem;
-    }
-
-    .hero-wp-swatch-pill {
-        max-width: 100%;
-        padding: 0 9px;
-        font-size: 0.6875rem;
-    }
-
     .section-header-rule {
         display: none;
     }
@@ -3391,7 +3312,7 @@ mark.nav-hit {
         top: 4px;
         right: 4px;
         padding: 1px 5px;
-        font-size: 0.5625rem;
+        font-size: 0.6875rem;
     }
 
     .map-cards-grid {

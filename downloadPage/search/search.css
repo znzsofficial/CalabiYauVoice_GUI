@@ -49,10 +49,11 @@ button, a, input, select {
     position: sticky;
     top: 0;
     z-index: var(--z-header, 40);
+    height: 56px;
+    display: flex;
+    align-items: center;
     border-bottom: 1px solid var(--border);
-    background-color: color-mix(in oklch, var(--card) 92%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background-color: var(--background);
 }
 
 .header-content {
@@ -63,7 +64,7 @@ button, a, input, select {
     width: 100%;
     max-width: var(--search-page-width);
     margin: 0 auto;
-    padding: 8px var(--search-gutter);
+    padding: 0 var(--search-gutter);
 }
 
 .header-back {
@@ -105,8 +106,8 @@ button, a, input, select {
 }
 
 .header-logo {
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     flex-shrink: 0;
 }
 
@@ -985,6 +986,10 @@ button, a, input, select {
 /* ── Responsive Base ── */
 
 @media (max-width: 640px) {
+    .header {
+        height: 52px;
+    }
+
     .main {
         padding-block: 14px 24px;
     }
@@ -1001,6 +1006,15 @@ button, a, input, select {
         padding: 0 9px;
         font-size: 0.8125rem;
         gap: 4px;
+    }
+
+    .header-source {
+        width: 36px;
+        padding: 0;
+    }
+
+    .header-source > span {
+        display: none;
     }
 
     .search-input {

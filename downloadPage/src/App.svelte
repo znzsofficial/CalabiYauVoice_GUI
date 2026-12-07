@@ -19,51 +19,13 @@
   const qqGroupName = 'Kanami开发计划';
   const qqGroupAvatar = `https://p.qlogo.cn/gh/${qqGroupId}/${qqGroupId}/100`;
 
-  const rosterCharacters = [
-    { id: 146, name: '星绘' },
-    { id: 101, name: '米雪儿' },
-    { id: 137, name: '香奈美' },
-    { id: 132, name: '明' },
-    { id: 130, name: '汐' },
-    { id: 107, name: '玛德蕾娜' },
-    { id: 108, name: '信' },
-    { id: 109, name: '令' },
-    { id: 110, name: '白墨' },
-    { id: 124, name: '心夏' },
-    { id: 128, name: '拉薇' },
-    { id: 131, name: '伊薇特' },
-    { id: 105, name: '奥黛丽' },
-    { id: 115, name: '芙拉薇娅' },
-    { id: 119, name: '艾卡' },
-    { id: 125, name: '千代' },
-    { id: 126, name: '诺诺' },
-    { id: 205, name: '加拉蒂亚' },
-    { id: 112, name: '绯莎' },
-    { id: 120, name: '珐格兰丝' },
-    { id: 121, name: '忧雾' },
-    { id: 122, name: '玛拉' },
-    { id: 123, name: '蕾欧娜' },
-    { id: 133, name: '梅瑞狄斯' },
-  ] as const;
-  const ROSTER_PAGE_SIZE = 6;
-  const ROSTER_PAGE_COUNT = rosterCharacters.length / ROSTER_PAGE_SIZE;
-
-  const balanceStackPortraits = [107, 108, 122] as const;
   const bentoNavPortraits = [124, 128, 131, 125] as const;
-  const bentoBalancePortraits = [101, 105, 130] as const;
   const bentoFactions = [
     { id: 'pus', name: '欧泊' },
     { id: 'scissors', name: '剪刀手' },
     { id: 'urbino', name: '乌尔比诺' },
     { id: 'crystal', name: '晶源体' },
   ] as const;
-  const searchShortcuts = [
-    { label: '语音台词', href: '/search/?mode=voiceSubtitle' },
-    { label: '立绘原画', href: '/search/?mode=images' },
-    { label: '分类下载', href: '/search/?mode=categoryDownload' },
-    { label: '按文件名', href: '/search/?mode=exactFiles' },
-  ] as const;
-  const waveformBars = [7, 13, 19, 11, 22, 16, 8, 20, 14, 18, 10, 21, 13, 9, 17, 12, 6, 15] as const;
 
   let versionName = $state('正在读取...');
   let publishedAt = $state('-');
@@ -76,18 +38,11 @@
   let copied = $state(false);
   let githubStars = $state(0);
   let qqGroupCopied = $state(false);
-  let rosterPage = $state(0);
-  let activeRosterChar = $state<string | null>(null);
 
-  const visibleRoster = $derived(
-    rosterCharacters.slice(rosterPage * ROSTER_PAGE_SIZE, (rosterPage + 1) * ROSTER_PAGE_SIZE)
-  );
-  const totalBuildCount = $derived(historyReleases.length + 1);
   const isVersionLoading = $derived(versionName === '正在读取...');
   const hasSemanticVersion = $derived(!isVersionLoading && versionName !== '最新版本' && versionName !== '未知版本');
   const versionLabel = $derived(hasSemanticVersion ? (/^v/i.test(versionName) ? versionName : `v${versionName}`) : versionName);
   const cleanedChangelog = $derived((changelog ?? []).filter(Boolean).slice(0, 8).map(item => String(item).replace(/^[-*•]\s*/, '')));
-  const latestHighlight = $derived(cleanedChangelog[0] || '');
 
   let historyDialogRef: HTMLDialogElement | null = $state(null);
   let balanceDialogRef: HTMLDialogElement | null = $state(null);
@@ -387,19 +342,6 @@
     }
   }
 
-  function cycleRosterPage(): void {
-    rosterPage = (rosterPage + 1) % ROSTER_PAGE_COUNT;
-    activeRosterChar = null;
-  }
-
-  function handleStagePointerMove(event: PointerEvent): void {
-    if (event.pointerType === 'touch') return;
-    const stage = event.currentTarget as HTMLElement;
-    const rect = stage.getBoundingClientRect();
-    stage.style.setProperty('--mx', `${Math.round(event.clientX - rect.left)}px`);
-    stage.style.setProperty('--my', `${Math.round(event.clientY - rect.top)}px`);
-  }
-
   onMount(() => {
     loadLatestInfo();
     loadGithubStars();
@@ -507,123 +449,22 @@
         {/if}
       </div>
 
-      <aside class="hero-stage" aria-label="客户端生态实时预览" onpointermove={handleStagePointerMove}>
-        <span class="stage-corner is-tl" aria-hidden="true"></span>
-        <span class="stage-corner is-tr" aria-hidden="true"></span>
-        <span class="stage-corner is-bl" aria-hidden="true"></span>
-        <span class="stage-corner is-br" aria-hidden="true"></span>
-
-        <div class="stage-topbar">
-          <div class="stage-window-id">
-            <span class="brand-mark brand-mark-xs" aria-hidden="true">
-              <img src="/icon.svg" alt="" class="brand-logo">
-            </span>
-            <span class="stage-title">CalabiYauVoice</span>
-            <span class="stage-ver tabular">{versionLabel}</span>
-          </div>
-          <span class="stage-telemetry-tag">
-            <span class="status-dot" class:is-loading={isVersionLoading} class:is-warn={loadFailed} aria-hidden="true"></span>
-            ONLINE
-          </span>
+      <div class="hero-quick-panel" role="search" aria-label="快捷检索">
+        <div class="quick-search-block">
+          <form class="quick-search-form" action="/search/" method="get">
+            <iconify-icon icon="lucide:search" class="quick-search-icon" aria-hidden="true"></iconify-icon>
+            <input
+              type="search"
+              name="q"
+              class="quick-search-input"
+              placeholder="搜索 Wiki 词条、角色、武器或地图…"
+              aria-label="搜索 Wiki 词条"
+              autocomplete="off"
+            >
+            <button type="submit" class="quick-search-submit">搜索</button>
+          </form>
         </div>
-
-        <div class="stage-body">
-          <div class="stage-module stage-roster">
-            <div class="stage-module-head">
-              <span class="stage-module-title" class:is-readout={activeRosterChar !== null}>
-                {#if activeRosterChar}
-                  {activeRosterChar} · 查看资料
-                {:else}
-                  超弦体速览 <span class="stage-roster-page tabular">{rosterPage + 1}/{ROSTER_PAGE_COUNT}</span>
-                {/if}
-              </span>
-              <div class="stage-head-actions">
-                <button
-                  type="button"
-                  class="stage-shuffle-btn"
-                  onclick={cycleRosterPage}
-                  aria-label="切换下一批超弦体角色"
-                >
-                  <iconify-icon icon="lucide:refresh-cw" aria-hidden="true"></iconify-icon>
-                  <span>换一批</span>
-                </button>
-                <a class="stage-mini-link" href="/nav/">
-                  <span>200+ 词条</span>
-                  <iconify-icon icon="lucide:arrow-up-right" aria-hidden="true"></iconify-icon>
-                </a>
-              </div>
-            </div>
-            <div class="stage-avatars">
-              {#each visibleRoster as char, idx (char.id)}
-                <a
-                  class="stage-avatar-tile"
-                  style={`--tile-i: ${idx};`}
-                  href={`/search/?q=${encodeURIComponent(char.name)}`}
-                  title={`${char.name} · 查看资料`}
-                  aria-label={`查看 ${char.name} 资料`}
-                  onmouseenter={() => activeRosterChar = char.name}
-                  onmouseleave={() => { if (activeRosterChar === char.name) activeRosterChar = null; }}
-                  onfocus={() => activeRosterChar = char.name}
-                  onblur={() => { if (activeRosterChar === char.name) activeRosterChar = null; }}
-                >
-                  <img src={`/balance-avatars/${char.id}.webp`} alt={char.name} width="56" height="56" decoding="async">
-                </a>
-              {/each}
-            </div>
-          </div>
-
-          <div class="stage-module stage-search">
-            <form class="stage-search-form" action="/search/" method="get">
-              <iconify-icon icon="lucide:search" class="stage-search-icon" aria-hidden="true"></iconify-icon>
-              <input
-                type="search"
-                name="q"
-                class="stage-search-input"
-                placeholder="搜索 Wiki 词条…"
-                aria-label="搜索 Wiki 词条"
-                autocomplete="off"
-              >
-              <button type="submit" class="stage-search-submit">搜索</button>
-            </form>
-            <div class="stage-search-tags" aria-label="快捷检索模式">
-              {#each searchShortcuts as chip (chip.href)}
-                <a href={chip.href}>{chip.label}</a>
-              {/each}
-            </div>
-          </div>
-
-          <button type="button" class="stage-module stage-balance-btn" onclick={openBalance}>
-            <span class="stage-balance-main">
-              <span class="stage-avatar-stack" aria-hidden="true">
-                {#each balanceStackPortraits as id (id)}
-                  <img src={`/balance-avatars/${id}.webp`} alt="" width="30" height="30" decoding="async">
-                {/each}
-              </span>
-              <span class="stage-balance-copy">
-                <strong>赛季平衡数据看板</strong>
-                <span>攻防胜率 · 选取率 · K/D · 表现分</span>
-              </span>
-            </span>
-            <span class="stage-balance-right" aria-hidden="true">
-              <span class="stage-live-pill">LIVE</span>
-              <span class="stage-bars">
-                <i style="--bar-h: 48%; --bar-d: 0ms;"></i>
-                <i style="--bar-h: 88%; --bar-d: 75ms;" class="is-accent"></i>
-                <i style="--bar-h: 64%; --bar-d: 150ms;"></i>
-                <i style="--bar-h: 96%; --bar-d: 225ms;" class="is-accent"></i>
-                <i style="--bar-h: 56%; --bar-d: 300ms;"></i>
-              </span>
-              <iconify-icon icon="lucide:arrow-up-right" class="stage-balance-arrow"></iconify-icon>
-            </span>
-          </button>
-        </div>
-
-        <a class="stage-foot" href="#changelog">
-          <span class="stage-foot-label">最新动态</span>
-          <span class="stage-foot-text">{latestHighlight || '正在同步最新版本变更摘要…'}</span>
-          <span class="stage-foot-size tabular">{apkSize}</span>
-        </a>
-      </aside>
+      </div>
     </section>
 
     <nav class="eco-bento" aria-label="站内在线工具">
@@ -632,32 +473,11 @@
           <span class="bento-icon is-accent" aria-hidden="true"><iconify-icon icon="lucide:search"></iconify-icon></span>
           <div class="bento-titles">
             <span class="bento-title">Wiki 资源搜索</span>
-            <span class="bento-sub">全站语音、图片、台词与文件的检索和批量打包下载</span>
+            <span class="bento-sub">角色台词、语音、立绘原画与按文件名批量打包下载</span>
           </div>
           <span class="bento-arrow" aria-hidden="true">→</span>
         </div>
-        <div class="bento-voice-preview" aria-hidden="true">
-          <svg class="bento-waveform" viewBox="0 0 90 24" width="90" height="24" fill="none">
-            {#each waveformBars as barH, idx (idx)}
-              <rect
-                class="wf-bar"
-                class:is-accent={idx >= 4 && idx <= 11}
-                x={idx * 5}
-                y={(24 - barH) / 2}
-                width="3"
-                height={barH}
-                rx="1.5"
-                style={`--wf-d: ${idx * 35}ms;`}
-              />
-            {/each}
-          </svg>
-          <span class="bento-subtitle-snippet">
-            <span class="snippet-speaker">星绘</span>
-            <span class="snippet-line">「愿星光为你指引前行的方向。」</span>
-          </span>
-          <span class="snippet-fmt tabular">TXT</span>
-        </div>
-        <div class="bento-preview-strip" aria-hidden="true">
+        <div class="bento-strip" aria-hidden="true">
           <span class="bento-tag is-accent">语音台词</span>
           <span class="bento-tag">分类检索</span>
           <span class="bento-tag">立绘原画</span>
@@ -667,72 +487,55 @@
 
       <a class="bento-card" href="/nav/">
         <div class="bento-head">
-          <span class="bento-icon" aria-hidden="true"><iconify-icon icon="lucide:compass"></iconify-icon></span>
+          <span class="bento-icon is-opal" aria-hidden="true"><iconify-icon icon="lucide:compass"></iconify-icon></span>
           <div class="bento-titles">
             <span class="bento-title">Wiki 导航</span>
-            <span class="bento-sub">200+ 词条分区速查目录，支持角色别名与常用条目直达</span>
+            <span class="bento-sub">200+ 词条分区速查目录，支持角色别名直达</span>
           </div>
           <span class="bento-arrow" aria-hidden="true">→</span>
         </div>
-        <div class="bento-faction-strip" aria-hidden="true">
+        <div class="bento-strip" aria-hidden="true">
           {#each bentoFactions as faction (faction.id)}
             <span class={`faction-pill is-${faction.id}`}>
               <i class="faction-dot"></i>
               <span>{faction.name}</span>
             </span>
           {/each}
-        </div>
-        <div class="bento-meta-foot tabular" aria-hidden="true">
           <span class="bento-mini-stack">
             {#each bentoNavPortraits as id (id)}
-              <img src={`/balance-avatars/${id}.webp`} alt="" width="22" height="22" decoding="async">
+              <img src={`/balance-avatars/${id}.webp`} alt="" width="22" height="22" loading="lazy" decoding="async">
             {/each}
           </span>
-          <span class="bento-foot-caption">200+ 词条 · 别名直达</span>
         </div>
       </a>
 
-      <button class="bento-card" type="button" onclick={openBalance}>
+      <button class="bento-card bento-warm" type="button" onclick={openBalance}>
         <span class="bento-head">
-          <span class="bento-icon" aria-hidden="true"><iconify-icon icon="lucide:chart-no-axes-combined"></iconify-icon></span>
+          <span class="bento-icon is-warm" aria-hidden="true"><iconify-icon icon="lucide:chart-no-axes-combined"></iconify-icon></span>
           <span class="bento-titles">
             <span class="bento-title">平衡数据看板</span>
-            <span class="bento-sub">官方赛季胜率、选取率、K/D 与表现分对比</span>
+            <span class="bento-sub">官方赛季胜率、选取率、K/D 与双赛季对照</span>
           </span>
           <span class="bento-arrow" aria-hidden="true">→</span>
         </span>
-        <span class="bento-balance-foot" aria-hidden="true">
-          <span class="bento-mini-stack">
-            {#each bentoBalancePortraits as id (id)}
-              <img src={`/balance-avatars/${id}.webp`} alt="" width="22" height="22" decoding="async">
-            {/each}
-          </span>
-          <span class="bento-split-meter">
-            <span class="bento-split-labels tabular">
-              <span class="is-atk">进攻方</span>
-              <span class="is-def">防守方</span>
-            </span>
-            <span class="bento-split-bar">
-              <i class="bento-split-atk"></i>
-              <i class="bento-split-def"></i>
-            </span>
-          </span>
+        <span class="bento-strip" aria-hidden="true">
+          <span class="faction-pill is-atk"><i class="faction-dot"></i><span>进攻方</span></span>
+          <span class="faction-pill is-def"><i class="faction-dot"></i><span>防守方</span></span>
+          <span class="bento-tag">双赛季对比</span>
         </span>
       </button>
     </nav>
 
     <section class="release-ledger" id="changelog">
       <div class="ledger-meta">
-        <div class="ledger-badges tabular">
-          <span class="ledger-badge is-accent">BUILD · APK</span>
-          <span class="ledger-badge">{totalBuildCount} 个构建</span>
-        </div>
-        <h2 class="ledger-heading">更新日志</h2>
-        <div class="ledger-version tabular" class:loading-pulse={isVersionLoading}>{versionLabel}</div>
-        <div class="ledger-facts tabular">
-          <span>{publishedAt} 发布</span>
-          <span class="meta-dot" aria-hidden="true"></span>
-          <span>{apkSize}</span>
+        <div class="ledger-title-group">
+          <h2 class="ledger-heading">更新日志</h2>
+          <div class="ledger-version tabular" class:loading-pulse={isVersionLoading}>{versionLabel}</div>
+          <div class="ledger-facts tabular">
+            <span>{publishedAt} 发布</span>
+            <span class="meta-dot" aria-hidden="true"></span>
+            <span>{apkSize}</span>
+          </div>
         </div>
         <button
           class="btn outline ledger-history-btn"
@@ -741,7 +544,7 @@
           disabled={historyReleases.length === 0}
         >
           <iconify-icon icon="lucide:archive" aria-hidden="true"></iconify-icon>
-          <span>{historyReleases.length > 0 ? `查看 ${historyReleases.length} 个历史版本` : '暂无历史版本'}</span>
+          <span>{historyReleases.length > 0 ? `历史版本 (${historyReleases.length})` : '暂无历史版本'}</span>
         </button>
       </div>
 

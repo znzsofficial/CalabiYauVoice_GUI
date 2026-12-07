@@ -7,17 +7,18 @@
     --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
 
-    /* Hue-255 冷静中性阶（与管理后台同源，保证正文与次要文本 ≥ 4.5:1） */
-    --background: oklch(0.976 0.003 255);
+    /* Hue-255 纯净黑白灰中性阶（保证正文与次要文本 ≥ 4.5:1） */
+    --background: oklch(0.966 0.004 255);
     --foreground: oklch(0.165 0.008 255);
     --card: oklch(1 0 0);
     --card-foreground: oklch(0.165 0.008 255);
-    --surface-subtle: oklch(0.958 0.004 255);
-    --surface-hover: oklch(0.942 0.006 255);
-    --border: oklch(0.892 0.006 255);
-    --border-strong: oklch(0.805 0.009 255);
-    --input: oklch(0.885 0.007 255);
+    --surface-subtle: oklch(0.946 0.005 255);
+    --surface-hover: oklch(0.928 0.007 255);
+    --border: oklch(0.882 0.007 255);
+    --border-strong: oklch(0.795 0.009 255);
+    --input: oklch(0.875 0.007 255);
 
+    /* 主操作与选中态：高对比纯净黑白 */
     --primary: oklch(0.215 0.01 255);
     --primary-hover: oklch(0.295 0.012 255);
     --primary-foreground: oklch(0.985 0 0);
@@ -51,15 +52,15 @@
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --background: oklch(0.125 0.006 255);
+        --background: oklch(0.118 0.006 255);
         --foreground: oklch(0.962 0.004 255);
-        --card: oklch(0.168 0.007 255);
+        --card: oklch(0.176 0.007 255);
         --card-foreground: oklch(0.962 0.004 255);
-        --surface-subtle: oklch(0.204 0.008 255);
-        --surface-hover: oklch(0.236 0.009 255);
-        --border: oklch(0.275 0.009 255);
-        --border-strong: oklch(0.368 0.011 255);
-        --input: oklch(0.285 0.009 255);
+        --surface-subtle: oklch(0.212 0.008 255);
+        --surface-hover: oklch(0.244 0.009 255);
+        --border: oklch(0.282 0.009 255);
+        --border-strong: oklch(0.376 0.011 255);
+        --input: oklch(0.292 0.009 255);
 
         --primary: oklch(0.962 0.004 255);
         --primary-hover: oklch(0.885 0.006 255);

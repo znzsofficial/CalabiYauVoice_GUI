@@ -876,30 +876,6 @@
 <main class="nav-main" class:has-wallpaper={hasWallpaper}>
   <!-- ── 顶部搜索区 ── -->
   <section class="nav-hero-search">
-    <div class="hero-meta-strip">
-      <div class="hero-meta-ident">
-        <span class="hero-meta-kicker">STRINOVA WIKI HUB</span>
-        {#if allEntriesCount > 0}
-          <span class="hero-meta-sep" aria-hidden="true">·</span>
-          <span class="hero-meta-count">{allEntriesCount} 条目</span>
-        {/if}
-      </div>
-      {#if currentWallpaper}
-        <button
-          class="hero-wp-swatch-pill"
-          class:wp-muted={!wallpaperActive}
-          type="button"
-          onclick={(e) => openWallpaperModal(e.currentTarget as HTMLElement)}
-          title={`预览当前壁纸：${currentWallpaper.title}`}
-          aria-label={`预览当前壁纸：${currentWallpaper.title}`}
-        >
-          <span class="hero-wp-swatch-dot" aria-hidden="true"></span>
-          <span class="hero-wp-swatch-label">{currentWallpaper.title}</span>
-          <iconify-icon icon="lucide:maximize-2" class="hero-wp-swatch-icon" aria-hidden="true"></iconify-icon>
-        </button>
-      {/if}
-    </div>
-
     <div class="search-bar-wrap">
       <iconify-icon icon="lucide:search" class="search-bar-icon"></iconify-icon>
       <input

@@ -1,6 +1,6 @@
 /* Search uses the shared site OKLCH palette with one aligned control rhythm. */
 :root {
-    --search-page-width: 72rem;
+    --search-page-width: 1120px;
     --search-reading-width: 48rem;
     --search-gutter: clamp(16px, 2.5vw, 28px);
     --search-secondary-text: var(--muted-foreground);
@@ -18,6 +18,13 @@
 .search-controls-shell {
     max-width: var(--search-reading-width);
     margin-bottom: 18px;
+}
+
+.main.is-centered .search-controls-shell,
+.main.is-centered .wiki-workbench:not(.has-rail),
+.main.is-centered .category-workbench:not(.has-rail),
+.main.is-centered .exact-panel {
+    margin-inline: auto;
 }
 
 .dialog-load-error {
@@ -64,7 +71,7 @@
 }
 
 .search-task-nav > button.task-active {
-    border-color: var(--border);
+    border-color: color-mix(in oklch, var(--brand-accent) 36%, var(--border));
     background: var(--card);
     color: var(--foreground);
     font-weight: 600;
@@ -699,7 +706,12 @@
     }
 
     .search-task-intro {
+        align-items: center;
         margin-bottom: 8px;
+    }
+
+    .search-task-caps {
+        display: none;
     }
 
     .btn.task-search-submit {

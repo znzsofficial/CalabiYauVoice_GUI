@@ -1268,7 +1268,7 @@
   </div>
 </header>
 
-<main bind:this={searchMain} class="main">
+<main bind:this={searchMain} class="main" class:is-centered={!voiceSubtitleActive && (activeProfile === 'exactFiles' || status === 'idle')}>
   <div class="search-controls-shell">
     <nav class="search-task-nav" aria-label="搜索模块">
       {#each SEARCH_TASKS as task (task.profile)}

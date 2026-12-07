@@ -13,7 +13,7 @@
 
 | 语域 | 适用页面 | 核心气质与视觉边界 |
 | --- | --- | --- |
-| **A · Brand Showcase（品牌展陈）** | 主站（`/`，[App.svelte](../downloadPage/src/App.svelte) + [download.css](../downloadPage/download.css)） | 服务首次访问与版本分发：紧扣卡拉彼丘「弦化 / 折纸几何 / 战术蓝图」气质，允许克制的点阵蓝图背景、对角结构线、低透明度 `/icon.svg` 水印、可交互的 `.hero-stage` 控制台、Bento 实景微型预览与编辑排版式 Release Ledger。 |
+| **A · Brand Showcase（品牌展陈）** | 主站（`/`，[App.svelte](../downloadPage/src/App.svelte) + [download.css](../downloadPage/download.css)） | 服务首次访问与版本分发：紧扣卡拉彼丘「弦化 / 折纸几何 / 战术蓝图」气质，允许克制的顶部环境光弧、微点阵蓝图背景与编辑排版式 Release Ledger。同一功能入口在主流程中只出现一次，禁止堆砌多层嵌套伪控制台、纯装饰英文遥测标（`ONLINE`/`LIVE`）及假波形/假比例条等微型展品。 |
 | **B · Product Register（精工工具）** | 平衡数据弹窗（[BalanceDialog.svelte](../downloadPage/src/BalanceDialog.svelte)）、资源搜索（`/search/`）、Wiki 导航（`/nav/`）、管理后台（`/admin.html`） | 服务高频检索、试听、打包下载与运维管理：以信息密度、扫描速度、对比度与可预测交互为最高优先级。采用清晰边界（`1px solid var(--border)`）、紧凑层阶、等宽数字（`tabular-nums`）与低噪状态反馈。 |
 
 ---
@@ -83,6 +83,7 @@
 - 所有可交互控件必须具备清晰的 `:focus-visible` 焦点环、`aria-label`（纯图标按钮）与 `:disabled` 状态。
 - 全部自定义入场/悬停/加载动效须在 `@media (prefers-reduced-motion: reduce)` 中收敛或关闭，JS 滚动同步遵循 `prefersReducedMotion()`。
 - CSS 媒体查询保持**从宽到窄降序排列**（如 `900px` → `768px` → `640px` → `480px` → `420px`），避免窄屏规则被后置宽屏规则覆盖；`360px` 极窄屏顶栏与操作区不得横向溢出，移动端底部动作条需预留 `env(safe-area-inset-bottom)` 与列表底部安全边距。
+- **移动端主站降噪**：窄屏（`≤ 640px`）下收敛或隐藏大尺寸背景水印与对角装饰线，将在线工具入口收拢为单层容器内的紧凑分隔列表行，确保首屏与紧邻区域直接呈现下载主操作与核心入口，避免多张高大装饰卡片垂直堆叠。
 
 ---
 
