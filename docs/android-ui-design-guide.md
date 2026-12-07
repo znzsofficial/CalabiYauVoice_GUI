@@ -77,7 +77,7 @@
 - **公共弹层外壳**：所有底部弹层优先复用 `core/ui/WikiSheetComponents.kt` 的 `WikiSheetFrame`、`WikiScrollableSheet`、`WikiContentSheet` 与 `WikiSelectionSheet`，不零散手写 `ModalBottomSheet` 导致圆角或 `tonalElevation` 不一。
 - **弹层收口规范**：筛选或详情弹层底部使用固定分隔线 + 紧凑 `FilledTonalButton` 或双动作栏（「重置／完成」「Wiki 原文／关闭」等），**禁止突兀的全宽裸 `TextButton("关闭")`**，长筛选弹层的底部动作栏固定在滚动区外。
 - **触控热区与无障碍语义**：
-  - 独立可点击图标按钮与操作胶囊保持至少 `48dp` 触控目标（紧凑视觉控件用 `minimumInteractiveComponentSize()` 兜底），禁止把收藏、关闭或操作按钮硬压至 `28dp–36dp`。
+  - 独立可点击图标按钮与操作胶囊保持至少 `48dp` 触控目标，禁止把收藏、关闭或操作按钮硬压至 `28dp–36dp`。视觉尺寸 `< 48dp` 的圆形／胶囊按钮，统一用外层 `IconButton` 或无波纹 `48dp` 容器承接点击，并通过共享 `MutableInteractionSource` 把水波纹收在内层图形内；**禁止**在 `Surface(onClick)` 上写 `.minimumInteractiveComponentSize().size(32.dp)`（实际可点区仍会被 `size` 压小）或让 `48dp` 波纹溢到 `34dp` 胶囊外。
   - 带 `Switch` 或 `Checkbox` 的选项行在整行挂唯一 `toggleable(role = Role.Switch / Role.Checkbox)`，内部控件设 `onCheckedChange = null`，避免双重点击语义。
 - **列表逐项虚拟化**：`LazyColumn` / `LazyVerticalGrid` 按条目或行懒加载，**禁止把整组几十条带图卡片用 `forEach` 塞进单个 `item`**；列表项使用数据层稳定键（`CatalogKeys` 等），不用过滤后索引或 `hashCode`。
 
@@ -127,7 +127,8 @@
 
 ### 3.4 全屏详情页与超弦体天赋
 
-- **统一画册卡片骨架**：角色、武器、地图全屏详情页统一主卡 `22dp`、内嵌图卡 `18dp` 与 `surfaceContainerLow` → `surfaceContainer` 柔光色阶；卡片标题复用统一的图标槽 `SectionTitle`，避免同页跨 Tab 标题风格分裂。
+- **统一画册卡片骨架**：角色、武器、地图全屏详情页统一主卡 `22dp`、内嵌图卡 `18dp` 与 `surfaceContainerLow` → `surfaceContainer` 柔光色阶；卡片标题复用统一的图标槽 `SectionTitle`，避免同页跨 Tab 标题风格分裂。遵循「**一卡一大标题**」：单张柔光卡只放一个 `SectionTitle`，同一页既有文字资料又有独立战斗数值矩阵（如晶源体基本信息与战斗数值）时拆成相邻两张卡，卡内子分组仅用 `6dp` 色点小标题。
+- **规格网格与规则条分离**：局部借用的 `TacticalSpecTile` 网格只放短键值对；附带的全局成长规则或长公式（如「每提升 1 级」「参考公式」）不塞进网格末尾留半行空白，统一用网格下方通栏 `surfaceContainer` `14dp` 柔光条承托。
 - **角色详情已确认基线**（见[角色详情专题](character-detail-presentation.md)）：保留满宽 `440dp` `Crop` 偏上对齐立绘与底部 `60dp` 渐隐衔接、保留 `28dp` 语录引号图标与半透明 `secondaryContainer` 卡片；**禁止恢复角色页 Mesh 装饰**；技能置前、逐项 lazy 并保存展开态。
 - **武器详情（常规 + 弦溯页签）**：
   - 外层与概览 CTA 沿用 A 语域 `22dp / 18dp` 柔光卡与 `SectionTitle`。
