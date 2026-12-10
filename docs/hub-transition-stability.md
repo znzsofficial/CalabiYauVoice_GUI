@@ -35,4 +35,6 @@
 
 上述不依赖 Android 设备或真实 Wiki 请求，不代表已验证真实 SharedTransitionLayout 的每一帧。仍需设备快速点击返回、系统手势取消/提交、角色/武器/地图共享元素及设置/工具子页返回验收。
 
+2.4.2 修正角色和地图的首页／列表来源：将共享元素从带底色的图槽移到实际图片，地图详情骨架也不参与转场。常态卡片底色、裁切和名称渐变保留。真机检查见[设备验收](device-acceptance.md#武器成就与原生阅读待验)。
+
 最终验证：Android 431 项，11 项可选快照测试跳过，0 failures/errors；其中新增导航回归 8 项均实际执行。`compileDebugKotlin`、`lintDebug` 通过，Lint 0 errors / 5 个既有 warnings，`git diff --check` 通过。工具目录最终仅保留协调器状态引用的一行兼容修改，四个工具子页与原始版本无内容差异。

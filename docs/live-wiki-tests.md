@@ -47,6 +47,8 @@
 
 [`Wiki live smoke`](../.github/workflows/wiki-live-smoke.yml) 的计划时间是北京时间 **05:30**（UTC 21:30），实际启动可能延后。先看该次运行的提交，再看 `Wiki 实时检查` 摘要中的联网用例数、活动详情和防具页名及字节数。`LIVE_WIKI_TEST=1` 只是开关：在[11 月 24 日修复前的定时运行](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/45333014925)中，测试任务显示 `FROM-CACHE`，不能用那次绿灯证明当天的上游兼容性。
 
+发版准备期间，这个工作流已在 GitHub Actions 手动停用；工作流文件和本地抓取命令仍保留。停用前的[最后一轮检查](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/48527910151)在 `bf5dce1` 上通过全部 9 项联网探针，已关闭 [#6](https://github.com/znzsofficial/CalabiYauVoice_GUI/issues/6)。
+
 `e194a3e` 改为仅对测试任务使用 `--rerun`。同一提交的[修复后手动运行](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/45395494362)实际执行了该任务，9 项联网用例通过；摘要记录活动详情 105,990 字节、防具图鉴 94,932 字节。字节数用于辨认当次响应，不是后续断言的固定大小。
 
 汇总按名称校验全部九项；缺项、同名重复或跳过都不能将运行标为通过。活动详情和防具的样本还要包含页名与探针要求的正文视图。

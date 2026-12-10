@@ -382,26 +382,22 @@ private fun CharacterCard(
         )
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            // 角色图片
-            Box(
+            CharacterListPortrait(
+                character = character,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(CHARACTER_ARTWORK_RATIO)
-                    .clip(smoothCornerShape(CharacterCardRadius))
-                    .then(
-                        if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                            with(sharedTransitionScope) {
-                                Modifier.sharedElement(
-                                    sharedContentState = rememberSharedContentState(key = "list-char-image-${character.name}"),
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                    boundsTransform = { _, _ -> tween(500) }
-                                )
-                            }
-                        } else Modifier
-                    )
-            ) {
-                CharacterListPortrait(character, Modifier.fillMaxSize())
-            }
+                    .clip(smoothCornerShape(CharacterCardRadius)),
+                imageModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                    with(sharedTransitionScope) {
+                        Modifier.sharedElement(
+                            sharedContentState = rememberSharedContentState(key = "list-char-image-${character.name}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = { _, _ -> tween(500) }
+                        )
+                    }
+                } else Modifier
+            )
 
             // 角色名
             Text(
@@ -424,6 +420,7 @@ private fun CharacterCard(
 internal fun CharacterListPortrait(
     character: CharacterListApi.CharacterInfo,
     modifier: Modifier = Modifier,
+    imageModifier: Modifier = Modifier,
     crossfade: Boolean = true
 ) {
     val context = LocalContext.current
@@ -433,6 +430,7 @@ internal fun CharacterListPortrait(
     var imageIndex by remember(urls) { mutableIntStateOf(0) }
     val url = urls.getOrNull(imageIndex)
     val request = remember(context, url, crossfade) { wikiPortraitRequest(context, url, crossfade) }
+    // Keep the card background and the missing-image placeholder out of the shared overlay.
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
         if (request != null) {
             val attemptedIndex = imageIndex
@@ -442,7 +440,7 @@ internal fun CharacterListPortrait(
                 contentScale = ContentScale.Crop,
                 alignment = BiasAlignment(0f, -0.85f),
                 onError = { if (imageIndex == attemptedIndex) imageIndex++ },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().then(imageModifier)
             )
         } else {
             Icon(

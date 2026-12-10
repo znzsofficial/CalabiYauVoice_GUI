@@ -171,8 +171,7 @@ fun MapDetailScreen(
                     ShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                            .then(sharedImageModifier),
+                            .aspectRatio(16f / 9f),
                         shape = cardShape
                     )
                 } else {

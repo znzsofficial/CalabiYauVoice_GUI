@@ -1439,24 +1439,22 @@ private fun CharacterPortraitCard(
     ) {
         Box {
             // 立绘图片：使用原始比例 (280x680 ≈ 5:12)
-            Box(
+            CharacterListPortrait(
+                character = character,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(5f / 12f)
-                    .then(
-                        if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                            with(sharedTransitionScope) {
-                                Modifier.sharedElement(
-                                    sharedContentState = rememberSharedContentState(key = "home-char-image-${character.name}"),
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                    boundsTransform = { _, _ -> tween(350) }
-                                )
-                            }
-                        } else Modifier
-                    )
-            ) {
-                CharacterListPortrait(character, Modifier.fillMaxSize(), crossfade = false)
-            }
+                    .aspectRatio(5f / 12f),
+                imageModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                    with(sharedTransitionScope) {
+                        Modifier.sharedElement(
+                            sharedContentState = rememberSharedContentState(key = "home-char-image-${character.name}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = { _, _ -> tween(350) }
+                        )
+                    }
+                } else Modifier,
+                crossfade = false
+            )
 
             Box(
                 Modifier
@@ -1685,7 +1683,7 @@ private fun MapCaption(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Match the image-only detail header. The caption belongs to the card, not the moving overlay. */
+/** Match the image-only detail header; the card background and placeholder stay in the list. */
 @Composable
 private fun MapSharedArtwork(
     map: MapInfo,
@@ -1707,7 +1705,6 @@ private fun MapSharedArtwork(
         Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .then(shared)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         if (map.imageUrl.isNotBlank() && !failed) {
@@ -1716,7 +1713,7 @@ private fun MapSharedArtwork(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onError = { failed = true },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().then(shared)
             )
         } else {
             Box(
