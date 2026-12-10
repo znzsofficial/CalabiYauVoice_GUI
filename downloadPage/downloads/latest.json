@@ -1,8 +1,8 @@
 {
-    "versionName": "2.4.1",
-    "versionCode": 74,
-    "apkUrl": "/downloads/CalabiYauVoice-2.4.1.apk?build=8af8888e7c0ecba9",
-    "apkSize": 4637264,
+    "versionName": "2.4.2",
+    "versionCode": 75,
+    "apkUrl": "/downloads/CalabiYauVoice-2.4.2.apk?build=ddb85bff05c96df1",
+    "apkSize": 4653648,
     "releaseUrl": "/",
     "changelog": [
         "武器详情刷新遇到 Wiki 资料缺项时，保留上次完整资料；首次打开仍可查看已确认的数据，并提示缺项。",
@@ -10,8 +10,15 @@
         "已公布「外观官宣图」的武器可在详情中查看图集、放大原图并保存。",
         "修复角色和地图进出详情时卡片底色或占位跟着图片移动的问题。"
     ],
-    "publishedAt": "2026-12-07",
+    "publishedAt": "2026-12-10",
     "releases": [
+        {
+            "versionName": "2.4.2",
+            "versionCode": 75,
+            "apkUrl": "/downloads/CalabiYauVoice-2.4.2.apk?build=ddb85bff05c96df1",
+            "apkSize": 4653648,
+            "publishedAt": "2026-12-10"
+        },
         {
             "versionName": "2.4.1",
             "versionCode": 74,
