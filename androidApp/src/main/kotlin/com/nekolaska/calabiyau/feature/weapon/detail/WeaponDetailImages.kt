@@ -40,9 +40,13 @@ private fun String.isWikiThumbnail(): Boolean = "/thumb/" in substringBefore('?'
 
 internal data class WeaponDisplayImage(val url: String, val isOriginal: Boolean)
 
-internal fun weaponDisplayImages(detail: WeaponDetailApi.WeaponDetail, listImageUrl: String?): List<WeaponDisplayImage> =
+internal fun weaponDisplayImages(
+    detail: WeaponDetailApi.WeaponDetail,
+    listImageUrl: String?,
+    resolvedMainImage: String? = null
+): List<WeaponDisplayImage> =
     listOfNotNull(
-        detail.imageUrl?.let { WeaponDisplayImage(it, originalWeaponImageUrl(it) != null) },
+        (detail.imageUrl ?: resolvedMainImage)?.let { WeaponDisplayImage(it, originalWeaponImageUrl(it) != null) },
         detail.imageThumbnailUrl?.let { WeaponDisplayImage(it, false) },
         weaponImageUrl(listImageUrl)?.let { WeaponDisplayImage(it, !it.isWikiThumbnail()) }
     ).distinctBy(WeaponDisplayImage::url)

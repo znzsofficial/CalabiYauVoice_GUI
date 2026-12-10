@@ -19,6 +19,7 @@ import com.nekolaska.calabiyau.feature.wiki.map.parser.MapListParsers
 import com.nekolaska.calabiyau.feature.wiki.meme.parser.MemeParsers
 import com.nekolaska.calabiyau.feature.wiki.meow.parser.MeowLanguageParsers
 import com.nekolaska.calabiyau.feature.wiki.oath.parser.OathParsers
+import com.nekolaska.calabiyau.feature.wiki.oath.source.OathRemoteSource
 import com.nekolaska.calabiyau.feature.wiki.playerlevel.parser.PlayerLevelParsers
 import com.nekolaska.calabiyau.feature.wiki.story.parser.StoryParsers
 import com.nekolaska.calabiyau.feature.wiki.stringer.parser.StringerPushCardParsers
@@ -58,7 +59,6 @@ class LiveWikiSnapshotTest {
             "imprints.html" to "印迹",
             "meow.html" to "喵言喵语",
             "meme.html" to "梗百科",
-            "oath.html" to "誓约",
             "playerlevel.html" to "玩家等级",
             "story.html" to "剧情故事",
             "submission.html" to "投稿作品",
@@ -76,6 +76,15 @@ class LiveWikiSnapshotTest {
         assertTrue(tips.isNotEmpty(), "live tips parser returned no sections")
         val history = Files.readString(Path.of("build/live-wiki/history.html")).let(GameHistoryParsers::parseSections)
         assertTrue(history.isNotEmpty(), "live history parser returned no sections")
+
+        val oathTitle = OathRemoteSource.PAGE_NAME
+        val oathBody = fetchBody(buildParseUrl("https://wiki.biligame.com/klbq/api.php", oathTitle, "text"), json = true)
+        val oathArticle = kotlinx.serialization.json.Json.parseToJsonElement(oathBody).jsonObject.getValue("parse").jsonObject
+        assertEquals(oathTitle, oathArticle.getValue("title").jsonPrimitive.content)
+        val oathHtml = oathArticle.getValue("text").jsonObject.getValue("*").jsonPrimitive.content
+        Files.writeString(Path.of("build/live-wiki/oath.html"), oathHtml)
+        val oath = OathParsers.parseHtml(oathHtml)
+        assertTrue(oath.levels.isNotEmpty() && oath.favorGifts.isNotEmpty(), "誓约：缺少等级或好感礼物")
     }
 
     /** Use the same page names as the production source; never read the retired combined catalog. */
@@ -224,10 +233,18 @@ class LiveWikiSnapshotTest {
             assertNotNull(d, "$weapon detail parse failed")
             when (weapon) {
                 // 新代主武器：移动端距离行（对齐 beijixing golden 的关键结构）
-                "北极星" -> assertTrue(
-                    d.damageTable.any { it.distance.startsWith("移动端·") },
-                    "北极星 mobile distance rows empty — new-gen mobile params drifted"
-                )
+                "北极星" -> {
+                    assertTrue(d.damageTable.any { it.distance.startsWith("移动端·") }, "北极星 mobile distance rows empty")
+                    val performance = d.performanceData
+                    assertTrue(performance.any { it.title == "散布模型" && it.values.isNotEmpty() }, "北极星散布分组未读到")
+                    assertTrue(performance.flatMap { it.values }.any {
+                        it.label.startsWith("快速换弹") && it.value.endsWith("秒") && it.value.any(Char::isDigit)
+                    }, "北极星快速换弹未保留数值和单位")
+                    assertTrue(performance.any { "仅供参考" in it.notice }, "北极星详细性能未保留来源提示")
+                    assertTrue(performance.any { section ->
+                        section.title == "参考公式" && section.values.any { "推测" in it.label && it.value.isNotBlank() }
+                    }, "北极星未保留散布公式及推测标记")
+                }
                 // 近战：3D 与弦化伤害都要可读，无论 Wiki 使用新版模板还是旧表格。
                 "大剑" -> assertTrue(
                     d.damageTable.any { "3D状态" in it.distance && "轻击" in it.distance && it.head.isNotBlank() } &&

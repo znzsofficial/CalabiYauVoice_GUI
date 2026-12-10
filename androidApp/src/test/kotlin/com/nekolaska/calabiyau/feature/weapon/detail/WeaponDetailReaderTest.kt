@@ -1,6 +1,5 @@
 package com.nekolaska.calabiyau.feature.weapon.detail
 
-import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
 import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.core.wiki.articlePayload
@@ -54,7 +53,10 @@ class WeaponDetailReaderTest {
         store.response = articlePayload(name, source, regular + extraction)
         val cached = read()
         assertTrue(cached.isFromCache)
-        assertEquals(complete.value, cached.value)
+        assertEquals(complete.value, cached.value.copy(detail = cached.value.detail.copy(
+            detailWarning = null,
+            showingPreviousDetail = false
+        )))
         assertEquals(full, store.disk)
 
         val sourceOnly = articlePayload(name, source, null)
@@ -67,31 +69,25 @@ class WeaponDetailReaderTest {
     }
 
     @Test
-    fun onlineRefreshWithoutImageRetiresOldStatsAndRetriesOnReentry() = runBlocking {
+    fun onlineRefreshWithoutImageReplacesOldStatsAndReusesBodyOnReentry() = runBlocking {
         val otherName = "北极星"
         val article = ArticlePublicationFixture(payload(name, "600"))
         val otherArticle = ArticlePublicationFixture(payload(otherName, "650"))
         val articles = mapOf(name to article, otherName to otherArticle)
-        var imageAvailable = true
-        var imageRequests = 0
         val reader = WeaponDetailReader({ weapon, force ->
-            WeaponDetailApi.load(weapon, force, articles.getValue(weapon).load) { _, _ ->
-                if (weapon == name) imageRequests++
-                if (imageAvailable) OfflineCache.CacheResult(imageUrl, false, 0L) else null
-            }
+            WeaponDetailApi.load(weapon, force, articles.getValue(weapon).load)
         }, "weaponDetailRefreshWithoutImage")
         suspend fun read(weapon: String, force: Boolean = false) =
             assertIs<ApiResult.Success<WeaponDetail>>(reader.read(weapon, forceRefresh = force))
 
         val warm = read(name)
         assertEquals("600", warm.value.fireRate)
-        assertEquals(imageUrl, warm.value.imageUrl)
+        assertNull(warm.value.imageUrl)
         assertEquals(warm, read(name))
         val other = read(otherName)
 
         val updated = payload(name, "620")
         article.response = updated
-        imageAvailable = false
         val refreshed = read(name, force = true)
         assertEquals("620", refreshed.value.fireRate)
         assertNull(refreshed.value.imageUrl)
@@ -100,15 +96,13 @@ class WeaponDetailReaderTest {
 
         assertEquals(other, read(otherName))
         assertEquals(1, otherArticle.requests)
-        imageAvailable = true
         val reopened = read(name)
-        assertEquals("620", reopened.value.fireRate)
-        assertEquals(imageUrl, reopened.value.imageUrl)
-        assertEquals(3, imageRequests)
+        assertEquals(refreshed, reopened)
+        assertEquals(2, article.requests)
     }
 
     @Test
-    fun diskCooldownCannotKeepOlderBodyWhenTheRefreshedArticleHasNoImage() = runBlocking {
+    fun diskCooldownCannotKeepOlderBodyCachedAfterARefresh() = runBlocking {
         val tactical = "闪光弹"
         fun payload(effect: String) = articlePayload(tactical, "{{武器-战术道具|效果=$effect}}", "<p>道具效果</p>")
         val store = ArticlePublicationFixture(payload("原效果"))
@@ -117,9 +111,7 @@ class WeaponDetailReaderTest {
                 val cooldowns = mapOf("极限推进模式" to 40)
                 if (refresh) ApiResult.Success(cooldowns, isOffline = true, cacheAgeMs = 90L)
                 else ApiResult.Success(cooldowns)
-            }) { _, refresh ->
-                if (refresh) null else OfflineCache.CacheResult(imageUrl, false, 0L)
-            }
+            })
         }, "weaponDetailRefreshWithCachedCooldown")
 
         val warm = assertIs<ApiResult.Success<WeaponDetail>>(reader.read(tactical))
@@ -136,15 +128,15 @@ class WeaponDetailReaderTest {
 
         val reopened = assertIs<ApiResult.Success<WeaponDetail>>(reader.read(tactical))
         assertEquals("新效果", reopened.value.itemEffect)
-        assertEquals(imageUrl, reopened.value.imageUrl)
+        assertFalse(reopened.isOffline)
         assertEquals(3, store.requests)
     }
 
     @Test
-    fun lateRefreshWithoutImageCannotEvictNewerSuccess() = runBlocking {
+    fun lateBodyRefreshCannotReplaceNewerSuccess() = runBlocking {
         val warm = detail("600")
         val missingImage = warm.copy(fireRate = "610", imageUrl = null)
-        val newer = warm.copy(fireRate = "620")
+        val newer = warm.copy(fireRate = "620", imageUrl = null)
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         var calls = 0
@@ -201,6 +193,27 @@ class WeaponDetailReaderTest {
             assertEquals(warm, reader.read(name))
         }
         assertEquals(5, calls)
+    }
+
+    @Test
+    fun warnedBodyCanBeReturnedButCannotBecomeOrEvictAMemoryHit() = runBlocking {
+        val partial = detail("610").copy(detailWarning = "部分武器资料暂未读全")
+        val complete = detail("620").copy(imageUrl = null)
+        var response = snapshot(partial)
+        var calls = 0
+        val reader = WeaponDetailReader({ _, _ ->
+            calls++
+            response
+        }, "weaponDetailIncompletePublication")
+
+        assertEquals(ApiResult.Success(partial), reader.read(name))
+        response = snapshot(complete)
+        assertEquals(ApiResult.Success(complete), reader.read(name))
+
+        response = snapshot(partial)
+        assertEquals(ApiResult.Success(partial), reader.read(name, forceRefresh = true))
+        assertEquals(ApiResult.Success(complete), reader.read(name))
+        assertEquals(3, calls)
     }
 
     private fun snapshot(detail: WeaponDetail, fromDisk: Boolean = false): ApiResult.Success<WikiArticleSnapshot<WeaponDetail>> {

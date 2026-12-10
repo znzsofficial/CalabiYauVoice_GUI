@@ -8,7 +8,7 @@ import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
 
 object OathRemoteSource {
 
-    private const val PAGE_NAME = "誓约"
+    internal const val PAGE_NAME = "誓约"
     private const val CACHE_KEY = "oath_page"
 
     suspend fun fetchPage(forceRefresh: Boolean = false): WikiHtmlPageSourceResult? {

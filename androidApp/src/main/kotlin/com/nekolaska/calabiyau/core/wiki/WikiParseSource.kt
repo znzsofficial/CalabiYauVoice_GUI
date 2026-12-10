@@ -18,7 +18,8 @@ data class WikiParseSourceResult(
     val ageMs: Long
 )
 
-internal class UnusableWikiHtml(page: String) : IllegalStateException("${page}页面内容不完整")
+internal class UnusableWikiHtml(page: String, reason: String? = null) :
+    IllegalStateException("${page}页面内容不完整" + (reason?.let { "：$it" } ?: ""))
 
 internal data class WikiArticleRequest(
     val page: String,
@@ -28,10 +29,16 @@ internal data class WikiArticleRequest(
     val cacheOnly: Boolean,
     val prop: String = "wikitext|text"
 )
-internal data class WikiArticleSnapshot<T>(val value: T, val isFromCache: Boolean, val ageMs: Long)
+internal data class WikiArticleSnapshot<T>(
+    val value: T, val isFromCache: Boolean, val ageMs: Long, val incompleteReason: String? = null
+)
+/** A readable response with an issue is for display only, after checking the complete disk copy. */
+internal data class WikiArticleValidation(val readable: Boolean, val incompleteReason: String? = null) {
+    val canCache: Boolean get() = readable && incompleteReason == null
+}
 internal typealias WikiArticleLoader = suspend (
     WikiArticleRequest,
-    (raw: String, fromDisk: Boolean) -> Boolean
+    (raw: String, fromDisk: Boolean) -> WikiArticleValidation
 ) -> OfflineCache.CacheResult?
 
 object WikiParseSource {
@@ -42,9 +49,16 @@ object WikiParseSource {
         request: WikiArticleRequest,
         load: WikiArticleLoader = ::loadArticle,
         parse: (wikitext: String?, html: String?) -> T?
+    ): WikiArticleSnapshot<T>? = readArticleWithCompleteness(request, load, { null }, parse)
+
+    internal suspend fun <T : Any> readArticleWithCompleteness(
+        request: WikiArticleRequest,
+        load: WikiArticleLoader,
+        incompleteReason: (T) -> String?,
+        parse: (wikitext: String?, html: String?) -> T?
     ): WikiArticleSnapshot<T>? {
         val props = request.prop.split('|')
-        var memo: Pair<String, T>? = null
+        val memo = mutableMapOf<Boolean, Pair<String, T>>()
         fun decode(raw: String, disk: Boolean): T? {
             val source = parsePayload(raw, disk, 0, expectedTitle = request.page) ?: return null
             if (!disk || props.size == 1) {
@@ -56,21 +70,28 @@ object WikiParseSource {
                 catch (_: Exception) { null }
         }
         val result = load(request) { raw, disk ->
-            decode(raw, disk)?.also { memo = raw to it } != null
+            val value = decode(raw, disk)?.also { memo[disk] = raw to it }
+            WikiArticleValidation(value != null, value?.let(incompleteReason))
         } ?: return null
         // A single-flight follower has not necessarily seen the winning response.
-        val value = memo?.takeIf { it.first == result.payload }?.second ?: decode(result.payload, result.isFromCache)
+        val value = memo[result.isFromCache]?.takeIf { it.first == result.payload }?.second
+            ?: decode(result.payload, result.isFromCache)
             ?: throw UnusableWikiHtml(request.page)
-        return WikiArticleSnapshot(value, result.isFromCache, result.ageMs)
+        return WikiArticleSnapshot(value, result.isFromCache, result.ageMs, result.incompleteArticleReason)
     }
 
-    internal suspend fun loadArticle(request: WikiArticleRequest, valid: (String, Boolean) -> Boolean): OfflineCache.CacheResult? {
+    internal suspend fun loadArticle(
+        request: WikiArticleRequest, validate: (String, Boolean) -> WikiArticleValidation
+    ): OfflineCache.CacheResult? {
         val (page, type, key, force, cacheOnly) = request
         suspend fun disk() = OfflineCache.getEntry(type, key)?.let { OfflineCache.CacheResult(it.content, true, it.ageMs) }
-        if (cacheOnly) return disk()?.also { if (!valid(it.payload, true)) throw UnusableWikiHtml(page) }
-        return OfflineCache.fetchWithPolicy(type, key, force, { valid(it, true) }) { ticket ->
+        if (cacheOnly) return disk()?.also {
+            val validation = validate(it.payload, true)
+            if (!validation.canCache) throw UnusableWikiHtml(page, validation.incompleteReason)
+        }
+        return OfflineCache.fetchWithPolicy(type, key, force, { validate(it, true).canCache }) { ticket ->
             val route = OfflineCache.defaultRoute()
-            fetchArticlePayload(page, valid, route == NetworkMonitor.Route.VALIDATED, route == NetworkMonitor.Route.UNVALIDATED,
+            fetchArticleWithCompleteness(page, validate, route == NetworkMonitor.Route.VALIDATED, route == NetworkMonitor.Route.UNVALIDATED,
                 network = { WikiEngine.safeGet(buildParseUrl(API, page, request.prop)) }, read = ::disk,
                 publish = { OfflineCache.put(ticket, it) })
         }
@@ -79,14 +100,47 @@ object WikiParseSource {
     internal suspend fun fetchArticlePayload(
         page: String, valid: (String, Boolean) -> Boolean, online: Boolean, tryNetworkOnMiss: Boolean,
         network: suspend () -> String?, read: suspend () -> OfflineCache.CacheResult?, publish: suspend (String) -> Unit
+    ): OfflineCache.CacheResult? = fetchArticleWithCompleteness(
+        page, { raw, disk -> WikiArticleValidation(valid(raw, disk)) }, online, tryNetworkOnMiss, network, read, publish
+    )
+
+    internal suspend fun fetchArticleWithCompleteness(
+        page: String, validate: (String, Boolean) -> WikiArticleValidation, online: Boolean, tryNetworkOnMiss: Boolean,
+        network: suspend () -> String?, read: suspend () -> OfflineCache.CacheResult?, publish: suspend (String) -> Unit
     ): OfflineCache.CacheResult? {
         var rejected = false
-        fun accepted(raw: String, disk: Boolean) = valid(raw, disk).also { if (!it) rejected = true }
-        return fetchValidatedCachePayload(online,
-            network = { network()?.takeIf { accepted(it, false) } },
-            read = { read()?.takeIf { accepted(it.payload, true) } },
+        var freshIssue: String? = null
+        var diskIssue: String? = null
+        var partial: OfflineCache.CacheResult? = null
+        val selected = fetchValidatedCachePayload(online,
+            network = {
+                network()?.takeIf { raw ->
+                    val result = validate(raw, false)
+                    if (!result.canCache) {
+                        rejected = true
+                        freshIssue = result.incompleteReason
+                        if (result.readable) partial = OfflineCache.CacheResult(raw, false, 0, freshIssue)
+                    }
+                    result.canCache
+                }
+            },
+            read = {
+                read()?.takeIf {
+                    val result = validate(it.payload, true)
+                    if (!result.canCache) {
+                        rejected = true
+                        diskIssue = result.incompleteReason
+                    }
+                    result.canCache
+                }
+            },
             publish = { currentCoroutineContext().ensureActive(); publish(it) }, validate = { true }, tryNetworkOnMiss = tryNetworkOnMiss
-        ) ?: if (rejected) throw UnusableWikiHtml(page) else null
+        )
+        // Carry the refresh issue in the single-flight result, never in the raw disk payload.
+        if (selected != null) return if (selected.isFromCache && freshIssue != null) {
+            selected.copy(incompleteArticleReason = freshIssue)
+        } else selected
+        return partial ?: if (rejected) throw UnusableWikiHtml(page, freshIssue ?: diskIssue) else null
     }
 
     suspend fun fetchHtml(

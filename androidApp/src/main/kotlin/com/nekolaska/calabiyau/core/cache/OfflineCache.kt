@@ -97,7 +97,8 @@ object OfflineCache {
     data class CacheResult(
         val payload: String,
         val isFromCache: Boolean,
-        val ageMs: Long
+        val ageMs: Long,
+        internal val incompleteArticleReason: String? = null
     )
 
     // ── 请求去重 ──

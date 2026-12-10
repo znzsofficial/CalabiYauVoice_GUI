@@ -57,6 +57,8 @@
 
 12 月 6 日的[定时失败](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/47598599534)发生在防具解析：新增价格说明使旧解析器找不到相邻的总数声明。原失败快照和修订 `121888` 已在[弦溯适配](extraction-mode-implementation.md#2026-12-06参考价和掉落品质标签改版)中回放。[12 月 7 日定时检查](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/47737623204)实际执行 9 项联网探针并通过，防具图鉴响应为 89,684 字节；已[说明原因并关闭 #5](https://github.com/znzsofficial/CalabiYauVoice_GUI/issues/5#issuecomment-7476320608)。
 
+12 月 10 日的[定时失败](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/48518798830)停在「誓约」网页 HTTP 500，未完成后续探针。复查时网页和 parse API 均返回 200，当前正文仍为 9 月 22 日修订 `115984`。站长自 12 月 9 日 13:07 至 12 月 10 日 18:36（北京时间）没有新增公开编辑或日志。同期「最近更改」唯一一条是「赫尔墨斯」的奖池开放时间更新（`122223`，据编辑摘要）；Android 直接打开 Wiki 原页。誓约探针改用 Android 实际读取的 parse API，同时核对页名、誓约等级与好感礼物；本地复测 9 项联网探针全部通过。
+
 ## 主动联网抓取
 
 在项目根目录运行（PowerShell）：
@@ -69,7 +71,7 @@ Remove-Item Env:LIVE_WIKI_TEST
 
 `--rerun` 只重跑选定的测试任务，编译和依赖仍可使用缓存。未启用环境变量时联网用例会跳过；平时的离线测试无需设置它。
 
-普通网页探针检查 14 页的 HTTP 状态、内容类型和 MediaWiki 内容标记。其中 Tips、历史还会调用现有 parser 检查结果非空；其余 12 页仅检查可达性和文档结构。活动列表、装备和道具等走各自的 parse API。启用联网检查时不回退到旧快照。
+普通网页探针检查 13 页的 HTTP 状态、内容类型和 MediaWiki 内容标记。其中 Tips、历史还会调用现有 parser 检查结果非空；其余 11 页仅检查可达性和文档结构。同一用例还用 parse API 验证誓约正文。活动列表、装备和道具等走各自的 parse API。启用联网检查时不回退到旧快照。
 
 实抓 HTML 和 API 响应位于 `androidApp/build/live-wiki/`（新探针为 `activity-detail.json` 和 `extraction-armor.json`）；测试报告位于 `androidApp/build/reports/tests/testDebugUnitTest/`。
 
@@ -93,14 +95,14 @@ Remove-Item Env:LIVE_WIKI_TEST
 
 页面列表与模板渲染检查：
 
-- 普通页面：游戏Tips、游戏历史、成就、BGM、联动、印迹、喵言喵语、梗百科、誓约、玩家等级、剧情故事、投稿作品、好友、战斗模式。
+- 普通网页：游戏Tips、游戏历史、成就、BGM、联动、印迹、喵言喵语、梗百科、玩家等级、剧情故事、投稿作品、好友、战斗模式。誓约使用 `action=parse&prop=text`，正文快照仍为 `oath.html`。
 - 活动：从列表解析出的第一个原生详情入口取得同一修订的源码与 HTML，运行 `ActivityDetailParser`（含奖励表完整性校验），不写死活动名和奖励档数。防具：用 `EquipmentRemoteSource.decode` 校验图鉴的数量、品质、精确价值等字段，并确认有可对比的品质档；不下载图片。
 - 道具页：功能道具图鉴PC端、功能道具图鉴移动端，使用 `action=parse&page=...&prop=text`，分别跑生产 parser。
 - Lua 模板：`{{#invoke:武器|武器外观筛选}}` 经 `action=parse` 渲染后交给 `parseWeaponSkinHtml`；
   另有 `{{#invoke:角色|角色时装筛选}}`（时装筛选）与 `{{游戏地图|一般爆破}}`（地图列表卡片）两个模板的联网解析校验。
 - 端到端（`fetchesAndParsesAnnouncementsAndWeaponsWhenEnabled`）：公告 ask 新属性查询、
   静风/北极星/大剑/小蜜蜂四类武器详情 wikitext+HTML 解析，全部跑真实 parser 并按武器锁定关键结果
-  （静风多使用者、北极星移动端距离行、大剑 3D 轻击与弦化重击、小蜜蜂上肢列）。大剑新版模板与旧表格另有[离线回归](weapon-parsing-audit.md#2026-11-30近战伤害移入武器模板)。
+  （静风多使用者、北极星移动端距离行、大剑 3D 轻击与弦化重击、小蜜蜂上肢列）。北极星同一响应还校验详细性能分组、快速换弹单位、来源提示及公式的「推测」标记，不锁定数值或卡片数。大剑新版模板与旧表格另有[离线回归](weapon-parsing-audit.md#2026-11-30近战伤害移入武器模板)。
 - 角色详情：`CharacterDetailLiveAuditTest` 读取 `build/char-audit/` 下的抓取
   （action=parse&page=<角色名>&prop=wikitext|text，超弦体×2 + 晶源体×1）跑完整 parser
   （`CharacterDetailApi.parseCharacterWikitext`，internal 供测试），

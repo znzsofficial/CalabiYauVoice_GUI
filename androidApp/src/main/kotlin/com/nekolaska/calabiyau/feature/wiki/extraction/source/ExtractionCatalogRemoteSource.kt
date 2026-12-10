@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.source
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.network.NetworkMonitor
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
+import com.nekolaska.calabiyau.core.wiki.WikiArticleValidation
 import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
@@ -96,11 +97,11 @@ object ExtractionCatalogRemoteSource {
         parsed.entries.takeIf { parsed.canCache }
     }
 
-    private suspend fun loadSplitDropPage(request: WikiArticleRequest, valid: (String, Boolean) -> Boolean): OfflineCache.CacheResult? {
+    private suspend fun loadSplitDropPage(request: WikiArticleRequest, valid: (String, Boolean) -> WikiArticleValidation): OfflineCache.CacheResult? {
         if (request.cacheOnly) return WikiParseSource.loadArticle(request, valid)
-        return OfflineCache.fetchWithPolicy(request.type, request.key, request.force, { valid(it, true) }) { ticket ->
+        return OfflineCache.fetchWithPolicy(request.type, request.key, request.force, { valid(it, true).canCache }) { ticket ->
             val route = OfflineCache.defaultRoute()
-            WikiParseSource.fetchArticlePayload(
+            WikiParseSource.fetchArticleWithCompleteness(
                 request.page, valid, route == NetworkMonitor.Route.VALIDATED, route == NetworkMonitor.Route.UNVALIDATED,
                 network = { get(buildParseUrl(WIKI_API, request.page, request.prop)) },
                 read = { OfflineCache.getEntry(request.type, request.key)?.let { OfflineCache.CacheResult(it.content, true, it.ageMs) } },

@@ -37,14 +37,12 @@ internal class WeaponArticleSections(val document: Document) {
         return headline.id().takeIf { it.isNotBlank() && document.getElementById(it) === headline } ?: EXTRACTION_PREVIEW_ROOT
     }
 
-    fun containsRegularSections(titles: Set<String>): Boolean {
-        if (titles.isEmpty()) return true
-        val populated = regularHeadings(titles).orEmpty().filter { content(it, includeSubsections = true).any() }
-        return populated.map(::headingTitle).containsAll(titles)
-    }
+    fun missingRegularSections(titles: Set<String>): Set<String> = titles - regularHeadings(titles).orEmpty()
+        .filter { heading -> content(heading, includeSubsections = true).any { it.text().isNotBlank() || it.selectFirst("img") != null } }
+        .map(::headingTitle).toSet()
 
     fun dataHeadings(titles: Set<String>): List<Element> = regularHeadings(titles)
-        ?: document.select("h2, h3").filter { headingTitle(it) in titles }
+        ?: legacyHeadings(titles)
 
     fun content(heading: Element, includeSubsections: Boolean = false): Sequence<Element> {
         val level = heading.htmlHeadingLevel() ?: 6
@@ -69,7 +67,17 @@ internal class WeaponSourceSections(private val visible: String) {
         Heading(it.groupValues[1].length, it.groupValues[2], it.range)
     }.toList()
     private val regular = headings.firstOrNull { it.level == 2 && it.title == REGULAR_MODE }
-    val regularSource: String = regular?.let(::content) ?: visible
+    // Older pages sometimes transclude the detail template without a section; modern pages put
+    // both templates under their owning headings. Do not scan prototype or history sections.
+    val regularSource: String = buildString {
+        val start = regular?.range?.last?.plus(1) ?: 0
+        val stop = headings.firstOrNull { it.range.first >= start }?.range?.first ?: visible.length
+        append(visible, start, stop)
+        for (title in gameplayTitles) {
+            append('\n')
+            append(section(title))
+        }
+    }
 
     fun publishedRegularTitles(): Set<String> = if (regular == null) emptySet()
         else regularDetailTitles.filterTo(mutableSetOf()) { section(it).isNotBlank() }
@@ -91,8 +99,6 @@ internal class WeaponSourceSections(private val visible: String) {
         return visible.substring(section.range.last + 1, stop)
     }
 
-    private fun content(heading: Heading) = visible.substring(heading.range.last + 1, endOf(heading))
-
     private fun endOf(heading: Heading) = headings.firstOrNull {
         it.range.first > heading.range.last && it.level <= heading.level
     }?.range?.first ?: visible.length
@@ -100,7 +106,8 @@ internal class WeaponSourceSections(private val visible: String) {
     private data class Heading(val level: Int, val title: String, val range: IntRange)
 
     private companion object {
-        val regularDetailTitles = setOf("武器数据", "武器伤害", "武器详细数据", WeaponPublishedSections.augmentationTitle)
+        val gameplayTitles = setOf("武器", "武器数据", "道具数据", "武器伤害", "武器详细数据")
+        val regularDetailTitles = setOf("武器数据", "武器伤害", WeaponPublishedSections.augmentationTitle)
         val headingLine = Regex("(?m)^(={1,6})[ \\t]*([^=\\r\\n]+?)[ \\t]*\\1[ \\t]*\\r?$")
     }
 }

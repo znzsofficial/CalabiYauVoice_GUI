@@ -73,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -133,6 +134,7 @@ import com.nekolaska.calabiyau.core.ui.TacticalBadge
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTileFrame
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -190,10 +192,24 @@ fun WeaponDetailScreen(
 ) {
     val listImageUrl = remember(imageUrl) { weaponImageUrl(imageUrl) }
     val loadedArtwork = remember(weaponName) { mutableStateOf<Painter?>(null) }
-    var imageRetry by remember(weaponName) { mutableIntStateOf(0) }
+    val imageRetry = remember(weaponName) { mutableIntStateOf(0) }
     val state = key(weaponName) {
         rememberLoadState<WeaponDetail?>(null) { force ->
-            WeaponDetailApi.fetchWeaponDetail(weaponName, force).also { if (force) imageRetry++ }
+            if (force) imageRetry.intValue++
+            WeaponDetailApi.fetchWeaponDetail(weaponName, force)
+        }
+    }
+    val detailForImage = state.data
+    val imageFiles = detailForImage?.mainImageFiles
+    val directImageUrl = detailForImage?.imageUrl
+    val imageThumbnailUrl = detailForImage?.imageThumbnailUrl
+    var resolvedMainImage by remember(weaponName, imageFiles, directImageUrl, imageThumbnailUrl) { mutableStateOf<String?>(null) }
+    val detailLoading = state.isLoading
+    val retry = imageRetry.intValue
+    LaunchedEffect(weaponName, imageFiles, directImageUrl, imageThumbnailUrl, retry, detailLoading) {
+        if (detailLoading || detailForImage == null) return@LaunchedEffect
+        WeaponDetailApi.fetchMainImage(detailForImage, forceRefresh = retry != 0) { url ->
+            if (!state.isLoading && retry == imageRetry.intValue && state.data === detailForImage) resolvedMainImage = url
         }
     }
     val wikiUrl = remember(weaponName) {
@@ -259,8 +275,11 @@ fun WeaponDetailScreen(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     listImageUrl = listImageUrl,
-                    imageRetry = imageRetry,
-                    loadedArtwork = loadedArtwork
+                    imageRetry = retry,
+                    resolvedMainImage = resolvedMainImage,
+                    loadedArtwork = loadedArtwork,
+                    detailRefreshing = state.isLoading,
+                    onRetryDetail = if (state.error == null) ({ state.reload(forceRefresh = true) }) else null
                 )
             }
         }
@@ -367,11 +386,18 @@ internal fun WeaponDetailContent(
     listImageUrl: String? = null,
     imageRetry: Int = 0,
     loadedArtwork: MutableState<Painter?> = remember(detail.name) { mutableStateOf(null) },
-    initialSection: WeaponSection = WeaponSection.OVERVIEW
+    initialSection: WeaponSection = WeaponSection.OVERVIEW,
+    detailRefreshing: Boolean = false,
+    onRetryDetail: (() -> Unit)? = null,
+    resolvedMainImage: String? = null
 ) {
     var previewImage by remember(detail.name) { mutableStateOf<PreviewImage?>(null) }
-    val images = remember(detail.imageUrl, detail.imageThumbnailUrl, listImageUrl) { weaponDisplayImages(detail, listImageUrl) }
+    val images = remember(detail.imageUrl, detail.imageThumbnailUrl, listImageUrl, resolvedMainImage) {
+        weaponDisplayImages(detail, listImageUrl, resolvedMainImage)
+    }
     val imageIndex = remember(detail.name, images, imageRetry) { mutableIntStateOf(0) }
+    val activeImageIndex = rememberUpdatedState(imageIndex)
+    val loadedOriginalUrl = remember(detail.name) { mutableStateOf<String?>(null) }
 
     val stats = remember(detail) { weaponStats(detail) }
     val distanceRows = remember(detail) { detail.damageTable.filter { it.distance.contains("米") &&
@@ -403,6 +429,16 @@ internal fun WeaponDetailContent(
                 contentPadding = PaddingValues(start = WeaponDetailSidePadding, end = WeaponDetailSidePadding, top = WeaponDetailTopPadding, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                if (detail.detailWarning != null && onRetryDetail != null) {
+                    item("detail_warning") {
+                        WikiErrorCard(
+                            message = detail.detailWarning,
+                            loading = detailRefreshing,
+                            title = if (detail.showingPreviousDetail) "这次没读全，正在显示上次资料" else "部分武器资料暂未读全",
+                            onRetry = onRetryDetail
+                        )
+                    }
+                }
                 when (current) {
                     WeaponSection.OVERVIEW -> {
                         item("header") {
@@ -415,8 +451,11 @@ internal fun WeaponDetailContent(
                                 animatedVisibilityScope = animatedVisibilityScope,
                                 images = images,
                                 imageIndex = imageIndex,
-                                listImageUrl = listImageUrl,
-                                loadedArtwork = loadedArtwork
+                                isCurrentImageIndex = { activeImageIndex.value === imageIndex },
+                                mainImageUrl = detail.imageUrl ?: resolvedMainImage,
+                                fallbackImageUrl = detail.imageThumbnailUrl ?: listImageUrl,
+                                loadedArtwork = loadedArtwork,
+                                loadedOriginalUrl = loadedOriginalUrl
                             )
                         }
                         if (detail.itemEffect.isNotBlank()) item("item_effect") { WeaponDescriptionCard(detail.itemEffect, "道具效果") }
@@ -425,6 +464,9 @@ internal fun WeaponDetailContent(
                                 diagramCount = detail.diagrams.size, useSpecGrid = true, initiallyExpanded = true) {
                                 detail.diagrams.forEach { diagram -> WeaponDiagramPreview(diagram) { previewImage = it } }
                             }
+                        }
+                        detail.artworkGallery?.let { gallery ->
+                            item("artwork_gallery") { WeaponArtworkGalleryEntry(gallery, onOpenWikiUrl) }
                         }
                         if (onOpenSkins != null) item("skins") {
                             WeaponDetailAction(Icons.Outlined.Palette, "查看武器外观") { onOpenSkins(detail.name) }
@@ -556,16 +598,17 @@ private fun WeaponHeaderCard(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     images: List<WeaponDisplayImage>,
     imageIndex: MutableIntState,
-    listImageUrl: String?,
-    loadedArtwork: MutableState<Painter?>
+    isCurrentImageIndex: () -> Boolean,
+    mainImageUrl: String?,
+    fallbackImageUrl: String?,
+    loadedArtwork: MutableState<Painter?>,
+    loadedOriginalUrl: MutableState<String?>
 ) {
-    val activeIndex by rememberUpdatedState(imageIndex)
     val index = imageIndex.intValue
     val image = images.getOrNull(index)
-    var currentArtworkReady by remember(imageIndex, index) { mutableStateOf(false) }
     val visibleArtwork = loadedArtwork.value
-    val previewUrl = image?.takeIf { currentArtworkReady && it.isOriginal }?.url
-    val hasArtwork = images.isNotEmpty() || visibleArtwork != null
+    val previewUrl = loadedOriginalUrl.value.takeIf { visibleArtwork != null }
+    val hasArtwork = images.isNotEmpty() || visibleArtwork != null || detail.mainImageFiles.isNotEmpty()
     Card(
         shape = weaponCardShape(),
         colors = weaponCardColors(),
@@ -587,7 +630,7 @@ private fun WeaponHeaderCard(
                 ) {
                     if (visibleArtwork != null) {
                         WeaponArtworkImage(visibleArtwork, detail.name, sharedTransitionScope, animatedVisibilityScope)
-                    } else if (image == null) {
+                    } else {
                         Icon(
                             Icons.Outlined.GpsFixed,
                             contentDescription = null,
@@ -598,20 +641,22 @@ private fun WeaponHeaderCard(
                     if (image != null) {
                         key(imageIndex, index) {
                             LoadWeaponArtwork(image.url, onError = {
-                                if (activeIndex === imageIndex && imageIndex.intValue == index) imageIndex.intValue++
+                                if (isCurrentImageIndex() && imageIndex.intValue == index) imageIndex.intValue++
                             }) { painter ->
-                                if (activeIndex === imageIndex && imageIndex.intValue == index) {
+                                if (isCurrentImageIndex() && imageIndex.intValue == index &&
+                                    (image.url == mainImageUrl || loadedOriginalUrl.value == null)
+                                ) {
                                     loadedArtwork.value = painter
-                                    currentArtworkReady = true
+                                    loadedOriginalUrl.value = image.url.takeIf { image.isOriginal }
                                 }
                             }
                         }
                     }
-                    // The body can arrive before the skeleton decodes the list image (including on a memory hit).
-                    if (visibleArtwork == null && listImageUrl != null && image != null && image.url != listImageUrl) {
-                        key(listImageUrl) {
-                            LoadWeaponArtwork(listImageUrl) { painter ->
-                                if (loadedArtwork.value == null) loadedArtwork.value = painter
+                    // Show a thumbnail while the original decodes, including on a body memory hit.
+                    if (visibleArtwork == null && fallbackImageUrl != null && image != null && image.url != fallbackImageUrl) {
+                        key(imageIndex, fallbackImageUrl) {
+                            LoadWeaponArtwork(fallbackImageUrl) { painter ->
+                                if (isCurrentImageIndex() && loadedArtwork.value == null) loadedArtwork.value = painter
                             }
                         }
                     }

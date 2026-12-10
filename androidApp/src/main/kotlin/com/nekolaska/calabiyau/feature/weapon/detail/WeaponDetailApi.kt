@@ -7,6 +7,7 @@ import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
 import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
 import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
+import com.nekolaska.calabiyau.core.wiki.WikiParseLogger
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiTemplate
@@ -20,6 +21,8 @@ import com.nekolaska.calabiyau.feature.weapon.detail.parser.WeaponExtractionPars
 import com.nekolaska.calabiyau.feature.weapon.detail.parser.WeaponPublishedSections
 import com.nekolaska.calabiyau.feature.weapon.detail.parser.WeaponSourceSections
 import com.nekolaska.calabiyau.feature.weapon.detail.parser.WeaponSupplementaryDataParser
+import com.nekolaska.calabiyau.feature.weapon.detail.parser.parseWeaponArtworkGallery
+import com.nekolaska.calabiyau.feature.weapon.detail.model.WeaponArtworkGallery
 import com.nekolaska.calabiyau.feature.weapon.detail.model.WeaponAugmentMode
 import com.nekolaska.calabiyau.feature.weapon.detail.model.WeaponDiagram
 import com.nekolaska.calabiyau.feature.weapon.detail.model.WeaponDataSection
@@ -31,6 +34,8 @@ import data.SharedJson
 import data.toErrorKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -93,7 +98,11 @@ object WeaponDetailApi {
         val mobileReloadSpeed: String = "",
         val mobileMoveSpeedChange: String = "",
         val imageThumbnailUrl: String? = null,
-        val extraction: WeaponExtractionProfile? = null
+        val extraction: WeaponExtractionProfile? = null,
+        internal val mainImageFiles: List<String> = emptyList(),
+        val artworkGallery: WeaponArtworkGallery? = null,
+        val detailWarning: String? = null,
+        val showingPreviousDetail: Boolean = false
     ) {
         // The main template uses an enumeration comma; a middle dot belongs to the character's full name.
         val users = user.split('、').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -126,11 +135,11 @@ object WeaponDetailApi {
         weaponName: String,
         forceRefresh: Boolean,
         loadArticle: WikiArticleLoader = WikiParseSource::loadArticle,
-        loadCooldowns: suspend (String, Boolean) -> ApiResult.Success<Map<String, Int>>? = ::fetchCooldowns,
-        loadImage: suspend (List<String>, Boolean) -> OfflineCache.CacheResult? = ::resolveWeaponImageUrl
+        loadCooldowns: suspend (String, Boolean) -> ApiResult.Success<Map<String, Int>>? = ::fetchCooldowns
     ): ApiResult<WikiArticleSnapshot<WeaponDetail>> =
         withContext(Dispatchers.IO) {
             try {
+                if (forceRefresh) OfflineCache.captureWrite(OfflineCache.Type.WEAPON_DETAIL, mainImageKey(weaponName))
                 val article = readDetailArticle(weaponName, forceRefresh, loadArticle)
                     ?: return@withContext ApiResult.Error(
                         "请求失败，且无离线缓存",
@@ -138,18 +147,17 @@ object WeaponDetailApi {
                     )
                 val parsed = article.value
 
-                val image = if (parsed.detail.imageUrl == null) loadImage(parsed.imageFiles, forceRefresh) else null
                 // Current tactical pages embed the cooldown table. Only older payloads need a secondary request.
                 val cooldown = if (parsed.needsCooldown) loadCooldowns(weaponName, forceRefresh) else null
                 val detail = parsed.detail.copy(
-                    imageUrl = parsed.detail.imageUrl ?: originalWeaponImageUrl(image?.payload),
+                    mainImageFiles = parsed.imageFiles,
                     cooldowns = cooldown?.value ?: parsed.detail.cooldowns
                 )
 
                 ApiResult.Success(
                     WikiArticleSnapshot(detail, article.isFromCache, article.ageMs),
-                    isOffline = article.isFromCache || image?.isFromCache == true || cooldown?.isOffline == true,
-                    cacheAgeMs = maxOf(article.ageMs, image?.ageMs ?: 0L, cooldown?.cacheAgeMs ?: 0L)
+                    isOffline = article.isFromCache || cooldown?.isOffline == true,
+                    cacheAgeMs = maxOf(article.ageMs, cooldown?.cacheAgeMs ?: 0L)
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -160,6 +168,31 @@ object WeaponDetailApi {
             }
         }
 
+    internal suspend fun fetchMainImage(
+        detail: WeaponDetail,
+        forceRefresh: Boolean,
+        loadImage: suspend (List<String>, Boolean, OfflineCache.WriteTicket) -> OfflineCache.CacheResult? = ::resolveWeaponImageUrl,
+        onImage: (String) -> Unit
+    ) {
+        if (detail.imageUrl != null || detail.mainImageFiles.isEmpty()) return
+        val context = currentCoroutineContext()
+        val ticket = OfflineCache.captureWrite(OfflineCache.Type.WEAPON_DETAIL, mainImageKey(detail.name))
+        val result = try {
+            withContext(Dispatchers.IO) { loadImage(detail.mainImageFiles, forceRefresh, ticket) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        val url = originalWeaponImageUrl(result?.payload) ?: return
+        OfflineCache.publishIfCurrent(ticket) {
+            context.ensureActive()
+            onImage(url)
+        }
+    }
+
+    private fun mainImageKey(weaponName: String) = "main-image:$weaponName"
+
     internal suspend fun readDetailArticle(
         name: String,
         forceRefresh: Boolean,
@@ -169,10 +202,16 @@ object WeaponDetailApi {
             page = name, type = OfflineCache.Type.WEAPON_DETAIL, key = name,
             force = forceRefresh, cacheOnly = false
         )
-        return WikiParseSource.readArticle(request, load) { wikitext, html ->
-            val visible = wikitext?.withoutWikiComments() ?: return@readArticle null
-            parseVisibleWeaponWikitext(name, visible, isTactical = false, renderedHtml = html.orEmpty(), requireCompleteRegularHtml = true)
-        }
+        val article = WikiParseSource.readArticleWithCompleteness(request, load, { it.detail.detailWarning }) { wikitext, html ->
+            val visible = wikitext?.withoutWikiComments() ?: return@readArticleWithCompleteness null
+            parseVisibleWeaponWikitext(name, visible, isTactical = false, renderedHtml = html.orEmpty(), validateBody = true)
+        } ?: return null
+        val issue = article.incompleteReason ?: return article
+        val parsed = article.value
+        return article.copy(value = parsed.copy(detail = parsed.detail.copy(
+            detailWarning = issue,
+            showingPreviousDetail = article.isFromCache
+        )))
     }
 
     internal fun parseWeaponWikitext(
@@ -195,7 +234,7 @@ object WeaponDetailApi {
         visible: String,
         isTactical: Boolean,
         renderedHtml: String,
-        requireCompleteRegularHtml: Boolean = false
+        validateBody: Boolean = false
     ): ParsedWeaponDetail? {
         val source = WeaponSourceSections(visible)
         val templates = source.regularSource.wikiTemplates().groupBy { it.name }
@@ -204,6 +243,11 @@ object WeaponDetailApi {
         val matchedTemplate = main.name
         val weaponParams = main.namedParameters()
         if (weaponParams.isEmpty()) return null
+        if (validateBody) {
+            val declaredName = weaponParams["武器名称"]?.takeIf { it.isNotBlank() && !it.startsWith("{{") }
+            if (declaredName != null && declaredName != name) return null
+            if (weaponParams.none { (key, value) -> key != "武器图片" && key != "武器名称" && value.isNotBlank() }) return null
+        }
 
         // 判断是否为战术道具
         val isTacticalEquipment = isTactical || matchedTemplate == "武器-战术道具" ||
@@ -218,18 +262,31 @@ object WeaponDetailApi {
 
         val sections = WeaponArticleSections(Jsoup.parse(renderedHtml))
         val hasOnlyWikitext = renderedHtml.isBlank()
-        // A nonblank partial render can otherwise publish over the last readable regular-mode HTML.
-        if (requireCompleteRegularHtml && !hasOnlyWikitext &&
-            !sections.containsRegularSections(source.publishedRegularTitles())
-        ) return null
-        val damageTable = readDamageRows(sections, matchedTemplate, weaponParams, damageParams.isNotEmpty(), allDamageParams)
+        val performanceParams = templates["武器详细数据"]?.firstOrNull()?.namedParameters()?.let { damageParams + it } ?: damageParams
+        val performance = WeaponSupplementaryDataParser.performance(
+            sections, performanceParams, hasOnlyWikitext,
+            expectRenderedTemplateValues = validateBody,
+            sourceDetailSection = source.section("武器详细数据")
+        )
+        val missing = if (!validateBody || hasOnlyWikitext) emptyList() else buildList {
+            addAll(sections.missingRegularSections(source.publishedRegularTitles()))
+            if (performance.missing.isNotEmpty()) add("武器详细数据：${performance.missing.take(8).joinToString("、")}")
+        }
+        val issue = missing.takeIf { it.isNotEmpty() }?.joinToString("；")?.also {
+            WikiParseLogger.warnMalformed("WeaponDetail.$name", it, renderedHtml)
+        }
+        // With no complete fallback only expose confirmed template data; do not combine an
+        // incomplete render's formula, units or damage with those from a different response.
+        val readableSections = if (issue == null) sections else WeaponArticleSections(Jsoup.parse(""))
+        val damageTable = readDamageRows(readableSections, matchedTemplate, weaponParams, damageParams.isNotEmpty(), allDamageParams)
         val subPages = visible.wikiTemplates("页顶导航").firstOrNull()?.arguments?.wikiNamedArguments()?.mapNotNull { (pageTitle, displayName) ->
             displayName.takeIf { it.isNotBlank() }?.let {
                 SubPage(pageTitle, it, "https://wiki.biligame.com/klbq/${pageTitle.wikiPathEncode()}")
             }
         }.orEmpty()
         return assembleWeaponDetail(name, source, matchedTemplate,
-            weaponParams, damageParams, allDamageParams, subPages, damageTable, sections, hasOnlyWikitext, isTacticalEquipment)
+            weaponParams, allDamageParams, subPages, damageTable, readableSections, hasOnlyWikitext, isTacticalEquipment,
+            if (issue == null) performance.sections else performance.sourceOnly, issue)
     }
 
     private fun readDamageRows(
@@ -351,13 +408,14 @@ object WeaponDetailApi {
         source: WeaponSourceSections,
         matchedTemplate: String,
         weaponParams: Map<String, String>,
-        damageParams: Map<String, String>,
         allDamageParams: (String) -> String?,
         subPages: List<SubPage>,
         damageTable: List<DamageRow>,
         sections: WeaponArticleSections,
         hasOnlyWikitext: Boolean,
-        isTacticalEquipment: Boolean
+        isTacticalEquipment: Boolean,
+        performanceData: List<WeaponDataSection>,
+        detailWarning: String?
     ): ParsedWeaponDetail {
         val document = sections.document
         val user = weaponParams["使用者"] ?: ""
@@ -418,11 +476,13 @@ object WeaponDetailApi {
             subPages = subPages,
             cooldowns = cooldowns,
             itemEffect = itemEffect,
-            performanceData = WeaponSupplementaryDataParser.performance(sections, damageParams, hasOnlyWikitext),
+            performanceData = performanceData,
+            detailWarning = detailWarning,
             mechanics = WeaponSupplementaryDataParser.mechanics(sections),
             diagrams = published.diagrams(),
             augmentations = published.augmentations(upgrades),
             extraction = WeaponExtractionParser.parse(name, source, sections, hasOnlyWikitext),
+            artworkGallery = parseWeaponArtworkGallery(name, sections),
             extraStats = buildMap {
                 for (stat in WeaponStat.entries) {
                     if (stat.detailValue != null) continue
@@ -464,7 +524,8 @@ object WeaponDetailApi {
 
     private suspend fun resolveWeaponImageUrl(
         fileNames: List<String>,
-        forceRefresh: Boolean
+        forceRefresh: Boolean,
+        ticket: OfflineCache.WriteTicket
     ): OfflineCache.CacheResult? {
         // Keep the original per-file disk keys for source-only caches; at most one lookup on a disk miss.
         var batch: ImageUrlBatch? = null
@@ -476,7 +537,10 @@ object WeaponDetailApi {
                 validatePayload = { originalWeaponImageUrl(it) != null }
             ) {
                 val images = batch ?: WikiEngine.readImageUrls(fileNames, forceRefresh).also { batch = it }
-                originalWeaponImageUrl(images.urls[fileName])
+                // Later aliases may start after a cache clear while still carrying a pre-clear batch.
+                var url: String? = null
+                OfflineCache.publishIfCurrent(ticket) { url = originalWeaponImageUrl(images.urls[fileName]) }
+                url
             }
             if (image != null) return image
         }
@@ -838,10 +902,11 @@ internal class WeaponDetailReader(
             is ApiResult.Error -> result
         }
 
-    override fun shouldCache(value: WikiArticleSnapshot<WeaponDetailApi.WeaponDetail>) = value.value.imageUrl != null
+    override fun shouldCache(value: WikiArticleSnapshot<WeaponDetailApi.WeaponDetail>) = value.value.detailWarning == null
 
     // A cached secondary dependency can mark the result offline without making the body stale.
-    override fun shouldEvictUncacheableSuccess(value: WikiArticleSnapshot<WeaponDetailApi.WeaponDetail>) = !value.isFromCache
+    override fun shouldEvictUncacheableSuccess(value: WikiArticleSnapshot<WeaponDetailApi.WeaponDetail>) =
+        !value.isFromCache && value.value.detailWarning == null
 
     override suspend fun fetchFromNetwork(key: String, forceRefresh: Boolean) = load(key, forceRefresh)
 }
