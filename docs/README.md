@@ -41,7 +41,7 @@
 
 ## 发布记录
 
-当前 Android 发布：[2.4.1（74）](releases/2.4.1.md)，2026-12-07；适配 Wiki 武器详细数据卡片与晶源体档案，并完成全端 Android UI 规范收口。该页保存更新说明、APK 指纹、部署与验证结果。查过去某次变更见[历版发布记录](releases/README.md)；客户端读取的版本、下载地址和完整 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+当前 Android 发布：[2.4.2（75）](releases/2.4.2.md)，2026-12-10；完善武器详情缓存、补图与官宣图预览，修复角色和地图的共享元素转场。该页保存更新说明、APK 指纹、部署与验证结果。查过去某次变更见[历版发布记录](releases/README.md)；客户端读取的版本、下载地址和完整 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
 ## 历史审查与交接
 
