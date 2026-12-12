@@ -41,7 +41,7 @@
 
 ## 发布记录
 
-当前 Android 发布：[2.4.2（75）](releases/2.4.2.md)，2026-12-10；完善武器详情缓存、补图与官宣图预览，修复角色和地图的共享元素转场。该页保存更新说明、APK 指纹、部署与验证结果。查过去某次变更见[历版发布记录](releases/README.md)；客户端读取的版本、下载地址和完整 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+当前 Android 发布：[2.5.0（76）](releases/2.5.0.md)，2026-12-12；新增收藏、最近浏览、离线资料管理与阅读进度，改进首页搜索、弱网阅读和投票结果确认。该页保存更新说明、APK 指纹、部署与验证结果。查过去某次变更见[历版发布记录](releases/README.md)；客户端读取的版本、下载地址和完整 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
 ## 历史审查与交接
 
