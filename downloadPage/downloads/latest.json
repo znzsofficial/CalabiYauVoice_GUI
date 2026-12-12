@@ -1,8 +1,8 @@
 {
-    "versionName": "2.4.2",
-    "versionCode": 75,
-    "apkUrl": "/downloads/CalabiYauVoice-2.4.2.apk?build=ddb85bff05c96df1",
-    "apkSize": 4653648,
+    "versionName": "2.5.0",
+    "versionCode": 76,
+    "apkUrl": "/downloads/CalabiYauVoice-2.5.0.apk?build=b27d11308c9dca50",
+    "apkSize": 4784772,
     "releaseUrl": "/",
     "changelog": [
         "首页搜索支持昵称和拼音首字母，也能从已读资料中查找角色技能、活动、装饰和弦溯物资。",
@@ -14,8 +14,15 @@
         "优化小屏和大字号下的标题、标签与弹窗，改善剧情、历史、画廊和 BGM 的浏览体验。",
         "修复无效字幕覆盖编辑内容、删除最后一条字幕后无法撤销等问题，改善文件操作和工具导出的稳定性。"
     ],
-    "publishedAt": "2026-12-10",
+    "publishedAt": "2026-12-12",
     "releases": [
+        {
+            "versionName": "2.5.0",
+            "versionCode": 76,
+            "apkUrl": "/downloads/CalabiYauVoice-2.5.0.apk?build=b27d11308c9dca50",
+            "apkSize": 4784772,
+            "publishedAt": "2026-12-12"
+        },
         {
             "versionName": "2.4.2",
             "versionCode": 75,
