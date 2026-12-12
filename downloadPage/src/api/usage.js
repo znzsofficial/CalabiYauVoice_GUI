@@ -1,6 +1,6 @@
 import { hmac } from "./auth.js";
 import { HttpError, json, readJson, requireDb } from "./http.js";
-import { writeGate, requireClaim } from "./writes.js";
+import { gateCondition, writeGate, requireClaim } from "./writes.js";
 
 const outcomes = ["ok", "network", "data", "other"];
 const outcomeMetrics = feature => outcomes.map(outcome => `${feature}_${outcome}`);
@@ -16,6 +16,7 @@ const metrics = [
   "balance_trend_ok", "balance_trend_empty", "balance_trend_error",
 ];
 const today = () => Math.floor((Date.now() + 8 * 3600000) / 86400000);
+const firstRetainedDay = now => now - 44;
 const validInt = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
 const object = v => v != null && typeof v === "object" && !Array.isArray(v);
 const only = (v, keys) => object(v) && Object.keys(v).every(k => keys.includes(k));
@@ -29,9 +30,9 @@ export function archiveUsage(db, now = today(), limit = 500) {
       SELECT day,SUM(starts),SUM(CASE WHEN day=cohort THEN active ELSE 0 END)
       FROM (SELECT day,starts,cohort,active ${oldest}) GROUP BY day
       ON CONFLICT(day) DO UPDATE SET starts=starts+excluded.starts,new_installs=new_installs+excluded.new_installs`)
-      .bind(now - 44, limit),
+      .bind(firstRetainedDay(now), limit),
     db.prepare(`DELETE FROM app_usage_daily WHERE (day,install_key) IN (SELECT day,install_key ${oldest})`)
-      .bind(now - 44, limit),
+      .bind(firstRetainedDay(now), limit),
   ];
 }
 
@@ -63,14 +64,33 @@ export async function recordUsage(request, env) {
   const [key, bucket] = await Promise.all([hmac(env.GUEST_SECRET, `usage-install:${body.install}`), hmac(env.GUEST_SECRET, `usage-rate:${now}:${ip}`)]);
   // No raw IP or installation UUID in D1. Daily rotating quota keys are separate from metrics.
   const gate = writeGate(db, `usage:${bucket}`, 2);
-  requireClaim(await gate.claim.run(), 2);
-  const sql = `INSERT INTO app_usage_daily(day,install_key,cohort,version,seq,active,starts,counts) VALUES(?,?,?,?,?,?,?,?)
+  // At most eight snapshots (66 parameters including the gate). Only the winning claim can write.
+  const values = days.map(() => "(?,?,?,?,?,?,?,?)").join(",");
+  const params = days.flatMap(r => [r.day, key.slice(0,32), body.cohort, r.version, r.seq, r.active, r.starts, r.counts]);
+  const sql = `WITH snapshots(day,install_key,cohort,version,seq,active,starts,counts) AS (VALUES ${values})
+    INSERT INTO app_usage_daily(day,install_key,cohort,version,seq,active,starts,counts)
+    SELECT * FROM snapshots WHERE ${gateCondition}
     ON CONFLICT(day,install_key) DO UPDATE SET version=excluded.version,seq=excluded.seq,
     active=MAX(active,excluded.active),starts=MAX(starts,excluded.starts),counts=excluded.counts
     WHERE excluded.seq>seq AND excluded.cohort=cohort`;
-  await db.batch([...days.map(r => db.prepare(sql).bind(r.day, key.slice(0,32), body.cohort, r.version, r.seq, r.active, r.starts, r.counts)),
-    ...archiveUsage(db,now,16),
-    db.prepare("DELETE FROM write_throttle WHERE key IN (SELECT key FROM write_throttle WHERE last_at < unixepoch()-86400 LIMIT 8)")]);
+  // Probe both indexes in the upload round trip. Never carry keys across transactions:
+  // another upload or admin maintenance may already have compacted the oldest rows.
+  const [claim, , pending] = await db.batch([
+    gate.claim,
+    db.prepare(sql).bind(...params, gate.key, gate.token),
+    db.prepare(`SELECT EXISTS(SELECT 1 FROM app_usage_daily WHERE day < ?) AS archive,
+      EXISTS(SELECT 1 FROM write_throttle WHERE last_at < unixepoch()-86400) AS prune`).bind(firstRetainedDay(now)),
+  ]);
+  requireClaim(claim, gate.seconds);
+  const { archive, prune } = pending.results[0];
+  const maintenance = archive ? archiveUsage(db, now, 16) : [];
+  if (prune) maintenance.push(db.prepare(`DELETE FROM write_throttle WHERE key IN (
+    SELECT key FROM write_throttle WHERE last_at < unixepoch()-86400 LIMIT 8)`));
+  if (maintenance.length) {
+    // The snapshots have committed. A failed cleanup rolls back and is retried on the next upload.
+    try { await db.batch(maintenance); }
+    catch { console.error(JSON.stringify({ event: "usage_maintenance_failed", archive, prune })); }
+  }
   return json({ accepted: true });
 }
 
@@ -82,12 +102,14 @@ export async function usageSummary(db) {
     const positive = keys.map(key => `${metricValue(key)} > 0`).join(" OR ");
     return `COUNT(DISTINCT install_key) FILTER (WHERE ${positive}) AS ${feature}`;
   });
-  const [daily, cohorts, versions, older, featureStats] = await db.batch([
-    db.prepare(`SELECT day,SUM(active) AS dau,SUM(starts) AS starts FROM app_usage_daily WHERE day BETWEEN ? AND ? GROUP BY day`).bind(start,end),
-    db.prepare(`SELECT c.day,COUNT(*) AS installs,SUM(COALESCE(d1.active,0)) AS d1,SUM(COALESCE(d7.active,0)) AS d7 FROM app_usage_daily c
-      LEFT JOIN app_usage_daily d1 ON d1.day=c.day+1 AND d1.install_key=c.install_key
-      LEFT JOIN app_usage_daily d7 ON d7.day=c.day+7 AND d7.install_key=c.install_key
-      WHERE c.day BETWEEN ? AND ? AND c.day=c.cohort AND c.active=1 GROUP BY c.day`).bind(start,end),
+  // Only probe the composite key for new installs whose observation day has ended.
+  const retention = offset => `SUM(CASE WHEN c.day=c.cohort AND c.active=1 AND c.day+${offset} < ? THEN
+    COALESCE((SELECT r.active FROM app_usage_daily r WHERE r.day=c.day+${offset} AND r.install_key=c.install_key),0)
+    END) AS d${offset}`;
+  const [daily, versions, older, featureStats] = await db.batch([
+    db.prepare(`SELECT c.day,SUM(c.active) AS dau,SUM(c.starts) AS starts,
+      SUM(CASE WHEN c.day=c.cohort THEN c.active ELSE 0 END) AS installs,${retention(1)},${retention(7)}
+      FROM app_usage_daily c WHERE c.day BETWEEN ? AND ? GROUP BY c.day`).bind(end,end,start,end),
     db.prepare(`SELECT version,COUNT(*) AS installs FROM app_usage_daily WHERE day=? AND active=1 GROUP BY version ORDER BY installs DESC,version`).bind(end),
     // Reuse the recent days below. Include unarchived older rows even if maintenance is behind.
     db.prepare(`SELECT MIN(day) AS since,COALESCE(SUM(starts),0) AS starts,COALESCE(SUM(new_installs),0) AS newInstalls FROM (
@@ -97,14 +119,14 @@ export async function usageSummary(db) {
     db.prepare(`SELECT ${[...sums, ...distinctInstalls].join(",\n      ")}
       FROM app_usage_daily WHERE day BETWEEN ? AND ?`).bind(start,end),
   ]);
-  const dailyByDay=new Map(daily.results.map(r=>[r.day,r])), byCohort=new Map(cohorts.results.map(r=>[r.day,r]));
+  const dailyByDay=new Map(daily.results.map(r=>[r.day,r]));
   const [featureRow] = featureStats.results;
   const totals = Object.fromEntries(metrics.map(key => [key, featureRow[key]]));
   const featureInstalls = Object.fromEntries(Object.keys(featureInstallMetrics).map(feature => [feature, featureRow[feature]]));
   const days=Array.from({length:30},(_,i)=>{
-    const day=start+i, row=dailyByDay.get(day), cohort=byCohort.get(day);
-    return {date:new Date(day*86400000).toISOString().slice(0,10),dau:row?.dau??0,starts:row?.starts??0,newInstalls:cohort?.installs??0,
-      d1:day+1<end&&cohort ? cohort.d1:null,d7:day+7<end&&cohort ? cohort.d7:null};
+    const day=start+i, row=dailyByDay.get(day);
+    return {date:new Date(day*86400000).toISOString().slice(0,10),dau:row?.dau??0,starts:row?.starts??0,newInstalls:row?.installs??0,
+      d1:row?.d1??null,d7:row?.d7??null};
   });
   const {since, starts, newInstalls} = older.results[0];
   const first = since ?? (daily.results.length ? Math.min(...daily.results.map(r => r.day)) : null);

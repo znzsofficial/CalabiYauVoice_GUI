@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { lightboxSequence } from '../src/search/lightboxImages.ts';
 
 const { outputFiles } = await build({
   entryPoints: [fileURLToPath(new URL('../src/search/download/queue.ts', import.meta.url))],
@@ -130,6 +131,30 @@ test('explicit busy on the direct route does not trigger proxy fallback, even if
 
   assert.equal(result.ok, false);
   assert.deepEqual(fetchMock.mock.calls.map(call => call.arguments[0]), [clip.url, clip.url]);
+});
+
+test('category lightbox rejects truncated data even without a matching search result', async t => {
+  const full = '/api/file-download?url=category.png';
+  const { images, index } = lightboxSequence(full, { full, size: 4 }, [], false);
+  const selected = images[index];
+  t.mock.method(globalThis, 'fetch', async () => new Response('abc'));
+  await assert.rejects(downloadUrlWithRetry(selected.full, { retries: 0 }, selected.size), /文件大小与 Wiki 记录不符/);
+});
+
+test('lightbox navigation keeps original file sizes when results change', () => {
+  const results = [{ image: { full: 'a', size: 12 } }, {}, { image: { full: 'b', size: 34 } }];
+  const { images, index } = lightboxSequence('b', undefined, results, true);
+  results[2].image.size = 99;
+  assert.equal(index, 1);
+  assert.deepEqual(images, [{ full: 'a', size: 12 }, { full: 'b', size: 34 }]);
+});
+
+test('image downloads reject a successful HTML interstitial without retrying it', async t => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response('<html>blocked</html>', {
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  }));
+  await assert.rejects(downloadUrlWithRetry('/api/image-download?url=example'), { status: 567 });
+  assert.equal(fetchMock.mock.callCount(), 1);
 });
 
 test('client HTTP errors are terminal while ordinary transfer failures get bounded retries', async t => {

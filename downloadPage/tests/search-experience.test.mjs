@@ -3,6 +3,16 @@ import assert from 'node:assert/strict';
 import { SEARCH_TASKS, initialSearchProfile, searchTask, searchTourSteps } from '../src/search/searchExperience.ts';
 import { layoutSearchTour } from '../src/search/searchTourLayout.ts';
 import { claimPreview, createAudioPreview, releasePreview } from '../src/search/preview.ts';
+import { lightboxOffset } from '../src/search/lightboxTransform.ts';
+
+test('zoom follows a moving pinch center after panning and clamps to the visible image', () => {
+  // The point 60px from the image center starts under the fingers at x=100.
+  const offset = lightboxOffset(40, 100, 125, 2, 1200, 500);
+  assert.equal(offset + 60 * 2, 125);
+  assert.equal(lightboxOffset(offset, 125, 100, 0.5, 600, 500), 40);
+  assert.equal(lightboxOffset(40, 0, -500, 1, 600, 500), -50);
+  assert.equal(lightboxOffset(-50, 100, 100, 0.5, 300, 500), 0);
+});
 
 test('voice download is the first task and the default landing surface', () => {
   assert.deepEqual(SEARCH_TASKS.map(task => task.profile), ['voiceSubtitle', 'images', 'exactFiles', 'default']);

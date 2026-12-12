@@ -2168,6 +2168,7 @@
       // ── 应用统计 + 30 天趋势条形图 ──
       $("refreshUsage").addEventListener("click", loadUsage);
       let usageVersion = 0;
+      let usageStartedAt = 0;
       let usageRecentAsc = [];
       let chartMetric = "dau";
       let chartActiveIndex = -1;
@@ -2243,6 +2244,11 @@
       }
 
       async function loadUsage() {
+        // Reopening the tab can reuse an in-flight read, unless it stalled or crossed Beijing midnight.
+        const now = Date.now();
+        const day = ms => Math.floor((ms + 28800000) / 86400000);
+        if ($("refreshUsage").disabled && now - usageStartedAt < 15000 && day(now) === day(usageStartedAt)) return;
+        usageStartedAt = now;
         const ticket = ++usageVersion;
         const firstLoad = $("usageContent").hidden;
         $("refreshUsage").disabled = true;

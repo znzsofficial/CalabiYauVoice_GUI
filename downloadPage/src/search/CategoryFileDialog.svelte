@@ -20,7 +20,7 @@
     previewOpen = false,
     previewFailedUrl = '',
     onClose = () => {},
-    onPreview = (_url: string) => {},
+    onPreview = (_url: string, _size?: number) => {},
     onRetry = () => {},
   }: {
     title?: string;
@@ -33,14 +33,15 @@
     previewOpen?: boolean;
     previewFailedUrl?: string;
     onClose?: () => void;
-    onPreview?: (url: string) => void;
+    onPreview?: (url: string, size?: number) => void;
     onRetry?: () => void;
   } = $props();
 
   let filter = $state('all' as FileFilter);
   let query = $state('');
   let visibleLimit = $state(PAGE_STEP);
-  let downloadingUrl = $state('');
+  let downloadingFile = $state<CategoryFile>();
+  let downloadFailure = $state<{ file: CategoryFile; message: string }>();
   let downloadController: AbortController | undefined;
   let dialogEl: HTMLDialogElement | undefined = $state();
 
@@ -109,9 +110,10 @@
   let remainingFiles = $derived(Math.max(0, filteredFiles.length - visibleFiles.length));
 
   function stopDialogWork(): void {
+    downloadFailure = undefined;
     downloadController?.abort();
     downloadController = undefined;
-    downloadingUrl = '';
+    downloadingFile = undefined;
   }
 
   function close(): void {
@@ -134,16 +136,19 @@
     if (downloadController) return;
     const controller = new AbortController();
     downloadController = controller;
-    downloadingUrl = file.url;
+    downloadingFile = file;
+    downloadFailure = undefined;
     try {
       const blob = await downloadUrlWithRetry(ensureProxyDownloadUrl(file.url), { signal: controller.signal }, file.size);
       if (downloadController === controller) downloadBlob(blob, file.name || 'download');
-    } catch {
-      if (downloadController === controller) open(proxyMediaUrl(file.url), '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      if (downloadController === controller) {
+        downloadFailure = { file, message: error instanceof Error ? error.message : '下载失败' };
+      }
     } finally {
       if (downloadController === controller) {
         downloadController = undefined;
-        downloadingUrl = '';
+        downloadingFile = undefined;
       }
     }
   }
@@ -199,6 +204,20 @@
       </div>
     {/if}
 
+    {#if downloadingFile}
+      <div class="category-transfer">
+        <span role="status">正在下载：{downloadingFile.name}</span>
+        <button class="btn outline" type="button" onclick={stopDialogWork}>取消下载</button>
+      </div>
+    {:else if downloadFailure}
+      {@const failed = downloadFailure.file}
+      <div class="category-transfer">
+        <span role="alert">{failed.name} 下载失败：{downloadFailure.message}</span>
+        <a href={proxyMediaUrl(failed.url)} target="_blank" rel="noopener noreferrer">打开原文件</a>
+        <button class="btn outline" type="button" onclick={() => downloadOne(failed)}>重试下载</button>
+      </div>
+    {/if}
+
     <div class="category-file-list" aria-busy={loading || undefined}>
       {#if loading}
         <div class="category-file-skeletons" role="status" aria-label="正在加载分类文件">
@@ -244,7 +263,7 @@
               <button
                 class="category-file-preview"
                 type="button"
-                onclick={() => onPreview(mediaUrl)}
+                onclick={() => onPreview(mediaUrl, file.size)}
                 aria-label={`预览图片 ${file.name}`}
                 title="预览"
               >
@@ -282,10 +301,10 @@
                 type="button"
                 aria-label={`下载 ${file.name}`}
                 title="下载"
-                disabled={downloadingUrl === file.url}
+                disabled={!!downloadingFile}
                 onclick={() => downloadOne(file)}
               >
-                {#if downloadingUrl === file.url}
+                {#if downloadingFile?.url === file.url}
                   <span class="suggest-spinner" aria-hidden="true"></span>
                 {:else}
                   <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>
@@ -435,6 +454,24 @@
     font: inherit;
     font-size: 0.8125rem;
   }
+
+  .category-transfer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.8125rem;
+    overflow: auto;
+    max-height: 25dvh;
+    flex-shrink: 0;
+  }
+
+  .category-transfer span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+  .category-transfer [role="alert"] { color: var(--danger); }
+  .category-transfer a { color: var(--brand-accent-ink); }
+  .category-transfer a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
   .category-file-list {
     overflow: auto;

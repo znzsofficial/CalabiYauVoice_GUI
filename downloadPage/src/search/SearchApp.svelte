@@ -64,11 +64,11 @@
   import SearchResults from './SearchResults.svelte';
   import {
     downloadBlob, downloadCancelledText, downloadFailuresText, downloadFilesInParallel, downloadFilesZip, generateZip,
-    saveZip, uniqueFileName, type DownloadFailure,
+    downloadUrlWithRetry, saveZip, uniqueFileName, type DownloadFailure,
   } from './download';
   import {
     ensureProxyDownloadUrl, fetchCategoryFiles, fetchCategoryMembers,
-    fetchPrefixSuggestions, formatFileSize, httpErrorMessage, hydrateSearchResultMetadata,
+    fetchPrefixSuggestions, formatFileSize, hydrateSearchResultMetadata,
     mediaFileNameFromUrl, searchWiki, WIKI_BASE,
   } from './searchApi';
   import type { CategoryFile, CategoryFileListing, CategoryPage, FileAsset, SearchCursor, Suggestion, WikiSearchItem } from './searchApi';
@@ -78,6 +78,7 @@
   import { fileNameFromTitle, prefersReducedMotion, safeFileName, toError } from './utils';
   import { WikiBackoffError } from './wikiRequestScheduler';
   import { claimPreview, releasePreview } from './preview';
+  import { lightboxSequence, type LightboxImage } from './lightboxImages';
   import { lazyDialog } from './lazyDialog';
   import { isAliasSearchEnabled, resolveSearchAlias, searchLocalAliases, setAliasSearchEnabled, type SearchAliasResolution } from '../nav/searchAliases';
   import SearchFilters from './SearchFilters.svelte';
@@ -169,8 +170,9 @@
   let lightboxSrc = $state('');
   let lightboxOpen = $state(false);
   let lightboxDownloading = $state(false);
+  let lightboxDownloadError = $state('');
   let lightboxDownload: AbortController | undefined;
-  let lightboxImages = $state([]) as string[];
+  let lightboxImages = $state<LightboxImage[]>([]);
   let lightboxIndex = $state(-1);
   let lightboxRequest = 0;
   let previewFailedUrl = $state('');
@@ -1160,8 +1162,9 @@
     clearSelections();
   }
 
-  async function openLightbox(src: string): Promise<void> {
+  async function openLightbox(src: string, categoryImage?: LightboxImage): Promise<void> {
     const request = ++lightboxRequest;
+    const sequence = lightboxSequence(src, categoryImage, results, activeProfile === 'images');
     previewFailedUrl = '';
     claimPreview(closeLightbox);
     if (!LightboxComp) {
@@ -1177,13 +1180,8 @@
         return;
       }
     }
-    // 图片 profile 下在结果序列内打开，支持 ‹ › 翻页；其它入口（如分类弹窗预览）退化为单张
-    const list = activeProfile === 'images'
-      ? results.filter(result => result.image).map(result => result.image!.full)
-      : [];
-    const index = list.indexOf(src);
-    lightboxImages = index >= 0 ? list : [src];
-    lightboxIndex = index >= 0 ? index : 0;
+    lightboxImages = sequence.images;
+    lightboxIndex = sequence.index;
     setLightboxSource(src);
     lightboxOpen = true;
   }
@@ -1192,20 +1190,21 @@
     lightboxDownload?.abort();
     lightboxDownload = undefined;
     lightboxDownloading = false;
+    lightboxDownloadError = '';
     lightboxSrc = src;
   }
 
   function lightboxPrev(): void {
     if (lightboxIndex > 0) {
       lightboxIndex -= 1;
-      setLightboxSource(lightboxImages[lightboxIndex]);
+      setLightboxSource(lightboxImages[lightboxIndex].full);
     }
   }
 
   function lightboxNext(): void {
     if (lightboxIndex < lightboxImages.length - 1) {
       lightboxIndex += 1;
-      setLightboxSource(lightboxImages[lightboxIndex]);
+      setLightboxSource(lightboxImages[lightboxIndex].full);
     }
   }
 
@@ -1226,15 +1225,14 @@
     const controller = new AbortController();
     lightboxDownload = controller;
     lightboxDownloading = true;
+    lightboxDownloadError = '';
     const fetchUrl = ensureProxyDownloadUrl(src, 'image-download');
     try {
-      const response = await fetch(fetchUrl, { signal: controller.signal });
-      if (!response.ok) throw new Error(httpErrorMessage(response.status));
-
-      const blob = await response.blob();
+      const size = lightboxImages[lightboxIndex]?.size;
+      const blob = await downloadUrlWithRetry(fetchUrl, { signal: controller.signal }, size);
       if (lightboxDownload === controller) downloadBlob(blob, mediaFileNameFromUrl(src, 'wiki-image'));
-    } catch {
-      if (lightboxDownload === controller) open(src, '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      if (lightboxDownload === controller) lightboxDownloadError = error instanceof Error ? error.message : '图片下载失败';
     } finally {
       if (lightboxDownload === controller) {
         lightboxDownload = undefined;
@@ -1452,6 +1450,7 @@
     open={lightboxOpen}
     src={lightboxSrc}
     downloading={lightboxDownloading}
+    downloadError={lightboxDownloadError}
     hasPrev={lightboxIndex > 0}
     hasNext={lightboxIndex < lightboxImages.length - 1}
     counter={lightboxImages.length > 1 ? `${lightboxIndex + 1} / ${lightboxImages.length}` : ''}
@@ -1474,7 +1473,7 @@
     missing={categoryFileDialogMissing}
     previewOpen={lightboxOpen}
     onClose={closeCategoryFileDialog}
-    onPreview={openLightbox}
+    onPreview={(full, size) => openLightbox(full, { full, size })}
     onRetry={() => openCategoryFileDialog(categoryFileDialogTitle, true)}
   />
 {/if}

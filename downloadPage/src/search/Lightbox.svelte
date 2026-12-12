@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { lightboxOffset } from './lightboxTransform';
+
   let {
     open = true,
     src = '',
     downloading = false,
+    downloadError = '',
     hasPrev = false,
     hasNext = false,
     counter = '',
@@ -14,6 +17,7 @@
     open?: boolean;
     src?: string;
     downloading?: boolean;
+    downloadError?: string;
     hasPrev?: boolean;
     hasNext?: boolean;
     /** 形如 `3 / 12` 的位置计数，空串不显示 */
@@ -30,6 +34,7 @@
 
   let loaded = $state(false);
   let loadError = $state(false);
+  let attempt = $state(0);
   let zoomed = $state(false);
   let pinching = $state(false);
   let dragging = $state(false);
@@ -54,9 +59,9 @@
   let pendingTransform = false;
 
   function applyTransform(): void {
+    pendingTransform = false;
     if (!imgEl) return;
     imgEl.style.transform = `translate(${translateX}px,${translateY}px) scale(${scale})`;
-    pendingTransform = false;
   }
 
   function scheduleTransform(): void {
@@ -70,6 +75,8 @@
   }
 
   function resetTransform(): void {
+    cancelAnimationFrame(rafId);
+    pendingTransform = false;
     scale = 1;
     translateX = 0;
     translateY = 0;
@@ -95,6 +102,7 @@
 
   function handleWheel(event: WheelEvent): void {
     event.preventDefault();
+    if (!loaded || !stageEl || !imgEl || pointers.size || !event.deltaY) return;
     const oldScale = scale;
     const nextScale = Math.max(0.5, Math.min(15, scale * (event.deltaY > 0 ? 0.92 : 1.08)));
     scale = nextScale;
@@ -103,14 +111,18 @@
       return;
     }
     const ratio = nextScale / oldScale;
-    translateX *= ratio;
-    translateY *= ratio;
+    const x = event.clientX - stageEl.clientWidth / 2;
+    const y = event.clientY - stageEl.clientHeight / 2;
+    translateX = lightboxOffset(translateX, x, x, ratio, imgEl.clientWidth * scale, stageEl.clientWidth);
+    translateY = lightboxOffset(translateY, y, y, ratio, imgEl.clientHeight * scale, stageEl.clientHeight);
     syncZoomedState();
     scheduleTransform();
   }
 
   function startDrag(event: PointerEvent): void {
+    if (!loaded || pointers.size >= 2) return;
     if (event.button !== 0 && event.pointerType === 'mouse') return;
+    (event.target as Element).setPointerCapture?.(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
     if (pointers.size === 1) {
@@ -118,7 +130,6 @@
       dragStartX = event.clientX;
       dragStartY = event.clientY;
       if (scale <= 1.05) return;
-      (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId);
       dragging = true;
       startTranslateX = translateX;
       startTranslateY = translateY;
@@ -126,7 +137,6 @@
     }
 
     if (pointers.size === 2) {
-      (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId);
       const points = [...pointers.values()];
       pinchStartDistance = distanceBetween(points[0], points[1]);
       pinchStartScale = scale;
@@ -141,18 +151,22 @@
   }
 
   function moveDrag(event: PointerEvent): void {
-    if (!pointers.has(event.pointerId)) return;
+    if (!stageEl || !imgEl || !pointers.has(event.pointerId)) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
     if (pointers.size >= 2) {
       const points = [...pointers.values()];
       const nextDistance = distanceBetween(points[0], points[1]);
       if (pinchStartDistance <= 0) return;
-      const nextScale = Math.max(0.5, Math.min(15, pinchStartScale * (nextDistance / pinchStartDistance)));
+      const nextScale = Math.max(1, Math.min(15, pinchStartScale * (nextDistance / pinchStartDistance)));
       const ratio = nextScale / pinchStartScale;
       scale = nextScale;
-      translateX = pinchStartTranslateX + (pinchCenterX - window.innerWidth / 2) * (1 - ratio);
-      translateY = pinchStartTranslateY + (pinchCenterY - window.innerHeight / 2) * (1 - ratio);
+      const cx = stageEl.clientWidth / 2;
+      const cy = stageEl.clientHeight / 2;
+      translateX = lightboxOffset(pinchStartTranslateX, pinchCenterX - cx, (points[0].x + points[1].x) / 2 - cx,
+        ratio, imgEl.clientWidth * scale, stageEl.clientWidth);
+      translateY = lightboxOffset(pinchStartTranslateY, pinchCenterY - cy, (points[0].y + points[1].y) / 2 - cy,
+        ratio, imgEl.clientHeight * scale, stageEl.clientHeight);
       dragMoved = true;
       syncZoomedState();
       scheduleTransform();
@@ -163,18 +177,26 @@
     const dx = event.clientX - dragStartX;
     const dy = event.clientY - dragStartY;
     if (Math.hypot(dx, dy) > 4) dragMoved = true;
-    translateX = startTranslateX + dx;
-    translateY = startTranslateY + dy;
+    translateX = lightboxOffset(startTranslateX, 0, dx, 1, imgEl.clientWidth * scale, stageEl.clientWidth);
+    translateY = lightboxOffset(startTranslateY, 0, dy, 1, imgEl.clientHeight * scale, stageEl.clientHeight);
     scheduleTransform();
   }
 
   function endDrag(event: PointerEvent): void {
-    pointers.delete(event.pointerId);
+    if (!pointers.delete(event.pointerId)) return;
     dragging = false;
-    if (pointers.size < 2) {
-      pinchStartDistance = 0;
-      pinchStartScale = scale;
-      pinching = false;
+    pinching = false;
+    const remaining = pointers.values().next().value;
+    if (remaining && scale > 1.05) {
+      dragStartX = remaining.x;
+      dragStartY = remaining.y;
+      startTranslateX = translateX;
+      startTranslateY = translateY;
+      dragging = true;
+    } else if (scale <= 1.05) {
+      scale = 1;
+      translateX = translateY = 0;
+      scheduleTransform();
     }
   }
 
@@ -223,6 +245,7 @@
 
   $effect(() => {
     void src;
+    void attempt;
     loaded = false;
     loadError = false;
     resetTransform();
@@ -288,25 +311,34 @@
     onpointerup={endDrag}
     onpointercancel={endDrag}
   >
-    <img
-      bind:this={imgEl}
-      class="lightbox-img"
-      {src}
-      alt="预览图片"
-      ondblclick={toggleZoom}
-      onload={() => loaded = true}
-      onerror={() => loadError = true}
-    >
+    {#key `${attempt}:${src}`}
+      <img
+        bind:this={imgEl}
+        class="lightbox-img"
+        {src}
+        alt="预览图片"
+        draggable="false"
+        ondblclick={toggleZoom}
+        onload={event => { if (event.currentTarget === imgEl) loaded = true; }}
+        onerror={event => { if (event.currentTarget === imgEl) loadError = true; }}
+      >
+    {/key}
     {#if !loaded}
       <div class="lightbox-loading" role="status" aria-live="polite">
         {#if loadError}
-          <span class="lightbox-load-error">图片加载失败</span>
+          <span class="lightbox-load-error">图片加载失败 <button type="button" onclick={() => attempt++}>重试</button></span>
         {:else}
           <div class="lightbox-spinner" aria-label="图片加载中"></div>
         {/if}
       </div>
     {/if}
   </div>
+
+  {#if downloadError}
+    <div class="lightbox-load-error download-error" role="alert">
+      {downloadError} <a href={src} target="_blank" rel="noopener noreferrer">打开原图</a>
+    </div>
+  {/if}
 
   {#if hasPrev}
     <button
@@ -453,12 +485,37 @@
   }
 
   .lightbox-load-error {
+    pointer-events: auto;
     padding: 8px 14px;
     border-radius: var(--radius-md);
     border: 1px solid oklch(1 0 0 / 0.16);
     font-size: 0.8125rem;
     color: oklch(0.95 0.004 255);
     background-color: oklch(0.18 0.008 255 / 0.88);
+  }
+
+  .download-error {
+    position: absolute;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 90%;
+    overflow-wrap: anywhere;
+  }
+
+  .lightbox-load-error :is(button, a) {
+    color: inherit;
+    background: transparent;
+    border: none;
+    padding: 8px;
+    text-decoration: underline;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .lightbox-load-error :is(button, a):focus-visible {
+    outline: 2px solid var(--ring);
   }
 
   .lightbox-btn {

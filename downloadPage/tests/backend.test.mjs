@@ -10,6 +10,7 @@ import { deleteComment } from "../src/api/comments.js";
 import { likes } from "../src/api/likes.js";
 import { notifications } from "../src/api/notifications.js";
 import { patchProfile } from "../src/api/profiles.js";
+import { recordUsage, usageSummary } from "../src/api/usage.js";
 
 let mf, db, assets, releases;
 const base = "https://example.test";
@@ -125,6 +126,7 @@ test("app usage upserts daily snapshots and deduplicates feature use without exp
   await db.prepare("UPDATE write_throttle SET last_at=unixepoch()+60 WHERE key=?").bind(rateKey).run();
   const limited = await post({...body,install:crypto.randomUUID()},1);
   assert.equal(limited.status,429); assert.equal(limited.headers.get("Retry-After"),"2");
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM app_usage_daily").first("n"),1);
   assert.equal((await post(body,2)).status,200);
   assert.equal((await post({...body,days:[day(today,1,1,{vote_ok:1})]},3)).status,200);
   const saved=await db.prepare("SELECT install_key,seq,counts FROM app_usage_daily WHERE day=?").bind(today).first();
@@ -169,6 +171,59 @@ test("app usage upserts daily snapshots and deduplicates feature use without exp
   assert.deepEqual(summary.featureInstalls, {cards:1,vote:2,download:1,balance_trend:1});
   assert.equal(summary.lifetime.starts,5); assert.equal(summary.lifetime.newInstalls,3);
   assert.deepEqual(summary.versions,[{version:"2.2.4",installs:2}]); assert.ok(!JSON.stringify(summary).includes(saved.install_key));
+  assert.equal((await call("/api/admin/usage")).status,401);
+});
+
+test("usage batches eight days, reads fresh totals and only runs maintenance with pending work", async t => {
+  await reset();
+  const batches = [];
+  const store = {
+    prepare: sql => db.prepare(sql),
+    batch(statements) { batches.push(statements.length); return db.batch(statements); },
+  };
+  const now = Math.floor((Date.now()+28800000)/86400000);
+  const install = crypto.randomUUID();
+  const upload = async seq => {
+    const days = Array.from({length:8}, (_,i) => ({day:now-i,version:"2.5.0",seq,active:1,starts:seq,counts:{vote_ok:seq}}));
+    const request = new Request(base+"/api/app/usage", {method:"POST",headers:{"CF-Connecting-IP":`192.0.2.${seq}`},
+      body:JSON.stringify({schema:1,install,cohort:now-7,days})});
+    return recordUsage(request, {DB:store,GUEST_SECRET:secret});
+  };
+  await upload(1);
+  const first = await usageSummary(store);
+  assert.equal(first.headers.get("Cache-Control"),"no-store");
+  const initial = await first.json();
+  assert.equal(initial.lifetime.starts,8);
+  assert.equal(initial.days.at(-8).d1,1);
+  assert.equal(initial.days.at(-8).d7,null); // Today is still open.
+  assert.equal(initial.days.at(-6).d1,null); // Active, but no new installs.
+  assert.deepEqual(batches.splice(0),[3,4]);
+  await db.batch(Array.from({length:9},(_,i) => db.prepare("INSERT INTO write_throttle(key,last_at) VALUES(?,0)").bind(`expired:${i}`)));
+  await upload(2);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM write_throttle WHERE last_at=0").first("n"),1);
+  const updated = await (await usageSummary(store)).json();
+  assert.equal(updated.lifetime.starts,16);
+  assert.equal(updated.totals.vote_ok,16);
+  assert.equal(updated.featureInstalls.vote,1);
+  assert.deepEqual(batches,[3,1,4]);
+
+  // Fail the last statement after archiving: both history and deletion must roll back, not the upload.
+  const expired = now-45;
+  await db.prepare("INSERT INTO app_usage_daily VALUES(?, 'old', ?, '2.2.4',1,1,4,'{}')").bind(expired,expired).run();
+  const log = t.mock.method(console, "error", () => {});
+  const batch = store.batch;
+  let attempt = 0;
+  store.batch = statements => ++attempt === 2
+    ? db.batch([...statements, db.prepare("INSERT INTO app_usage_history(day) VALUES(1)")])
+    : batch(statements);
+  assert.equal((await upload(3)).status,200);
+  store.batch = batch;
+  assert.equal(log.mock.callCount(),1);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM app_usage_history").first("n"),0);
+  assert.equal((await (await usageSummary(store)).json()).lifetime.starts,28);
+  await upload(4);
+  assert.equal(await db.prepare("SELECT starts FROM app_usage_history").first("starts"),4);
+  assert.equal((await (await usageSummary(store)).json()).lifetime.starts,36);
 });
 
 test("app usage lifetime stays exact before, during and after compaction of the same day", async () => {
