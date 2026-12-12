@@ -10,7 +10,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,8 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,14 +57,14 @@ private enum class TimelineExportFormat(val label: String, val ext: String) {
     SSA("SSA", "ssa")
 }
 
-private data class TimelineClip(
+internal data class TimelineClip(
     val id: Long,
     val startMs: Long,
     val endMs: Long,
     val text: String
 )
 
-private data class ParsedTimeline(
+internal data class ParsedTimeline(
     val clips: List<TimelineClip>,
     val truncated: Boolean
 )
@@ -151,6 +154,16 @@ internal fun TextToolsPage(
         }
     }
 
+    @Composable
+    fun HistoryActions() {
+        IconButton(onClick = { undo() }, enabled = !isBusy && undoStack.isNotEmpty()) {
+            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销")
+        }
+        IconButton(onClick = { redo() }, enabled = !isBusy && redoStack.isNotEmpty()) {
+            Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做")
+        }
+    }
+
     fun setSelected(id: Long) {
         selectedId = id
     }
@@ -181,11 +194,11 @@ internal fun TextToolsPage(
     fun importFromInput(input: PickedInput) {
         scope.launch {
             onBusyChange(true)
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    parseTimelineFromInput(context, input, nextId)
+            try {
+                val startId = nextId
+                val parsed = withContext(Dispatchers.IO) {
+                    parseTimelineFromInput(context, input, startId)
                 }
-            }.onSuccess { parsed ->
                 saveInternalState()
                 clips.clear()
                 clips.addAll(parsed.clips)
@@ -197,10 +210,13 @@ internal fun TextToolsPage(
                     if (parsed.truncated) "已导入 ${parsed.clips.size} 条（过大文件已截断）"
                     else "已导入 ${parsed.clips.size} 条"
                 )
-            }.onFailure {
-                showSnack("导入失败：${it.message ?: "未知错误"}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showSnack("导入失败：${e.message ?: "未知错误"}")
+            } finally {
+                onBusyChange(false)
             }
-            onBusyChange(false)
         }
     }
 
@@ -322,6 +338,7 @@ internal fun TextToolsPage(
 
                     FilledTonalButton(
                         onClick = {
+                            saveInternalState()
                             val base = clips.lastOrNull()?.endMs ?: 0L
                             val clip = TimelineClip(nextId++, base, base + 2_000, "")
                             clips += clip
@@ -391,10 +408,10 @@ internal fun TextToolsPage(
                     totalDurationMs = totalDurationMs(),
                     onSelect = { setSelected(it) },
                     onPlayheadChange = { playheadMs = it },
-                    onMoveClip = { id, delta -> moveClipByDelta(id, delta) },
+                    onMoveClip = { id, delta -> if (!isBusy) moveClipByDelta(id, delta) },
                     onPanViewport = { delta -> panViewportBy(delta) },
                     onZoomViewport = { zoom, focus -> zoomViewportBy(zoom, focus) },
-                    onDragStartSave = { saveInternalState() }
+                    onDragStartSave = { if (!isBusy) saveInternalState() }
                 )
 
                 Row(
@@ -416,7 +433,7 @@ internal fun TextToolsPage(
                         FilterChip(
                             selected = selected,
                             onClick = { snapMs = step },
-                            label = { Text("$step") },
+                            label = { Text("$step", style = MaterialTheme.typography.labelLarge.tacticalTabular()) },
                             shape = smoothCornerShape(16.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -429,7 +446,7 @@ internal fun TextToolsPage(
             }
         }
 
-        if (showExportDialog) {
+        if (showExportDialog && !isBusy) {
             ExportTimelineDialog(
                 initialShiftMs = globalShiftMs,
                 normalize = exportNormalize,
@@ -438,6 +455,7 @@ internal fun TextToolsPage(
                 onSkipEmptyTextChange = { exportSkipEmptyText = it },
                 onDismiss = { showExportDialog = false },
                 onConfirm = { shiftMs ->
+                    if (!showExportDialog) return@ExportTimelineDialog
                     globalShiftMs = shiftMs
                     showExportDialog = false
                     exportTimeline(
@@ -449,7 +467,13 @@ internal fun TextToolsPage(
             )
         }
 
-        selectedClip()?.let { clip ->
+        val currentClip = selectedClip()
+        if (currentClip == null && (undoStack.isNotEmpty() || redoStack.isNotEmpty())) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                HistoryActions()
+            }
+        }
+        currentClip?.let { clip ->
             Card(
                 shape = AppShapes.card,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -458,22 +482,15 @@ internal fun TextToolsPage(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("编辑片段", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("编辑片段", modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Row {
+                            HistoryActions()
                             IconButton(
-                                onClick = { undo() },
-                                enabled = !isBusy && undoStack.isNotEmpty()
-                            ) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销") }
-                            IconButton(
-                                onClick = { redo() },
-                                enabled = !isBusy && redoStack.isNotEmpty()
-                            ) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做") }
-                            IconButton(
+                                enabled = !isBusy,
                                 onClick = {
                                     saveInternalState()
                                     clips.removeAll { it.id == clip.id }
@@ -485,46 +502,55 @@ internal fun TextToolsPage(
                         }
                     }
 
-                    Text("${formatSrt(clip.startMs)} → ${formatSrt(clip.endMs)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "${formatSrt(clip.startMs)} → ${formatSrt(clip.endMs)}",
+                        style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
+                        color = MaterialTheme.colorScheme.primary
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
+                            enabled = !isBusy,
                             onClick = {
                                 val s = snapTime(max(0L, clip.startMs - snapMs))
                                 val e = max(s + MIN_CLIP_MS, clip.endMs)
                                 replaceClip(clip.copy(startMs = s, endMs = e))
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("起点 -$snapMs") }
+                        ) { Text("起点 -$snapMs", style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
                         OutlinedButton(
+                            enabled = !isBusy,
                             onClick = {
                                 val s = snapTime(max(0L, clip.startMs + snapMs))
                                 val e = max(s + MIN_CLIP_MS, clip.endMs)
                                 replaceClip(clip.copy(startMs = s, endMs = e))
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("起点 +$snapMs") }
+                        ) { Text("起点 +$snapMs", style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
+                            enabled = !isBusy,
                             onClick = {
                                 val e = snapTime(max(clip.startMs + MIN_CLIP_MS, clip.endMs - snapMs))
                                 replaceClip(clip.copy(endMs = e))
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("终点 -$snapMs") }
+                        ) { Text("终点 -$snapMs", style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
                         OutlinedButton(
+                            enabled = !isBusy,
                             onClick = {
                                 val e = snapTime(max(clip.startMs + MIN_CLIP_MS, clip.endMs + snapMs))
                                 replaceClip(clip.copy(endMs = e))
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("终点 +$snapMs") }
+                        ) { Text("终点 +$snapMs", style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
                     }
 
                     var text by remember(clip.id, clip.text) { mutableStateOf(clip.text) }
                     OutlinedTextField(
                         value = text,
+                        readOnly = isBusy,
                         onValueChange = {
                             text = it
                             replaceClip(clip.copy(text = it))
@@ -559,7 +585,10 @@ internal fun TextToolsPage(
                     Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("${formatSrt(clip.startMs)} → ${formatSrt(clip.endMs)}", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            "${formatSrt(clip.startMs)} → ${formatSrt(clip.endMs)}",
+                            style = MaterialTheme.typography.labelMedium.tacticalTabular()
+                        )
                         Text(
                             clip.text.ifBlank { "（空文本）" },
                             maxLines = 1,
@@ -614,7 +643,7 @@ private fun TimelineViewport(
         modifier = Modifier
             .fillMaxWidth()
             .height(148.dp)
-            .background(bg, RoundedCornerShape(12.dp))
+            .background(bg, AppShapes.chip)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val currentClips = latestClips
@@ -767,38 +796,38 @@ private fun ExportTimelineDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit
 ) {
-    var shiftText by remember(initialShiftMs) { mutableStateOf(initialShiftMs.toString()) }
+    var shiftText by rememberSaveable(initialShiftMs) { mutableStateOf(initialShiftMs.toString()) }
+    val shift = shiftText.trim().toIntOrNull()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("导出设置") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = shiftText,
+                    textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                     onValueChange = { shiftText = it },
-                    label = { Text("导出时间整体平移（ms）") },
+                    label = { Text("时间偏移（ms）") },
+                    isError = shift == null,
                     modifier = Modifier.fillMaxWidth(),
                     shape = smoothCornerShape(12.dp),
                     singleLine = true
                 )
                 Text(
-                    "正数延后，负数提前；导出时间最早为 0",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (shift == null) "时间偏移须为整数，0 表示不偏移" else "正数延后，负数提前。起始时间不早于 0 秒。",
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                    color = if (shift == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = normalize, onCheckedChange = onNormalizeChange)
-                    Text("导出前自动整理时间（防重叠）")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = skipEmptyText, onCheckedChange = onSkipEmptyTextChange)
-                    Text("忽略空文本片段")
-                }
+                ExportOption("导出前自动整理时间（防重叠）", normalize, onNormalizeChange)
+                ExportOption("忽略空文本片段", skipEmptyText, onSkipEmptyTextChange)
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(shiftText.toIntOrNull() ?: 0) }) {
+            TextButton(onClick = { shift?.let(onConfirm) }, enabled = shift != null) {
                 Text("开始导出")
             }
         },
@@ -807,6 +836,18 @@ private fun ExportTimelineDialog(
         },
         shape = smoothCornerShape(28.dp)
     )
+}
+
+@Composable
+private fun ExportOption(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(horizontal = 12.dp))
+        Text(label)
+    }
 }
 
 private fun chooseGridStepMs(viewportDurationMs: Long): Long {
@@ -823,23 +864,27 @@ private fun chooseGridStepMs(viewportDurationMs: Long): Long {
 private fun parseTimelineFromInput(context: Context, input: PickedInput, startId: Long): ParsedTimeline {
     val ext = detectExt(context, input)
 
-    fun openReader(): BufferedReader? {
-        return input.file?.takeIf { it.isFile }?.bufferedReader()
+    return parseTimeline(ext, startId) {
+        input.file?.takeIf { it.isFile }?.bufferedReader()
             ?: input.uri?.let { context.contentResolver.openInputStream(it)?.bufferedReader() }
     }
+}
 
+internal fun parseTimeline(ext: String, startId: Long, reader: () -> BufferedReader?): ParsedTimeline {
+    fun openReader() = reader() ?: error("无法读取所选文件")
     val (clips, truncated) = when (ext) {
-        "srt", "vtt" -> parseSrtStream(openReader() ?: return ParsedTimeline(emptyList(), false), startId)
-        "lrc" -> parseLrcStream(openReader() ?: return ParsedTimeline(emptyList(), false), startId)
-        "ass", "ssa" -> parseAssStream(openReader() ?: return ParsedTimeline(emptyList(), false), startId)
+        "srt", "vtt" -> parseSrtStream(openReader(), startId)
+        "lrc" -> parseLrcStream(openReader(), startId)
+        "ass", "ssa" -> parseAssStream(openReader(), startId)
         else -> {
-            val srtTry = parseSrtStream(openReader() ?: return ParsedTimeline(emptyList(), false), startId)
+            val srtTry = parseSrtStream(openReader(), startId)
             if (srtTry.first.isNotEmpty()) srtTry else {
-                val lrcTry = parseLrcStream(openReader() ?: return ParsedTimeline(emptyList(), false), startId)
-                if (lrcTry.first.isNotEmpty()) lrcTry else parseAssStream(openReader() ?: return ParsedTimeline(emptyList(), false), startId)
+                val lrcTry = parseLrcStream(openReader(), startId)
+                if (lrcTry.first.isNotEmpty()) lrcTry else parseAssStream(openReader(), startId)
             }
         }
     }
+    check(clips.isNotEmpty()) { "未找到有效的字幕时间轴" }
     return ParsedTimeline(clips, truncated)
 }
 
@@ -952,15 +997,12 @@ private fun parseSrtTime(value: String): Long {
     return hh * 3_600_000 + mm * 60_000 + ss * 1_000 + rawMs
 }
 
-private fun parseAssTime(value: String): Long {
-    val parts = value.trim().split(':')
-    if (parts.size != 3) return 0L
-    val h = parts[0].toLongOrNull() ?: 0L
-    val m = parts[1].toLongOrNull() ?: 0L
-    val sParts = parts[2].split('.')
-    val s = sParts[0].toLongOrNull() ?: 0L
-    val cs = sParts.getOrNull(1)?.padEnd(2, '0')?.take(2)?.toLongOrNull() ?: 0L
-    return h * 3_600_000 + m * 60_000 + s * 1_000 + cs * 10
+private val assTime = Regex("""([0-9]{1,2}):([0-5][0-9]):([0-5][0-9])(?:\.([0-9]{1,3}))?""")
+
+private fun parseAssTime(value: String): Long? {
+    val (hours, minutes, seconds, fraction) = assTime.matchEntire(value.trim())?.destructured ?: return null
+    return hours.toLong() * 3_600_000 + minutes.toLong() * 60_000 + seconds.toLong() * 1_000 +
+        fraction.padEnd(3, '0').toLong()
 }
 
 private fun parseAssStream(reader: BufferedReader, startId: Long): Pair<List<TimelineClip>, Boolean> {
@@ -972,12 +1014,13 @@ private fun parseAssStream(reader: BufferedReader, startId: Long): Pair<List<Tim
         it.lineSequence().forEach { line ->
             val match = assDialogue.find(line.trim())
             if (match != null) {
+                val sMs = parseAssTime(match.groupValues[1]) ?: return@forEach
+                val eMs = parseAssTime(match.groupValues[2]) ?: return@forEach
+                if (eMs <= sMs) return@forEach
                 if (out.size >= MAX_CLIPS) {
                     truncated = true
                     return@forEach
                 }
-                val sMs = parseAssTime(match.groupValues[1])
-                val eMs = parseAssTime(match.groupValues[2])
                 val text = match.groupValues[9].replace("\\N", "\n").replace("\\n", "\n")
                 val cleanText = text.replace(assOverride, "")
                 out += TimelineClip(id++, sMs, max(sMs + MIN_CLIP_MS, eMs), cleanText)

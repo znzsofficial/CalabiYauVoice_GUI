@@ -89,7 +89,7 @@ internal fun DownloadSettingsSection(
         SettingsItem(
             icon = Icons.Outlined.Storage,
             title = SettingsPage.STORAGE.title,
-            subtitle = "下载文件与缓存用量",
+            subtitle = "离线资料、下载文件与缓存用量",
             onClick = onOpenStorage
         )
     }
@@ -167,16 +167,22 @@ internal fun DownloadSettingsSection(
 
         DownloadOption.CONCURRENCY -> {
             var draft by rememberSaveable { mutableStateOf(concurrency.toString()) }
+            val validCount = draft.toIntOrNull()?.takeIf { it in 1..32 }
             SettingsDialog(
                 title = { Text("同时下载") },
                 onDismissRequest = { option = null },
                 text = {
                     Column {
-                        Text("可同时进行的下载数量，范围为 1 到 32。", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "可同时进行的下载数量，范围为 1 到 32。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (validCount == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Spacer(Modifier.height(AppSpacing.large))
                         OutlinedTextField(
                             value = draft,
-                            onValueChange = { draft = it.filter(Char::isDigit) },
+                            onValueChange = { draft = it },
+                            isError = validCount == null,
                             label = { Text("并发数") },
                             textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                             modifier = Modifier.fillMaxWidth(),
@@ -189,11 +195,10 @@ internal fun DownloadSettingsSection(
                 confirmButton = {
                     FilledTonalButton(
                         onClick = {
-                            val value = draft.toIntOrNull() ?: return@FilledTonalButton
-                            onConcurrencyChange(value.coerceIn(1, 32))
+                            onConcurrencyChange(validCount ?: return@FilledTonalButton)
                             option = null
                         },
-                        enabled = draft.toIntOrNull() != null
+                        enabled = validCount != null
                     ) { Text("确定") }
                 },
                 dismissButton = { TextButton(onClick = { option = null }) { Text("取消") } }

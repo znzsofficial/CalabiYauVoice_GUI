@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.SingletonImageLoader
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
@@ -116,16 +117,77 @@ enum class CacheCategory(
 internal fun StorageSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
-    var snapshot by remember(revision) { mutableStateOf<StorageSnapshot?>(null) }
-    val isCalculating = snapshot == null
-    LaunchedEffect(revision) { snapshot = computeStorageSnapshot(context) }
+    var download by remember(revision) { mutableStateOf<DownloadStorageInfo?>(null) }
+    LaunchedEffect(revision) { download = computeDownloadStorage() }
+    val materials = remember { OfflineMaterials() }
+    var entries by remember { mutableStateOf<Map<OfflineMaterial, OfflineMaterialState>>(emptyMap()) }
+    var sizes by remember { mutableStateOf<Map<CacheCategory, Long>>(emptyMap()) }
+    var cacheRevision by remember { mutableIntStateOf(0) }
+    var inspecting by remember { mutableStateOf(true) }
+    var inspectionFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(cacheRevision) {
+        try {
+            sizes = computeAllCacheSizes(context)
+            entries = materials.inspect()
+            inspectionFailed = false
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            inspectionFailed = true
+        } finally {
+            inspecting = false
+        }
+    }
+    val snapshot = download?.let { StorageSnapshot(it, sizes) }?.takeIf { sizes.isNotEmpty() }
+    val isCalculating = download == null || inspecting
     val scope = rememberCoroutineScope()
     val showSnack = rememberSnackbarLauncher()
     var clearingCategory by remember { mutableStateOf<CacheCategory?>(null) }
     var isClearingAll by remember { mutableStateOf(false) }
     var showClearAllConfirm by remember { mutableStateOf(false) }
+    var showClearOfflineConfirm by remember { mutableStateOf(false) }
+    var activeMaterial by remember { mutableStateOf<OfflineMaterial?>(null) }
+    var showMaterials by remember { mutableStateOf(false) }
+    var materialFeedback by remember { mutableStateOf<String?>(null) }
+    var failedUpdates by remember { mutableStateOf(emptySet<OfflineMaterial>()) }
+    var removing by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var offlineCacheNeverExpire by remember { mutableStateOf(AppPrefs.offlineCacheNeverExpire) }
     val colors = MaterialTheme.colorScheme
+
+    fun changeCache(materialChange: Boolean = false, change: suspend () -> String) {
+        if (busy || inspecting) return
+        materialFeedback = null
+        if (!materialChange) failedUpdates = emptySet()
+        busy = true // Claim before dispatch: a second tap can arrive before recomposition.
+        scope.launch {
+            val message = try {
+                change()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                "缓存操作失败"
+            } finally {
+                activeMaterial = null
+                removing = false
+                clearingCategory = null
+                isClearingAll = false
+                showClearAllConfirm = false
+                showClearOfflineConfirm = false
+                inspecting = true
+                busy = false
+                cacheRevision++
+            }
+            if (materialChange && showMaterials) materialFeedback = message else showSnack(message)
+        }
+    }
+
+    fun clearCategory(category: CacheCategory) = changeCache {
+        clearingCategory = category
+        clearCache(context, category)
+        if (category == CacheCategory.WEBVIEW) "网页缓存已清除"
+        else "${category.title}已清除"
+    }
 
     Scaffold(
         topBar = {
@@ -184,7 +246,7 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                                 val current = snapshot
                                 Text(
                                     text = when {
-                                        current == null -> "计算中…"
+                                        current == null -> if (inspectionFailed) "用量未知" else "计算中…"
                                         current.download.coverage == ScanCoverage.Complete -> formatFileSize(current.knownSize)
                                         current.knownSize > 0 -> "已统计 ${formatFileSize(current.knownSize)}"
                                         else -> "用量未知"
@@ -218,11 +280,16 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
 
                 SettingsGroupHeader("下载目录")
                 SettingsCard {
-                    StorageStatisticsCard(snapshot?.download, onRetry = { revision++ })
+                    StorageStatisticsCard(download, onRetry = { revision++ })
                 }
 
                 SettingsGroupHeader("缓存")
                 SettingsCard {
+                    OfflineMaterialsItem(entries, activeMaterial, removing, inspectionFailed, inspecting) {
+                        materialFeedback = null
+                        showMaterials = true
+                    }
+                    SettingsDivider()
                     SettingsToggleItem(
                         icon = Icons.Outlined.EventRepeat,
                         title = "离线缓存不自动过期",
@@ -238,26 +305,12 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                     CacheCategory.entries.forEach { category ->
                         CacheCategoryRow(
                             category = category,
-                            size = snapshot?.cacheSizes?.get(category) ?: 0L,
+                            size = sizes[category] ?: 0L,
                             isClearing = clearingCategory == category,
-                            enabled = !isCalculating && clearingCategory == null && !isClearingAll,
+                            enabled = !inspecting && !busy,
                             onClear = {
-                                 scope.launch {
-                                     clearingCategory = category
-                                     val message = try {
-                                         clearCache(context, category)
-                                         if (category == CacheCategory.WEBVIEW) "已清理网页缓存，使用时会重新生成"
-                                         else "${category.title}已清除"
-                                     } catch (error: CancellationException) {
-                                         throw error
-                                     } catch (_: Exception) {
-                                         "无法清除${category.title}，请重试"
-                                     } finally {
-                                         clearingCategory = null
-                                         revision++
-                                     }
-                                     showSnack(message)
-                                }
+                                if (category == CacheCategory.OFFLINE) showClearOfflineConfirm = true
+                                else clearCategory(category)
                             }
                         )
                         if (category != CacheCategory.entries.last()) {
@@ -268,7 +321,7 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                     SettingsDivider(startIndent = SettingsRowHorizontalPadding)
                     Box(Modifier.padding(AppSpacing.screen)) {
                         FilledTonalButton(
-                            enabled = (snapshot?.cacheTotalSize ?: 0L) > 0L && !isCalculating && clearingCategory == null && !isClearingAll,
+                            enabled = sizes.values.any { it > 0 } && !inspecting && !busy,
                             onClick = { showClearAllConfirm = true },
                             modifier = Modifier.fillMaxWidth(),
                             shape = SettingsIconFrameShape,
@@ -293,6 +346,60 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    if (showMaterials) {
+        val dismiss = { showMaterials = false }
+        WikiSheetFrame(onDismiss = dismiss) {
+            OfflineMaterialsContent(
+                entries = entries, enabled = !busy && !inspecting, active = activeMaterial,
+                removing = removing, inspectionFailed = inspectionFailed,
+                feedback = if (inspecting) "正在读取缓存信息…" else materialFeedback,
+                failedUpdates = failedUpdates,
+                onInspect = { materialFeedback = null; inspecting = true; cacheRevision++ },
+                onUpdate = { items ->
+                    changeCache(materialChange = true) {
+                        failedUpdates = failedUpdates - items.toSet()
+                        val failed = materials.update(items) { activeMaterial = it }
+                        failedUpdates = failedUpdates + failed
+                        val single = items.singleOrNull()
+                        when {
+                            single != null && failed.isNotEmpty() -> "「${single.title}」更新失败"
+                            single != null -> if (entries[single]?.readable == true) "「${single.title}」已更新" else "「${single.title}」已缓存"
+                            failed.isEmpty() -> "全部资料已缓存"
+                            else -> "${failed.size} 项更新失败"
+                        }
+                    }
+                },
+                onRemove = { item ->
+                    changeCache(materialChange = true) {
+                        activeMaterial = item
+                        removing = true
+                        if (OfflineCache.removeEntry(item.type, item.key)) {
+                            failedUpdates = failedUpdates - item
+                            "已删除「${item.title}」的缓存"
+                        } else "无法删除「${item.title}」的缓存"
+                    }
+                },
+                onDismiss = dismiss
+            )
+        }
+    }
+
+    if (showClearOfflineConfirm) {
+        SettingsDialog(
+            onDismissRequest = { if (!busy) showClearOfflineConfirm = false },
+            title = { Text("清除全部离线数据？") },
+            text = { Text("将删除离线资料、其他 Wiki 页面缓存和角色台词缓存。") },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = { clearCategory(CacheCategory.OFFLINE) }) {
+                    Text("确认清除", color = colors.error)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showClearOfflineConfirm = false }) { Text("取消") }
+            }
+        )
+    }
+
     if (showClearAllConfirm) {
         SettingsDialog(
             onDismissRequest = { if (!isClearingAll) showClearAllConfirm = false },
@@ -304,27 +411,20 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                 FilledTonalButton(
                     enabled = !isClearingAll,
                     onClick = {
-                         scope.launch {
-                             isClearingAll = true
-                             val failures = mutableListOf<String>()
-                             try {
-                                 for (category in CacheCategory.entries) {
-                                     try {
-                                         clearCache(context, category)
-                                     } catch (error: CancellationException) {
-                                         throw error
-                                     } catch (_: Exception) {
-                                         failures += category.title
-                                     }
-                                 }
-                             } finally {
-                                 isClearingAll = false
-                                 showClearAllConfirm = false
-                                 revision++
-                             }
-                             val message = if (failures.isEmpty()) "已清理缓存，使用过程中会重新生成"
-                             else "无法清除${failures.joinToString("、")}，请重试"
-                             showSnack(message)
+                        changeCache {
+                            isClearingAll = true
+                            val failures = mutableListOf<String>()
+                            for (category in CacheCategory.entries) {
+                                try {
+                                    clearCache(context, category)
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    failures += category.title
+                                }
+                            }
+                            if (failures.isEmpty()) "缓存已清除"
+                            else "清除失败：${failures.joinToString("、")}"
                         }
                     },
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -624,8 +724,8 @@ internal suspend fun computeAllCacheSizes(
     )
 }
 
-private suspend fun computeStorageSnapshot(context: Context): StorageSnapshot = withContext(Dispatchers.IO) {
-    val downloadInfo = scanDownloadStorage(File(AppPrefs.savePath)) { file ->
+private suspend fun computeDownloadStorage(): DownloadStorageInfo = withContext(Dispatchers.IO) {
+    scanDownloadStorage(File(AppPrefs.savePath)) { file ->
         try {
             val stat = Os.lstat(file.absolutePath)
             when {
@@ -635,10 +735,6 @@ private suspend fun computeStorageSnapshot(context: Context): StorageSnapshot = 
             }
         } catch (_: ErrnoException) { StorageEntry.Unreadable }
     }
-    StorageSnapshot(
-        download = downloadInfo,
-        cacheSizes = computeAllCacheSizes(context)
-    )
 }
 
 private suspend fun clearCache(

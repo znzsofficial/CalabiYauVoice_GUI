@@ -15,6 +15,11 @@ object CollaborationParsers {
     fun parsePage(html: String): CollaborationPage {
         val document = Jsoup.parse(html)
         document.select("#toc, .mw-editsection, style, script, sup.reference, .references, .mw-references-wrap").remove()
+        // Publication notices use the same alert markup as maintenance messages.
+        document.select(".alert").forEach { alert ->
+            alert.select("img, .close").remove()
+            if (!alert.cleanText().startsWith("本内容在")) alert.remove()
+        }
         val content = document.selectFirst(".mw-parser-output") ?: document.body()
         return CollaborationPage(
             timelineYears = parseTimeline(content),

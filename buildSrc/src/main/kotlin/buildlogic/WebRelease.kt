@@ -9,7 +9,7 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 private val downloadVersion = Regex("[0-9]+\\.[0-9]+\\.[0-9]+")
 private val packageBadging = Regex("""package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'.*""")
-private val signerSha256 = Regex("Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})")
+private val signerSha256 = Regex("(?:Signer #[0-9]+|V2 Signer:) certificate SHA-256 digest: ([0-9a-fA-F]{64})")
 
 internal data class ReleaseApkIdentity(val applicationId: String, val versionName: String, val versionCode: Int) {
     init {
@@ -62,8 +62,10 @@ internal fun requireMatchingApkManifest(badging: String, identity: ReleaseApkIde
 }
 
 internal fun requireMatchingApkSigner(apksignerOutput: String, expectedSha256: String) {
-    val signers = apksignerOutput.lineSequence().mapNotNull { signerSha256.matchEntire(it)?.groupValues?.get(1) }
-    require(signers.singleOrNull().equals(expectedSha256, ignoreCase = true)) {
+    // Reject extra certificate records even when a newer tool uses an unfamiliar signer label.
+    val record = apksignerOutput.lineSequence().filter { "certificate SHA-256 digest:" in it }.singleOrNull()
+    val digest = record?.let { signerSha256.matchEntire(it)?.groupValues?.get(1) }
+    require(digest.equals(expectedSha256, ignoreCase = true)) {
         "Staged APK was not signed with the configured release certificate"
     }
 }

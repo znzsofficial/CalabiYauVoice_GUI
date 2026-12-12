@@ -1,7 +1,10 @@
 package com.nekolaska.calabiyau.feature.wiki.mechanics.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiEngine
+import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
+import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
+import com.nekolaska.calabiyau.core.wiki.WikiArticleValidation
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
 import com.nekolaska.calabiyau.feature.wiki.mechanics.parser.MechanicsParser
@@ -9,32 +12,21 @@ import data.SharedJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import util.buildParseUrl
-
-internal class MechanicsPayloadException(message: String) : IllegalArgumentException(message)
 
 internal object MechanicsRemoteSource {
-    suspend fun fetch(kind: MechanicsKind, force: Boolean): WikiHtmlPageSourceResult? = fetchValidated(kind) { validate ->
-        OfflineCache.fetchWithCache(OfflineCache.Type.GAME_TIPS, kind.cacheKey, forceRefresh = force, validatePayload = validate) {
-            WikiEngine.safeGet(buildParseUrl("https://wiki.biligame.com/klbq/api.php", kind.pageName, "text"))
+    suspend fun fetch(kind: MechanicsKind, force: Boolean, load: WikiArticleLoader = WikiParseSource::loadArticle): WikiHtmlPageSourceResult? {
+        val request = WikiArticleRequest(kind.pageName, OfflineCache.Type.GAME_TIPS, kind.cacheKey, force, cacheOnly = false, prop = "text")
+        val result = load(request) { raw, _ ->
+            val issue = validationIssue(kind, raw)
+            WikiArticleValidation(readable = issue == null, incompleteReason = issue)
+        } ?: return null
+        return html(kind, result.payload)?.let {
+            WikiHtmlPageSourceResult(it, result.isFromCache, result.ageMs, result.fallbackKind)
         }
     }
     suspend fun readCache(kind: MechanicsKind): WikiHtmlPageSourceResult? {
         val entry = OfflineCache.getEntry(OfflineCache.Type.GAME_TIPS, kind.cacheKey) ?: return null
         return html(kind, entry.content)?.let { WikiHtmlPageSourceResult(it, true, entry.ageMs) }
-    }
-    internal suspend fun fetchValidated(kind: MechanicsKind, load: suspend ((String) -> Boolean) -> OfflineCache.CacheResult?): WikiHtmlPageSourceResult? {
-        var rejected: String? = null
-        val result = load { payload ->
-            val issue = validationIssue(kind, payload)
-            if (issue != null) rejected = issue
-            issue == null
-        }
-        if (result == null) {
-            rejected?.let { throw MechanicsPayloadException(it) }
-            return null
-        }
-        return html(kind, result.payload)?.let { WikiHtmlPageSourceResult(it, result.isFromCache, result.ageMs) }
     }
     internal fun validationIssue(kind: MechanicsKind, payload: String): String? = try {
         val html = html(kind, payload)

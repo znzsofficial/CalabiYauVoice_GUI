@@ -15,6 +15,7 @@ import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 
 object VotingApi {
 
+    internal const val NOT_SENT = "vote_not_sent"
     private const val VOTE_PAGE = "角色时装投票"
 
     suspend fun fetchPollConfig(): ApiResult<PollConfig> = ioApiCall("获取投票页失败") {
@@ -64,8 +65,10 @@ object VotingApi {
             { token, operation -> VotingRemoteSource.submitVoteOperation(checkNotNull(voteState.session), token, operation) })
 
     internal suspend fun submit(voteState: VoteState, selectedNames: Set<String>, owner: WikiWriteOwner,
-        getToken: suspend () -> String?, write: suspend (String, VoteSubmitOperation) -> VoteSubmitResult): ApiResult<Unit> =
-        ioApiCall("提交投票失败") {
+        getToken: suspend () -> String?, write: suspend (String, VoteSubmitOperation) -> VoteSubmitResult): ApiResult<Unit> {
+        var attempted = false
+        var verifying = false
+        val result = ioApiCall("提交投票失败") {
             val candidateNames = voteState.config.candidates.map { it.name }.toSet()
             if (voteState.config.voteLimit > 0 && selectedNames.size > voteState.config.voteLimit)
                 return@ioApiCall ApiResult.Error("超过本次投票票数上限")
@@ -74,9 +77,6 @@ object VotingApi {
                 ids.any(String::isBlank) || ids.distinctBy { it.lowercase() }.size != ids.size || !selectedNames.all { it in candidateNames }) {
                 return@ioApiCall ApiResult.Error("包含无效的投票候选项")
             }
-
-            val token = owner.run { getToken() }
-                ?: return@ioApiCall ApiResult.Error("获取 CSRF Token 失败")
 
             val operations = mutableListOf<VoteSubmitOperation>()
             for ((name) in voteState.config.candidates) {
@@ -98,14 +98,26 @@ object VotingApi {
 
             if (operations.isEmpty()) return@ioApiCall ApiResult.Success(Unit)
 
+            verifying = true
+            val token = owner.run { getToken() }?.takeIf { it.isNotBlank() && it != "+\\" }
+                ?: return@ioApiCall ApiResult.Error("投票未提交，暂时无法验证登录状态")
+            verifying = false
             for (operation in operations) {
-                val submitResult = owner.run { write(token, operation) }
+                val submitResult = owner.run {
+                    attempted = true
+                    write(token, operation)
+                }
                 if (!submitResult.success) {
-                    val detail = submitResult.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
-                    return@ioApiCall ApiResult.Error("提交投票失败: HTTP ${submitResult.statusCode}$detail")
+                    return@ioApiCall ApiResult.Error("投票结果未确认", httpStatus = submitResult.statusCode)
                 }
             }
 
             ApiResult.Success(Unit)
         }
+        if (attempted || result !is ApiResult.Error) return result
+        return result.copy(
+            apiCode = NOT_SENT,
+            message = if (verifying) "投票未提交，暂时无法验证登录状态" else result.message
+        )
+    }
 }

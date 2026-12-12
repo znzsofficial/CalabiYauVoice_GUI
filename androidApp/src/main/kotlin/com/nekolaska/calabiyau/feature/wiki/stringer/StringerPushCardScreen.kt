@@ -44,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,9 +70,7 @@ import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
-import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
@@ -171,13 +168,10 @@ fun StringerPushCardScreen(
     val minimumCardWidth = 168.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("超弦推进卡牌", fontWeight = FontWeight.Bold) },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
-                    OpenWikiActionButton(wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl)
-                }
+            WikiPageTopBar(
+                title = "超弦推进卡牌", onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+                wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl
             )
         }
     ) { innerPadding ->

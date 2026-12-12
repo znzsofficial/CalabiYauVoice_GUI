@@ -9,15 +9,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
 
 @Composable
-internal fun MemeSkeleton(modifier: Modifier = Modifier) {
+internal fun MemeSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
     LazyColumn(
         modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载梗百科" },
+        userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
     ) {
@@ -37,14 +41,14 @@ internal fun MemeSkeleton(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.large)
             ) {
                 ShimmerBox(Modifier.size(36.dp), AppShapes.sectionIcon)
-                SkeletonTextLine(Modifier.weight(1f), widthFraction = 0.6f, height = 24.dp)
-                ShimmerBox(Modifier.fillMaxWidth(0.18f).height(24.dp), AppShapes.chip)
+                SkeletonTextLine(Modifier.weight(1f), widthFraction = 0.6f, height = with(density) { typography.titleLarge.lineHeight.toDp() })
+                ShimmerBox(Modifier.fillMaxWidth(0.18f).height(with(density) { typography.labelMedium.lineHeight.toDp() } + 8.dp), AppShapes.chip)
             }
         }
         // Official illustrated issues precede editor-written definitions in the default filter.
         items(3) {
             Card(
-                shape = smoothCornerShape(26.dp),
+                shape = AppShapes.card,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
@@ -52,7 +56,7 @@ internal fun MemeSkeleton(modifier: Modifier = Modifier) {
                     SkeletonTextLine(
                         modifier = Modifier.padding(horizontal = 18.dp).padding(bottom = AppSpacing.xLarge),
                         widthFraction = 0.65f,
-                        height = 24.dp
+                        height = with(density) { typography.titleMedium.lineHeight.toDp() }
                     )
                 }
             }

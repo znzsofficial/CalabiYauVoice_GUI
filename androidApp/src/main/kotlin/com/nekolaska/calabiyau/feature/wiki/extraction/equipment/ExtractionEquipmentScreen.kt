@@ -81,17 +81,10 @@ private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWiki
     val subject = if (kind == EquipmentKind.GUNS) "枪械" else "防具"
     val unit = if (kind == EquipmentKind.GUNS) "种枪械" else "款防具"
     Scaffold(containerColor = background, topBar = {
-        TopAppBar(
-            title = { Text(kind.title, fontWeight = FontWeight.Bold) },
-            navigationIcon = { BackNavButton(onClick = { if (active()) onBack() }) },
-            actions = {
-                RefreshActionButton(onClick = { if (active()) state.reload(forceRefresh = true) }, enabled = !state.isLoading)
-                OpenWikiActionButton(
-                    wikiUrl = url,
-                    onOpenWikiUrl = { if (active()) { leaveSearch(); onOpenWikiUrl(it) } },
-                    contentDescription = "查看 Wiki 原文"
-                )
-            },
+        WikiPageTopBar(
+            title = kind.title, onBack = { if (active()) onBack() },
+            onRefresh = { if (active()) state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+            wikiUrl = url, onOpenWikiUrl = { if (active()) { leaveSearch(); onOpenWikiUrl(it) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = background)
         )
     }) { padding ->

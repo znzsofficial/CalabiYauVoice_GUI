@@ -149,7 +149,7 @@ internal object UpdateApkCleanup {
     private fun removeDownloadRecords(manager: DownloadManager?, downloads: List<OwnedDownload>?, path: String) {
         if (manager == null || downloads == null) return
         downloads.filter { it.canonicalPath == path }
-            .forEach { row -> runCatching { manager.remove(row.id) } }
+            .forEach { row -> val _ = runCatching { manager.remove(row.id) } }
     }
 
     private fun readOwnedDownloads(manager: DownloadManager): List<OwnedDownload>? = runCatching {

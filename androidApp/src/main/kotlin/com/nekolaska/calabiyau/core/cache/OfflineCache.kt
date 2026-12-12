@@ -6,9 +6,12 @@ import android.system.Os
 import com.nekolaska.calabiyau.CrashContextStore
 import com.nekolaska.calabiyau.core.network.NetworkMonitor
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
+import data.ErrorKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -98,7 +101,8 @@ object OfflineCache {
         val payload: String,
         val isFromCache: Boolean,
         val ageMs: Long,
-        internal val incompleteArticleReason: String? = null
+        internal val incompleteArticleReason: String? = null,
+        internal val fallbackKind: ErrorKind? = null
     )
 
     // ── 请求去重 ──
@@ -107,7 +111,9 @@ object OfflineCache {
     private val cacheMutationLock = Mutex()
     private val typeGenerations = ConcurrentHashMap<Type, AtomicLong>()
     private val keyGenerations = ConcurrentHashMap<String, AtomicLong>()
-    private val refreshVersions = ConcurrentHashMap<String, AtomicLong>()
+    // Guarded by cacheMutationLock. An ordinary reader can share the version, but not the owner's ticket.
+    private class Refresh(val owner: WriteTicket, var published: Boolean = false)
+    private val refreshVersions = mutableMapOf<String, Refresh>()
 
     private fun typeGeneration(type: Type): AtomicLong =
         typeGenerations.computeIfAbsent(type) { AtomicLong() }
@@ -117,7 +123,7 @@ object OfflineCache {
 
     private fun generation(type: Type, key: String): WriteTicket =
         WriteTicket(type, key, typeGeneration(type).get(), keyGeneration(type, key).get(),
-            refreshVersions["${type.dir}:$key"]?.get() ?: 0L)
+            refreshVersions["${type.dir}:$key"]?.owner?.refresh ?: 0L)
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -153,6 +159,19 @@ object OfflineCache {
     suspend fun get(type: Type, key: String): String? =
         getEntry(type, key)?.takeIf { !it.expired }?.content
 
+    internal data class EntryInfo(val size: Long, val updatedAt: Long, val publishedRefresh: Long? = null)
+
+    /** Read the published file only, never a sibling page or a pending replacement. */
+    internal suspend fun entryInfo(type: Type, key: String): EntryInfo? = withContext(Dispatchers.IO) {
+        cacheMutationLock.withLock {
+            if (!::cacheDir.isInitialized) return@withLock null
+            val file = cacheFile(type, key, createDir = false)
+            if (!file.isFile) return@withLock null
+            val refresh = refreshVersions["${type.dir}:$key"]
+            EntryInfo(file.length(), file.lastModified(), refresh?.takeIf { it.published }?.owner?.refresh)
+        }
+    }
+
     /**
      * 写入缓存。
      */
@@ -173,12 +192,18 @@ object OfflineCache {
     /**
      * 使单个缓存条目失效（用于 forceRefresh）。
      */
-    suspend fun invalidate(type: Type, key: String) = withContext(Dispatchers.IO) {
+    suspend fun invalidate(type: Type, key: String) {
+        removeEntry(type, key, clearMemory = false)
+    }
+
+    internal suspend fun removeEntry(type: Type, key: String, clearMemory: Boolean = true) = withContext(Dispatchers.IO) {
         cacheMutationLock.withLock {
             keyGeneration(type, key).incrementAndGet()
-            if (!::cacheDir.isInitialized) return@withLock
+            // Registered readers hold versioned values, including public Wiki metadata.
+            if (clearMemory) clearMemoryCaches()
+            if (!::cacheDir.isInitialized) return@withLock true
             val f = cacheFile(type, key, createDir = false)
-            if (f.exists()) f.delete()
+            !f.exists() || f.delete()
         }
     }
 
@@ -197,13 +222,14 @@ object OfflineCache {
      * 清除所有离线缓存。
      */
     suspend fun clearAll() = withContext(Dispatchers.IO) {
-        if (!::cacheDir.isInitialized) return@withContext
         cacheMutationLock.withLock {
             Type.entries.forEach { typeGeneration(it).incrementAndGet() }
-            cacheDir.deleteRecursively()
+            clearMemoryCaches()
+            if (!::cacheDir.isInitialized) return@withLock
+            val cleared = cacheDir.deleteRecursively()
             cacheDir.mkdirs()
+            if (!cleared) throw java.io.IOException("Could not clear all offline entries")
         }
-        clearMemoryCaches()
     }
 
     /**
@@ -259,7 +285,7 @@ object OfflineCache {
         validatePayload: (String) -> Boolean = { true },
         networkFetch: suspend () -> String?
     ): CacheResult? = fetchWithPolicy(type, key, forceRefresh, validatePayload) { ticket ->
-        doFetch(type, key, ticket, validatePayload, networkFetch)
+        doFetch(type, key, ticket, forceRefresh, validatePayload, networkFetch)
     }
 
     /** Keep a source-specific read policy inside the existing single flight and write generation. */
@@ -287,8 +313,7 @@ object OfflineCache {
                         when {
                             invalidated -> null
                             forceRefresh -> {
-                                refreshVersions.computeIfAbsent(lockKey) { AtomicLong() }.incrementAndGet()
-                                generation(type, key)
+                                now.copy(refresh = now.refresh + 1).also { refreshVersions[lockKey] = Refresh(it) }
                             }
                             now.refresh != requestedGeneration.refresh -> null
                             else -> requestedGeneration
@@ -328,12 +353,13 @@ object OfflineCache {
         type: Type,
         key: String,
         cacheGeneration: WriteTicket,
+        forceRefresh: Boolean,
         validatePayload: (String) -> Boolean,
         networkFetch: suspend () -> String?
     ): CacheResult? {
         val route = defaultRoute()
 
-        return fetchValidatedCachePayload(route == NetworkMonitor.Route.VALIDATED,
+        return fetchValidatedCachePayload(route.networkFirst(forceRefresh),
             tryNetworkOnMiss = route == NetworkMonitor.Route.UNVALIDATED, network = {
             try {
                 networkFetch()
@@ -370,13 +396,16 @@ object OfflineCache {
     ) = withContext(Dispatchers.IO) {
         if (!::cacheDir.isInitialized) return@withContext
         try {
+            val writer = currentCoroutineContext()
             publishIfCurrent(expectedGeneration) {
                 val target = cacheFile(type, key)
                 val temp = File.createTempFile(".cache-", ".tmp", target.parentFile)
                 try {
                     temp.writeText(json, Charsets.UTF_8)
+                    writer.ensureActive()
                     try {
                         Os.rename(temp.absolutePath, target.absolutePath)
+                        refreshVersions["${type.dir}:$key"]?.let { it.published = it.owner === expectedGeneration }
                     } catch (error: ErrnoException) {
                         throw java.io.IOException("Could not publish cache entry", error)
                     }

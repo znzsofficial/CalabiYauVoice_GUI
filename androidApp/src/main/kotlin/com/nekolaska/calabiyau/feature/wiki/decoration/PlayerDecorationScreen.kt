@@ -20,14 +20,27 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.feature.wiki.decoration.api.LoadedDecorationPage
 import com.nekolaska.calabiyau.feature.wiki.decoration.api.PlayerDecorationApi
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationItem
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationSection
+import com.nekolaska.calabiyau.feature.wiki.hub.initialHubSearchSelection
+import com.nekolaska.calabiyau.feature.wiki.hub.nativeWikiRoute
 import kotlinx.coroutines.launch
 
-private data class DecorationEntryUi(val key: String, val item: DecorationItem)
-private data class DecorationGroupUi(val key: String, val title: String, val entries: List<DecorationEntryUi>)
+internal data class DecorationEntryUi(val key: String, val item: DecorationItem)
+internal data class DecorationGroupUi(val key: String, val title: String, val entries: List<DecorationEntryUi>)
 private val keywordSeparator = Regex("""\s+""")
+
+internal fun decorationGroups(sections: List<DecorationSection>): List<DecorationGroupUi> {
+    val sectionKeys = catalogKeys(sections) { it.title }
+    return sections.mapIndexed { index, section ->
+        val itemKeys = catalogKeys(section.items) { it.stableKey }
+        DecorationGroupUi(sectionKeys[index], section.title, section.items.mapIndexed { itemIndex, item ->
+            DecorationEntryUi("${sectionKeys[index]}:${itemKeys[itemIndex]}", item)
+        })
+    }
+}
 
 /** A searchable catalog. Data source choices stay in the API; all entries retain their original groups. */
 @Composable
@@ -39,29 +52,30 @@ fun PlayerDecorationScreen(title: String, pageName: String = title, onBack: () -
 @Composable
 private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () -> Unit, isActive: () -> Boolean) {
     val state = rememberLoadState(
-        initial = emptyList<DecorationSection>(), key = pageName, cachedPrefetchDelayMs = 300L,
-        cachedFetch = { PlayerDecorationApi.fetchDecoration(pageName, cacheOnly = true) },
-        fetch = { force -> PlayerDecorationApi.fetchDecoration(pageName, forceRefresh = force, allowMemoryCache = false) }
+        initial = LoadedDecorationPage(emptyList(), false), key = pageName,
+        cachedFetch = { PlayerDecorationApi.readPage(pageName, cacheOnly = true) },
+        fetch = { force -> PlayerDecorationApi.readPage(pageName, force) }
     )
-    val groups = remember(state.data) {
-        val sectionKeys = catalogKeys(state.data) { it.title }
-        state.data.mapIndexed { index, section ->
-            val itemKeys = catalogKeys(section.items) { it.stableKey }
-            DecorationGroupUi(sectionKeys[index], section.title, section.items.mapIndexed { itemIndex, item ->
-                DecorationEntryUi("${sectionKeys[index]}:${itemKeys[itemIndex]}", item)
-            })
-        }
+    val page = state.data
+    var sections by remember(page) { mutableStateOf(page.sections) }
+    var resolving by remember(page) { mutableStateOf(page.refreshImages != null) }
+    LaunchedEffect(page) {
+        try { page.refreshImages?.let { sections = it() } } finally { resolving = false }
     }
+    val pendingImages = resolving || state.isShowingCachedPrefetch || state.isLoading
+    val groups = remember(sections) { decorationGroups(sections) }
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var showCategories by rememberSaveable { mutableStateOf(false) }
-    var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var preview by remember { mutableStateOf<PreviewImage?>(null) }
+    val initial = initialHubSearchSelection(remember(pageName) { nativeWikiRoute(pageName) })
+    var detailKey by rememberSaveable { mutableStateOf(initial?.key) }
     val gridStates = rememberSaveableStateHolder()
     val effectiveCategory = category?.takeIf { id -> groups.any { it.key == id } }
-    LaunchedEffect(groups, state.isLoading, state.isShowingCachedPrefetch, state.error) {
+    val selectedEntry = detailKey?.let { id -> groups.asSequence().flatMap { it.entries.asSequence() }.firstOrNull { it.key == id } }
+    LaunchedEffect(groups, state.isLoading, state.isShowingCachedPrefetch, state.error, detailKey, category) {
         if (groups.isNotEmpty() && !state.isLoading && !state.isShowingCachedPrefetch && state.error == null) {
             category = effectiveCategory
+            if (selectedEntry == null) detailKey = null
         }
     }
     val filtered = remember(groups, query, effectiveCategory) {
@@ -78,8 +92,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
     val selectedGroup = groups.firstOrNull { it.key == effectiveCategory }
     val categoryLabel = selectedGroup?.title ?: "全部分类"
     val hasCategories = groups.size > 1 || pageName in setOf("基板", "喷漆", "勋章")
-    val selectedItem = groups.asSequence().flatMap { it.entries.asSequence() }.firstOrNull { it.key == detailKey }?.item
-    val notices = state.data.mapNotNull { it.notice }.distinct()
+    val notices = sections.mapNotNull { it.notice }.distinct()
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(title, fontWeight = FontWeight.Bold) },
@@ -144,7 +157,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                     ) { Text("重置") }
                 }
                 val fontScale = LocalDensity.current.fontScale
-                ApiResourceContent(state, modifier = Modifier.weight(1f), retainedErrorMessage = ::retainedWikiPageError,
+                ApiResourceContent(state, modifier = Modifier.weight(1f), isDataEmpty = { it.sections.isEmpty() },
                     loading = { DecorationCatalogSkeleton(it, hasCategories) }) {
                     LazyVerticalGrid(columns = GridCells.Adaptive(150.dp * fontScale.coerceAtLeast(1f)), state = gridState,
                         modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 24.dp),
@@ -202,7 +215,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                                 }
                             }
                             items(group.entries, key = { it.key }, contentType = { "decoration" }) { entry ->
-                                DecorationCatalogCard(entry.item, modifier = Modifier.animateItem(
+                                DecorationCatalogCard(entry.item, retryKey = page, pendingImages = pendingImages, modifier = Modifier.animateItem(
                                     fadeInSpec = tween(160), placementSpec = tween(200), fadeOutSpec = tween(100)),
                                     onClick = { if (isActive()) { keyboard?.hide(); detailKey = entry.key } })
                             }
@@ -220,10 +233,18 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                 onClick = { category = group.key; showCategories = false })
         }
     }
-    if (selectedItem != null && isActive()) DecorationDetailSheet(selectedItem, onDismiss = { detailKey = null },
-        onPreview = { if (isActive() && it.url.isNotBlank()) preview = it })
-    preview?.takeIf { isActive() }?.let { image ->
-        ImagePreviewDialog(model = image.url, contentDescription = image.title, onDismiss = { preview = null },
-            saveConfirmationLabel = image.title)
+    if (selectedEntry != null && isActive()) key(selectedEntry.key) {
+        var previewSlot by remember { mutableStateOf<String?>(null) }
+        DecorationDetailSheet(selectedEntry.item, pendingImages = pendingImages, onDismiss = { if (detailKey == selectedEntry.key) detailKey = null },
+            onPreview = { if (isActive() && detailKey == selectedEntry.key) previewSlot = it })
+        previewSlot?.let { slot ->
+            val image = selectedEntry.item.previewFor(slot)
+            if (image == null) {
+                LaunchedEffect(slot) { if (previewSlot == slot) previewSlot = null }
+            } else {
+                ImagePreviewDialog(model = image.url, contentDescription = image.title,
+                    onDismiss = { if (previewSlot == slot) previewSlot = null }, saveConfirmationLabel = image.title)
+            }
+        }
     }
 }

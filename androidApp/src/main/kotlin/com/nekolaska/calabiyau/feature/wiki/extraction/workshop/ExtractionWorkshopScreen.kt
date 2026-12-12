@@ -63,17 +63,11 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
     val colors = MaterialTheme.colorScheme
     Scaffold(containerColor = colors.background, topBar = {
         Column {
-            TopAppBar(
-                title = { Text("工坊", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    BackNavButton(onClick = {
-                        if (acceptsInput()) { focus.clearFocus(); onBack() }
-                    })
-                },
-                actions = {
-                    RefreshActionButton(onClick = { if (acceptsInput()) state.reload(forceRefresh = true) }, enabled = active && !state.isLoading)
-                    OpenWikiActionButton(wikiUrl = wikiUrl, onOpenWikiUrl = { openOriginal() }, contentDescription = "查看 Wiki 原文")
-                },
+            WikiPageTopBar(
+                title = "工坊", onBack = { if (acceptsInput()) { focus.clearFocus(); onBack() } },
+                onRefresh = { if (acceptsInput()) state.reload(forceRefresh = true) },
+                refreshEnabled = active && !state.isLoading,
+                wikiUrl = wikiUrl, onOpenWikiUrl = { openOriginal() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background, scrolledContainerColor = colors.background)
             )
             WorkshopTabs(tab) { choice ->

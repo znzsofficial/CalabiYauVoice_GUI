@@ -30,7 +30,8 @@ import com.nekolaska.calabiyau.feature.weapon.skin.WeaponSkinFilterApi
 object AppCacheBootstrap {
 
     fun ensureRegistered() {
-        touch(
+        // Evaluating each singleton runs its init block, which registers its memory cache clearer.
+        val _ = arrayOf<Any>(
             WeaponListApi,
             CharacterListApi,
             MapListApi,
@@ -58,10 +59,5 @@ object AppCacheBootstrap {
             StoryApi,
             StringerPushCardApi,
         )
-    }
-
-    private fun touch(vararg cacheOwners: Any) {
-        // Evaluating each singleton runs its init block, which registers its memory cache clearer.
-        cacheOwners.size
     }
 }

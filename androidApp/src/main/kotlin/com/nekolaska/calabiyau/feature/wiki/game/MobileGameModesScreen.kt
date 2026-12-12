@@ -28,10 +28,8 @@ import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
-import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.LoadState
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
@@ -89,15 +87,11 @@ internal fun MobileGameModesPageLayout(
     }
     if (!LocalInspectionMode.current) BackHandler(enabled = readingChapter && isActive(), onBack = back)
     WikiReadingScaffold(topBar = {
-        TopAppBar(
-            title = { Text(chapter?.title ?: "移动端战斗模式", fontWeight = FontWeight.Bold) },
-            navigationIcon = {
-                BackNavButton(onClick = back, contentDescription = if (readingChapter) "返回移动端战斗模式" else "返回")
-            },
-            actions = {
-                RefreshActionButton(onClick = { if (isActive()) state.reload(forceRefresh = true) }, enabled = !state.isLoading)
-                OpenWikiActionButton(wikiUrl = MobileGameModes.overviewUrl, onOpenWikiUrl = onOpenWikiUrl)
-            },
+        WikiPageTopBar(
+            title = chapter?.title ?: "移动端战斗模式", onBack = back,
+            backDescription = if (readingChapter) "返回移动端战斗模式" else "返回",
+            onRefresh = { if (isActive()) state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+            wikiUrl = MobileGameModes.overviewUrl, onOpenWikiUrl = onOpenWikiUrl,
             colors = wikiReadingTopBarColors()
         )
     }) { padding ->

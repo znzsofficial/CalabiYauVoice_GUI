@@ -74,7 +74,8 @@ import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
-import com.nekolaska.calabiyau.core.wiki.wikiPortraitUrl
+import com.nekolaska.calabiyau.feature.character.CharacterPortraitState
+import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
 import com.nekolaska.calabiyau.feature.wiki.hub.HubPortraitPrefetch
 import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
 import com.nekolaska.calabiyau.feature.wiki.hub.hubReadableTint
@@ -352,7 +353,7 @@ private fun CharacterGrid(
             items(characters, key = { it.name }) { character ->
                 CharacterCard(
                     character = character,
-                    onClick = { onOpenCharacterDetail(character.name, character.portraitUrl ?: character.imageUrl) },
+                    onClick = { onOpenCharacterDetail(character.name, it) },
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope
                 )
@@ -369,12 +370,13 @@ private fun CharacterGrid(
 @Composable
 private fun CharacterCard(
     character: CharacterListApi.CharacterInfo,
-    onClick: () -> Unit,
+    onClick: (String?) -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
 ) {
+    val portrait = rememberCharacterPortrait(character.portraitUrl, character.imageUrl)
     Card(
-        onClick = onClick,
+        onClick = { onClick(portrait.current) },
         modifier = Modifier.fillMaxWidth(),
         shape = smoothCornerShape(CharacterCardRadius),
         colors = CardDefaults.cardColors(
@@ -383,7 +385,7 @@ private fun CharacterCard(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CharacterListPortrait(
-                character = character,
+                portrait = portrait,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(CHARACTER_ARTWORK_RATIO)
@@ -418,28 +420,23 @@ private fun CharacterCard(
 
 @Composable
 internal fun CharacterListPortrait(
-    character: CharacterListApi.CharacterInfo,
+    portrait: CharacterPortraitState,
     modifier: Modifier = Modifier,
     imageModifier: Modifier = Modifier,
     crossfade: Boolean = true
 ) {
     val context = LocalContext.current
-    val urls = remember(character.portraitUrl, character.imageUrl) {
-        listOf(character.portraitUrl, character.imageUrl).mapNotNull(::wikiPortraitUrl).distinct()
-    }
-    var imageIndex by remember(urls) { mutableIntStateOf(0) }
-    val url = urls.getOrNull(imageIndex)
+    val url = portrait.current
     val request = remember(context, url, crossfade) { wikiPortraitRequest(context, url, crossfade) }
     // Keep the card background and the missing-image placeholder out of the shared overlay.
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-        if (request != null) {
-            val attemptedIndex = imageIndex
+        if (request != null && url != null) {
             AsyncImage(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = BiasAlignment(0f, -0.85f),
-                onError = { if (imageIndex == attemptedIndex) imageIndex++ },
+                onError = { portrait.failed(url) },
                 modifier = Modifier.fillMaxSize().then(imageModifier)
             )
         } else {

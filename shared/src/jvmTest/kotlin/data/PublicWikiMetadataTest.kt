@@ -26,6 +26,117 @@ import kotlin.test.assertNull
 
 class PublicWikiMetadataTest {
     @Test
+    fun backgroundImagesLeaveSlotsForBothTheCurrentPageAndActiveSearch() = runBlocking {
+        withTimeout(5_000) {
+            val images = AtomicInteger()
+            val twoImages = CompletableDeferred<Unit>()
+            val releaseImages = CompletableDeferred<Unit>()
+            val pageStarted = CompletableDeferred<Unit>()
+            val releasePage = CompletableDeferred<Unit>()
+            val metadata = PublicWikiMetadata(transport = { url ->
+                when (url) {
+                    wikiUrl("page") -> {
+                        pageStarted.complete(Unit)
+                        releasePage.await()
+                    }
+                    wikiUrl("search") -> Unit
+                    else -> {
+                        if (images.incrementAndGet() == 2) twoImages.complete(Unit)
+                        releaseImages.await()
+                    }
+                }
+                response()
+            })
+            val background = (1..8).map { id ->
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    metadata.readSupplemental(wikiUrl("image$id"), forceRefresh = true)
+                }
+            }
+            twoImages.await()
+            val page = async { metadata.read(wikiUrl("page")) }
+            pageStarted.await()
+            assertEquals(query(1), metadata.read(wikiUrl("search")))
+            assertEquals(2, images.get())
+            releasePage.complete(Unit)
+            releaseImages.complete(Unit)
+            assertEquals(query(1), page.await())
+            background.forEach { assertEquals(query(1), it.await()) }
+            assertEquals(8, images.get())
+        }
+    }
+
+    @Test
+    fun activeLookupPromotesQueuedImageAndCancellationReleasesBothKindsOfWaits() = runBlocking {
+        withTimeout(5_000) {
+            val calls = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            val busy = CompletableDeferred<Unit>()
+            val cancelled = CompletableDeferred<Unit>()
+            val metadata = PublicWikiMetadata(transport = { url ->
+                calls += url.substringAfter("titles=")
+                if (url == wikiUrl("busy")) {
+                    busy.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+                response()
+            }, maxConcurrentReads = 2)
+            fun image(title: String) = async(start = CoroutineStart.UNDISPATCHED) {
+                metadata.readSupplemental(wikiUrl(title))
+            }
+            val running = image("busy")
+            busy.await()
+            val queued = image("cancelled")
+            val promoted = image("promoted")
+            val next = image("next")
+            queued.cancelAndJoin()
+            assertEquals(query(1), metadata.get(wikiUrl("promoted")).body)
+            assertEquals(query(1), promoted.await())
+            assertEquals(listOf("busy", "promoted"), calls.toList())
+            running.cancelAndJoin()
+            cancelled.await()
+            assertEquals(query(1), next.await())
+            assertEquals(listOf("busy", "promoted", "next"), calls.toList())
+        }
+    }
+
+    @Test
+    fun supplementalReadsShareTheCacheButNeverReturnStaleBodies() = runBlocking {
+        val calls = AtomicInteger()
+        val metadata = PublicWikiMetadata(transport = {
+            val revision = calls.incrementAndGet()
+            if (revision == 3) response(429, retryAfter = "5") else response(body = query(revision))
+        }, nowMillis = { 0L }, maxConcurrentReads = 1)
+        val url = wikiUrl("image")
+        assertEquals(query(1), metadata.read(url))
+        assertEquals(query(1), metadata.readSupplemental(url))
+        assertEquals(query(2), metadata.readSupplemental(url, forceRefresh = true))
+        assertFailsWith<WikiMetadataCooldown> { metadata.readSupplemental(url, forceRefresh = true) }
+        assertEquals(5L, assertFailsWith<WikiMetadataCooldown> { metadata.readSupplemental(url) }.retryAfterSeconds)
+        assertEquals(PublicWikiRead(query(2), stale = true, retryAfterSeconds = 5), metadata.get(url))
+        assertEquals(3, calls.get())
+    }
+
+    @Test
+    fun errorKindsUseStatusAndStructuredCodesInsteadOfMessageFragments() {
+        val cases = mapOf(
+            ErrorKind.CDN_BLOCKED to listOf(WikiMetadataCooldown(3), WikiMetadataApiFailure("maxlag"),
+                HttpStatusFailure(403), HttpStatusFailure(429), HttpStatusFailure(567)),
+            ErrorKind.NOT_FOUND to listOf(HttpStatusFailure(404), HttpStatusFailure(410), WikiMetadataApiFailure("missingtitle")),
+            ErrorKind.TIMEOUT to listOf(HttpStatusFailure(408), HttpStatusFailure(504), java.net.SocketTimeoutException("403")),
+            ErrorKind.NETWORK to listOf(WikiProbePending(3), HttpStatusFailure(502), HttpStatusFailure(503),
+                WikiMetadataApiFailure("internal_api_error"), IOException("CDN 429")),
+            ErrorKind.PARSE to listOf(WikiQueryFailure("503")),
+            ErrorKind.UNKNOWN to listOf(IllegalStateException("CDN 403"))
+        )
+        for ((kind, failures) in cases) {
+            for (failure in failures) assertEquals(kind, failure.toErrorKind(), failure.toString())
+        }
+    }
+
+    @Test
     fun successfulReadsUseAnExactKeyAndExpireAfterSixtySeconds() = runBlocking {
         var now = 0L
         val calls = AtomicInteger()

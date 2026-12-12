@@ -29,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,13 +41,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
-import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.HorizontalFilterChips
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.submission.api.SubmissionApi
 import com.nekolaska.calabiyau.feature.wiki.submission.model.SUBMISSION_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.submission.model.SubmissionEntry
@@ -88,13 +88,10 @@ fun SubmissionScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("投稿作品", fontWeight = FontWeight.Bold) },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
-                    OpenWikiActionButton(wikiUrl = SUBMISSION_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
-                }
+            WikiPageTopBar(
+                title = "投稿作品", onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+                wikiUrl = SUBMISSION_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl
             )
         }
     ) { innerPadding ->
@@ -121,8 +118,8 @@ fun SubmissionScreen(
                         keyword = keyword,
                         onKeywordChange = { keyword = it },
                         onClear = { keyword = "" },
-                        isSearching = state.isLoading,
-                        placeholder = "搜索作品 / 作者 / 类型 / 题材"
+                        isSearching = false,
+                        placeholder = "搜索作品、作者或题材"
                     )
                 }
                 if (topics.size > 1) {
@@ -132,6 +129,18 @@ fun SubmissionScreen(
                             selected = selectedTopic,
                             label = { it },
                             onSelected = { selectedTopic = it }
+                        )
+                    }
+                }
+                if (filteredEntries.isEmpty()) {
+                    item {
+                        CatalogEmptyResults(
+                            message = "没有匹配的投稿作品",
+                            actionLabel = if (topics.size > 1) "清除搜索与筛选" else "清除搜索",
+                            onClear = {
+                                keyword = ""
+                                selectedTopic = FILTER_ALL
+                            }
                         )
                     }
                 }
@@ -150,7 +159,7 @@ fun SubmissionScreen(
 @Composable
 private fun SubmissionIntroCard(count: Int, onSubmit: () -> Unit) {
     Card(
-        shape = smoothCornerShape(28.dp),
+        shape = AppShapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
         Column(
@@ -161,7 +170,7 @@ private fun SubmissionIntroCard(count: Int, onSubmit: () -> Unit) {
                 Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(28.dp))
                 Column(Modifier.weight(1f)) {
                     Text("引航者投稿作品", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("$count 个作品 · 投稿入口在 Wiki 网页", style = MaterialTheme.typography.bodyMedium)
+                    Text("共 $count 件作品，可前往 Wiki 投稿", style = MaterialTheme.typography.bodyMedium.tacticalTabular())
                 }
             }
             FilledTonalButton(onClick = onSubmit) {
@@ -176,7 +185,7 @@ private fun SubmissionIntroCard(count: Int, onSubmit: () -> Unit) {
 private fun SubmissionEntryCard(entry: SubmissionEntry, onOpenWikiUrl: (String) -> Unit) {
     Card(
         onClick = { onOpenWikiUrl(entry.wikiUrl) },
-        shape = smoothCornerShape(24.dp),
+        shape = AppShapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(
@@ -199,7 +208,7 @@ private fun SubmissionEntryCard(entry: SubmissionEntry, onOpenWikiUrl: (String) 
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(entry.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(entry.date, style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -215,7 +224,7 @@ private fun SubmissionEntryCard(entry: SubmissionEntry, onOpenWikiUrl: (String) 
 @Composable
 private fun InfoPill(icon: ImageVector, text: String) {
     Surface(
-        shape = smoothCornerShape(999.dp),
+        shape = AppShapes.capsule,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
     ) {

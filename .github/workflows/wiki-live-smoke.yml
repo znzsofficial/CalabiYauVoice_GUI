@@ -31,6 +31,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Install Android compile platforms
+        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37.0' 'platforms;android-37.2'"
+
       # The Wiki changes independently of this commit. --rerun targets this Test task only.
       - name: Run live wiki smoke tests
         id: smoke

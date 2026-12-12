@@ -1,10 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.collaboration
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -13,9 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.collaboration.api.CollaborationApi
@@ -35,25 +31,31 @@ fun CollaborationScreen(
             timelineYears = emptyList(),
             events = emptyList()
         ),
-        cachedPrefetchDelayMs = 300L,
         cachedFetch = { CollaborationApi.fetch(cacheOnly = true) },
-        fetch = { force -> CollaborationApi.fetch(forceRefresh = force) }
+        fetch = { force -> CollaborationApi.fetch(forceRefresh = force, allowMemoryCache = false) }
     )
+    RetryWikiReadOnReconnect(state)
     var keyword by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(FILTER_ALL) }
     var previewImage by remember { mutableStateOf<String?>(null) }
 
     val page = state.data
-    val filteredTimeline = remember(page.timelineYears, keyword, selectedFilter) {
-        if (selectedFilter == FILTER_DETAIL) emptyList() else page.timelineYears.mapNotNull { year ->
+    val timeline = remember(page.timelineYears) {
+        catalogKeys(page.timelineYears, CollaborationTimelineYear::year).zip(page.timelineYears)
+    }
+    val events = remember(page.events) {
+        catalogKeys(page.events) { "${it.title}:${it.sectionTitle}" }.zip(page.events)
+    }
+    val filteredTimeline = remember(timeline, keyword, selectedFilter) {
+        if (selectedFilter == FILTER_DETAIL) emptyList() else timeline.mapNotNull { (key, year) ->
             val items = year.items.filter { item ->
                 keyword.isBlank() || year.year.contains(keyword, true) || item.date.contains(keyword, true) || item.title.contains(keyword, true)
             }
-            if (items.isEmpty()) null else year.copy(items = items)
+            if (items.isEmpty()) null else key to year.copy(items = items)
         }
     }
-    val filteredEvents = remember(page.events, keyword, selectedFilter) {
-        if (selectedFilter == FILTER_TIMELINE) emptyList() else page.events.filter { event ->
+    val filteredEvents = remember(events, keyword, selectedFilter) {
+        if (selectedFilter == FILTER_TIMELINE) emptyList() else events.filter { (_, event) ->
             keyword.isBlank() || event.title.contains(keyword, true) ||
                 event.sectionTitle.orEmpty().contains(keyword, true) ||
                 event.date.orEmpty().contains(keyword, true) ||
@@ -64,13 +66,10 @@ fun CollaborationScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("联动", fontWeight = FontWeight.Bold) },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
-                    OpenWikiActionButton(wikiUrl = COLLABORATION_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
-                }
+            WikiPageTopBar(
+                title = "联动", onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+                wikiUrl = COLLABORATION_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl
             )
         }
     ) { innerPadding ->
@@ -91,8 +90,8 @@ fun CollaborationScreen(
                         keyword = keyword,
                         onKeywordChange = { keyword = it },
                         onClear = { keyword = "" },
-                        isSearching = state.isLoading,
-                        placeholder = "搜索联动 / 时间 / 主题 / 内容"
+                        isSearching = false,
+                        placeholder = "搜索联动、日期或主题"
                     )
                 }
                 item {
@@ -103,13 +102,23 @@ fun CollaborationScreen(
                         onSelected = { selectedFilter = it }
                     )
                 }
+                if (filteredTimeline.isEmpty() && filteredEvents.isEmpty()) {
+                    item {
+                        CatalogEmptyResults(message = "没有匹配的联动", onClear = {
+                            keyword = ""
+                            selectedFilter = FILTER_ALL
+                        })
+                    }
+                }
                 if (filteredTimeline.isNotEmpty()) {
-                    item { SectionTitle("时间轴", filteredTimeline.sumOf { it.items.size }, Icons.Outlined.Schedule) }
-                    items(filteredTimeline, key = { it.year }) { year -> TimelineYearCard(year) }
+                    item { SectionTitle("时间轴", filteredTimeline.sumOf { it.second.items.size }, Icons.Outlined.Schedule) }
+                    items(filteredTimeline, key = { "year:${it.first}" }) { (_, year) ->
+                        TimelineYearCard(year)
+                    }
                 }
                 if (filteredEvents.isNotEmpty()) {
                     item { SectionTitle("联动详情", filteredEvents.size, Icons.Outlined.Handshake) }
-                    itemsIndexed(filteredEvents, key = { index, event -> "${event.title}-${event.sectionTitle}-$index" }) { _, event ->
+                    items(filteredEvents, key = { "event:${it.first}" }) { (_, event) ->
                         CollaborationEventCard(event = event, onPreviewImage = { previewImage = it })
                     }
                 }
@@ -143,14 +152,14 @@ private fun SectionTitle(title: String, count: Int, icon: androidx.compose.ui.gr
         }
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 private fun TimelineYearCard(year: CollaborationTimelineYear) {
-    Card(shape = smoothCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(shape = AppShapes.card, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
@@ -161,9 +170,9 @@ private fun TimelineYearCard(year: CollaborationTimelineYear) {
                     Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.padding(8.dp).size(20.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(year.year, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(year.year, style = MaterialTheme.typography.titleMedium.tacticalTabular(), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Text("${year.items.size} 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${year.items.size} 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             year.items.forEachIndexed { index, item ->
@@ -176,12 +185,12 @@ private fun TimelineYearCard(year: CollaborationTimelineYear) {
 
 @Composable
 private fun TimelineItemRow(item: CollaborationTimelineItem) {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-        Surface(shape = smoothCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.secondaryContainer) {
             Text(
                 item.date.ifBlank { "时间待补充" },
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
@@ -190,14 +199,14 @@ private fun TimelineItemRow(item: CollaborationTimelineItem) {
             item.title,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.align(Alignment.CenterVertically)
         )
     }
 }
 
 @Composable
 private fun CollaborationEventCard(event: CollaborationEvent, onPreviewImage: (String) -> Unit) {
-    Card(shape = smoothCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(shape = AppShapes.card, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(
@@ -227,15 +236,13 @@ private fun CollaborationEventCard(event: CollaborationEvent, onPreviewImage: (S
             if (event.content.isNotBlank()) {
                 Surface(
                     shape = smoothCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    color = MaterialTheme.colorScheme.surfaceContainer
                 ) {
                     Text(
                         event.content,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 22.sp
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -244,8 +251,8 @@ private fun CollaborationEventCard(event: CollaborationEvent, onPreviewImage: (S
                     Text(
                         publishInfo,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -259,14 +266,14 @@ private fun CollaborationEventCard(event: CollaborationEvent, onPreviewImage: (S
 
 @Composable
 private fun InfoPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
-    Surface(shape = smoothCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+    Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.secondaryContainer) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text, style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSecondaryContainer)
         }
     }
 }
@@ -274,17 +281,17 @@ private fun InfoPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 @Composable
 private fun EventImage(imageUrl: String, onClick: () -> Unit) {
     Card(onClick = onClick, shape = smoothCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(contentAlignment = Alignment.BottomEnd) {
             AsyncImage(
                 model = imageUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
             )
-            Surface(shape = smoothCornerShape(14.dp), color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f)) {
+            FrostedOverlayPill(modifier = Modifier.padding(10.dp)) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
-                    Text("查看图片", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.inverseOnSurface)
+                    Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("查看图片", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

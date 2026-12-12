@@ -36,7 +36,7 @@ object GalleryRemoteSource {
                     type = OfflineCache.Type.GALLERY,
                     key = cacheKey,
                     forceRefresh = forceRefresh
-                ) { WikiEngine.safeGet(url) }?.payload
+                ) { WikiEngine.readImageMetadata(url) }?.payload
             }
         }
     }

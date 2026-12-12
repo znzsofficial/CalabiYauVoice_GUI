@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -102,6 +103,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -125,6 +127,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -151,6 +154,7 @@ import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.character.list.CharacterListPortrait
+import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 import com.nekolaska.calabiyau.feature.wiki.map.model.MapInfo
 import data.ApiResult
@@ -170,6 +174,7 @@ internal fun WikiHomePage(
     topAppBarState: TopAppBarState,
     resetKey: Int,
     onNavigateTo: (WikiRoute) -> Unit,
+    onOpenLibraryEntry: (WikiLibraryEntry) -> Unit,
     onOpenCharacterDetail: (name: String, portraitUrl: String?) -> Unit,
     onOpenMapDetail: (name: String, imageUrl: String?) -> Unit,
     factions: List<CharacterListApi.FactionData>,
@@ -192,6 +197,13 @@ internal fun WikiHomePage(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = topAppBarState)
     val searchField = rememberTextFieldState()
     var showMaps by rememberSaveable(resetKey) { mutableStateOf(false) }
+    var showLibrary by rememberSaveable(resetKey) { mutableStateOf(false) }
+    if (isPageActive && showLibrary) {
+        WikiLibrarySheet(onDismiss = { showLibrary = false }, onOpen = {
+            showLibrary = false
+            onOpenLibraryEntry(it)
+        })
+    }
 
     val viewport = remember { LayoutBoundsHolder() }
 
@@ -214,15 +226,37 @@ internal fun WikiHomePage(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item(key = "hub_search", contentType = "search") {
-                        HubSearchPanel(
-                            textFieldState = searchField,
-                            onNavigateTo = onNavigateTo,
-                            factions = factions,
-                            gameModes = gameModes,
-                            isIndexLoading = isLoadingCharacters || isLoadingMaps,
-                            isPageActive = isPageActive,
-                            backdrop = backdrop
-                        )
+                        var searching by remember { mutableStateOf(false) }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BoxWithConstraints(Modifier.weight(1f).onFocusChanged {
+                                // Leave room for the first result above the keyboard on short screens.
+                                if (it.hasFocus && !searching) topAppBarState.heightOffset = topAppBarState.heightOffsetLimit
+                                searching = it.hasFocus
+                            }) {
+                                val measurer = rememberTextMeasurer()
+                                val style = MaterialTheme.typography.bodyMedium
+                                // Reserve the leading icon slot and the field's horizontal insets.
+                                val hintWidth = constraints.maxWidth - with(LocalDensity.current) { 72.dp.roundToPx() }
+                                val hint = listOf("搜索入口、角色与已读资料", "搜索角色与资料").firstOrNull {
+                                    measurer.measure(it, style, softWrap = false).size.width <= hintWidth
+                                } ?: "搜索资料"
+                                HubSearchPanel(
+                                    textFieldState = searchField,
+                                    placeholder = hint,
+                                    onNavigateTo = onNavigateTo,
+                                    factions = factions,
+                                    gameModes = gameModes,
+                                    isIndexLoading = isLoadingCharacters || isLoadingMaps,
+                                    isPageActive = isPageActive,
+                                    backdrop = backdrop
+                                )
+                            }
+                            if (!searching) WikiLibraryShortcut(backdrop) { if (isPageActive) showLibrary = true }
+                        }
                     }
 
                     // ── 快捷入口 ──
@@ -299,7 +333,7 @@ private fun HomeListViewport(insets: PaddingValues, content: @Composable (Dp) ->
         val width = with(density) {
             (minOf(constraints.maxWidth - sideInsetsPx, limit.roundToPx()) - 2 * HomeGutter.roundToPx()).coerceAtLeast(0).toDp()
         }
-        Box(Modifier.padding(insets).consumeWindowInsets(insets).widthIn(max = limit).fillMaxSize()) { content(width) }
+        Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().widthIn(max = limit).fillMaxSize()) { content(width) }
     }
 }
 
@@ -1351,7 +1385,7 @@ private fun CharacterPreviewSection(
             CharacterPortraitCard(
                 character,
                 factionColor,
-                { onOpenCharacterDetail(character.name, character.portraitUrl ?: character.imageUrl) },
+                { onOpenCharacterDetail(character.name, it) },
                 sharedTransitionScope,
                 animatedVisibilityScope
             )
@@ -1414,10 +1448,11 @@ private fun PreviewArtworkSkeleton(count: Int, width: Dp, ratio: Float) {
 private fun CharacterPortraitCard(
     character: CharacterListApi.CharacterInfo,
     factionBaseColor: Color? = null,
-    onClick: () -> Unit,
+    onClick: (String?) -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
+    val portrait = rememberCharacterPortrait(character.portraitUrl, character.imageUrl)
     val cardShape = smoothCornerShape(PreviewCardRadius)
     val cardBgColor = MaterialTheme.colorScheme.surfaceContainerLow
     val captionGradient = remember(factionBaseColor) {
@@ -1432,7 +1467,7 @@ private fun CharacterPortraitCard(
     }
 
     Surface(
-        onClick = onClick,
+        onClick = { onClick(portrait.current) },
         shape = cardShape,
         color = cardBgColor,
         modifier = Modifier.width(94.dp)
@@ -1440,7 +1475,7 @@ private fun CharacterPortraitCard(
         Box {
             // 立绘图片：使用原始比例 (280x680 ≈ 5:12)
             CharacterListPortrait(
-                character = character,
+                portrait = portrait,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(5f / 12f),
@@ -1549,6 +1584,7 @@ private fun MapModePickerSkeleton() {
 @Composable
 internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: Boolean, onSelect: (Int) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
+    val mode = modes[selected].displayName
     val colors = MaterialTheme.colorScheme
     val hasWallpaper = LocalHasWallpaper.current
     val containerColor = remember(colors.surfaceContainerHigh, colors.onSurface, colors.onSurfaceVariant, hasWallpaper) {
@@ -1559,7 +1595,7 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
         onClick = { if (isActive) open = true },
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { role = Role.Button },
+            .semantics { role = Role.Button; contentDescription = "地图模式：$mode" },
         shape = smoothCornerShape(24.dp),
         color = containerColor,
         contentColor = colors.onSurface
@@ -1577,18 +1613,20 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
                 modifier = Modifier.size(18.dp),
                 tint = colors.primary
             )
-            Text(
-                buildAnnotatedString {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val style = MaterialTheme.typography.bodyMedium
+                val full = buildAnnotatedString {
                     withStyle(SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Normal)) {
                         append("地图模式 · ")
                     }
-                    withStyle(SpanStyle(color = colors.onSurface, fontWeight = FontWeight.SemiBold)) {
-                        append(modes[selected].displayName)
-                    }
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
+                    withStyle(SpanStyle(color = colors.onSurface, fontWeight = FontWeight.SemiBold)) { append(mode) }
+                }
+                if (rememberTextMeasurer().measure(full, style, softWrap = false).size.width <= constraints.maxWidth) {
+                    Text(full, style = style)
+                } else {
+                    Text(mode, style = style, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             Icon(
                 Icons.Filled.ExpandMore,
                 contentDescription = null,

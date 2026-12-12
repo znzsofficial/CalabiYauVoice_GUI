@@ -52,9 +52,16 @@ class WebReleaseTest {
     fun requiresTheConfiguredReleaseSigner() {
         val releaseCert = "ab".repeat(32)
         val wrongCert = "cd".repeat(32)
-        requireMatchingApkSigner("Signer #1 certificate SHA-256 digest: $releaseCert", releaseCert)
-        assertThrows(IllegalArgumentException::class.java) {
-            requireMatchingApkSigner("Signer #1 certificate SHA-256 digest: $wrongCert", releaseCert)
+        val old = "Signer #1 certificate SHA-256 digest: $releaseCert"
+        val v2 = "V2 Signer: certificate SHA-256 digest: ${releaseCert.uppercase()}"
+        requireMatchingApkSigner(old, releaseCert)
+        requireMatchingApkSigner("V2 Signer: certificate DN: CN=Release\r\n$v2\r\n", releaseCert)
+        for (invalid in listOf(
+            "", old.replace(releaseCert, wrongCert), "V2 Signer: certificate SHA-256 digest: $wrongCert",
+            v2.dropLast(1), "$old\nSigner #2 certificate SHA-256 digest: $wrongCert",
+            "$v2\n$v2", "$old\n$v2", "$old\nUnknown Signer: certificate SHA-256 digest: $wrongCert"
+        )) {
+            assertThrows(IllegalArgumentException::class.java) { requireMatchingApkSigner(invalid, releaseCert) }
         }
     }
 

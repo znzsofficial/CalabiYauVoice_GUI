@@ -292,6 +292,16 @@ fun AnimatedGifImage(
         errorContent?.invoke()
         return
     }
+    AnimatedGifFrames(frameList, contentDescription, modifier, contentScale)
+}
+
+@Composable
+internal fun AnimatedGifFrames(
+    frameList: List<GifFrame>,
+    contentDescription: String?,
+    modifier: Modifier,
+    contentScale: ContentScale
+) {
     if (frameList.size == 1) {
         Image(frameList.single().bitmap, contentDescription, modifier, contentScale = contentScale)
         return

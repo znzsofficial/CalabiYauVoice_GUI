@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -39,6 +40,7 @@ import com.nekolaska.calabiyau.core.ui.SeekablePredictiveBackHandler
 import com.nekolaska.calabiyau.core.ui.rememberPredictiveBackTransition
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -436,106 +438,116 @@ private fun ToolsOutputDirectoryCard(
         shape = AppShapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(AppSpacing.cardContent),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = smoothCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(AppSpacing.cardContent)) {
+            val stacked = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < 288.dp
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
+                OutputDirectoryHeader(outputPath, stacked)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+                    maxItemsInEachRow = if (stacked) 1 else 2
                 ) {
-                    Icon(
-                        Icons.Outlined.SaveAlt,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("默认输出目录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        outputPath,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    OutlinedButton(
-                        onClick = { pickMenuExpanded = true },
-                        shape = smoothCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Outlined.Folder, contentDescription = null)
-                        Spacer(Modifier.size(6.dp))
-                        Text("更改目录")
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { pickMenuExpanded = true },
+                            shape = smoothCornerShape(20.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Outlined.Folder, contentDescription = null)
+                            Spacer(Modifier.size(6.dp))
+                            Text("更改目录")
+                        }
+                        DropdownMenu(
+                            expanded = pickMenuExpanded,
+                            onDismissRequest = { pickMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("使用系统选择器") },
+                                onClick = {
+                                    pickMenuExpanded = false
+                                    onPickDirectory()
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("在文件管理中选择") },
+                                onClick = {
+                                    pickMenuExpanded = false
+                                    onPickDirectoryInFileManager()
+                                },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null) }
+                            )
+                        }
                     }
-                    DropdownMenu(
-                        expanded = pickMenuExpanded,
-                        onDismissRequest = { pickMenuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("使用系统选择器") },
-                            onClick = {
-                                pickMenuExpanded = false
-                                onPickDirectory()
-                            },
-                            leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("在文件管理中选择") },
-                            onClick = {
-                                pickMenuExpanded = false
-                                onPickDirectoryInFileManager()
-                            },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, contentDescription = null) }
-                        )
-                    }
-                }
 
-                Box(modifier = Modifier.weight(1f)) {
-                    FilledTonalButton(
-                        onClick = { openMenuExpanded = true },
-                        shape = smoothCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Outlined.FolderOpen, contentDescription = null)
-                        Spacer(Modifier.size(6.dp))
-                        Text("打开目录")
-                    }
-                    DropdownMenu(
-                        expanded = openMenuExpanded,
-                        onDismissRequest = { openMenuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("在其他应用中打开") },
-                            onClick = {
-                                openMenuExpanded = false
-                                onOpenDirectory()
-                            },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("在文件管理中查看") },
-                            onClick = {
-                                openMenuExpanded = false
-                                onOpenInFileManager()
-                            },
-                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) }
-                        )
+                    Box(modifier = Modifier.weight(1f)) {
+                        FilledTonalButton(
+                            onClick = { openMenuExpanded = true },
+                            shape = smoothCornerShape(20.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Outlined.FolderOpen, contentDescription = null)
+                            Spacer(Modifier.size(6.dp))
+                            Text("打开目录")
+                        }
+                        DropdownMenu(
+                            expanded = openMenuExpanded,
+                            onDismissRequest = { openMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("在其他应用中打开") },
+                                onClick = {
+                                    openMenuExpanded = false
+                                    onOpenDirectory()
+                                },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("在文件管理中查看") },
+                                onClick = {
+                                    openMenuExpanded = false
+                                    onOpenInFileManager()
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OutputDirectoryHeader(outputPath: String, stacked: Boolean) {
+    @Composable
+    fun PathLabel() {
+        Text(
+            outputPath,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (stacked) 4 else 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.large), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.primaryContainer) {
+                Icon(
+                    Icons.Outlined.SaveAlt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text("默认输出目录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (!stacked) PathLabel()
+            }
+        }
+        if (stacked) PathLabel()
     }
 }
 
@@ -666,7 +678,7 @@ private fun ToolResultCard(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
         ) {
             Text(output.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(output.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(output.message, style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onOpenDirectory, shape = smoothCornerShape(24.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)

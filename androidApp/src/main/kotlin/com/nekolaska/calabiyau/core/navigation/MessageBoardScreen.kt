@@ -58,6 +58,7 @@ import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 import data.ApiResult
 import data.CustomUserApi
@@ -129,7 +130,12 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                     }, enabled = !busy) {
                         BadgedBox(badge = {
                             if (notifications.unread > 0) {
-                                Badge { Text(if (notifications.unread > 99) "99+" else notifications.unread.toString()) }
+                                Badge {
+                                    Text(
+                                        if (notifications.unread > 99) "99+" else notifications.unread.toString(),
+                                        style = MaterialTheme.typography.labelSmall.tacticalTabular()
+                                    )
+                                }
                             }
                         }) {
                             Icon(
@@ -247,7 +253,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         "回复 · ${root.replyCount} · 最新在前",
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge.tacticalTabular(),
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -619,7 +625,7 @@ private fun BoardComposerPanel(
                 // 字数计数移至身份行末尾，避免在输入框内遮挡末字
                 Text(
                     "${state.draft.length}/200",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                     color = if (state.draft.length >= 180) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -656,7 +662,7 @@ private fun BoardComposerPanel(
                             onClick = { state.selectReply(null) },
                             enabled = !busy,
                             contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier.heightIn(min = 32.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text(
                                 if (state.replyTargetUnavailable) "改为回复主留言" else "取消",
@@ -714,12 +720,12 @@ private fun ReplyPill(
     TextButton(
         onClick = onClick, enabled = enabled, shape = smoothCornerShape(10.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-        modifier = Modifier.heightIn(min = 32.dp),
+        modifier = Modifier.heightIn(min = 48.dp),
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
     ) {
         icon?.invoke()
         if (icon != null) Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium)
+        Text(text, style = MaterialTheme.typography.labelMedium.tacticalTabular())
     }
 }
 
@@ -939,7 +945,7 @@ private fun NotificationItem(item: ReplyNotification, enabled: Boolean, onClick:
                 )
                 Text(
                     (if (item.read) "已读 · " else "未读 · ") + relativeTime(item.createdAt),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1031,7 +1037,7 @@ private fun CommentItem(
                 )
                 Text(
                     relativeTime(comment.createdAt),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1132,12 +1138,12 @@ private fun CommentItem(
                     }
                     Text(
                         relativeTime(comment.createdAt),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (canDelete) {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Outlined.Delete,
                             contentDescription = if (comment.rootId == null) "删除留言" else "删除回复",
@@ -1156,8 +1162,8 @@ private fun CommentItem(
                         "回复 @${comment.replyToName.orEmpty()}${
                             comment.replyToTag?.let { "#$it" }.orEmpty()
                         }",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1293,7 +1299,7 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
                             )
                             Text(
                                 " $it",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLarge.tacticalTabular(),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -1302,7 +1308,7 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
                         Text("·", color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
                             "WikiID $it",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.tacticalTabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

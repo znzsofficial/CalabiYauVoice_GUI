@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -68,6 +67,7 @@ import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -205,7 +205,7 @@ private fun ImagePreviewStrip(
 ) {
     if (items.isEmpty()) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = AppShapes.compactCard,
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
             modifier = Modifier.fillMaxWidth().height(88.dp)
         ) {
@@ -218,7 +218,7 @@ private fun ImagePreviewStrip(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "预览 ${items.size} 张",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         FlowRow(
@@ -227,7 +227,7 @@ private fun ImagePreviewStrip(
         ) {
             items.take(6).forEachIndexed { index, item ->
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = AppShapes.compactCard,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     AsyncImage(
@@ -393,7 +393,7 @@ private fun ImagePreviewBottomSheet(
                             enabled = currentIndex > 0,
                             shape = smoothCornerShape(20.dp)
                         ) { Text("上一张") }
-                        Text("${currentIndex + 1} / ${state.items.size}")
+                        Text("${currentIndex + 1} / ${state.items.size}", style = MaterialTheme.typography.bodyLarge.tacticalTabular())
                         OutlinedButton(
                             onClick = { currentIndex = (currentIndex + 1).coerceAtMost(state.items.lastIndex) },
                             enabled = currentIndex < state.items.lastIndex,
@@ -426,7 +426,7 @@ private fun ExportOptions(
 ) {
     Text(
         "导出质量：${(quality * 100).toInt()}%",
-        style = MaterialTheme.typography.bodyMedium
+        style = MaterialTheme.typography.bodyMedium.tacticalTabular()
     )
     val qualityState = rememberSyncedSliderState(quality, 0.05f..1f)
     Slider(
@@ -499,7 +499,7 @@ private fun CompressRealtimePreview(
                     } ?: ""
                     Text(
                         text = "${format.label}  ${formatFileSize(data.compressedSizeBytes.toLong())} $ratioText",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1146,7 +1146,7 @@ internal fun ImageToolsPage(
             }
             Text(
                 "质量：${(batchConvertQuality * 100).roundToInt()}%",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val batchQualityState = rememberSyncedSliderState(batchConvertQuality, 0.4f..1f)
@@ -1170,7 +1170,7 @@ internal fun ImageToolsPage(
                 shape = smoothCornerShape(24.dp)
             ) { Text("选择图片") }
             if (batchConvertSources.isNotEmpty()) {
-                Text("已选 ${batchConvertSources.size} 张图片", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("已选 ${batchConvertSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = batchConvertSources) { }
             if (batchConvertSources.isNotEmpty()) {
@@ -1209,7 +1209,7 @@ internal fun ImageToolsPage(
                 shape = smoothCornerShape(24.dp)
             ) { Text("选择图片") }
             if (compressSources.isNotEmpty()) {
-                Text("已选 ${compressSources.size} 张图片", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("已选 ${compressSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = compressSources) { index ->
                 showPreview(ImagePreviewMode.COMPRESS, compressSources, index)
@@ -1234,7 +1234,7 @@ internal fun ImageToolsPage(
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
-                Text("裁切比例：$cropPreset", style = MaterialTheme.typography.bodyMedium)
+                Text("裁切比例：$cropPreset", style = MaterialTheme.typography.bodyMedium.tacticalTabular())
                 FilledTonalButton(
                     onClick = {
                         val oldWidth = cropRatioWText
@@ -1258,6 +1258,7 @@ internal fun ImageToolsPage(
             ) {
                 OutlinedTextField(
                     value = cropRatioWText,
+                    textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                     onValueChange = { updateCropRatioInput(isWidth = true, input = it) },
                     modifier = Modifier.weight(1f),
                     label = { Text("横向比例") },
@@ -1266,6 +1267,7 @@ internal fun ImageToolsPage(
                 )
                 OutlinedTextField(
                     value = cropRatioHText,
+                    textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                     onValueChange = { updateCropRatioInput(isWidth = false, input = it) },
                     modifier = Modifier.weight(1f),
                     label = { Text("纵向比例") },
@@ -1280,7 +1282,7 @@ internal fun ImageToolsPage(
                             setCropRatio(ratio.first, ratio.second)
                         },
                         shape = smoothCapsuleShape(),
-                        label = { Text(label) },
+                        label = { Text(label, style = MaterialTheme.typography.labelLarge.tacticalTabular()) },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = if (cropPreset == label) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
                         )
@@ -1307,7 +1309,7 @@ internal fun ImageToolsPage(
                 Text("选择图片")
             }
             if (cropSources.isNotEmpty()) {
-                Text("已选 ${cropSources.size} 张图片，输出比例 $cropPreset", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("已选 ${cropSources.size} 张图片，输出比例 $cropPreset", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = cropSources) { index ->
                 showPreview(
@@ -1350,7 +1352,7 @@ internal fun ImageToolsPage(
                 Text("选择图片")
             }
             if (upscaleSources.isNotEmpty()) {
-                Text("已选 ${upscaleSources.size} 张图片", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("已选 ${upscaleSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = upscaleSources) { showUpscaleSheet = true }
             if (upscaleSources.isNotEmpty()) {
@@ -1384,7 +1386,7 @@ internal fun ImageToolsPage(
             if (stitchSources.isNotEmpty()) {
                 Text(
                     "已选 ${stitchSources.size} 张图片",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1423,7 +1425,7 @@ internal fun ImageToolsPage(
                 Text("选择图片")
             }
             if (nineGridSources.isNotEmpty()) {
-                Text("已选 ${nineGridSources.size} 张图片", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("已选 ${nineGridSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = nineGridSources) { index ->
                 showPreview(ImagePreviewMode.NINE_GRID, nineGridSources, index)
@@ -1463,7 +1465,7 @@ internal fun ImageToolsPage(
             if (gifComposeSources.isNotEmpty()) {
                 Text(
                     "已选 ${gifComposeSources.size} 张图片（顺序按选择结果）",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1500,7 +1502,7 @@ internal fun ImageToolsPage(
             if (gifDecomposeSources.isNotEmpty()) {
                 Text(
                     "已选 ${gifDecomposeSources.size} 个GIF",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1536,7 +1538,7 @@ internal fun ImageToolsPage(
                 shape = smoothCornerShape(24.dp)
             ) { Text("选择图片") }
             if (exifCleanupSources.isNotEmpty()) {
-                Text("已选 ${exifCleanupSources.size} 张图片", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("已选 ${exifCleanupSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = exifCleanupSources) { }
             if (exifCleanupSources.isNotEmpty()) {
@@ -1737,7 +1739,7 @@ private fun UpscaleBottomSheet(
             preview?.let { data ->
                 Text(
                     "输出尺寸 ${data.outputWidth} × ${data.outputHeight} · ${upscaleFactorLabel(factor)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1753,7 +1755,7 @@ private fun UpscaleBottomSheet(
                         enabled = currentIndex > 0,
                         shape = smoothCornerShape(20.dp)
                     ) { Text("上一张") }
-                    Text("${currentIndex + 1} / ${items.size}")
+                    Text("${currentIndex + 1} / ${items.size}", style = MaterialTheme.typography.bodyLarge.tacticalTabular())
                     OutlinedButton(
                         onClick = { currentIndex = (currentIndex + 1).coerceAtMost(items.lastIndex) },
                         enabled = currentIndex < items.lastIndex,
@@ -1783,7 +1785,7 @@ private fun UpscaleBottomSheet(
                         Surface(shape = smoothCapsuleShape(), color = MaterialTheme.colorScheme.primaryContainer) {
                             Text(
                                 upscaleFactorLabel(factor),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLarge.tacticalTabular(),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1993,7 +1995,7 @@ private fun GifComposeBottomSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-            Text("帧率：${fps} fps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("帧率：${fps} fps", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             val fpsState = rememberSyncedSliderState(fps.toFloat(), 1f..60f, steps = 58)
             Slider(
                 state = fpsState,
@@ -2005,7 +2007,7 @@ private fun GifComposeBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("循环次数（0 = 无限）：$loopCount")
+                Text("循环次数（0 = 无限）：$loopCount", style = MaterialTheme.typography.bodyLarge.tacticalTabular())
             }
             val loopState = rememberSyncedSliderState(loopCount.toFloat(), 0f..20f, steps = 19)
             Slider(
@@ -2013,7 +2015,7 @@ private fun GifComposeBottomSheet(
                 onValueChange = { onLoopCountChange(it.roundToInt().coerceIn(0, 20)) }
             )
 
-            Text("色彩采样：$quantizeSample", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("色彩采样：$quantizeSample", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             val quantizeState = rememberSyncedSliderState(quantizeSample.toFloat(), 1f..30f, steps = 28)
             Slider(
                 state = quantizeState,
@@ -2219,7 +2221,7 @@ private fun UpscaleSliderRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(valueText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text(valueText, style = MaterialTheme.typography.labelMedium.tacticalTabular(), fontWeight = FontWeight.SemiBold)
         }
         val valueState = rememberSyncedSliderState(value, 0f..1f)
         Slider(state = valueState, onValueChange = onValueChange)
@@ -3055,7 +3057,7 @@ private fun GifComposeOrderEditor(
                             )
                             Text(
                                 text = "第 ${index + 1} $indexLabel",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }

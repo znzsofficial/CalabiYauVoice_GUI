@@ -54,7 +54,7 @@ internal class AudioHistoryController(
             steps.add(prepared.first)
             currentIndex = steps.lastIndex
             committed = true
-            removed.forEach { runCatching { it.wavFile.delete() } }
+            removed.forEach { it.wavFile.deleteTempQuietly() }
             trimCache()
             return prepared.second
         } finally { if (!committed) candidate?.delete() }
@@ -71,14 +71,14 @@ internal class AudioHistoryController(
     fun nextIndex(delta: Int): Int = if (steps.isEmpty()) -1 else (currentIndex + delta).coerceIn(0, steps.lastIndex)
 
     fun clear() {
-        steps.forEach { runCatching { it.wavFile.delete() } }
+        steps.forEach { it.wavFile.deleteTempQuietly() }
         steps.clear()
         currentIndex = -1
     }
 
     fun cleanup() {
         clear()
-        runCatching { historyDir.takeIf { it.isDirectory }?.deleteRecursively() }
+        val _ = runCatching { historyDir.takeIf { it.isDirectory }?.deleteRecursively() }
     }
 
     private suspend fun loadStep(step: AudioHistoryStep): AudioPreviewState = withContext(Dispatchers.IO) {
@@ -102,13 +102,13 @@ internal class AudioHistoryController(
     private fun trimCache() {
         while (steps.size > maxSteps) {
             val removed = steps.removeAt(0)
-            runCatching { removed.wavFile.delete() }
+            removed.wavFile.deleteTempQuietly()
             currentIndex--
         }
         while (steps.sumOf { it.wavFile.length() } > maxBytes && steps.size > 1) {
             val removeIndex = if (currentIndex == 0) 1 else 0
             val removed = steps.removeAt(removeIndex)
-            runCatching { removed.wavFile.delete() }
+            removed.wavFile.deleteTempQuietly()
             if (removeIndex < currentIndex) currentIndex--
         }
         currentIndex = currentIndex.coerceIn(-1, steps.lastIndex)

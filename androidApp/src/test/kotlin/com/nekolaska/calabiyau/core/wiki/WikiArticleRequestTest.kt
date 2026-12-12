@@ -1,6 +1,9 @@
 package com.nekolaska.calabiyau.core.wiki
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import java.net.SocketTimeoutException
+import data.WikiMetadataCooldown
+import data.ErrorKind
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +15,18 @@ import kotlin.test.assertTrue
 class WikiArticleRequestTest {
     private val page = "功能道具图鉴PC端"
     private val request = WikiArticleRequest(page, OfflineCache.Type.ITEMS, "test", true, false, prop = "text")
+
+    @Test fun transportFailuresPreserveValidDiskOrReachTheCallerWithTheirType() = runBlocking {
+        val saved = OfflineCache.CacheResult("complete", true, 321L)
+        suspend fun lookup(failure: Exception, disk: OfflineCache.CacheResult?) =
+            WikiParseSource.fetchArticlePayload(page, { raw, _ -> raw == "complete" }, true, false,
+                network = { throw failure }, read = { disk }, publish = { error("Unexpected write") })
+
+        assertEquals(saved.copy(fallbackKind = ErrorKind.TIMEOUT), lookup(SocketTimeoutException(), saved))
+        assertEquals(saved.copy(fallbackKind = ErrorKind.CDN_BLOCKED), lookup(WikiMetadataCooldown(12), saved))
+        assertFailsWith<SocketTimeoutException> { lookup(SocketTimeoutException(), saved.copy(payload = "partial")) }
+        assertEquals(12L, assertFailsWith<WikiMetadataCooldown> { lookup(WikiMetadataCooldown(12), null) }.retryAfterSeconds)
+    }
 
     @Test fun htmlOnlyResponseUsesTheValidatedValueAndRejectsUnusableUpdates() = runBlocking {
         val good = articlePayload(page, null, "<p>完整目录</p>")

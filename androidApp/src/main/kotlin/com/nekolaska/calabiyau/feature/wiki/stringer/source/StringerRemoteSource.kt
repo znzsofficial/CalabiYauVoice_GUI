@@ -88,7 +88,7 @@ object StringerRemoteSource {
         val type = OfflineCache.Type.GAME_MODES
         return OfflineCache.fetchWithPolicy(type, cacheKey, forceRefresh, { validate(it, true) }) { ticket ->
             val route = OfflineCache.defaultRoute()
-            WikiParseSource.fetchArticlePayload(pageName, validate, route == NetworkMonitor.Route.VALIDATED,
+            WikiParseSource.fetchArticlePayload(pageName, validate, route.networkFirst(forceRefresh),
                 route == NetworkMonitor.Route.UNVALIDATED, network,
                 read = { OfflineCache.getEntry(type, cacheKey)?.let { OfflineCache.CacheResult(it.content, true, it.ageMs) } },
                 publish = { OfflineCache.put(ticket, it) })

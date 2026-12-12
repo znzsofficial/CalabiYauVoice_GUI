@@ -25,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +48,7 @@ import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
-import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
@@ -82,16 +79,11 @@ fun StringerTalentScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("超弦体天赋", fontWeight = FontWeight.Bold) },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                actions = {
-                    RefreshActionButton(
-                        onClick = { state.reload(forceRefresh = true) },
-                        enabled = !state.isLoading
-                    )
-                    OpenWikiActionButton(wikiUrl = state.data.wikiUrl, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "在浏览器中打开")
-                }
+            WikiPageTopBar(
+                title = "超弦体天赋", onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+                wikiUrl = state.data.wikiUrl, onOpenWikiUrl = onOpenWikiUrl,
+                originalDescription = "在浏览器中打开"
             )
         }
     ) { innerPadding ->

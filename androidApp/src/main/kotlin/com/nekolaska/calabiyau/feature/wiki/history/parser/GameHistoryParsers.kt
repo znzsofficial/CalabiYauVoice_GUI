@@ -86,7 +86,7 @@ object GameHistoryParsers {
                 val link = links.lastOrNull { it.text().trim().isNotBlank() } ?: links.firstOrNull()
                     ?: return@mapNotNull null
                 val href = link.attr("href").trim()
-                if (href.isBlank()) return@mapNotNull null
+                if (href.isBlank() || href.startsWith("javascript:", ignoreCase = true)) return@mapNotNull null
 
                 val title = link.text().trim()
                     .ifBlank { link.attr("title").trim() }
@@ -110,7 +110,7 @@ object GameHistoryParsers {
         return container.select(".wiki-jump-btn a[href]")
             .mapNotNull { link ->
                 val href = link.attr("href").trim()
-                if (href.isBlank()) return@mapNotNull null
+                if (href.isBlank() || href.startsWith("javascript:", ignoreCase = true)) return@mapNotNull null
                 val title = link.text().trim()
                     .ifBlank { link.attr("title").trim() }
                     .ifBlank { href.substringAfterLast('/').ifBlank { href } }

@@ -117,7 +117,7 @@ object VotingRemoteSource {
             val doc = org.jsoup.Jsoup.parseBodyFragment(result)
             val poll = doc.getElementById("ajaxpoll-id-${operation.pollId}") ?: doc.getElementById("ajaxpoll-container-${operation.pollId}") ?: return false
             val answer = poll.selectFirst("div[answer=1]") ?: return false
-            val selected = answer.selectFirst(".ajaxpoll-our-vote, input[checked]") != null
+            val selected = answer.hasClass("ajaxpoll-our-vote") || answer.selectFirst(".ajaxpoll-our-vote, input[checked]") != null
             selected == (operation.answer == "1")
         }.getOrDefault(false)
     }

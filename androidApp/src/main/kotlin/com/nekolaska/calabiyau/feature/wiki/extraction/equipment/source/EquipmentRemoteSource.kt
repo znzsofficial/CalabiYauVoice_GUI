@@ -48,7 +48,7 @@ internal object EquipmentRemoteSource {
         val result = OfflineCache.fetchWithPolicy(type, kind.cacheKey, force,
             validatePayload = { try { parse(it); true } catch (_: EquipmentFormatException) { false } }) { ticket ->
             val route = OfflineCache.defaultRoute()
-            validatedFetch(route == NetworkMonitor.Route.VALIDATED, route == NetworkMonitor.Route.UNVALIDATED,
+            validatedFetch(route.networkFirst(force), route == NetworkMonitor.Route.UNVALIDATED,
                 parse = ::parse, network = { ExtractionCatalogRemoteSource.get(url) }, read = { disk(kind) },
                 publish = { OfflineCache.put(ticket, it) })
         } ?: return null
@@ -60,7 +60,10 @@ internal object EquipmentRemoteSource {
         read: suspend () -> OfflineCache.CacheResult?, publish: suspend (String) -> Unit): OfflineCache.CacheResult? {
         var rejected: EquipmentFormatException? = null
         val result = fetchValidatedCachePayload(online, network, read, publish, validate = { raw ->
-            try { parse(raw); true } catch (error: EquipmentFormatException) { rejected = error; false }
+            try {
+                val _ = parse(raw)
+                true
+            } catch (error: EquipmentFormatException) { rejected = error; false }
         }, tryNetworkOnMiss = tryNetworkOnMiss)
         if (result == null) rejected?.let { throw it }
         return result

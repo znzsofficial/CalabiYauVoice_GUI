@@ -27,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,8 @@ import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.activity.api.ActivityApi
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ACTIVITY_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityEntry
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiRoute
+import com.nekolaska.calabiyau.feature.wiki.hub.initialHubSearchSelection
 
 // Keep the small article header even if the activity rotates off the index while it is open.
 internal val selectedActivitySaver = listSaver<ActivityEntry?, String>(
@@ -84,7 +87,13 @@ fun ActivityScreen(
         cachedFetch = { ActivityApi.fetch(cacheOnly = true) },
         fetch = { force -> ActivityApi.fetch(forceRefresh = force, allowMemoryCache = false) }
     )
-    var selected by rememberSaveable(stateSaver = selectedActivitySaver) { mutableStateOf<ActivityEntry?>(null) }
+    val initial = initialHubSearchSelection(WikiRoute.Activities)?.activity
+    var selected by rememberSaveable(stateSaver = selectedActivitySaver) {
+        mutableStateOf(initial?.takeIf { it.detailPageTitle != null })
+    }
+    LaunchedEffect(Unit) {
+        if (initial != null && initial.detailPageTitle == null && isActive()) onOpenWikiUrl(initial.wikiUrl)
+    }
 
     fun canUseList() = isActive() && selected == null
 

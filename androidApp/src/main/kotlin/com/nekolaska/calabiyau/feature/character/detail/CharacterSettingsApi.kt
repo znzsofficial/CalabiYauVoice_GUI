@@ -8,6 +8,8 @@ import data.ApiResult
 import data.ErrorKind
 import data.toErrorKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import util.buildParseUrl
 
 internal class CharacterSettingsApi(
@@ -37,6 +39,7 @@ internal class CharacterSettingsApi(
             html == null -> ApiResult.Error("设定页响应格式异常", ErrorKind.PARSE)
             else -> {
                 val parsed = CharacterSettingsParser.parse(html)
+                currentCoroutineContext().ensureActive()
                 if (!parsed.canCache) ApiResult.Error("设定页结构不完整", ErrorKind.PARSE)
                 else ApiResult.Success(parsed.entries, result.isFromCache, result.ageMs)
             }

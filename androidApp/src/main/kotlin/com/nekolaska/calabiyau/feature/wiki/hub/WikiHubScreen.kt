@@ -53,6 +53,8 @@ import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
+import com.nekolaska.calabiyau.core.ui.LocalWikiFavoriteAction
+import com.nekolaska.calabiyau.core.ui.LocalWikiReadActive
 import com.nekolaska.calabiyau.core.ui.SeekablePredictiveBackHandler
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
 import com.nekolaska.calabiyau.core.ui.rememberGroupedWikiListState
@@ -231,6 +233,7 @@ fun WikiHubScreen(
         mutableStateOf(listOf(initialPage))
     }
     val currentRoute = backStack.lastOrNull() ?: WikiRoute.Home
+    val library = rememberWikiLibrary()
 
     val homeListState = rememberSaveable(resetKey, saver = lazyListStateSaver) { LazyListState() }
     val homeCharacterRowState = rememberSaveable(resetKey, saver = lazyListStateSaver) { LazyListState() }
@@ -392,6 +395,7 @@ fun WikiHubScreen(
         )
 
         androidx.compose.runtime.CompositionLocalProvider(
+            LocalHubSearchNavigation provides rememberHubSearchNavigation(resetKey, currentRoute),
             LocalHasWallpaper provides hasWallpaper,
             LocalLiquidGlassEnabled provides effectiveGlass
         ) {
@@ -442,6 +446,18 @@ fun WikiHubScreen(
                 if (target == null) openCurrentWiki(url) else navigateTo(target)
             }
             val routeKey = route.encode()
+            val entry = remember(route) { route.libraryEntry() }
+            val active = isPageInteractive()
+            LaunchedEffect(page, active) {
+                if (entry != null && isPageInteractive()) library.visit(entry)
+            }
+            val favoriteAction: @Composable () -> Unit = {
+                if (entry != null) WikiFavoriteButton(library, entry, tonal = true, isActive = ::isPageInteractive)
+            }
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalWikiReadActive provides active,
+                LocalWikiFavoriteAction provides favoriteAction
+            ) {
             routeStates.SaveableStateProvider(routeKey) {
             DisposableEffect(routeKey) {
                 onDispose {
@@ -460,6 +476,18 @@ fun WikiHubScreen(
                     topAppBarState = homeTopAppBarState,
                     resetKey = resetKey,
                     onNavigateTo = { navigateTo(it) },
+                    onOpenLibraryEntry = { item ->
+                        when (val target = item.route) {
+                            null -> item.articleUrl?.let(::openCurrentWiki)
+                            is WikiRoute.MapDetail -> navigateToMapDetail(target.name, null)
+                            is WikiRoute.CharDetail -> {
+                                val portrait = factions.asSequence().flatMap { it.characters.asSequence() }
+                                    .firstOrNull { it.name == target.name }?.portraitUrl
+                                navigateTo(target.copy(portrait = portrait))
+                            }
+                            else -> navigateTo(target)
+                        }
+                    },
                     onOpenCharacterDetail = { name, portrait ->
                         navigateTo(WikiRoute.CharDetail(name, portrait, source = "home"))
                     },
@@ -502,8 +530,11 @@ fun WikiHubScreen(
             }
 
             is WikiRoute.CharDetail -> {
+                val skill = initialHubSearchSelection(route)?.key
+                val initialSkill by rememberSaveable(route) { mutableStateOf(skill) }
                 CharacterDetailScreen(
                     characterName = route.name,
+                    initialSkill = initialSkill,
                     portraitUrl = route.portrait?.takeIf(String::isNotBlank),
                     source = route.source,
                     onBack = { popBackStack() },
@@ -1062,6 +1093,7 @@ fun WikiHubScreen(
             }
         }
             } // SaveableStateProvider
+            } // LocalWikiReadActive
             } // AnimatedContent
             } // SharedTransitionLayout
         }

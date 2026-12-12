@@ -6,6 +6,21 @@ import kotlin.test.assertEquals
 class CollaborationParsersTest {
 
     @Test
+    fun publicationAlertKeepsSourceButNotTheCloseButtonOrIcon() {
+        val page = CollaborationParsers.parsePage(
+            """<div class="mw-parser-output"><h2>联动具体信息</h2><h3>联动</h3>
+                <div class="alert"><div><img src="https://example.org/icon.png"></div>
+                  <div>本内容在官网发布</div><span class="close">×</span></div>
+                <p>活动说明</p>
+            </div>"""
+        )
+        val event = page.events.single()
+        assertEquals("本内容在官网发布", event.publishInfo)
+        assertEquals("活动说明", event.content)
+        assertEquals(emptyList(), event.imageUrls)
+    }
+
+    @Test
     fun parsesTimelineAndEventMetadata() {
         val page = CollaborationParsers.parsePage(
             """

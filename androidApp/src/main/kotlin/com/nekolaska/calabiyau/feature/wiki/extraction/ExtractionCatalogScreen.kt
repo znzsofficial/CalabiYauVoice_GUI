@@ -29,6 +29,8 @@ import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.ExtractionCatalogApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiRoute
+import com.nekolaska.calabiyau.feature.wiki.hub.initialHubSearchSelection
 
 @Composable
 fun ExtractionCatalogScreen(
@@ -54,7 +56,12 @@ fun ExtractionCatalogScreen(
     var descending by rememberSaveable(kind) { mutableStateOf(true) }
     var materialTag by rememberSaveable(kind) { mutableStateOf<String?>(null) }
     var showFilters by rememberSaveable(kind) { mutableStateOf(false) }
-    var selectedId by rememberSaveable(kind) { mutableStateOf<String?>(null) }
+    val initial = initialHubSearchSelection(WikiRoute.ExtractionCatalog(kind, difficulty))
+    var selectedId by rememberSaveable(kind) { mutableStateOf(initial?.key) }
+    LaunchedEffect(entries, state.isLoading, state.isShowingCachedPrefetch, selectedId) {
+        if (selectedId != null && entries.isNotEmpty() && !state.isLoading && !state.isShowingCachedPrefetch &&
+            entries.none { it.id == selectedId }) selectedId = null
+    }
     val modalState = key(kind) { rememberSaveableStateHolder() }
     val listState = key(kind) { rememberLazyGridState() }
     val active = rememberActiveExtractionCallbacks(isActive)
@@ -105,14 +112,10 @@ fun ExtractionCatalogScreen(
     val subject = if (kind == ExtractionCatalogKind.LOOT) "物资" else "配件"
     val background = MaterialTheme.colorScheme.background
     Scaffold(containerColor = background, topBar = {
-        TopAppBar(
-            title = { Text(kind.title, fontWeight = FontWeight.Bold) },
-            navigationIcon = { BackNavButton(onClick = { if (active()) onBack() }) },
-            actions = {
-                RefreshActionButton(onClick = { if (active()) state.reload(forceRefresh = true) }, enabled = !state.isLoading)
-                OpenWikiActionButton(wikiUrl = wikiUrl, onOpenWikiUrl = { if (active()) { leaveSearch(); onOpenWikiUrl(it) } },
-                    contentDescription = "查看 Wiki 原文")
-            },
+        WikiPageTopBar(
+            title = kind.title, onBack = { if (active()) onBack() },
+            onRefresh = { if (active()) state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+            wikiUrl = wikiUrl, onOpenWikiUrl = { if (active()) { leaveSearch(); onOpenWikiUrl(it) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = background)
         )
     }) { padding ->

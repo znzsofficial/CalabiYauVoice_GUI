@@ -43,13 +43,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.SearchBar
-import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
+import com.nekolaska.calabiyau.core.ui.TacticalSelectionRow
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
@@ -208,7 +208,7 @@ internal fun PcGameSettingsPageLayout(
                     ) {
                         item(key = "source-note") { listHeader() }
                         if (visible.isEmpty()) item(key = "empty") {
-                            CatalogEmptyResults(message = "当前${view.label}中没有匹配内容", onClear = {
+                            TacticalEmptyResults(message = "当前${view.label}中没有匹配内容", actionLabel = "清除搜索与筛选", onClear = {
                                 query = ""; sectionId = ""; resetScroll()
                             })
                         }
@@ -218,12 +218,12 @@ internal fun PcGameSettingsPageLayout(
             }
             if (showSections) WikiSelectionSheet(title = "选择${view.label}分类", onDismiss = { showSections = false }) {
                 item(key = "all") {
-                    SelectionOptionRow(label = "全部分类", selected = effectiveSectionId.isEmpty(), onClick = {
+                    TacticalSelectionRow(title = "全部分类", selected = effectiveSectionId.isEmpty(), onClick = {
                         sectionId = ""; showSections = false; resetScroll()
                     })
                 }
                 items(sections, key = { it.id }) { section ->
-                    SelectionOptionRow(label = section.title, selected = effectiveSectionId == section.id, onClick = {
+                    TacticalSelectionRow(title = section.title, selected = effectiveSectionId == section.id, onClick = {
                         sectionId = section.id; showSections = false; resetScroll()
                     })
                 }

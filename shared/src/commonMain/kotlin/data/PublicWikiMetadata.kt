@@ -55,6 +55,9 @@ class PublicWikiMetadata(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val requestSlots = Semaphore(maxConcurrentReads)
+    private val supplementalLimit = (maxConcurrentReads / 2).coerceAtLeast(1)
+    private val queuedSupplements = linkedSetOf<Flight>()
+    private var activeSupplements = 0
     private val recoveryProbe = Mutex()
     private val lock = Any()
     private val flights = mutableMapOf<FlightKey, Flight>()
@@ -81,6 +84,9 @@ class PublicWikiMetadata(
 
     /** A forced read bypasses fresh hits; during cooldown it can only serve flagged stale data. */
     suspend fun get(url: String, forceRefresh: Boolean = false): PublicWikiRead =
+        request(url, forceRefresh, supplemental = false)
+
+    private suspend fun request(url: String, forceRefresh: Boolean, supplemental: Boolean): PublicWikiRead =
         suspendCancellableCoroutine { waiter ->
             val (flight, abandoned) = synchronized(lock) {
                 if (!waiter.isActive) return@suspendCancellableCoroutine
@@ -105,20 +111,51 @@ class PublicWikiMetadata(
                 }
                 val previous = flights[key]
                 val current = previous?.takeIf { it.hasActiveWaiters() }
-                    ?: Flight(key).also { flights[key] = it }
+                    ?: Flight(key).also {
+                        if (previous != null) queuedSupplements.remove(previous)
+                        flights[key] = it
+                        if (supplemental) queuedSupplements.add(it)
+                    }
                 current.waiters[waiter] = forceRefresh
+                // An explicit read of the same URL promotes the existing flight, never a second GET.
+                if (!supplemental) queuedSupplements.remove(current)
                 current to previous?.takeUnless { it === current }
             }
             waiter.invokeOnCancellation { cancelWaiter(flight, waiter) }
             abandoned?.job?.cancel()
-            flight.job.start()
+            if (supplemental) startSupplements() else flight.job.start()
         }
 
+    // Admit supplements before they queue for the global semaphore. A cancelled lazy job may
+    // never enter fetch(), so release its place on job completion, including pre-start cancellation.
+    private fun startSupplements() {
+        while (true) {
+            val next = synchronized(lock) {
+                if (activeSupplements >= supplementalLimit) return
+                val flight = queuedSupplements.firstOrNull() ?: return
+                queuedSupplements.remove(flight)
+                activeSupplements++
+                flight
+            }
+            next.job.invokeOnCompletion {
+                synchronized(lock) { activeSupplements-- }
+                startSupplements()
+            }
+            next.job.start()
+        }
+    }
+
     /** Use [get] when callers distinguish stale data from a fresh response. */
-    suspend fun read(url: String, forceRefresh: Boolean = false, allowStale: Boolean = true): String {
-        val result = get(url, forceRefresh)
-        if (result.stale && !allowStale) throw WikiMetadataCooldown(result.retryAfterSeconds)
-        return result.body
+    suspend fun read(url: String, forceRefresh: Boolean = false, allowStale: Boolean = true): String =
+        get(url, forceRefresh).bodyForRead(allowStale)
+
+    /** For background image enrichment only. Refresh bypasses the TTL, not the concurrency limit. */
+    suspend fun readSupplemental(url: String, forceRefresh: Boolean = false): String =
+        request(url, forceRefresh, supplemental = true).bodyForRead(allowStale = false)
+
+    private fun PublicWikiRead.bodyForRead(allowStale: Boolean): String {
+        if (stale && !allowStale) throw WikiMetadataCooldown(retryAfterSeconds)
+        return body
     }
 
     /** Separates new reads from pre-clear flights; active readers and the cooldown are preserved. */
@@ -136,6 +173,7 @@ class PublicWikiMetadata(
             flight.waiters.remove(waiter)
             if (flight.hasActiveWaiters()) return
             flights.remove(flight.key)
+            queuedSupplements.remove(flight)
         }
         flight.job.cancel()
     }

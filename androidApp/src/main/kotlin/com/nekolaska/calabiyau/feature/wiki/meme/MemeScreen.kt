@@ -1,6 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.meme
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,17 +38,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
-import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.HorizontalFilterChips
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.meme.api.MemeApi
 import com.nekolaska.calabiyau.feature.wiki.meme.model.MEME_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.meme.model.MemeEntry
@@ -93,13 +91,10 @@ fun MemeScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("梗百科", fontWeight = FontWeight.Bold) },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
-                    OpenWikiActionButton(wikiUrl = MEME_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
-                }
+            WikiPageTopBar(
+                title = "梗百科", onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+                wikiUrl = MEME_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl
             )
         }
     ) { innerPadding ->
@@ -120,8 +115,8 @@ fun MemeScreen(
                         keyword = keyword,
                         onKeywordChange = { keyword = it },
                         onClear = { keyword = "" },
-                        isSearching = state.isLoading,
-                        placeholder = "搜索梗 / 解释 / 官方期数"
+                        isSearching = false,
+                        placeholder = "搜索梗、解释或期数"
                     )
                 }
                 item {
@@ -132,15 +127,23 @@ fun MemeScreen(
                         onSelected = { selectedFilter = it }
                     )
                 }
+                if (filteredIssues.isEmpty() && filteredEntries.isEmpty()) {
+                    item {
+                        CatalogEmptyResults(message = "没有匹配的梗百科条目", onClear = {
+                            keyword = ""
+                            selectedFilter = FILTER_ALL
+                        })
+                    }
+                }
                 if (filteredIssues.isNotEmpty()) {
                     item { SectionHeader("官方编写", filteredIssues.size, Icons.Outlined.CollectionsBookmark) }
-                    items(filteredIssues, key = { it.title }) { issue ->
+                    items(filteredIssues, key = { "issue:${it.title}" }) { issue ->
                         OfficialIssueCard(issue = issue, onClick = { previewIssue = issue })
                     }
                 }
                 if (filteredEntries.isNotEmpty()) {
                     item { SectionHeader("编辑编写", filteredEntries.size, Icons.AutoMirrored.Outlined.MenuBook) }
-                    items(filteredEntries, key = { it.title }) { entry ->
+                    items(filteredEntries, key = { "entry:${it.title}" }) { entry ->
                         MemeEntryCard(entry)
                     }
                 }
@@ -178,7 +181,7 @@ private fun SectionHeader(title: String, count: Int, icon: androidx.compose.ui.g
         }
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -187,11 +190,12 @@ private fun SectionHeader(title: String, count: Int, icon: androidx.compose.ui.g
 private fun OfficialIssueCard(issue: MemeOfficialIssue, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        shape = smoothCornerShape(26.dp),
+        enabled = !issue.imageUrl.isNullOrBlank(),
+        shape = AppShapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (issue.imageUrl != null) {
+            if (!issue.imageUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = issue.imageUrl,
                     contentDescription = issue.title,
@@ -206,7 +210,7 @@ private fun OfficialIssueCard(issue: MemeOfficialIssue, onClick: () -> Unit) {
             Text(
                 issue.title,
                 modifier = Modifier.padding(horizontal = 18.dp).padding(bottom = 16.dp),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.tacticalTabular(),
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -218,7 +222,7 @@ private fun OfficialIssueCard(issue: MemeOfficialIssue, onClick: () -> Unit) {
 @Composable
 private fun MemeEntryCard(entry: MemeEntry) {
     Card(
-        shape = smoothCornerShape(26.dp),
+        shape = AppShapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -240,15 +244,13 @@ private fun MemeEntryCard(entry: MemeEntry) {
             
             Surface(
                 shape = smoothCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                color = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Text(
                     entry.description,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 22.sp
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

@@ -55,7 +55,7 @@ internal fun muxBilibiliM4sCache(
         val published = publishToolOutput(outputFile) { counts = muxTracks(videoFile, audioFile, it) }
         return BilibiliMuxResult(published, counts.first, counts.second)
     } finally {
-        if (deleteVideo) runCatching { videoFile.delete() }
+        if (deleteVideo) videoFile.deleteTempQuietly()
         ownedAudio?.delete()
     }
 }
@@ -96,7 +96,7 @@ internal fun splitMediaTracks(
             )
         }
     } finally {
-        if (deleteSource) runCatching { sourceFile.delete() }
+        if (deleteSource) sourceFile.deleteTempQuietly()
     }
 }
 
@@ -128,7 +128,7 @@ private fun muxTracks(videoFile: File, audioFile: File, outputFile: File): Pair<
             videoSamples to audioSamples
         }
     } finally {
-        runCatching { muxer?.release() }
+        val _ = runCatching { muxer?.release() }
         videoExtractor.release()
         audioExtractor.release()
     }
@@ -175,7 +175,7 @@ private fun extractSingleTrack(
                 count = writeFinalizedTracks(muxer::stop) {
                     copySamples(extractor, muxer, outTrack).also { check(it > 0) { "轨道没有可写入数据" } }
                 }
-            } finally { runCatching { muxer.release() } }
+            } finally { val _ = runCatching { muxer.release() } }
         }
         count
     } finally {

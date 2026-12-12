@@ -28,7 +28,7 @@ internal class DropSourceSearch(private val records: List<DropSourceRecord>, pri
     }
 
     /** Build once on the worker. A keystroke never waits for this snapshot's index. */
-    fun prepare() { index.value }
+    fun prepare() { val _ = index.value }
 
     fun filter(query: String, category: String?): List<DropSourceRecord> {
         val term = query.trim()

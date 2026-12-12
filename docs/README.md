@@ -10,9 +10,9 @@
 
 - [Android 当前架构](android-architecture.md) · [视觉与组件设计规范](android-ui-design-guide.md)：找模块入口与界面约定。
 - [Wiki 分层与缓存](android-wiki-feature-guide.md) · [公共 UI 与状态](android-wiki-ui-architecture.md)：页面解析、缓存、弹层与状态。
-- [Android 导航与页面状态](android-navigation-followup.md)：页面恢复、Hub 快照、图片预取和搜索边界。
+- [Android 导航与页面状态](android-navigation-followup.md)：[已读资料搜索](android-navigation-followup.md#首页已读资料搜索)、[收藏与最近浏览](android-navigation-followup.md#收藏与最近浏览)、[阅读进度](android-navigation-followup.md#本机阅读进度)、Hub 快照和图片预取。
 - [Hub 转场](hub-transition-stability.md)：共享元素、预测返回和迟到回调保护。
-- [缓存、网络与文件管理](android-core-file-manager.md)：取消、清理代数、文件路径边界和安装包清理。
+- [缓存、网络与文件管理](android-core-file-manager.md)：[常用离线资料](android-core-file-manager.md#缓存与网络)、取消、清理代数、文件路径边界和安装包清理。
 - [资源下载](resource-download-implementation.md)：按需搜索、任务恢复、完整性清单及原子下载。
 - [WebView 与登录](android-webview-auth.md)：Cookie 票据、导航规则、宿主生命周期、弹窗和文件选择。
 - [桌面端指南](desktop-implementation-guide.md)：Windows 窗口、媒体处理及分发。

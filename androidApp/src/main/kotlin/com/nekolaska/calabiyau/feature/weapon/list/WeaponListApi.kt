@@ -407,7 +407,7 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
         ) { ticket ->
             val route = OfflineCache.defaultRoute()
             loadWeaponImagePayload(
-                online = route == Route.VALIDATED || (forceRefresh && route == Route.UNVALIDATED),
+                online = route.networkFirst(forceRefresh),
                 tryNetworkOnMiss = route == Route.UNVALIDATED,
                 read = { loadCachedWeaponImages(category) },
                 publish = { OfflineCache.put(ticket, it) }

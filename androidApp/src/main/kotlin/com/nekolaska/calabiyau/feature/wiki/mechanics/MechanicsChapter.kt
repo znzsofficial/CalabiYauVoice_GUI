@@ -29,13 +29,23 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MechanicsChapter(
     chapter: MechanicsSection,
+    page: String,
+    saveProgress: Boolean,
     roleShortcuts: List<MechanicsSection>,
     onSelectSection: (String) -> Unit,
     open: (String) -> Unit,
     onOpenWikiUrl: (String) -> Unit,
     onOpenCharacter: (String, String?) -> Unit
 ) {
-    val state = rememberLazyGridState()
+    val count = chapter.blocks.size + if (roleShortcuts.isEmpty()) 0 else 1
+    val saved = rememberReadingPosition(page, chapter.id, count)
+    val state = rememberLazyGridState(saved.index, saved.offset)
+    if (saveProgress) {
+        SaveReadingPosition(page, chapter.id, count) {
+            if (state.isScrollInProgress || state.layoutInfo.totalItemsCount != count) null
+            else ReadingPosition(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+        }
+    }
     val scope = rememberCoroutineScope()
     val headings = remember(chapter.blocks) {
         chapter.blocks.mapIndexedNotNull { index, block ->

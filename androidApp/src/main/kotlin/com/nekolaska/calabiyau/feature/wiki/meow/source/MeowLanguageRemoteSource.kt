@@ -1,9 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.meow.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiParseSource
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.feature.wiki.ReadableWikiArticle
 import com.nekolaska.calabiyau.feature.wiki.meow.model.MEOW_LANGUAGE_PAGE_NAME
+import com.nekolaska.calabiyau.feature.wiki.meow.parser.MeowLanguageParsers
 
 data class MeowLanguagePageSourceResult(
     val html: String,
@@ -12,33 +12,15 @@ data class MeowLanguagePageSourceResult(
 )
 
 object MeowLanguageRemoteSource {
-
-    suspend fun fetchPage(forceRefresh: Boolean): MeowLanguagePageSourceResult? {
-        val result = WikiParseSource.fetchHtml(
-            pageName = MEOW_LANGUAGE_PAGE_NAME,
-            cacheType = OfflineCache.Type.MEOW_LANGUAGE,
-            cacheKey = "meow_language",
-            forceRefresh = forceRefresh
-        ) ?: return null
-        val html = result.html ?: return null
-
-        return MeowLanguagePageSourceResult(
-            html = html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
+    internal val article = ReadableWikiArticle(
+        MEOW_LANGUAGE_PAGE_NAME, OfflineCache.Type.MEOW_LANGUAGE, "meow_language"
+    ) { html ->
+        MeowLanguageParsers.parseSections(html).takeIf { sections -> sections.any { it.groups.isNotEmpty() } }
     }
 
-    suspend fun loadCachedPage(): MeowLanguagePageSourceResult? {
-        val result = loadCachedWikiHtmlPage(
-            cacheType = OfflineCache.Type.MEOW_LANGUAGE,
-            cacheKey = "meow_language"
-        ) ?: return null
+    suspend fun fetchPage(forceRefresh: Boolean): MeowLanguagePageSourceResult? =
+        article.readHtml(forceRefresh, false, ::MeowLanguagePageSourceResult)
 
-        return MeowLanguagePageSourceResult(
-            html = result.html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
-    }
+    suspend fun loadCachedPage(): MeowLanguagePageSourceResult? =
+        article.readHtml(false, true, ::MeowLanguagePageSourceResult)
 }

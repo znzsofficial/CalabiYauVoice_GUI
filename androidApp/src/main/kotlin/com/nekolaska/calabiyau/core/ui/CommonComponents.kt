@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.core.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,13 +19,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AppBarRow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -37,25 +41,38 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 
 // ════════════════════════════════════════════════════════
@@ -265,42 +282,126 @@ fun QualityFilterChips(
     }
 }
 
-/**
- * Consistent refresh icon button for top bars and page action rows.
- */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RefreshActionButton(
+internal fun WikiTonalAction(
     onClick: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    label: String,
+    content: @Composable () -> Unit
 ) {
-    FilledTonalIconButton(
-        onClick = onClick,
-        enabled = enabled,
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState()
     ) {
+        FilledTonalIconButton(
+            onClick = onClick,
+            enabled = enabled,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            ),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun RefreshActionButton(onClick: () -> Unit, enabled: Boolean = true) {
+    WikiTonalAction(onClick, enabled, label = "刷新") {
         Icon(Icons.Outlined.Refresh, contentDescription = "刷新")
     }
 }
 
-/**
- * Opens the original Wiki URL when available; disabled for blank URLs.
- */
+/** The Hub owns the native destination, which can differ from its source article. */
+internal val LocalWikiFavoriteAction = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
+/** Opens the original Wiki URL when available; disabled for blank URLs. */
 @Composable
 fun OpenWikiActionButton(
     wikiUrl: String,
     onOpenWikiUrl: (String) -> Unit,
     contentDescription: String = "打开 Wiki"
 ) {
-    FilledTonalIconButton(
+    LocalWikiFavoriteAction.current()
+    OriginalArticleButton(wikiUrl, onOpenWikiUrl, contentDescription)
+}
+
+@Composable
+private fun OriginalArticleButton(wikiUrl: String, onOpenWikiUrl: (String) -> Unit, contentDescription: String) {
+    WikiTonalAction(
         onClick = { if (wikiUrl.isNotBlank()) onOpenWikiUrl(wikiUrl) },
         enabled = wikiUrl.isNotBlank(),
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
+        label = contentDescription
     ) {
         Icon(Icons.Outlined.OpenInBrowser, contentDescription = contentDescription)
+    }
+}
+
+/** Keep the destination and favorite visible; collapse secondary actions only when the name needs space. */
+@Composable
+internal fun WikiPageTopBar(
+    title: String,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    wikiUrl: String,
+    onOpenWikiUrl: (String) -> Unit,
+    refreshEnabled: Boolean = true,
+    backDescription: String = "返回",
+    originalDescription: String = "查看 Wiki 原文",
+    scrollBehavior: TopAppBarScrollBehavior? = null,
+    colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors()
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+        val titleWidth = rememberTextMeasurer().measure(title, style, softWrap = false).size.width
+        // Keep full touch targets. First free one action slot, then use the smaller title style.
+        val available = constraints.maxWidth - with(LocalDensity.current) { (64.dp + 8.dp).roundToPx() }
+        val slot = with(LocalDensity.current) { 48.dp.roundToPx() }
+        val compact = titleWidth > available - 3 * slot
+        val titleStyle = if (titleWidth > available - 2 * slot) MaterialTheme.typography.titleMedium else style
+        TopAppBar(
+            title = {
+                Text(title, style = titleStyle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            navigationIcon = { BackNavButton(onClick = onBack, contentDescription = backDescription) },
+            actions = {
+                LocalWikiFavoriteAction.current()
+                AppBarRow(
+                    maxItemCount = if (compact) 1 else 2,
+                    overflowIndicator = { menu ->
+                        WikiTonalAction(onClick = { menu.show() }, label = "更多操作") {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
+                        }
+                    }
+                ) {
+                    customItem(
+                        appbarContent = { RefreshActionButton(onRefresh, refreshEnabled) },
+                        menuContent = { menu ->
+                            DropdownMenuItem(
+                                text = { Text("刷新") },
+                                leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                                enabled = refreshEnabled,
+                                onClick = { menu.dismiss(); onRefresh() }
+                            )
+                        }
+                    )
+                    customItem(
+                        appbarContent = { OriginalArticleButton(wikiUrl, onOpenWikiUrl, originalDescription) },
+                        menuContent = { menu ->
+                            DropdownMenuItem(
+                                text = { Text("查看 Wiki 原文") },
+                                leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
+                                enabled = wikiUrl.isNotBlank(),
+                                onClick = { menu.dismiss(); onOpenWikiUrl(wikiUrl) }
+                            )
+                        }
+                    )
+                }
+            },
+            colors = colors,
+            scrollBehavior = scrollBehavior
+        )
     }
 }
 

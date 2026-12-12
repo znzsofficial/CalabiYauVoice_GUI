@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.feature.character.list.CharacterListApi.CharacterInfo
+import com.nekolaska.calabiyau.feature.character.list.CharacterListApi.FactionData
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi.WeaponCategory
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi.WeaponCategoryData
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi.WeaponInfo
@@ -7,6 +9,38 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class WikiHubSearchTest {
+    @Test fun ambiguousNicknameKeepsEachCharacterAndRealTitleWins() {
+        val names = listOf("白墨", "艾卡", "喷子")
+        val factions = listOf(FactionData("测试", names.map { CharacterInfo(it, "", "") }))
+        val entries = buildDynamicSearchEntries(factions, emptyList(), emptyList())
+        assertEquals(listOf("喷子", "白墨", "艾卡"), buildGroupedSearchResults("喷子", entries).characters.map { it.title })
+    }
+
+    @Test fun playerAliasesKeepCanonicalRoutesAndFindRelatedWeapons() {
+        val name = "米雪儿·李"
+        val factions = listOf(FactionData("欧泊", listOf(CharacterInfo(name, "", "", "portrait"))))
+        val categories = listOf(WeaponCategoryData(WeaponCategory.PRIMARY, listOf(weapon("警探", listOf(name)))))
+        val index = buildDynamicSearchEntries(factions, categories, emptyList())
+        for (query in listOf("糖猫", "MXE", "m x e l", "米雪儿李")) {
+            val results = buildGroupedSearchResults(query, index)
+            assertEquals(WikiRoute.CharDetail(name, "portrait"), results.characters.single().targetRoute)
+            assertEquals("警探", results.relatedWeapons.single().title)
+        }
+        assertEquals(emptyList(), buildGroupedSearchResults("糖猫", emptyList()).characters)
+        assertEquals(emptyList(), buildGroupedSearchResults(" - · ", index).characters)
+    }
+
+    @Test fun exactAliasBeatsFiveIncidentalMatchesAndDoesNotDuplicateTheResult() {
+        val other = (1..5).map { weapon("其他$it", listOf("m4a1测试")) }
+        val categories = listOf(WeaponCategoryData(WeaponCategory.PRIMARY, other + weapon("警探", listOf("米雪儿"))))
+        val index = buildDynamicSearchEntries(emptyList(), categories, emptyList())
+        val matches = buildGroupedSearchResults("M4-A1", index).relatedWeapons
+        assertEquals("警探", matches.first().title)
+        assertEquals(5, matches.distinctBy { it.id }.size)
+        assertEquals("警探", buildGroupedSearchResults("JT", index).relatedWeapons.single().title)
+        assertEquals("空间实验室", buildGroupedSearchResults("KJSYS", index).maps.single().title)
+    }
+
     @Test fun relatedWeaponsUseTheirCategoryWithAnyNumberOfAliasesAndAreLimitedToFive() {
         val user = "共同使用者"
         val categories = listOf(

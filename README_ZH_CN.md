@@ -142,7 +142,7 @@
 ### 环境要求
 
 - JDK 21（Gradle toolchain 可自动配置项目指定的 Amazon Corretto JDK）
-- 构建 Android 应用时需要 Android SDK
+- 构建 Android 应用时需要 Android SDK Platform 37.2（`platforms;android-37.2`）
 - 构建 `downloadPage/` 时需要 Node.js 与 pnpm
 - 桌面端 FLAC 播放/转换目前需要 Windows x64；项目已内置官方 `libFLAC.dll` 1.5.0，并在加载前校验 SHA-256
 

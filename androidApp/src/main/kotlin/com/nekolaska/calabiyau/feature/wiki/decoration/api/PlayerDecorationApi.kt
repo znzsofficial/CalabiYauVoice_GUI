@@ -22,12 +22,19 @@ import kotlinx.coroutines.withContext
 
 object PlayerDecorationApi {
     private val catalogs = DecorationCatalogApi(PlayerDecorationRemoteSource)
+    internal suspend fun readPage(pageName: String, force: Boolean = false, cacheOnly: Boolean = false) =
+        catalogs.readPage(pageName, force, cacheOnly)
+
     suspend fun fetchDecoration(pageName: String, forceRefresh: Boolean = false, cacheOnly: Boolean = false,
         allowMemoryCache: Boolean = true): ApiResult<List<DecorationSection>> =
         catalogs.fetchDecoration(pageName, forceRefresh, cacheOnly, allowMemoryCache)
 }
 
-internal data class LoadedDecorationPage(val sections: List<DecorationSection>, val canCache: Boolean)
+internal class LoadedDecorationPage(
+    val sections: List<DecorationSection>,
+    val canCache: Boolean,
+    val refreshImages: (suspend () -> List<DecorationSection>)? = null
+)
 
 internal class DecorationCatalogApi(
     private val source: DecorationSource,
@@ -45,7 +52,12 @@ internal class DecorationCatalogApi(
     override suspend fun fetchFromCache(key: String) = load(key, force = false, cacheOnly = true)
     override suspend fun fetchFromNetwork(key: String, forceRefresh: Boolean) = load(key, forceRefresh, false)
 
-    private suspend fun load(pageName: String, force: Boolean, cacheOnly: Boolean): ApiResult<LoadedDecorationPage> =
+    // A screen owns its image job. Never put a pending job or partial directory in the API memo.
+    internal suspend fun readPage(pageName: String, force: Boolean = false, cacheOnly: Boolean = false) =
+        load(pageName, force, cacheOnly, deferImages = true)
+
+    private suspend fun load(pageName: String, force: Boolean, cacheOnly: Boolean,
+        deferImages: Boolean = false): ApiResult<LoadedDecorationPage> =
         withContext(Dispatchers.IO) {
             try {
                 val policy = policyForPage(pageName)
@@ -59,16 +71,16 @@ internal class DecorationCatalogApi(
                         val parsed = DecorationLuaCatalogParser.parse(lua, pair.itemsText, pair.waysText)
                         if (parsed.isComplete && pair.ageMs <= OfflineCache.Type.DECORATIONS.maxAgeMs) luaSections = parsed.sections
                         else {
-                            fallbackReason = if (pair.ageMs > OfflineCache.Type.DECORATIONS.maxAgeMs) "结构化资料缓存已过期" else "结构化资料不完整"
+                            fallbackReason = if (pair.ageMs > OfflineCache.Type.DECORATIONS.maxAgeMs) "缓存已过期" else "资料不完整"
                             if (parsed.issues.isNotEmpty()) WikiParseLogger.warnMalformed(
                                 "DecorationLua:$pageName", parsed.issues.joinToString("; "), pair.itemsText)
                         }
-                    } else fallbackReason = "结构化资料暂不可用"
+                    } else fallbackReason = "资料暂不可用"
                     if (luaSections != null && !cacheOnly && pair?.isFromCache == false) {
-                        return@withContext finish(luaSections, policy, force, cacheOnly, pair.isFromCache,
+                        return@withContext finish(luaSections, policy, force, deferImages, pair.isFromCache,
                             pair.ageMs, canCache = true, notice = null)
                     }
-                    if (luaSections != null) fallbackReason = if (cacheOnly) "当前读取离线资料" else "结构化资料更新失败"
+                    if (luaSections != null) fallbackReason = if (cacheOnly) "正在显示离线资料" else "资料更新失败"
                 }
 
                 val html = try {
@@ -85,13 +97,13 @@ internal class DecorationCatalogApi(
                 // Fresh network HTML wins over cached Lua; tied cached snapshots prefer Lua.
                 val useLuaCache = luaSections != null && (html == null ||
                     ((cacheOnly || html.isFromCache) && (pair?.ageMs ?: 0L) <= html.ageMs))
-                if (useLuaCache) return@withContext finish(luaSections, policy, force, cacheOnly, true,
+                if (useLuaCache) return@withContext finish(luaSections, policy, force, deferImages, true,
                     pair?.ageMs ?: 0L, canCache = false,
-                    notice = if (cacheOnly) "当前使用完整结构化缓存。" else "更新失败，当前使用完整结构化缓存；下次刷新将重试。")
+                    notice = if (cacheOnly) "正在显示离线资料" else "更新失败，正在显示上次保存的资料")
                 if (html != null) {
-                    return@withContext finish(html.value, policy, force, cacheOnly, html.isFromCache, html.ageMs,
+                    return@withContext finish(html.value, policy, force, deferImages, cacheOnly || html.isFromCache, html.ageMs,
                         canCache = lua == null,
-                        notice = fallbackReason?.let { "$it，当前使用 Wiki 页面兼容资料；下次刷新将重试。" })
+                        notice = fallbackReason?.let { if (cacheOnly && luaSections != null) it else "$it，正在显示 Wiki 页面内容" })
                 }
                 ApiResult.Error("获取${pageName}失败，且无可用离线资料", kind = ErrorKind.NETWORK)
             } catch (e: CancellationException) {
@@ -102,14 +114,22 @@ internal class DecorationCatalogApi(
         }
 
     private suspend fun finish(raw: List<RawDecorationSection>, policy: DecorationCatalogPolicy, force: Boolean,
-        cacheOnly: Boolean, offline: Boolean, age: Long, canCache: Boolean, notice: String?): ApiResult<LoadedDecorationPage> {
-        val files = DecorationAssembler.unresolvedImageFiles(raw)
+        deferImages: Boolean, offline: Boolean, age: Long, canCache: Boolean, notice: String?): ApiResult<LoadedDecorationPage> {
+        val files = DecorationAssembler.unresolvedImageFiles(raw).toList()
         val urls = if (files.isEmpty()) emptyMap() else optionalRead {
-            if (cacheOnly) source.loadCachedImageUrls(files.toList()) else source.fetchImageUrls(files.toList(), force)
+            if (offline || deferImages) source.loadCachedImageUrls(files) else source.fetchImageUrls(files, force)
         }.orEmpty()
         val sections = DecorationAssembler.assemble(raw, policy, urls, notice)
+        if (deferImages && !offline && files.isNotEmpty()) {
+            return ApiResult.Success(LoadedDecorationPage(sections, canCache = false) {
+                withContext(Dispatchers.IO) {
+                    val fresh = optionalRead { source.fetchImageUrls(files, force) }.orEmpty()
+                    if (fresh.isEmpty()) sections else DecorationAssembler.assemble(raw, policy, urls + fresh, notice)
+                }
+            }, isOffline = false, cacheAgeMs = age)
+        }
         val completeImages = files.all { !urls[it].isNullOrBlank() || !urls[it.replace('_', ' ')].isNullOrBlank() }
-        return ApiResult.Success(LoadedDecorationPage(sections, canCache && completeImages), cacheOnly || offline, age)
+        return ApiResult.Success(LoadedDecorationPage(sections, canCache && completeImages), offline, age)
     }
 
     private suspend fun <T> optionalRead(read: suspend () -> T): T? = try { read() }

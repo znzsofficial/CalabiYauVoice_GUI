@@ -1,6 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.gallery
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,9 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Card
@@ -35,8 +32,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,23 +44,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.DetailField
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.WikiContentSheet
 import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
+import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberSectionSelection
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.gallery.api.GalleryApi
+import com.nekolaska.calabiyau.feature.wiki.gallery.api.GalleryPage
 import com.nekolaska.calabiyau.feature.wiki.gallery.model.GalleryImage
 import com.nekolaska.calabiyau.feature.wiki.gallery.model.GallerySection
 
@@ -75,21 +83,36 @@ fun GalleryScreen(
     pageName: String,
     onBack: () -> Unit
 ) {
+    key(pageName) { GalleryContent(title, pageName, onBack) }
+}
+
+@Composable
+private fun GalleryContent(title: String, pageName: String, onBack: () -> Unit) {
     val state = rememberLoadState(
-        initial = emptyList<GallerySection>(),
+        initial = GalleryPage(emptyList()),
         key = pageName,
-        cachedPrefetchDelayMs = 300L,
-        cachedFetch = { GalleryApi.fetchGallery(pageName, cacheOnly = true) }
+        cachedFetch = { GalleryApi.readPage(pageName, cacheOnly = true) }
     ) { force ->
-        GalleryApi.fetchGallery(pageName = pageName, forceRefresh = force, allowMemoryCache = false)
+        GalleryApi.readPage(pageName, forceRefresh = force)
     }
-    val sectionKeys = remember(state.data) { com.nekolaska.calabiyau.core.ui.catalogKeys(state.data) { it.title } }
-    val sectionSelection = rememberSectionSelection(pageName, sectionKeys)
+    val page = state.data
+    var sections by remember(page) { mutableStateOf(page.sections) }
+    var resolving by remember(page) { mutableStateOf(page.refreshImages != null) }
+    LaunchedEffect(page) {
+        try { page.refreshImages?.let { sections = it() } } finally { resolving = false }
+    }
+    val sectionKeys = remember(page) { catalogKeys(page.sections) { it.title } }
+    val sectionSelection = rememberSectionSelection(pageName, if (state.isShowingCachedPrefetch) emptyList() else sectionKeys)
     val selectedSectionIndex = sectionKeys.indexOf(sectionSelection.selectedKey).coerceAtLeast(0)
-
-    // 全屏预览
-    var previewImage by remember { mutableStateOf<GalleryImage?>(null) }
-
+    val sectionKey = sectionKeys.getOrNull(selectedSectionIndex)
+    val gridStates = rememberSaveableStateHolder()
+    var previewFile by remember(sectionKey) { mutableStateOf<String?>(null) }
+    val previewImage = previewFile?.let { file -> sections.getOrNull(selectedSectionIndex)?.images?.firstOrNull { it.fileName == file } }
+    LaunchedEffect(previewImage) { if (previewImage == null) previewFile = null }
+    val sticker = pageName.contains("表情包")
+    val gridMinSize = (if (sticker) 120.dp else 160.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val imageAspectRatio = if (sticker) 1f else 16f / 10f
+    val pending = resolving || state.isShowingCachedPrefetch || state.isLoading
 
     Scaffold(
         topBar = {
@@ -99,8 +122,8 @@ fun GalleryScreen(
                     BackNavButton(onClick = onBack)
                 },
                 actions = {
-                    if (state.data.isNotEmpty()) {
-                        RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
+                    if (sections.isNotEmpty()) {
+                        RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
                     }
                 }
             )
@@ -109,8 +132,9 @@ fun GalleryScreen(
         ApiResourceContent(
             state = state,
             modifier = Modifier.padding(innerPadding),
-            loading = { mod -> GallerySkeleton(mod) }
-        ) { sections ->
+            isDataEmpty = { it.sections.isEmpty() },
+            loading = { mod -> GallerySkeleton(mod, gridMinSize, imageAspectRatio) }
+        ) {
             Column(Modifier.fillMaxSize()) {
                 val safeSelectedSectionIndex = selectedSectionIndex.coerceIn(0, sections.lastIndex.coerceAtLeast(0))
 
@@ -118,6 +142,8 @@ fun GalleryScreen(
                 if (sections.size > 1) {
                     GallerySectionSelector(
                         sections = sections,
+                        sectionKeys = sectionKeys,
+                        retryKey = page,
                         selectedIndex = safeSelectedSectionIndex,
                         onSelectedIndexChange = { index -> sectionKeys.getOrNull(index)?.let(sectionSelection::select) },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -126,18 +152,8 @@ fun GalleryScreen(
 
                 // ── 图片网格 ──
                 val currentSection = sections.getOrNull(safeSelectedSectionIndex)
-                if (currentSection != null) {
+                if (currentSection != null && sectionKey != null) gridStates.SaveableStateProvider(sectionKey) {
                     val gridState = rememberLazyGridState()
-
-                    // section 切换时滚动到顶部
-                    LaunchedEffect(safeSelectedSectionIndex) {
-                        gridState.scrollToItem(0)
-                    }
-
-                    // 表情包用更小的单元格和正方形比例，壁纸/漫画保持宽屏比例
-                    val isStickerPage = pageName.contains("表情包")
-                    val gridMinSize = if (isStickerPage) 120.dp else 160.dp
-                    val imageAspectRatio = if (isStickerPage) 1f / 1f else 16f / 10f
 
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = gridMinSize),
@@ -157,7 +173,9 @@ fun GalleryScreen(
                             GalleryImageCard(
                                 image = image,
                                 imageAspectRatio = imageAspectRatio,
-                                onClick = { previewImage = image }
+                                pending = pending,
+                                retryKey = page,
+                                onClick = { previewFile = image.fileName }
                             )
                         }
                     }
@@ -168,10 +186,18 @@ fun GalleryScreen(
 
     // ── 全屏预览 Dialog（支持缩放 + 长按保存） ──
     previewImage?.let { image ->
-        ImagePreviewDialog(
+        val dismiss = { if (previewFile == image.fileName) previewFile = null }
+        if (image.imageUrl.isBlank()) {
+            WikiContentSheet(onDismiss = dismiss) {
+                item { Text(image.caption, style = MaterialTheme.typography.titleLarge) }
+                item { Text(if (pending) "正在读取图片…" else "图片暂不可用", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (image.description.isNotBlank()) item { DetailField(label = "介绍", value = image.description) }
+                if (image.obtainMethod.isNotBlank()) item { DetailField(label = "获取方式", value = image.obtainMethod) }
+            }
+        } else ImagePreviewDialog(
             model = image.imageUrl,
             contentDescription = image.caption,
-            onDismiss = { previewImage = null },
+            onDismiss = dismiss,
             saveConfirmationLabel = image.fileName
         ) {
             if (image.caption.isNotBlank()) {
@@ -216,6 +242,8 @@ fun GalleryScreen(
 @Composable
 private fun GallerySectionSelector(
     sections: List<GallerySection>,
+    sectionKeys: List<String>,
+    retryKey: Any,
     selectedIndex: Int,
     onSelectedIndexChange: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -230,8 +258,7 @@ private fun GallerySectionSelector(
             .clip(smoothCornerShape(24.dp))
             .clickable { showSheet = true },
         shape = smoothCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -244,7 +271,8 @@ private fun GallerySectionSelector(
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ) {
                 GallerySectionThumbnail(
-                    imageUrl = selectedSection.images.firstOrNull()?.imageUrl,
+                    imageUrl = selectedSection.images.firstOrNull { it.imageUrl.isNotBlank() }?.imageUrl,
+                    retryKey = retryKey,
                     icon = Icons.Outlined.Image,
                     modifier = Modifier.size(42.dp),
                     iconModifier = Modifier.padding(10.dp).size(22.dp)
@@ -261,7 +289,7 @@ private fun GallerySectionSelector(
                 )
                 Text(
                     text = "${selectedIndex + 1}/${sections.size}  ·  共 ${selectedSection.images.size} 张",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -283,85 +311,13 @@ private fun GallerySectionSelector(
     // ── ModalBottomSheet ──
     if (showSheet) {
         WikiSelectionSheet(title = "选择分区", onDismiss = { showSheet = false }) {
-            items(sections.size, key = { "section:$it:${sections[it].title}" }, contentType = { "section" }) { index ->
-                GallerySectionGridItem(section = sections[index], index = index, totalCount = sections.size,
-                    selected = index == selectedIndex, onClick = { onSelectedIndexChange(index); showSheet = false })
-            }
-        }
-    }
-}
-
-@Composable
-private fun GallerySectionGridItem(
-    modifier: Modifier = Modifier,
-    section: GallerySection,
-    index: Int,
-    totalCount: Int,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .clip(smoothCornerShape(20.dp))
-            .clickable(onClick = onClick),
-        shape = smoothCornerShape(20.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.surfaceContainer,
-        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
-            else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = smoothCornerShape(14.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                ) {
-                    GallerySectionThumbnail(
-                        imageUrl = section.images.firstOrNull()?.imageUrl,
-                        icon = Icons.Outlined.Image,
-                        modifier = Modifier.size(42.dp),
-                        iconModifier = Modifier.padding(10.dp).size(22.dp)
-                    )
+            items(sections.size, key = { sectionKeys[it] }, contentType = { "section" }) { index ->
+                val section = sections[index]
+                SelectionOptionRow(label = "${section.title} · ${section.images.size} 张", selected = index == selectedIndex,
+                    onClick = { onSelectedIndexChange(index); showSheet = false }) {
+                    GallerySectionThumbnail(section.images.firstOrNull { it.imageUrl.isNotBlank() }?.imageUrl,
+                        retryKey, Icons.Outlined.Image, Modifier.size(42.dp).clip(smoothCornerShape(14.dp)))
                 }
-                Spacer(Modifier.weight(1f))
-                if (selected) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(4.dp)
-                        )
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    section.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                        else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    "${index + 1}/$totalCount · ${section.images.size} 张",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
@@ -370,11 +326,12 @@ private fun GallerySectionGridItem(
 @Composable
 private fun GallerySectionThumbnail(
     imageUrl: String?,
+    retryKey: Any,
     icon: ImageVector,
     modifier: Modifier = Modifier,
     iconModifier: Modifier = Modifier
 ) {
-    var failed by remember(imageUrl) { mutableStateOf(false) }
+    var failed by remember(imageUrl, retryKey) { mutableStateOf(false) }
     val showImage = !imageUrl.isNullOrBlank() && !failed
 
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -397,7 +354,8 @@ private fun GallerySectionThumbnail(
 }
 
 @Composable
-private fun GallerySkeleton(modifier: Modifier = Modifier) {
+private fun GallerySkeleton(modifier: Modifier, gridMinSize: Dp, imageAspectRatio: Float) = ShimmerGroup {
+    val captionHeight = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
     Column(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -430,7 +388,7 @@ private fun GallerySkeleton(modifier: Modifier = Modifier) {
         }
 
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 160.dp),
+            columns = GridCells.Adaptive(minSize = gridMinSize),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -439,7 +397,7 @@ private fun GallerySkeleton(modifier: Modifier = Modifier) {
         ) {
             items(8) {
                 Card(
-                    shape = smoothCornerShape(16.dp),
+                    shape = smoothCornerShape(18.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     )
@@ -448,14 +406,14 @@ private fun GallerySkeleton(modifier: Modifier = Modifier) {
                         ShimmerBox(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(16f / 10f),
-                            shape = smoothCornerShape(16.dp)
+                                .aspectRatio(imageAspectRatio),
+                            shape = smoothCornerShape(18.dp)
                         )
                         Spacer(Modifier.height(8.dp))
                         ShimmerBox(
                             modifier = Modifier
                                 .fillMaxWidth(0.75f)
-                                .height(11.dp)
+                                .height(captionHeight)
                                 .padding(start = 12.dp)
                         )
                         Spacer(Modifier.height(8.dp))
@@ -473,30 +431,45 @@ private fun GallerySkeleton(modifier: Modifier = Modifier) {
 @Composable
 private fun GalleryImageCard(
     image: GalleryImage,
-    imageAspectRatio: Float = 16f / 10f,
+    imageAspectRatio: Float,
+    pending: Boolean,
+    retryKey: Any,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val cardShape = smoothCornerShape(16.dp)
+    val cardShape = smoothCornerShape(18.dp)
+    var failed by remember(image.imageUrl, retryKey) { mutableStateOf(false) }
+    var loaded by remember(image.imageUrl) { mutableStateOf(false) }
 
     Card(
         onClick = onClick,
         shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(image.imageUrl)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = image.caption,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(imageAspectRatio)
-                    .clip(smoothCornerShape(16.dp)),
-                contentScale = ContentScale.Crop
-            )
+            Box(Modifier.fillMaxWidth().aspectRatio(imageAspectRatio).clip(cardShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+                if (!loaded) {
+                    val unavailable = failed || (image.imageUrl.isBlank() && !pending)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.Image, if (unavailable) null else "图片加载中",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (unavailable) Text(if (failed) "图片加载失败" else "图片暂不可用",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (!failed && image.imageUrl.isNotBlank()) AsyncImage(
+                    model = remember(context, image.imageUrl) {
+                        ImageRequest.Builder(context).data(image.imageUrl).crossfade(true).build()
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { loaded = true },
+                    onError = { failed = true; loaded = false }
+                )
+            }
             if (image.caption.isNotBlank()) {
                 Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

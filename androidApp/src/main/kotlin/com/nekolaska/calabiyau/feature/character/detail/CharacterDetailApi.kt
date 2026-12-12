@@ -2,40 +2,27 @@ package com.nekolaska.calabiyau.feature.character.detail
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
-import com.nekolaska.calabiyau.core.cache.VersionedMemoryCache
-import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
 import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
 import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
-import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.WikiTemplate
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
-import com.nekolaska.calabiyau.core.wiki.fetchBatchImageUrls
 import com.nekolaska.calabiyau.core.wiki.htmlHeadingLevel
 import com.nekolaska.calabiyau.core.wiki.wikiTemplates
 import com.nekolaska.calabiyau.core.wiki.withoutWikiComments
 import data.ApiResult
-import data.ErrorKind
-import data.SharedJson
-import data.toErrorKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import com.nekolaska.calabiyau.core.wiki.HtmlText
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.net.URLDecoder
-import util.buildWikiUrl
 import util.wikiPathEncode
 
 /**
@@ -46,15 +33,12 @@ import util.wikiPathEncode
  */
 object CharacterDetailApi {
 
-    private const val API = "https://wiki.biligame.com/klbq/api.php"
     private const val WIKI_BASE = "https://wiki.biligame.com"
-    private data class CachedDetail(val detail: CharacterDetail, val settings: Map<String, CharacterSettingInfo>)
-    private val detailCache = VersionedMemoryCache<String, CachedDetail>()
-    private val settingsApi = CharacterSettingsApi()
+    internal val loader = CharacterDetailLoader()
 
     init {
         MemoryCacheRegistry.register("CharacterDetailApi") {
-            detailCache.clear()
+            loader.clear()
         }
     }
 
@@ -170,69 +154,17 @@ object CharacterDetailApi {
     suspend fun fetchCharacterDetail(
         characterName: String,
         forceRefresh: Boolean = false
-    ): ApiResult<CharacterDetail> =
-        withContext(Dispatchers.IO) {
-            try {
-                if (!forceRefresh) {
-                    detailCache.get(characterName)?.takeIf { it.settings === settingsApi.currentSnapshot() }
-                        ?.let { return@withContext ApiResult.Success(it.detail) }
-                }
-                val ticket = detailCache.begin(characterName)
-
-                val article = readDetailArticle(characterName, forceRefresh)
-                    ?: return@withContext ApiResult.Error(
-                        "请求失败，且无离线缓存",
-                        kind = ErrorKind.NETWORK
-                    )
-                val baseDetail = article.value
-
-                val extras = settingsApi.fetch(forceRefresh = forceRefresh)
-                val settingResult = extras as? ApiResult.Success
-
-                val detail = baseDetail.copy(
-                    avatarUrl = fetchAvatarUrl(characterName),
-                    skills = run {
-                        val numbers = mapOf("Q" to 1, "P" to 2, "X" to 3, "E" to 4)
-                        val files = baseDetail.skills.map { "${characterName}技能${numbers[it.slot] ?: 1}.png" }
-                        val urls = fetchImageUrls(files)
-                        baseDetail.skills.mapIndexed { i, skill -> skill.copy(iconUrl = urls[files[i]]) }
-                    },
-                    stories = run {
-                        val urls = fetchImageUrls(baseDetail.stories.map { it.imageFileName })
-                        baseDetail.stories.map { it.copy(imageUrl = urls[it.imageFileName]) }
-                    }
-                )
-
-                val finalDetail = mergeSettingsResult(detail, extras, settingsApi.currentSnapshot())
-                val offline = article.isFromCache || settingResult?.isOffline == true
-                currentCoroutineContext().ensureActive()
-                if (!article.isFromCache) {
-                    val cacheable = settingResult?.takeUnless { it.isOffline }?.let { CachedDetail(finalDetail, it.value) }
-                    detailCache.publish(characterName, ticket, cacheable)
-                }
-
-                ApiResult.Success(
-                    finalDetail,
-                    isOffline = offline,
-                    cacheAgeMs = maxOf(article.ageMs, settingResult?.cacheAgeMs ?: 0L)
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: UnusableWikiHtml) {
-                ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
-            } catch (e: Exception) {
-                ApiResult.Error("获取角色详情失败: ${e.message}", kind = e.toErrorKind())
-            }
-        }
+    ): ApiResult<CharacterDetail> = loader.fetchComplete(characterName, forceRefresh)
 
     internal suspend fun readDetailArticle(
         name: String,
         forceRefresh: Boolean,
+        cacheOnly: Boolean = false,
         load: WikiArticleLoader = WikiParseSource::loadArticle
     ): WikiArticleSnapshot<CharacterDetail>? {
         val request = WikiArticleRequest(
             page = name, type = OfflineCache.Type.CHARACTER_DETAIL, key = name,
-            force = forceRefresh, cacheOnly = false
+            force = forceRefresh, cacheOnly = cacheOnly
         )
         return WikiParseSource.readArticle(request, load) { wikitext, html ->
             wikitext?.let { parseCharacterWikitext(name, it, html) }
@@ -766,7 +698,6 @@ object CharacterDetailApi {
         parseSection(storySection, "角色故事")
         parseSection(relatedSection, "相关剧情")
 
-        // 批量获取封面图 URL
         return entries
     }
 
@@ -779,14 +710,6 @@ object CharacterDetailApi {
         return wikitext.substring(start, end)
     }
 
-    private suspend fun fetchImageUrls(fileNames: List<String>): Map<String, String> = try {
-        fetchBatchImageUrls(fileNames, API) { url -> WikiEngine.safeGet(url) }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        emptyMap()
-    }
-
     /**
      * 从 {{页顶导航|...}} 解析子页面列表。
      */
@@ -795,24 +718,6 @@ object CharacterDetailApi {
             val displayName = clean(value).takeIf { it.isNotBlank() } ?: return@mapNotNull null
             SubPage(pageTitle, displayName, "$WIKI_BASE/klbq/${pageTitle.wikiPathEncode()}")
         }
-
-    /**
-     * 获取角色头像 URL。
-     */
-    private suspend fun fetchAvatarUrl(characterName: String): String? {
-        return try {
-            val url = buildWikiUrl(API, "action" to "query", "titles" to "文件:${characterName}头像.png", "prop" to "imageinfo", "iiprop" to "url", "redirects" to "1", "format" to "json")
-            val body = WikiEngine.safeGet(url) ?: return null
-            val json = SharedJson.parseToJsonElement(body).jsonObject
-            json["query"]?.jsonObject?.get("pages")?.jsonObject?.values
-                ?.firstOrNull()?.jsonObject?.get("imageinfo")
-                ?.let { it as? JsonArray }
-                ?.firstOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.content
-        } catch (e: CancellationException) { throw e }
-        catch (_: Exception) {
-            null
-        }
-    }
 
     private fun parseFirstCostumePortraitUrl(characterName: String, document: Document): String? {
         val fileNamePattern = Regex(

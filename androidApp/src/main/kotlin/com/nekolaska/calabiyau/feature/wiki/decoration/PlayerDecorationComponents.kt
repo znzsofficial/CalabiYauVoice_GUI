@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -64,9 +63,12 @@ private fun DecorationArtwork(
     modifier: Modifier = Modifier,
     imagePadding: Dp = 8.dp,
     showMissingHint: Boolean = false,
-    qualityAccent: Color? = null
+    qualityAccent: Color? = null,
+    retryKey: Any? = null,
+    pendingImages: Boolean = false
 ) {
     var loaded by remember(url) { mutableStateOf(false) }
+    var failed by remember(url, retryKey) { mutableStateOf(false) }
     val alpha by animateFloatAsState(if (loaded) 1f else 0f, tween(160), label = "decoration-artwork")
     Box(
         modifier
@@ -91,26 +93,26 @@ private fun DecorationArtwork(
             ) {
                 Icon(
                     Icons.Outlined.Image,
-                    contentDescription = "图片占位",
+                    contentDescription = if (failed || (url.isBlank() && !pendingImages)) "图片暂不可用" else "图片加载中",
                     modifier = Modifier.size(if (showMissingHint) 30.dp else 26.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
                 )
-                if (showMissingHint && url.isBlank()) {
+                if (showMissingHint && failed) {
                     Text(
-                        "暂无图片",
+                        "图片加载失败",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                     )
                 }
             }
         }
-        if (url.isNotBlank()) AsyncImage(
+        if (url.isNotBlank() && !failed) AsyncImage(
             model = url,
             contentDescription = name,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().padding(imagePadding).graphicsLayer { this.alpha = alpha },
             onSuccess = { loaded = true },
-            onError = { loaded = false }
+            onError = { loaded = false; failed = true }
         )
     }
 }
@@ -147,7 +149,8 @@ private fun BoxScope.FrostedZoomPill(
 }
 
 @Composable
-internal fun DecorationCatalogCard(item: DecorationItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun DecorationCatalogCard(item: DecorationItem, modifier: Modifier = Modifier, retryKey: Any? = null,
+    pendingImages: Boolean = false, onClick: () -> Unit) {
     val qualityAccent = if (item.quality >= 0) decorationQualityColor(item.quality) else null
     val cardShape = smoothCornerShape(DecorationCardRadius)
     Card(
@@ -161,7 +164,9 @@ internal fun DecorationCatalogCard(item: DecorationItem, modifier: Modifier = Mo
             name = item.name,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(cardShape),
             imagePadding = 8.dp,
-            qualityAccent = qualityAccent
+            qualityAccent = qualityAccent,
+            retryKey = retryKey,
+            pendingImages = pendingImages
         )
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
@@ -197,9 +202,24 @@ internal fun DecorationCatalogCard(item: DecorationItem, modifier: Modifier = Mo
     }
 }
 
+internal const val MAIN_ARTWORK = "artwork"
+
+internal fun DecorationItem.previewKeys() = catalogKeys(extraPreviews) { it.label }
+
+internal fun DecorationItem.previewFor(slot: String): PreviewImage? {
+    if (slot == MAIN_ARTWORK) {
+        val url = imageUrl.ifBlank { iconUrl }
+        return if (url.isBlank()) null else PreviewImage(url, name)
+    }
+    val extra = extraPreviews.getOrNull(previewKeys().indexOf(slot)) ?: return null
+    return if (extra.imageUrl.isBlank()) null else PreviewImage(extra.imageUrl, "$name · ${extra.label}")
+}
+
 @Composable
-internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, onPreview: (PreviewImage) -> Unit) {
+internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, pendingImages: Boolean = false,
+    onPreview: (String) -> Unit) {
     val imageUrl = item.imageUrl.ifBlank { item.iconUrl }
+    val previewKeys = remember(item.extraPreviews) { item.previewKeys() }
     val qualityAccent = if (item.quality >= 0) decorationQualityColor(item.quality) else null
     WikiContentSheet(onDismiss = onDismiss) {
         item("title") {
@@ -241,9 +261,9 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
                 }
             }
         }
-        if (imageUrl.isNotBlank()) item("artwork") {
+        if (imageUrl.isNotBlank()) item(MAIN_ARTWORK) {
             Surface(
-                onClick = { onPreview(PreviewImage(imageUrl, item.name)) },
+                onClick = { onPreview(MAIN_ARTWORK) },
                 shape = smoothCornerShape(DecorationStageRadius),
                 color = MaterialTheme.colorScheme.surfaceContainer
             ) {
@@ -277,10 +297,11 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
                 fontWeight = FontWeight.Bold
             )
         }
-        items(item.extraPreviews, key = { "${it.label}:${it.imageUrl}" }) { preview ->
+        items(item.extraPreviews.size, key = { previewKeys[it] }) { index ->
+            val preview = item.extraPreviews[index]
             val available = preview.imageUrl.isNotBlank()
             Surface(
-                onClick = { onPreview(PreviewImage(preview.imageUrl, "${item.name} · ${preview.label}")) },
+                onClick = { onPreview(previewKeys[index]) },
                 enabled = available,
                 shape = smoothCornerShape(DecorationCardRadius),
                 color = MaterialTheme.colorScheme.surfaceContainer
@@ -292,7 +313,8 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
                             name = preview.label,
                             modifier = Modifier.fillMaxSize(),
                             imagePadding = 10.dp,
-                            showMissingHint = true
+                            showMissingHint = true,
+                            pendingImages = pendingImages
                         )
                         if (available) {
                             FrostedZoomPill(label = "放大", padding = 10.dp)
@@ -315,7 +337,7 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Text(
-                                    "图片暂不可用",
+                                    if (pendingImages) "正在读取图片…" else "图片暂不可用",
                                     Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

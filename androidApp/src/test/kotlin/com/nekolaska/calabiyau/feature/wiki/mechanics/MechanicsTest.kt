@@ -1,7 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.mechanics
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.*
 import com.nekolaska.calabiyau.feature.wiki.mechanics.parser.MechanicsParser
@@ -17,6 +17,8 @@ import kotlinx.serialization.json.putJsonObject
 import org.jsoup.Jsoup
 import org.junit.Assume.assumeTrue
 import java.io.File
+import java.net.SocketTimeoutException
+import util.HttpStatusFailure
 import kotlin.test.*
 
 class MechanicsTest {
@@ -141,22 +143,27 @@ class MechanicsTest {
     @Test fun freshInvalidDataNeverReplacesGoodCacheAndIsParseErrorWithoutFallback() = runBlocking {
         val kind = MechanicsKind.AUGMENTATION
         val good = payload(kind, augmentation())
-        var disk = good
+        var disk: String? = good
         val broken = payload(kind, "<div class='mw-parser-output'>空</div>")
-        val loaded = MechanicsApi.loadSource(kind) {
-            MechanicsRemoteSource.fetchValidated(kind) { validate ->
-                fetchValidatedCachePayload(true, { broken }, { OfflineCache.CacheResult(disk, true, 55L) }, { disk = it }, validate)
+        suspend fun fetch(network: suspend () -> String) = MechanicsApi.loadSource(kind) {
+            MechanicsRemoteSource.fetch(kind, force = true) { request, validate ->
+                assertEquals("text", request.prop)
+                WikiParseSource.fetchArticleWithCompleteness(request.page, validate, true, false,
+                    network, { disk?.let { OfflineCache.CacheResult(it, true, 55L) } }, { disk = it })
             }
         }
+        val loaded = fetch { broken }
         assertTrue(assertIs<ApiResult.Success<*>>(loaded).isOffline)
         assertEquals(55L, loaded.cacheAgeMs)
+        assertEquals(ErrorKind.PARSE, loaded.fallbackKind)
+        assertEquals(ErrorKind.TIMEOUT, assertIs<ApiResult.Success<*>>(fetch { throw SocketTimeoutException() }).fallbackKind)
+        assertEquals(ErrorKind.NOT_FOUND, assertIs<ApiResult.Success<*>>(fetch { throw HttpStatusFailure(404) }).fallbackKind)
         assertEquals(good, disk)
-        val failed = MechanicsApi.loadSource(kind) {
-            MechanicsRemoteSource.fetchValidated(kind) { validate ->
-                fetchValidatedCachePayload(true, { broken }, { null }, { error("Bad write") }, validate)
-            }
-        }
+        disk = null
+        val failed = fetch { broken }
         assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(failed).kind)
+        assertEquals(ErrorKind.NOT_FOUND, assertIs<ApiResult.Error>(fetch { throw HttpStatusFailure(404) }).kind)
+        assertNull(disk)
         assertNotNull(MechanicsRemoteSource.validationIssue(MechanicsKind.STRINGIFY, good))
         assertEquals(ErrorKind.NETWORK, assertIs<ApiResult.Error>(MechanicsApi.parseSource(kind, null)).kind)
     }

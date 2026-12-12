@@ -11,7 +11,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Redo
@@ -44,6 +43,7 @@ import com.nekolaska.calabiyau.core.media.AudioPlayerManager
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import kotlinx.coroutines.Dispatchers
@@ -490,7 +490,7 @@ internal fun AudioToolsPage(
                                             )
                                             Text(
                                                 text = "${formatDuration(playheadMs)} / ${formatDuration(wav.durationMs)}",
-                                                style = MaterialTheme.typography.bodySmall,
+                                                style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -859,7 +859,7 @@ private fun AudioHistoryTimeline(
                     selected = index == currentIndex,
                     onClick = { if (!isBusy) onSelect(index) },
                     enabled = !isBusy,
-                    label = { Text("${index + 1}. ${step.label}", maxLines = 1) },
+                    label = { Text("${index + 1}. ${step.label}", style = MaterialTheme.typography.labelLarge.tacticalTabular(), maxLines = 1) },
                     leadingIcon = if (index == currentIndex) {
                         { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     } else null
@@ -1131,13 +1131,13 @@ private fun AudioSummary(audio: AudioPreviewState) {
                     audio.asset.meta.artist,
                     audio.asset.meta.mimeType
                 ).joinToString(" · ").ifBlank { "无元数据" },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             audio.asset.wav?.let { wav ->
                 Text(
                     "WAV：${wav.data.sampleRate}Hz · ${wav.data.bitsPerSample}bit · ${wav.data.channels} 声道 · 峰值 ${wav.peakPercent.format1()}%",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1173,7 +1173,7 @@ private fun AudioTimelineViewport(
         modifier = Modifier
             .fillMaxWidth()
             .height(360.dp)
-            .background(bg, RoundedCornerShape(16.dp))
+            .background(bg, AppShapes.compactCard)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     if (size.width <= 0f) return@detectTapGestures

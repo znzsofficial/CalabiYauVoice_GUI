@@ -355,7 +355,7 @@ internal class MessageBoardState(
         if (cursor == null && focusId == null && selected == null && comments.isEmpty()) {
             scope.launch {
                 readListCache()?.let { cached ->
-                    runCatching {
+                    val _ = runCatching {
                         val data = SharedJson.decodeFromString<ProfileCommentsResponse>(cached)
                         if (token == generation && !networkSucceeded && comments.isEmpty() && data.comments.isNotEmpty()) {
                             comments = data.comments

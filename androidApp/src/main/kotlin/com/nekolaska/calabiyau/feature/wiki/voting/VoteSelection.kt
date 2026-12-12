@@ -3,9 +3,15 @@ package com.nekolaska.calabiyau.feature.wiki.voting
 import com.nekolaska.calabiyau.feature.wiki.voting.model.VoteState
 
 internal fun hasVoteChanges(voteState: VoteState?, selectedNames: Set<String>): Boolean =
-    voteState?.config?.candidates?.any { (name) ->
-        (voteState.pollDataMap[name]?.userVoted ?: false) != (name in selectedNames)
-    } ?: false
+    voteState != null && (voteState.votedNames() != selectedNames ||
+        (voteState.totalPollId.isNotBlank() && voteState.userVotedTotal != selectedNames.isNotEmpty()))
+
+internal fun VoteState.votedNames(): Set<String> = pollDataMap.filterValues { it.userVoted }.keys.toSet()
+
+internal fun VoteState.sameBallot(other: VoteState): Boolean =
+    session?.name == other.session?.name && config == other.config &&
+        totalPollId.equals(other.totalPollId, ignoreCase = true) && pollDataMap.keys == other.pollDataMap.keys &&
+        pollDataMap.all { (name, poll) -> poll.pollId.equals(other.pollDataMap[name]?.pollId, ignoreCase = true) }
 
 internal fun VoteState.withSelectedNames(selectedNames: Set<String>): VoteState {
     val updatedPollData = pollDataMap.mapValues { (name, data) ->

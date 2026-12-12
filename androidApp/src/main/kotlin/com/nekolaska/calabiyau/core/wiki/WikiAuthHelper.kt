@@ -153,7 +153,7 @@ internal object WikiAuthHelper {
     fun syncResponseCookies(setCookieHeaders: List<String>, ticket: CookieSessionGuard.Ticket) = synchronized(cookieLock) {
         if (setCookieHeaders.isEmpty()) return@synchronized
         if (clearingCookies) return@synchronized
-        runCatching {
+        val _ = runCatching {
             sessionGuard.applyIfCurrent(ticket, ::readWikiCookies) {
                 val cm = CookieManager.getInstance()
                 setCookieHeaders.forEach { setCookie ->

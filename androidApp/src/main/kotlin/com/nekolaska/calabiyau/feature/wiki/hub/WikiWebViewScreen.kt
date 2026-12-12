@@ -148,13 +148,13 @@ private val noopWebViewClient = object : WebViewClient() {
 private fun destroyWikiWebView(webView: WebView?, rendererGone: Boolean = false) {
     webView ?: return
     if (!rendererGone) {
-        runCatching { webView.stopLoading() }
-        runCatching { webView.webViewClient = noopWebViewClient }
-        runCatching { webView.webChromeClient = null }
+        val _ = runCatching { webView.stopLoading() }
+        val _ = runCatching { webView.webViewClient = noopWebViewClient }
+        val _ = runCatching { webView.webChromeClient = null }
     }
-    runCatching { (webView.parent as? ViewGroup)?.removeView(webView) }
-    runCatching { webView.removeAllViews() }
-    runCatching { webView.destroy() }
+    val _ = runCatching { (webView.parent as? ViewGroup)?.removeView(webView) }
+    val _ = runCatching { webView.removeAllViews() }
+    val _ = runCatching { webView.destroy() }
 }
 
 private fun PendingApkDownload.withCompletedDownload(
@@ -587,13 +587,15 @@ private fun handleWikiNavigation(
 ): Boolean {
     when (val navigation = WikiNavigationPolicy.classify(url)) {
         is WikiNavigation.Internal -> loadInWebView(navigation.url)
-        is WikiNavigation.External -> runCatching {
-            if (navigation.intent) {
-                val parsed = Intent.parseUri(navigation.url, Intent.URI_INTENT_SCHEME)
-                val data = parsed.data ?: return@runCatching
-                if (WikiNavigationPolicy.classify(data.toString()) is WikiNavigation.Blocked) return@runCatching
-                context.startActivity(Intent(Intent.ACTION_VIEW, data).addCategory(Intent.CATEGORY_BROWSABLE))
-            } else context.startActivity(Intent(Intent.ACTION_VIEW, navigation.url.toUri()))
+        is WikiNavigation.External -> {
+            val _ = runCatching {
+                if (navigation.intent) {
+                    val parsed = Intent.parseUri(navigation.url, Intent.URI_INTENT_SCHEME)
+                    val data = parsed.data ?: return@runCatching
+                    if (WikiNavigationPolicy.classify(data.toString()) is WikiNavigation.Blocked) return@runCatching
+                    context.startActivity(Intent(Intent.ACTION_VIEW, data).addCategory(Intent.CATEGORY_BROWSABLE))
+                } else context.startActivity(Intent(Intent.ACTION_VIEW, navigation.url.toUri()))
+            }
         }
         WikiNavigation.Blocked -> Unit
     }
@@ -730,6 +732,15 @@ fun WikiWebViewScreen(
 
     val actionOwner = webView
     val pageLoad = actionOwner?.pageLoad ?: WikiWebLoadState(problem = recoveryProblem)
+    val library = rememberWikiLibrary()
+    val article = remember(pageLoad.visibleUrl, pageLoad.problem, pageLoad.attempt?.committed) {
+        pageLoad.libraryEntry()
+    }
+    fun articleVisible() = actionOwner != null && viewLifetime.isMain(actionOwner) &&
+        actionOwner.pageLoad.libraryEntry() == article
+    LaunchedEffect(actionOwner, article) {
+        if (article != null && articleVisible()) library.visit(article)
+    }
     val (canGoBack, canGoForward) = actionOwner?.historyControls ?: (false to false)
     val isLoading = pageLoad.isLoading || (actionOwner == null && recoveryProblem == null)
     val pageAction = if (isLoading) WikiWebPageAction.STOP else pageLoad.action(canGoBack)
@@ -811,7 +822,7 @@ fun WikiWebViewScreen(
             ContextCompat.RECEIVER_EXPORTED
         )
         onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
+            val _ = runCatching { context.unregisterReceiver(receiver) }
             pendingApkDownloads.clear()
         }
     }
@@ -982,6 +993,7 @@ fun WikiWebViewScreen(
                             )
                         }
 
+                        if (article != null) WikiFavoriteButton(library, article, isActive = ::articleVisible)
                         if (!isSidebarMode) {
                             // 主页模式：刷新/停止 + 溢出菜单
                             IconButton(

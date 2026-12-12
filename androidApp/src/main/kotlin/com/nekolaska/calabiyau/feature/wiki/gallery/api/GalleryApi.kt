@@ -4,6 +4,7 @@ import com.nekolaska.calabiyau.core.cache.KeyedCachedWikiApi
 import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.feature.wiki.gallery.model.GalleryImage
 import com.nekolaska.calabiyau.feature.wiki.gallery.model.GallerySection
+import com.nekolaska.calabiyau.feature.wiki.gallery.parser.RawGalleryImage
 import com.nekolaska.calabiyau.feature.wiki.gallery.source.GalleryRemoteSource
 import data.ApiResult
 import data.ErrorKind
@@ -12,6 +13,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal class GalleryPage(
+    val sections: List<GallerySection>,
+    val refreshImages: (suspend () -> List<GallerySection>)? = null
+)
+
 /**
  * 画廊 API（Android）。
  *
@@ -19,6 +25,10 @@ import kotlinx.coroutines.withContext
  * 然后批量获取图片 URL。支持壁纸、表情包、四格漫画等页面。
  */
 object GalleryApi : KeyedCachedWikiApi<String, List<GallerySection>>("GalleryApi") {
+
+    override fun shouldCache(value: List<GallerySection>) = value.all { section ->
+        section.images.all { it.imageUrl.isNotBlank() }
+    }
 
     /**
      * 获取画廊数据（带缓存）。
@@ -50,7 +60,17 @@ object GalleryApi : KeyedCachedWikiApi<String, List<GallerySection>>("GalleryApi
         pageName: String,
         forceRefresh: Boolean,
         cacheOnly: Boolean
-    ): ApiResult<List<GallerySection>> =
+    ): ApiResult<List<GallerySection>> = when (val result = readPage(pageName, forceRefresh, cacheOnly)) {
+        is ApiResult.Error -> result
+        is ApiResult.Success -> ApiResult.Success(result.value.refreshImages?.invoke() ?: result.value.sections,
+            result.isOffline, result.cacheAgeMs)
+    }
+
+    internal suspend fun readPage(
+        pageName: String,
+        forceRefresh: Boolean = false,
+        cacheOnly: Boolean = false
+    ): ApiResult<GalleryPage> =
         withContext(Dispatchers.IO) {
             try {
                 val result = GalleryRemoteSource.readGallery(pageName, forceRefresh, cacheOnly)
@@ -58,36 +78,11 @@ object GalleryApi : KeyedCachedWikiApi<String, List<GallerySection>>("GalleryApi
                         if (cacheOnly) "无离线缓存" else "获取页面失败，且无离线缓存",
                         kind = ErrorKind.NETWORK
                     )
-                val rawSections = result.value
-
-                val allFileNames = rawSections
-                    .flatMap { s -> s.second.filter { it.directImageUrl.isNullOrBlank() }.map { it.fileName } }
-                    .distinct()
-                val urlMap = GalleryRemoteSource.fetchImageUrls(allFileNames, forceRefresh, cacheOnly)
-
-                val sections = rawSections.mapNotNull { (title, files) ->
-                    val images = files.mapNotNull { image ->
-                        val imageUrl = image.directImageUrl ?: urlMap[image.fileName] ?: return@mapNotNull null
-                        GalleryImage(
-                            fileName = image.fileName,
-                            caption = image.caption,
-                            imageUrl = imageUrl,
-                            description = image.description,
-                            obtainMethod = image.obtainMethod
-                        )
-                    }
-                    if (images.isEmpty()) null else GallerySection(title, images)
+                val offline = cacheOnly || result.isFromCache
+                val page = prepareGallery(result.value, offline) { files, disk ->
+                    GalleryRemoteSource.fetchImageUrls(files, forceRefresh && !disk, cacheOnly = disk)
                 }
-
-                if (sections.isEmpty()) {
-                    ApiResult.Error("未能解析到图片 URL", kind = ErrorKind.NOT_FOUND)
-                } else {
-                    ApiResult.Success(
-                        sections,
-                        isOffline = result.isFromCache,
-                        cacheAgeMs = result.ageMs
-                    )
-                }
+                ApiResult.Success(page, isOffline = offline, cacheAgeMs = result.ageMs)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: UnusableWikiHtml) {
@@ -96,4 +91,33 @@ object GalleryApi : KeyedCachedWikiApi<String, List<GallerySection>>("GalleryApi
                 ApiResult.Error("网络异常: ${e.message}", kind = e.toErrorKind())
             }
         }
+}
+
+/** Keep the original batch order for existing disk keys, even when only some files are missing. */
+internal suspend fun prepareGallery(
+    raw: List<Pair<String, List<RawGalleryImage>>>,
+    offline: Boolean,
+    readUrls: suspend (List<String>, Boolean) -> Map<String, String>
+): GalleryPage {
+    val files = raw.flatMap { (_, images) -> images.filter { it.directImageUrl.isNullOrBlank() }.map { it.fileName } }.distinct()
+    suspend fun urls(disk: Boolean): Map<String, String> = try {
+        readUrls(files, disk)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyMap()
+    }
+    fun assemble(urls: Map<String, String>) = raw.map { (title, images) ->
+        GallerySection(title, images.map { image ->
+            val url = image.directImageUrl?.takeIf(String::isNotBlank) ?: urls[image.fileName] ?: urls[image.fileName.replace('_', ' ')]
+            GalleryImage(image.fileName, image.caption, url.orEmpty(), image.description, image.obtainMethod)
+        })
+    }
+    if (files.isEmpty()) return GalleryPage(assemble(emptyMap()))
+    val cached = urls(disk = true)
+    val initial = assemble(cached)
+    if (offline) return GalleryPage(initial)
+    return GalleryPage(initial) {
+        withContext(Dispatchers.IO) { assemble(cached + urls(disk = false)) }
+    }
 }

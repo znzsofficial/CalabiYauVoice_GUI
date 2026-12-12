@@ -7,6 +7,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class VotingParsersTest {
+    @Test fun missingAnswerCannotBeMistakenForAnUnselectedCandidate() {
+        assertTrue(VotingParsers.parseAjaxPollElements("""<div id="ajaxpoll-container-aa"></div>""").isEmpty())
+        val selected = """<div id="ajaxpoll-container-aa"><div class="ajaxpoll-our-vote" answer="1"></div></div>"""
+        assertTrue(VotingParsers.parseAjaxPollElements(selected).single().userVoted)
+    }
+
     @Test
     fun idContainerPreservesExplicitZeroVotes() {
         val polls = VotingParsers.parseAjaxPollElements("""

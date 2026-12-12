@@ -216,6 +216,8 @@ class LoadState<T> internal constructor(
         private set
     var isOffline: Boolean by mutableStateOf(false)
         private set
+    internal var fallbackKind: ErrorKind? by mutableStateOf(null)
+        private set
     var isShowingCachedPrefetch: Boolean by mutableStateOf(false)
         private set
     var cacheAgeMs: Long by mutableLongStateOf(0L)
@@ -272,6 +274,7 @@ class LoadState<T> internal constructor(
                         val previous = if (fallback == null) data else fallback.value
                         data = mergeData(previous, result.value)
                         isOffline = result.isOffline
+                        fallbackKind = result.fallbackKind
                         cacheAgeMs = result.cacheAgeMs
                     }
                     is ApiResult.Error -> {
@@ -295,6 +298,7 @@ class LoadState<T> internal constructor(
     private fun showCachedData(cached: ApiResult.Success<T>) {
         data = cached.value
         isOffline = true
+        fallbackKind = cached.fallbackKind
         cacheAgeMs = cached.cacheAgeMs
     }
 }

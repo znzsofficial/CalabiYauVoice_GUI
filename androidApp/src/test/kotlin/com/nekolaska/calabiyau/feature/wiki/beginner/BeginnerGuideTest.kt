@@ -1,7 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.beginner
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.feature.wiki.beginner.api.BeginnerGuideApi
 import com.nekolaska.calabiyau.feature.wiki.beginner.model.*
 import com.nekolaska.calabiyau.feature.wiki.beginner.parser.BeginnerGuideParser
@@ -11,6 +11,7 @@ import com.nekolaska.calabiyau.feature.wiki.hub.decodeRoute
 import com.nekolaska.calabiyau.feature.wiki.hub.encode
 import data.ApiResult
 import data.ErrorKind
+import data.WikiMetadataCooldown
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
@@ -284,24 +285,32 @@ class BeginnerGuideTest {
         var disk: String? = legacyDisk
         val cached = assertIs<ApiResult.Success<BeginnerGuidePage>>(BeginnerGuideApi.parseSource(OfflineCache.CacheResult(legacyDisk, true, 456L)))
         assertEquals(4, cached.value.sections.size)
-        suspend fun fetch(raw: String) = BeginnerGuideApi.loadSource {
-            BeginnerGuideRemoteSource.fetchValidated(network = { raw }) { validate, network ->
-                fetchValidatedCachePayload(true, network, { disk?.let { OfflineCache.CacheResult(it, true, 456L) } }, { disk = it }, validate)
+        suspend fun fetch(network: suspend () -> String) = BeginnerGuideApi.loadSource {
+            BeginnerGuideRemoteSource.fetch(forceRefresh = true) { request, validate ->
+                assertEquals("text|revid", request.prop)
+                WikiParseSource.fetchArticleWithCompleteness(request.page, validate, true, false,
+                    network, { disk?.let { OfflineCache.CacheResult(it, true, 456L) } }, { disk = it })
             }
         }
+        assertEquals(cached.copy(fallbackKind = ErrorKind.CDN_BLOCKED), fetch { throw WikiMetadataCooldown(10) })
+        assertEquals(legacyDisk, disk)
+        disk = null
+        assertEquals(ErrorKind.CDN_BLOCKED, assertIs<ApiResult.Error>(fetch { throw WikiMetadataCooldown(10) }).kind)
+        disk = legacyDisk
         val badLink = Jsoup.parse(expanded).apply { selectFirst("a[title=角色筛选]")!!.attr("href", "/klbq/index.php?title=角色筛选&action=edit") }.html()
         val broken = payload(Jsoup.parse(expanded).apply { select("table").last()!!.remove() }.html(), revision = 120494)
         listOf(broken, payload(historical, revision = 120494), payload(badLink, revision = 120494), legacyDisk).forEach { bad ->
-            assertEquals(cached, fetch(bad))
+            assertEquals(cached.copy(fallbackKind = ErrorKind.PARSE), fetch { bad })
             assertEquals(legacyDisk, disk)
             disk = null
-            assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(fetch(bad)).kind)
+            assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(fetch { bad }).kind)
             assertNull(disk)
             disk = legacyDisk
         }
         val fresh = payload(historical, version2 = true, revision = 120474)
-        val loaded = assertIs<ApiResult.Success<BeginnerGuidePage>>(fetch(fresh))
+        val loaded = assertIs<ApiResult.Success<BeginnerGuidePage>>(fetch { fresh })
         assertFalse(loaded.isOffline)
+        assertNull(loaded.fallbackKind)
         assertEquals(cached.value, loaded.value)
         assertEquals(fresh, disk)
         assertEquals(cached, BeginnerGuideApi.parseSource(OfflineCache.CacheResult(disk!!, true, 456L)))

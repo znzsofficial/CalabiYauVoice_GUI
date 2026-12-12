@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -52,16 +55,13 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RichTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
@@ -87,6 +87,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,22 +97,23 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppSpacing
-import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.DetailField
 import com.nekolaska.calabiyau.core.ui.ErrorStateActions
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.PreviewImage
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SimpleDropdownSelector
 import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalDot
 import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
 import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
+import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
+import com.nekolaska.calabiyau.core.ui.WikiListTabs
 import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
@@ -263,31 +267,19 @@ fun BioCardScreen(
             // One shared backing layer: no opaque scaffold or stacked tints masking the Wiki wallpaper.
             Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)) {
                 Column {
-                    TopAppBar(
+                    WikiPageTopBar(
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
                             scrolledContainerColor = Color.Transparent
                         ),
-                        title = {
-                            Text("生化卡牌", fontWeight = FontWeight.Bold)
+                        title = "生化卡牌", onBack = onBack,
+                        onRefresh = refreshCurrentTab, refreshEnabled = !state.isLoading,
+                        wikiUrl = when (selectedTab) {
+                            BioCardTab.PC -> data.pcWikiUrl
+                            BioCardTab.MOBILE -> data.mobileWikiUrl
+                            BioCardTab.DECK -> data.deckWikiUrl
                         },
-                        navigationIcon = {
-                            BackNavButton(onClick = onBack)
-                        },
-                        actions = {
-                            RefreshActionButton(
-                                onClick = refreshCurrentTab,
-                                enabled = !state.isLoading
-                            )
-                            OpenWikiActionButton(
-                                wikiUrl = when (selectedTab) {
-                                    BioCardTab.PC -> data.pcWikiUrl
-                                    BioCardTab.MOBILE -> data.mobileWikiUrl
-                                    BioCardTab.DECK -> data.deckWikiUrl
-                                },
-                                onOpenWikiUrl = onOpenWikiUrl
-                            )
-                        }
+                        onOpenWikiUrl = onOpenWikiUrl
                     )
                     BioTabBar(selectedTab) { tab ->
                         keyboard?.hide()
@@ -389,7 +381,9 @@ fun BioCardScreen(
                         onKeywordChange = ::updateKeyword,
                         onClear = { updateKeyword("") },
                         isSearching = false,
-                        placeholder = when (selectedTab) {
+                        placeholder = if (LocalDensity.current.fontScale >= 1.35f) {
+                            if (selectedTab == BioCardTab.DECK) "搜索卡组" else "搜索卡牌"
+                        } else when (selectedTab) {
                             BioCardTab.PC -> "搜索卡牌、效果或角色"
                             BioCardTab.MOBILE -> "搜索卡牌或效果"
                             BioCardTab.DECK -> "搜索卡组、作者或卡牌"
@@ -715,34 +709,24 @@ private fun buildCardSummary(faction: String, category: String, rarity: Int, cou
 
 @Composable
 private fun BioTabBar(selected: BioCardTab, onSelect: (BioCardTab) -> Unit) {
-    PrimaryTabRow(selectedTabIndex = selected.ordinal, containerColor = Color.Transparent) {
-        listOf(
-            BioCardTab.PC to "PC 卡牌",
-            BioCardTab.MOBILE to "移动端卡牌",
-            BioCardTab.DECK to "卡组分享"
-        ).forEach { (tab, label) ->
-            val isSelected = selected == tab
-            Tab(
-                selected = isSelected,
-                onClick = { onSelect(tab) },
-                text = {
-                    Text(
-                        label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                }
-            )
-        }
-    }
+    WikiListTabs(
+        labels = listOf("PC 卡牌", "移动端卡牌", "卡组分享"),
+        selected = selected.ordinal,
+        containerColor = Color.Transparent,
+        onSelect = { onSelect(BioCardTab.entries[it]) }
+    )
 }
 
 @Composable
-private fun BioCardSkeleton(tab: BioCardTab, modifier: Modifier = Modifier) {
+private fun BioCardSkeleton(tab: BioCardTab, modifier: Modifier = Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
+        modifier = modifier.fillMaxSize().semantics {
+            contentDescription = if (tab == BioCardTab.DECK) "正在加载卡组分享" else "正在加载生化卡牌"
+        },
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(start = AppSpacing.screen, end = AppSpacing.screen, top = AppSpacing.small, bottom = AppSpacing.large),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (tab == BioCardTab.DECK) {
@@ -751,14 +735,16 @@ private fun BioCardSkeleton(tab: BioCardTab, modifier: Modifier = Modifier) {
                     accentColor = MaterialTheme.colorScheme.outlineVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = AppSpacing.cardContent, vertical = 18.dp),
+                        modifier = Modifier.padding(AppSpacing.cardContent).padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.large)
                     ) {
                         ShimmerBox(Modifier.size(TacticalStyle.iconFrameSize), shape = TacticalStyle.iconFrameShape)
-                        ShimmerBox(Modifier.width(120.dp).height(18.dp))
-                        Spacer(Modifier.weight(1f))
-                        ShimmerBox(Modifier.width(72.dp).height(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            ShimmerBox(Modifier.fillMaxWidth(0.7f).height(with(density) { typography.titleMedium.lineHeight.toDp() }))
+                            ShimmerBox(Modifier.fillMaxWidth().height(with(density) { typography.bodySmall.lineHeight.toDp() }))
+                        }
+                        ShimmerBox(Modifier.size(24.dp), shape = TacticalStyle.badgeShape)
                     }
                 }
             }
@@ -779,6 +765,8 @@ private fun BioCardSkeleton(tab: BioCardTab, modifier: Modifier = Modifier) {
 
 @Composable
 private fun BioCardItemSkeleton() {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
     TacticalCard(
         compact = true,
         accentColor = MaterialTheme.colorScheme.outlineVariant
@@ -789,11 +777,11 @@ private fun BioCardItemSkeleton() {
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             ShimmerBox(Modifier.size(84.dp), shape = TacticalStyle.iconFrameShape)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ShimmerBox(Modifier.fillMaxWidth(0.55f).height(18.dp))
-                ShimmerBox(Modifier.width(42.dp).height(20.dp), shape = TacticalStyle.badgeShape)
-                ShimmerBox(Modifier.fillMaxWidth(0.45f).height(13.dp))
-                ShimmerBox(Modifier.fillMaxWidth(0.92f).height(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ShimmerBox(Modifier.fillMaxWidth(0.55f).height(with(density) { typography.titleMedium.lineHeight.toDp() }))
+                ShimmerBox(Modifier.width(56.dp).height(with(density) { typography.labelSmall.lineHeight.toDp() } + 6.dp), shape = TacticalStyle.badgeShape)
+                ShimmerBox(Modifier.fillMaxWidth(0.85f).height(with(density) { typography.labelMedium.lineHeight.toDp() }))
+                ShimmerBox(Modifier.fillMaxWidth(0.92f).height(with(density) { typography.bodySmall.lineHeight.toDp() } * 2))
             }
         }
     }
@@ -801,27 +789,29 @@ private fun BioCardItemSkeleton() {
 
 @Composable
 private fun BioDeckItemSkeleton() {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
     TacticalCard(compact = true) {
         Column(
             modifier = Modifier.padding(horizontal = AppSpacing.xLarge, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ShimmerBox(Modifier.fillMaxWidth(0.58f).height(18.dp))
-                ShimmerBox(Modifier.width(56.dp).height(22.dp), shape = TacticalStyle.badgeShape)
+                ShimmerBox(Modifier.fillMaxWidth(0.58f).height(with(density) { typography.titleMedium.lineHeight.toDp() }))
+                ShimmerBox(Modifier.width(56.dp).height(with(density) { typography.labelSmall.lineHeight.toDp() } + 6.dp), shape = TacticalStyle.badgeShape)
             }
-            ShimmerBox(Modifier.fillMaxWidth(0.88f).height(14.dp))
+            ShimmerBox(Modifier.fillMaxWidth(0.88f).height(with(density) { typography.bodySmall.lineHeight.toDp() }))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ShimmerBox(Modifier.width(110.dp).height(13.dp))
-                ShimmerBox(Modifier.width(86.dp).height(26.dp), shape = TacticalStyle.badgeShape)
+                ShimmerBox(Modifier.width(110.dp).height(with(density) { typography.labelMedium.lineHeight.toDp() }))
+                ShimmerBox(Modifier.width(86.dp).height(with(density) { typography.labelSmall.lineHeight.toDp() } + 12.dp), shape = TacticalStyle.badgeShape)
             }
         }
     }
@@ -887,10 +877,8 @@ internal fun BioCardItem(
                 if (meta.isNotBlank()) {
                     Text(
                         text = meta,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (effect.isNotBlank()) {
@@ -930,18 +918,17 @@ private fun BioDeckItem(
             modifier = Modifier.padding(horizontal = AppSpacing.xLarge, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
                 Text(
                     text = deck.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (deck.faction.isNotBlank()) {
                     BioColorBadge(deck.faction, factionColor)
@@ -958,18 +945,16 @@ private fun BioDeckItem(
                 )
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
                 Text(
                     text = metaText.ifBlank { "卡组详情" },
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
                 if (deck.shareId.isNotBlank()) {
                     Surface(
@@ -1074,6 +1059,7 @@ private fun DeckShareComposerCard(
                         .fillMaxWidth()
                         .clip(TacticalStyle.tileShape)
                         .clickable { onExpandedChange(!isExpanded) }
+                        .heightIn(min = 48.dp)
                         .padding(vertical = 2.dp)
                 ) {
                     TacticalFramedIcon(Icons.Outlined.Publish, highlighted = true)
@@ -1086,7 +1072,7 @@ private fun DeckShareComposerCard(
                                 customCount > 0 -> "已选 $customCount 张自定义卡牌"
                                 else -> "展开导入分享码或编辑卡组"
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1235,7 +1221,7 @@ private fun DeckShareComposerCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = TacticalStyle.tileShape
                         ) {
-                            Text("选择自定义卡牌（已选 $customCount 张）")
+                            Text("选择自定义卡牌（已选 $customCount 张）", style = MaterialTheme.typography.labelLarge.tacticalTabular())
                         }
 
                         if (statusText.isNotBlank()) {
@@ -1266,12 +1252,14 @@ private fun DeckShareComposerCard(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(TacticalStyle.tileShape)
-                                            .clickable { allowCardListOnly = !allowCardListOnly },
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .toggleable(value = allowCardListOnly, role = Role.Checkbox) { allowCardListOnly = it }
+                                            .heightIn(min = 48.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
                                     ) {
                                         Checkbox(
                                             checked = allowCardListOnly,
-                                            onCheckedChange = { allowCardListOnly = it }
+                                            onCheckedChange = null
                                         )
                                         Text(
                                             "仅发布完整卡牌列表，不生成分享码",
@@ -1380,43 +1368,15 @@ private fun ProbabilitySection(probability: CardRefreshProbability) {
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
         )
-        Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
-            listOf(
-                listOf("第1阶段" to probability.stage1, "第2阶段" to probability.stage2),
-                listOf("第3阶段" to probability.stage3, "第4阶段" to probability.stage4)
-            ).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
-                ) {
-                    rowItems.forEach { (label, value) ->
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = TacticalStyle.tileShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.76f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    value,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                maxItemsInEachRow = if (maxWidth >= 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) 2 else 1,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)
+            ) {
+                listOf(probability.stage1, probability.stage2, probability.stage3, probability.stage4).forEachIndexed { index, value ->
+                    TacticalSpecTile(label = "第${index + 1}阶段", value = value, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -1701,7 +1661,7 @@ private fun ChipSection(title: String, items: List<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
         Text(
             title,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.tacticalTabular(),
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
         )
@@ -1721,7 +1681,7 @@ private fun ChipSection(title: String, items: List<String>) {
                     Text(
                         item,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         textAlign = TextAlign.Center
                     )
@@ -1733,7 +1693,7 @@ private fun ChipSection(title: String, items: List<String>) {
 
 @Composable
 private fun EmptyBioCardState(text: String, onClear: (() -> Unit)? = null) {
-    TacticalEmptyResults(message = text, onClear = onClear)
+    TacticalEmptyResults(message = text, actionLabel = "清除搜索与筛选", onClear = onClear)
 }
 
 private fun rarityLabel(rarity: Int): String = bioRarityLabel(rarity)

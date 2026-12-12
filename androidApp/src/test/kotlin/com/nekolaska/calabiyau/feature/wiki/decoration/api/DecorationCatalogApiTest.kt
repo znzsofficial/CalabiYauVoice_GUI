@@ -50,6 +50,29 @@ class DecorationCatalogApiTest {
         assertEquals(listOf("network.lua:个性名片:false", "network.images:false"), source.calls.toList())
     }
 
+    @Test fun readableDirectoryPrecedesImageRefreshAndKeepsCachedArtOnFailure() = runBlocking {
+        val source = fake().apply { failAt = "network.images" }
+        val api = api(source)
+        val page = assertIs<ApiResult.Success<LoadedDecorationPage>>(api.readPage("个性名片", force = true)).value
+        assertEquals(listOf("network.lua:个性名片:true", "disk.images"), source.calls.toList())
+        assertEquals("序列证", page.sections.single().items.first().name)
+        assertTrue(page.sections.single().items.all { it.imageUrl.isNotEmpty() })
+        assertEquals(page.sections, requireNotNull(page.refreshImages).invoke())
+        assertEquals("network.images:true", source.calls.last())
+        source.cancelAt = "network.images"
+        assertFailsWith<CancellationException> { requireNotNull(page.refreshImages).invoke() }
+        Unit
+    }
+
+    @Test fun offlineFallbackHasNoNetworkImageJob() = runBlocking {
+        val source = fake().apply { lua = pair().copy(isFromCache = true, ageMs = 45L); html = null }
+        val result = assertIs<ApiResult.Success<LoadedDecorationPage>>(api(source).readPage("个性名片", force = true))
+        assertTrue(result.isOffline)
+        assertEquals(45L, result.cacheAgeMs)
+        assertTrue(result.value.refreshImages == null)
+        assertEquals(listOf("network.lua:个性名片:true", "network.html:个性名片:true", "disk.images"), source.calls.toList())
+    }
+
     @Test fun complexHtmlNeverEnumeratesLuaAndKeepsPageMemoryKeysSeparate() = runBlocking {
         val source = fake()
         val api = api(source)
@@ -77,7 +100,7 @@ class DecorationCatalogApiTest {
         val source = fake().apply { forbidNetwork=true; cachedHtml=html; cachedLua=null }
         val result = success(api(source).fetchDecoration("个性名片", cacheOnly=true))
         assertEquals("序列证", result.value.single().items.first().name)
-        assertTrue(result.value.first().notice!!.contains("兼容"))
+        assertTrue(result.value.first().notice!!.contains("Wiki 页面"))
         assertEquals(listOf("disk.lua:个性名片", "disk.html:个性名片"), source.calls.toList())
     }
 

@@ -109,7 +109,7 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val showPreview = {
+    val showPreview: () -> Unit = {
         focus.clearFocus()
         scope.launch { listState.animateScrollToItem(0) }
     }

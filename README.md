@@ -142,7 +142,7 @@ Developer documentation: [documentation index](docs/README.md), [Android archite
 ### Requirements
 
 - JDK 21 (the Gradle toolchain can provision the configured Amazon Corretto JDK)
-- Android SDK for Android builds
+- Android SDK Platform 37.2 (`platforms;android-37.2`) for Android builds
 - Node.js and pnpm for `downloadPage/`
 - Windows x64 for desktop FLAC playback/conversion; the official `libFLAC.dll` 1.5.0 is bundled and verified by SHA-256 before loading
 

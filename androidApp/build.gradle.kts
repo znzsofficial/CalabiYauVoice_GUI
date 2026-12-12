@@ -56,7 +56,9 @@ dependencies {
 
 android {
     namespace = "com.nekolaska.calabiyau"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) { minorApiLevel = 2 }
+    }
     buildFeatures { buildConfig = true }
 
     defaultConfig {
@@ -64,8 +66,8 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 75
-        versionName = "2.4.2"
+        versionCode = 76
+        versionName = "2.5.0"
     }
 
     val localProps = Properties()

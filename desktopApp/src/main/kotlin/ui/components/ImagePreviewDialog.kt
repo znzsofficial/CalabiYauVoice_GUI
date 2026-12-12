@@ -20,6 +20,8 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindow
@@ -37,6 +39,25 @@ private const val SCALE_MIN = 0.5f
 private const val SCALE_MAX = 8f
 private const val SCALE_STEP = 0.15f
 
+internal fun previewAxisOffset(
+    offset: Float, pivot: Float, oldScale: Float, scale: Float, extent: Int, fitted: Float = extent.toFloat()
+): Float {
+    if (scale <= 1f) return 0f
+    val limit = ((fitted * scale - extent) / 2f).coerceAtLeast(0f)
+    if (limit == 0f) return 0f
+    return (pivot + (offset - pivot) * (scale / oldScale)).coerceIn(-limit, limit)
+}
+
+internal fun previewOffset(
+    offset: Offset, pivot: Offset, oldScale: Float, scale: Float, viewport: IntSize, image: IntSize
+): Offset {
+    val fit = minOf(viewport.width.toFloat() / image.width, viewport.height.toFloat() / image.height)
+    return Offset(
+        previewAxisOffset(offset.x, pivot.x, oldScale, scale, viewport.width, image.width * fit),
+        previewAxisOffset(offset.y, pivot.y, oldScale, scale, viewport.height, image.height * fit)
+    )
+}
+
 /**
  * 全屏图片预览弹窗。
  * - 点击背景或按 ESC 关闭
@@ -49,17 +70,17 @@ private const val SCALE_STEP = 0.15f
 fun ImagePreviewDialog(url: String, name: String, onClose: () -> Unit) {
     val isGif = remember(url) { isGifUrl(url) }
     var bitmap by remember(url) { mutableStateOf<ImageBitmap?>(null) }
-    var gifBytes by remember(url) { mutableStateOf<ByteArray?>(null) }
+    var gifFrames by remember(url) { mutableStateOf<List<GifFrame>>(emptyList()) }
     var isLoading by remember(url) { mutableStateOf(true) }
     var loadFailed by remember(url) { mutableStateOf(false) }
 
-    LaunchedEffect(url) {
+    var attempt by remember(url) { mutableStateOf(0) }
+    LaunchedEffect(url, attempt) {
         isLoading = true
         loadFailed = false
         if (isGif) {
-            val bytes = WikiEngine.loadRawBytes(url)
-            gifBytes = bytes
-            loadFailed = bytes == null
+            gifFrames = WikiEngine.loadRawBytes(url)?.let { decodeGifFramesAsync(it) }.orEmpty()
+            loadFailed = gifFrames.isEmpty()
         } else {
             val bmp = WikiEngine.loadNetworkImage(url)
             bitmap = bmp
@@ -81,8 +102,8 @@ fun ImagePreviewDialog(url: String, name: String, onClose: () -> Unit) {
         clipboard.setContents(java.awt.datatransfer.StringSelection(url), null)
     }
 
-    var flyoutVisible by remember { mutableStateOf(false) }
-    var flyoutExpanded by remember { mutableStateOf(false) }
+    var flyoutVisible by remember(url) { mutableStateOf(false) }
+    var flyoutExpanded by remember(url) { mutableStateOf(false) }
 
     DialogWindow(
         onCloseRequest = onClose,
@@ -120,21 +141,22 @@ fun ImagePreviewDialog(url: String, name: String, onClose: () -> Unit) {
         ) {
             when {
                 isLoading -> ProgressRing(size = 48.dp)
-                loadFailed -> Text("图片加载失败", color = Color.Gray)
+                loadFailed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("图片加载失败", color = Color.White)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { attempt++ }) { Text("重试") }
+                }
                 else -> {
+                    // GIF frames are composited onto the full logical canvas by the decoder.
+                    val source = bitmap ?: gifFrames.first().bitmap
+                    val imageSize = IntSize(source.width, source.height)
                     val imageModifier = Modifier
                         .fillMaxWidth(0.92f)
                         .fillMaxHeight(0.88f)
                         .clip(RoundedCornerShape(8.dp))
-                        // 应用缩放与平移变换
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
-                        }
-                        // 滚轮缩放（以鼠标位置为中心）
-                        .pointerInput(Unit) {
+                        .onSizeChanged { offset = previewOffset(offset, Offset.Zero, scale, scale, it, imageSize) }
+                        // 手势放在变换层外，鼠标位置与拖动距离都使用视口坐标。
+                        .pointerInput(url, imageSize) {
                             awaitPointerEventScope {
                                 while (true) {
                                     val event = awaitPointerEvent()
@@ -150,14 +172,8 @@ fun ImagePreviewDialog(url: String, name: String, onClose: () -> Unit) {
                                             val centerY = size.height / 2f
                                             val pivotX = mousePos.x - centerX
                                             val pivotY = mousePos.y - centerY
-                                            val scaleFactor = newScale / oldScale
-                                            offset = Offset(
-                                                x = pivotX - (pivotX - offset.x) * scaleFactor,
-                                                y = pivotY - (pivotY - offset.y) * scaleFactor
-                                            )
+                                            offset = previewOffset(offset, Offset(pivotX, pivotY), oldScale, newScale, size, imageSize)
                                             scale = newScale
-                                            // 缩放回 1 时自动归位
-                                            if (newScale <= 1f) offset = Offset.Zero
                                             event.changes.forEach { it.consume() }
                                         }
                                     }
@@ -165,33 +181,34 @@ fun ImagePreviewDialog(url: String, name: String, onClose: () -> Unit) {
                             }
                         }
                         // 拖拽平移（缩放后才生效）
-                        .pointerInput(Unit) {
+                        .pointerInput(url, imageSize) {
                             detectDragGestures { _, dragAmount ->
                                 if (scale > 1f) {
-                                    offset = Offset(
-                                        x = offset.x + dragAmount.x,
-                                        y = offset.y + dragAmount.y
-                                    )
+                                    offset = previewOffset(offset + dragAmount, Offset.Zero, scale, scale, size, imageSize)
                                 }
                             }
                         }
                         // 双击重置（图片上双击）
-                        .pointerInput(Unit) {
+                        .pointerInput(url) {
                             detectTapGestures(onDoubleTap = { resetTransform() })
+                        }
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
                         }
 
                     if (isGif) {
-                        AnimatedGifImage(
-                            bytes = gifBytes,
+                        AnimatedGifFrames(
+                            frameList = gifFrames,
                             contentDescription = name,
                             modifier = imageModifier,
-                            contentScale = ContentScale.Fit,
-                            placeholder = { ProgressRing(size = 48.dp) },
-                            errorContent = { Text("无法预览此图片", color = Color.White) }
+                            contentScale = ContentScale.Fit
                         )
-                    } else if (bitmap != null) {
+                    } else {
                         Image(
-                            bitmap = bitmap!!,
+                            bitmap = source,
                             contentDescription = name,
                             modifier = imageModifier,
                             contentScale = ContentScale.Fit

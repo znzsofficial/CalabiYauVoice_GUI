@@ -43,18 +43,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.nekolaska.calabiyau.core.wiki.WikiEngine
+import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
+import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
-import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.InfoChip
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
+import com.nekolaska.calabiyau.core.ui.OfflineBanner
 import com.nekolaska.calabiyau.core.ui.PreviewImage
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SectionTitle
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
@@ -63,11 +63,11 @@ import com.nekolaska.calabiyau.core.ui.SkeletonSectionTitle
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
-import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import kotlinx.coroutines.CancellationException
 import util.wikiPathEncode
 
 private val CharacterHeaderPortraitHeight = 440.dp
@@ -90,6 +90,7 @@ private fun characterCardColors() = CardDefaults.cardColors(
 @Composable
 fun CharacterDetailScreen(
     characterName: String,
+    initialSkill: String? = null,
     portraitUrl: String? = null,   // 从列表页传入的立绘 URL（可选）
     source: String = "list",       // 来源：home 或 list
     onBack: () -> Unit,
@@ -105,11 +106,8 @@ fun CharacterDetailScreen(
     val sharedElementKey = remember(source, characterName) {
         if (source == "home") "home-char-image-$characterName" else "list-char-image-$characterName"
     }
-    val state = key(characterName) {
-        rememberLoadState<CharacterDetail?>(null) { force ->
-            CharacterDetailApi.fetchCharacterDetail(characterName, force)
-        }
-    }
+    val screen = rememberCharacterDetailState(characterName)
+    val state = screen.article
     val refresh = { if (!state.isLoading) state.reload(forceRefresh = true) }
     val wikiUrl = remember(characterName) {
         "https://wiki.biligame.com/klbq/${characterName.wikiPathEncode()}"
@@ -121,25 +119,14 @@ fun CharacterDetailScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        characterName,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    BackNavButton(onClick = onBack)
-                },
-                actions = {
-                    RefreshActionButton(
-                        onClick = refresh,
-                        enabled = !state.isLoading
-                    )
-                    OpenWikiActionButton(wikiUrl = wikiUrl, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "在浏览器中打开")
-                },
+            WikiPageTopBar(
+                title = characterName,
+                originalDescription = "在浏览器中打开",
+                onBack = onBack,
+                onRefresh = refresh,
+                refreshEnabled = !state.isLoading,
+                wikiUrl = wikiUrl,
+                onOpenWikiUrl = onOpenWikiUrl,
                 scrollBehavior = scrollBehavior
             )
         }
@@ -160,22 +147,29 @@ fun CharacterDetailScreen(
                         animatedVisibilityScope = animatedVisibilityScope
                     )
                 }
-            ) { detail ->
-                CharacterDetailContent(
-                    detail = detail ?: return@ApiResourceContent,
-                    portraitUrl = portraitUrl,
-                    sharedElementKey = sharedElementKey,
-                    onOpenWikiUrl = onOpenWikiUrl,
-                    isRefreshing = state.isLoading,
-                    showSettingLoadError = state.error == null,
-                    onRefresh = refresh,
-                    onOpenCostumes = onOpenCostumes,
-                    onOpenWeaponSkins = onOpenWeaponSkins,
-                    onOpenWeaponDetail = onOpenWeaponDetail,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    onOpenBalanceTrend = onOpenBalanceTrend
-                )
+            ) { body ->
+                val article = body ?: return@ApiResourceContent
+                key(characterName) {
+                    val presentation = screen.rememberPresentation(article)
+                    CharacterDetailContent(
+                        base = presentation.detail,
+                        initialSkill = initialSkill,
+                        refreshId = screen.refreshId,
+                        settingAge = presentation.settingAge,
+                        portraitUrl = portraitUrl,
+                        sharedElementKey = sharedElementKey,
+                        onOpenWikiUrl = onOpenWikiUrl,
+                        isRefreshing = presentation.settingsPending,
+                        showSettingLoadError = presentation.showSettingLoadError,
+                        onRefresh = presentation.retrySettings,
+                        onOpenCostumes = onOpenCostumes,
+                        onOpenWeaponSkins = onOpenWeaponSkins,
+                        onOpenWeaponDetail = onOpenWeaponDetail,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        onOpenBalanceTrend = onOpenBalanceTrend
+                    )
+                }
             }
         }
     }
@@ -187,9 +181,12 @@ fun CharacterDetailScreen(
 
 @Composable
 private fun CharacterDetailContent(
-    detail: CharacterDetail,
+    base: CharacterDetail,
+    initialSkill: String?,
+    refreshId: Int,
+    settingAge: Long?,
     portraitUrl: String?,
-    sharedElementKey: String = "char-image-${detail.name}",
+    sharedElementKey: String = "char-image-${base.name}",
     onOpenWikiUrl: (String) -> Unit,
     isRefreshing: Boolean,
     showSettingLoadError: Boolean,
@@ -201,8 +198,17 @@ private fun CharacterDetailContent(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onOpenBalanceTrend: ((String) -> Unit)? = null
 ) {
-    val listState = rememberLazyListState()
-    var expandedSkill by rememberSaveable(detail.name) { mutableStateOf<String?>(null) }
+    val hasPortrait = base.portraitUrl != null || portraitUrl != null
+    var needIcons by remember { mutableStateOf(false) }
+    var needStories by remember { mutableStateOf(false) }
+    val icons = rememberCharacterImages(if (!hasPortrait || needIcons) base.iconFiles(hasPortrait) else emptyList(), refreshId)
+    val covers = rememberCharacterImages(if (needStories) base.storyFiles() else emptyList(), refreshId)
+    val detail = remember(base, icons, covers) { base.withImages(icons + covers) }
+    val skillIndex = detail.skills.indexOfFirst { "${it.slot}:${it.name}" == initialSkill }
+    // Header, optional quote, then the skill section title precede the individual cards.
+    val firstItem = if (skillIndex < 0) 0 else skillIndex + if (detail.quote.isBlank()) 2 else 3
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = firstItem)
+    var expandedSkill by rememberSaveable(detail.name) { mutableStateOf(initialSkill.takeIf { skillIndex >= 0 }) }
     var previewImage by remember { mutableStateOf<PreviewImage?>(null) }
     val showSnack = rememberSnackbarLauncher()
     LazyColumn(
@@ -215,6 +221,7 @@ private fun CharacterDetailContent(
         item(key = "header") {
             HeaderSection(
                 detail = detail,
+                refreshId = refreshId,
                 portraitUrl = portraitUrl,
                 sharedElementKey = sharedElementKey,
                 onPreviewImage = { previewImage = it },
@@ -238,6 +245,7 @@ private fun CharacterDetailContent(
                 }
             }
             items(count = detail.skills.size, key = { "skill:$it" }, contentType = { "skill" }) { index ->
+                LaunchedEffect(Unit) { needIcons = true }
                 val skill = detail.skills[index]
                 val skillKey = "${skill.slot}:${skill.name}"
                 Card(
@@ -260,6 +268,7 @@ private fun CharacterDetailContent(
         // ── 角色简介 ──
         if (detail.description.isNotBlank() || detail.summary.isNotBlank()) {
             item(key = "description") {
+                LaunchedEffect(Unit) { needIcons = true }
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     DescriptionCard(
                         avatarUrl = detail.avatarUrl,
@@ -313,6 +322,7 @@ private fun CharacterDetailContent(
         }
         if (hasSettings) {
             item(key = "setting_extra") {
+                if (settingAge != null) OfflineBanner(ageMs = settingAge)
                 Box(Modifier.padding(horizontal = 16.dp)) { SettingExtraCard(detail = detail) }
             }
         }
@@ -323,6 +333,7 @@ private fun CharacterDetailContent(
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     WeaponInfoCard(
                         detail = detail,
+                        refreshId = refreshId,
                         onPreviewImage = { previewImage = it },
                         onClick = if (onOpenWeaponDetail != null) {
                             { onOpenWeaponDetail(detail.weaponName) }
@@ -411,6 +422,7 @@ private fun CharacterDetailContent(
         // ── 角色故事 & 相关剧情 ──
         if (detail.stories.isNotEmpty()) {
             item(key = "stories") {
+                LaunchedEffect(Unit) { needStories = true }
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     StoriesCard(
                         stories = detail.stories,
@@ -482,19 +494,22 @@ private fun CharacterDetailContent(
 /** Original full-bleed portrait framing, shared by loaded and loading content. */
 @Composable
 private fun CharacterPortraitStage(
-    imageUrl: String?,
+    preferredUrl: String?,
     name: String,
     hasPortrait: Boolean,
     sharedElementKey: String,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
+    alternateUrl: String? = null,
+    refreshId: Int = 0,
     loading: Boolean = false,
     onPreviewImage: ((PreviewImage) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val portrait = rememberCharacterPortrait(preferredUrl, alternateUrl, refreshId)
+    val imageUrl = portrait.current
     val request = remember(context, imageUrl, loading) { wikiPortraitRequest(context, imageUrl, crossfade = !loading) }
-    var imageFailed by remember(imageUrl) { mutableStateOf(false) }
-    val canPreview = !loading && imageUrl != null && !imageFailed && onPreviewImage != null
+    val canPreview = !loading && imageUrl != null && onPreviewImage != null
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier
@@ -505,13 +520,13 @@ private fun CharacterPortraitStage(
                     else mod
                 }
         ) {
-            if (imageUrl != null && !imageFailed) {
+            if (imageUrl != null) {
                 AsyncImage(
                     model = request,
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
                     alignment = if (hasPortrait) BiasAlignment(0f, -0.85f) else Alignment.Center,
-                    onError = { imageFailed = true },
+                    onError = { portrait.failed(imageUrl) },
                     modifier = Modifier.fillMaxSize().then(
                         if (sharedTransitionScope != null && animatedVisibilityScope != null) {
                             with(sharedTransitionScope) {
@@ -576,6 +591,7 @@ private fun CharacterPortraitStage(
 @Composable
 private fun HeaderSection(
     detail: CharacterDetail,
+    refreshId: Int,
     portraitUrl: String? = null,
     sharedElementKey: String = "char-image-${detail.name}",
     onPreviewImage: ((PreviewImage) -> Unit)? = null,
@@ -589,7 +605,8 @@ private fun HeaderSection(
         modifier = Modifier.fillMaxWidth()
     ) {
         if (headerImage != null) CharacterPortraitStage(
-            imageUrl = headerImage, name = detail.name, hasPortrait = hasPortrait,
+            preferredUrl = headerImage, alternateUrl = portraitUrl, name = detail.name, hasPortrait = hasPortrait,
+            refreshId = refreshId,
             sharedElementKey = sharedElementKey,
             sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope,
             onPreviewImage = onPreviewImage
@@ -1002,6 +1019,7 @@ private fun CrystalStatsCard(values: List<CharacterDetailApi.InfoPair>) {
 @Composable
 private fun WeaponInfoCard(
     detail: CharacterDetail,
+    refreshId: Int,
     onPreviewImage: ((PreviewImage) -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
@@ -1010,17 +1028,22 @@ private fun WeaponInfoCard(
     val primaryWeaponFile = "${detail.weaponName}-weapon.png"
     val legacyWeaponFile = "${detail.name}-weapon.png"
     var weaponImageUrl by remember(detail.weaponName, detail.name) { mutableStateOf<String?>(null) }
-    var imageFailed by remember(weaponImageUrl) { mutableStateOf(false) }
-    LaunchedEffect(detail.weaponName, detail.name) {
+    var imageFailed by remember(weaponImageUrl, refreshId) { mutableStateOf(false) }
+    LaunchedEffect(detail.weaponName, detail.name, refreshId) {
         if (detail.weaponName.isBlank()) return@LaunchedEffect
-        val result = com.nekolaska.calabiyau.core.cache.OfflineCache.fetchWithCache(
-            com.nekolaska.calabiyau.core.cache.OfflineCache.Type.WEAPON_LIST,
-            "detail_image_${detail.weaponName}_${detail.name}"
-        ) {
-            val urls = WikiEngine.fetchImageUrls(listOf(primaryWeaponFile, legacyWeaponFile))
-            urls[primaryWeaponFile] ?: urls[legacyWeaponFile]
+        try {
+            val result = OfflineCache.fetchWithCache(
+                OfflineCache.Type.WEAPON_LIST, "detail_image_${detail.weaponName}_${detail.name}", refreshId != 0
+            ) {
+                val urls = CharacterDetailApi.loader.imageUrls(listOf(primaryWeaponFile, legacyWeaponFile), refreshId != 0)
+                urls[primaryWeaponFile] ?: urls[legacyWeaponFile]
+            }
+            weaponImageUrl = result?.payload ?: weaponImageUrl
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the previous artwork or its placeholder when the cache is unavailable.
         }
-        weaponImageUrl = result?.payload
     }
 
     val cardContent: @Composable () -> Unit = {
@@ -2036,7 +2059,7 @@ private fun CharacterDetailSkeleton(
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
                 CharacterPortraitStage(
-                    imageUrl = portraitUrl, name = characterName, hasPortrait = true,
+                    preferredUrl = portraitUrl, name = characterName, hasPortrait = true,
                     sharedElementKey = sharedElementKey,
                     sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope,
                     loading = true

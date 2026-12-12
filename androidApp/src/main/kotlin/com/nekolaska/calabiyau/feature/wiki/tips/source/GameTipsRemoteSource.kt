@@ -1,9 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.tips.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiParseSource
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.feature.wiki.ReadableWikiArticle
 import com.nekolaska.calabiyau.feature.wiki.tips.model.GAME_TIPS_PAGE_NAME
+import com.nekolaska.calabiyau.feature.wiki.tips.parser.GameTipsParsers
 
 data class GameTipsPageSourceResult(
     val html: String,
@@ -12,33 +12,13 @@ data class GameTipsPageSourceResult(
 )
 
 object GameTipsRemoteSource {
-
-    suspend fun fetchPage(forceRefresh: Boolean): GameTipsPageSourceResult? {
-        val result = WikiParseSource.fetchHtml(
-            pageName = GAME_TIPS_PAGE_NAME,
-            cacheType = OfflineCache.Type.GAME_TIPS,
-            cacheKey = "game_tips",
-            forceRefresh = forceRefresh
-        ) ?: return null
-        val html = result.html ?: return null
-
-        return GameTipsPageSourceResult(
-            html = html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
+    internal val article = ReadableWikiArticle(GAME_TIPS_PAGE_NAME, OfflineCache.Type.GAME_TIPS, "game_tips") { html ->
+        GameTipsParsers.parseSections(html).takeIf { sections -> sections.any { it.tips.isNotEmpty() } }
     }
 
-    suspend fun loadCachedPage(): GameTipsPageSourceResult? {
-        val result = loadCachedWikiHtmlPage(
-            cacheType = OfflineCache.Type.GAME_TIPS,
-            cacheKey = "game_tips"
-        ) ?: return null
+    suspend fun fetchPage(forceRefresh: Boolean): GameTipsPageSourceResult? =
+        article.readHtml(forceRefresh, false, ::GameTipsPageSourceResult)
 
-        return GameTipsPageSourceResult(
-            html = result.html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
-    }
+    suspend fun loadCachedPage(): GameTipsPageSourceResult? =
+        article.readHtml(false, true, ::GameTipsPageSourceResult)
 }

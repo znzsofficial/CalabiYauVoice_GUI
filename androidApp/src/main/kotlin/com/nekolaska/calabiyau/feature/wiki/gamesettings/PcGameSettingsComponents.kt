@@ -1,7 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.gamesettings
 
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -36,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +45,7 @@ import com.nekolaska.calabiyau.core.ui.DetailField
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.TacticalBadge
 import com.nekolaska.calabiyau.core.ui.TacticalCard
-import com.nekolaska.calabiyau.core.ui.TacticalFramedIcon
+import com.nekolaska.calabiyau.core.ui.TacticalDot
 import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
@@ -219,9 +218,9 @@ private fun PcSettingRow(modifier: Modifier, setting: PcSettingsBlock.Setting, t
                 )
             }
             val primaryLabel = if (setting.isQuickReference) "推荐" else "默认"
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 TacticalBadge(
                     text = if (setting.isQuickReference) "Wiki 建议" else "默认",
@@ -230,7 +229,6 @@ private fun PcSettingRow(modifier: Modifier, setting: PcSettingsBlock.Setting, t
                 )
                 Text(
                     setting.field(primaryLabel)?.takeIf(String::isNotBlank) ?: "原文未注明",
-                    Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                     fontWeight = FontWeight.SemiBold,
                     color = if (setting.isQuickReference) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -244,7 +242,7 @@ private fun PcSettingRow(modifier: Modifier, setting: PcSettingsBlock.Setting, t
             if (evidence != null && evidence.value.isNotBlank()) {
                 Text(
                     "${fieldLabel(evidence.label)}：${evidence.value}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -256,6 +254,7 @@ private fun PcSettingRow(modifier: Modifier, setting: PcSettingsBlock.Setting, t
 
 @Composable
 private fun PcSettingsParagraph(modifier: Modifier = Modifier, block: PcSettingsBlock.Text) {
+    val bodyStyle = MaterialTheme.typography.bodyMedium.tacticalTabular()
     SelectionContainer {
         if (block.listDepth > 0) {
             Row(
@@ -265,24 +264,22 @@ private fun PcSettingsParagraph(modifier: Modifier = Modifier, block: PcSettings
                 verticalAlignment = Alignment.Top
             ) {
                 Box(
-                    Modifier.width(6.dp).height(with(LocalDensity.current) { 22.sp.toDp() }),
+                    Modifier.width(6.dp).height(with(LocalDensity.current) { bodyStyle.lineHeight.toDp() }),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.78f), CircleShape))
+                    TacticalDot(MaterialTheme.colorScheme.primary)
                 }
                 Text(
                     text = block.text,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    lineHeight = 22.sp
+                    style = bodyStyle
                 )
             }
         } else {
             Text(
                 text = block.text,
                 modifier = modifier.fillMaxWidth().padding(bottom = 2.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                lineHeight = 22.sp
+                style = bodyStyle
             )
         }
     }
@@ -328,12 +325,14 @@ internal fun PcSettingsDetailSheet(setting: PcSettingsBlock.Setting, section: Pc
         }
         setting.field(primaryLabel)?.let { value ->
             item(key = "primary-value") {
+                val labelColor = if (setting.isQuickReference) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.primary
                 TacticalCard(
                     compact = true,
                     highlighted = setting.isQuickReference,
                     accentColor = MaterialTheme.colorScheme.primary,
                     containerColor = if (setting.isQuickReference) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                        MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.surfaceContainer
                     }
@@ -348,13 +347,13 @@ internal fun PcSettingsDetailSheet(setting: PcSettingsBlock.Setting, section: Pc
                                     if (setting.isQuickReference) Icons.Outlined.AutoAwesome else Icons.Outlined.Tune,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = labelColor
                                 )
                                 Text(
                                     fieldLabel(primaryLabel),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = labelColor
                                 )
                             }
                             Text(
@@ -445,8 +444,10 @@ internal fun PcSettingsSkeleton(modifier: Modifier = Modifier, knowledge: Boolea
     val titleHeight = with(LocalDensity.current) { typography.titleSmall.lineHeight.toDp() }
     val valueHeight = with(LocalDensity.current) { typography.bodyLarge.lineHeight.toDp() }
     val bodyHeight = with(LocalDensity.current) { typography.bodySmall.lineHeight.toDp() }
+    val paragraphHeight = with(LocalDensity.current) { typography.bodyMedium.lineHeight.toDp() }
     LazyColumn(
-        modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载 PC 游戏设置" },
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         userScrollEnabled = false
     ) {
@@ -460,9 +461,9 @@ internal fun PcSettingsSkeleton(modifier: Modifier = Modifier, knowledge: Boolea
         items(5, key = { "skeleton:$it" }) {
             if (knowledge) {
                 Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SkeletonTextLine(widthFraction = .96f)
-                    SkeletonTextLine(widthFraction = .9f)
-                    SkeletonTextLine(widthFraction = .65f)
+                    SkeletonTextLine(widthFraction = .96f, height = paragraphHeight)
+                    SkeletonTextLine(widthFraction = .9f, height = paragraphHeight)
+                    SkeletonTextLine(widthFraction = .65f, height = paragraphHeight)
                 }
             } else TacticalCard(compact = true) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {

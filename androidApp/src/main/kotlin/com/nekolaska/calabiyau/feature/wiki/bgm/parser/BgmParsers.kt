@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.bgm.parser
 
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
+import com.nekolaska.calabiyau.core.wiki.reading.WikiRichTextParser
+import com.nekolaska.calabiyau.feature.wiki.bgm.model.BGM_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.bgm.model.BgmAlbum
 import com.nekolaska.calabiyau.feature.wiki.bgm.model.BgmAlbumTrack
 import com.nekolaska.calabiyau.feature.wiki.bgm.model.BgmPage
@@ -17,7 +19,7 @@ object BgmParsers {
 
     fun parsePage(html: String): BgmPage {
         val document = Jsoup.parse(html)
-        document.select("#toc, .mw-editsection, style, script, sup.reference, .references, .mw-references-wrap").remove()
+        document.select("#toc, .mw-editsection, .alert, style, script, sup.reference, .references, .mw-references-wrap").remove()
         val content = document.selectFirst(".mw-parser-output") ?: document.body()
         val coverLinks = collectCoverLinks(content)
         val tracks = mutableListOf<BgmTrack>()
@@ -78,12 +80,13 @@ object BgmParsers {
             val names = splitMediaAttr(player.attr("data-name"), separator)
             val mediaTitles = collectMediaTitles(element)
             val fallbackTitles = collectFollowingTitles(element)
-            val musicUrls = splitMediaAttr(player.attr("data-music"), separator).filter { it.contains(".mp3", true) }
+            val musicUrls = splitMediaAttr(player.attr("data-music"), separator)
             val covers = splitMediaAttr(player.attr("data-cover"), separator)
-            musicUrls.mapIndexed { index, url ->
+            musicUrls.mapIndexedNotNull { index, raw ->
+                val url = audioUrl(raw) ?: return@mapIndexedNotNull null
                 val title = if (player.id() == "CDPlayer") {
                     listOf("名为真相的幻影", "To The Beautiful").getOrElse(index) { "名为真相的幻影" }
-                } else names.getOrNull(index)
+                } else names.getOrNull(index)?.takeIf(String::isNotBlank)
                     ?: mediaTitles.getOrNull(index)
                     ?: fallbackTitles.getOrNull(index)
                     ?: cleanAudioTitle(url.substringAfterLast('/'))
@@ -93,7 +96,7 @@ object BgmParsers {
                     group = context.group,
                     section = context.section,
                     audioUrl = url,
-                    coverUrl = covers.getOrNull(index) ?: matchCover(title, context, coverLinks),
+                    coverUrl = covers.getOrNull(index)?.takeIf(String::isNotBlank) ?: matchCover(title, context, coverLinks),
                     character = context.character,
                     album = context.albumTitle
                 )
@@ -104,8 +107,7 @@ object BgmParsers {
     private fun parseHiddenAudioLinks(element: Element, context: ParseContext): List<BgmTrack> {
         val titles = collectFollowingTitles(element)
         return element.select("a[href$=.mp3], a[href*=.mp3]").mapIndexedNotNull { index, link ->
-            val url = link.absUrl("href").ifBlank { link.attr("href") }
-            if (!url.contains(".mp3", true)) return@mapIndexedNotNull null
+            val url = audioUrl(link.attr("href")) ?: return@mapIndexedNotNull null
             BgmTrack(
                 title = titles.getOrNull(index).orEmpty().ifBlank { cleanAudioTitle(link.attr("title").ifBlank { link.cleanText() }) },
                 category = context.category,
@@ -116,6 +118,13 @@ object BgmParsers {
                 album = context.albumTitle
             )
         }
+    }
+
+    private fun audioUrl(raw: String): String? {
+        val url = WikiRichTextParser.safeUrl(raw, BGM_PAGE_URL) ?: return null
+        val path = url.substringAfter("://").substringBefore('?').substringBefore('#').substringAfter('/', "")
+        val file = path.substringAfterLast('/')
+        return url.takeIf { file.length > 4 && file.endsWith(".mp3", ignoreCase = true) }
     }
 
     private fun parseAlbumTables(element: Element, context: ParseContext, coverLinks: Map<String, String>): List<BgmAlbum> {
@@ -165,10 +174,10 @@ object BgmParsers {
     }
 
     private fun splitMediaAttr(raw: String, separator: String): List<String> {
+        // data-music, data-name and data-cover share positional slots, including blanks.
         return Parser.unescapeEntities(raw, false)
             .split(separator)
             .map { it.trim() }
-            .filter { it.isNotBlank() }
     }
 
     private fun collectFollowingTitles(audioContainer: Element): List<String> {

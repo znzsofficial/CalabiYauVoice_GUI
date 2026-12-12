@@ -45,7 +45,7 @@ internal object WorkshopRemoteSource {
         OfflineCache.fetchWithPolicy(cacheType, CACHE_KEY, forceRefresh, { validate(it, true) }) { ticket ->
             val route = OfflineCache.defaultRoute()
             WikiParseSource.fetchArticlePayload(WORKSHOP_PAGE, validate,
-                online = route == NetworkMonitor.Route.VALIDATED,
+                online = route.networkFirst(forceRefresh),
                 tryNetworkOnMiss = route == NetworkMonitor.Route.UNVALIDATED,
                 network = {
                     ExtractionCatalogRemoteSource.get(buildParseUrl("https://wiki.biligame.com/klbq/api.php", WORKSHOP_PAGE, "text|wikitext"))

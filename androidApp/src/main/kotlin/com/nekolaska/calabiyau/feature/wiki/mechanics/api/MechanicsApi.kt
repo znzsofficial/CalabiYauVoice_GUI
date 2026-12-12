@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.mechanics.api
 
 import com.nekolaska.calabiyau.core.cache.KeyedCachedWikiApi
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
 import com.nekolaska.calabiyau.core.wiki.WikiParseLogger
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.*
@@ -16,7 +17,7 @@ object MechanicsApi : KeyedCachedWikiApi<MechanicsKind, MechanicsPage>("Mechanic
     internal suspend fun loadSource(kind: MechanicsKind, load: suspend () -> WikiHtmlPageSourceResult?): ApiResult<MechanicsPage> =
         ioApiCall("${kind.pageName}加载失败") {
             try { parseSource(kind, load()) }
-            catch (e: MechanicsPayloadException) {
+            catch (e: UnusableWikiHtml) {
                 WikiParseLogger.warnMalformed("MechanicsApi.${kind.name}", e.message.orEmpty(), "")
                 ApiResult.Error("暂时无法显示完整资料", kind = ErrorKind.PARSE)
             }
@@ -28,6 +29,6 @@ object MechanicsApi : KeyedCachedWikiApi<MechanicsKind, MechanicsPage>("Mechanic
             WikiParseLogger.warnMalformed("MechanicsApi.${kind.name}", parsed.issues.joinToString("；"), source.html)
             return ApiResult.Error("暂时无法显示完整资料", kind = ErrorKind.PARSE)
         }
-        return ApiResult.Success(parsed.page, isOffline = source.isFromCache, cacheAgeMs = source.ageMs)
+        return ApiResult.Success(parsed.page, isOffline = source.isFromCache, cacheAgeMs = source.ageMs, fallbackKind = source.fallbackKind)
     }
 }

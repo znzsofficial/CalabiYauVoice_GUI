@@ -1,9 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.collaboration.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiParseSource
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.feature.wiki.ReadableWikiArticle
 import com.nekolaska.calabiyau.feature.wiki.collaboration.model.COLLABORATION_PAGE_NAME
+import com.nekolaska.calabiyau.feature.wiki.collaboration.parser.CollaborationParsers
 
 data class CollaborationPageSourceResult(
     val html: String,
@@ -12,32 +12,17 @@ data class CollaborationPageSourceResult(
 )
 
 object CollaborationRemoteSource {
-    suspend fun fetchPage(forceRefresh: Boolean): CollaborationPageSourceResult? {
-        val result = WikiParseSource.fetchHtml(
-            pageName = COLLABORATION_PAGE_NAME,
-            cacheType = OfflineCache.Type.COLLABORATIONS,
-            cacheKey = "collaboration_page",
-            forceRefresh = forceRefresh
-        ) ?: return null
-        val html = result.html ?: return null
-
-        return CollaborationPageSourceResult(
-            html = html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
+    internal val article = ReadableWikiArticle(
+        COLLABORATION_PAGE_NAME, OfflineCache.Type.COLLABORATIONS, "collaboration_page"
+    ) { html ->
+        CollaborationParsers.parsePage(html).takeIf { page ->
+            page.events.isNotEmpty() || page.timelineYears.any { year -> year.items.any { it.title.isNotBlank() } }
+        }
     }
 
-    suspend fun loadCachedPage(): CollaborationPageSourceResult? {
-        val result = loadCachedWikiHtmlPage(
-            cacheType = OfflineCache.Type.COLLABORATIONS,
-            cacheKey = "collaboration_page"
-        ) ?: return null
+    suspend fun fetchPage(forceRefresh: Boolean): CollaborationPageSourceResult? =
+        article.readHtml(forceRefresh, false, ::CollaborationPageSourceResult)
 
-        return CollaborationPageSourceResult(
-            html = result.html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
-    }
+    suspend fun loadCachedPage(): CollaborationPageSourceResult? =
+        article.readHtml(false, true, ::CollaborationPageSourceResult)
 }

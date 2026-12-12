@@ -83,7 +83,7 @@ For formatting-only metadata changes, compare the parsed JSON with the committed
 - Archive handling changes: check the relevant historical download(s).
 - User-requested full audit: run the explicitly requested expanded checks.
 
-`webDist` uses the build-tools version selected by AGP. Before upgrading it, recheck the signer output: build-tools 37.0.0 prints `V2 Signer: certificate SHA-256 digest:` for the 2.3.4 APK, which the current `Signer #n` check does not accept.
+`webDist` uses the build-tools version selected by AGP. After `apksigner verify` succeeds, require exactly one certificate SHA-256 record matching the configured release certificate. `WebRelease.kt` accepts the `Signer #n` (36.0.0) and `V2 Signer:` (37.0.0) formats. Check future format changes against a signed APK and `WebReleaseTest`; extra or ambiguous certificate records must fail closed.
 
 Do not make all extra checks a routine checklist. Existing release reports retain their original evidence; this policy governs future work.
 

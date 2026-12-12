@@ -5,6 +5,7 @@ import com.nekolaska.calabiyau.feature.wiki.hub.hasWikiLoginCookie
 import com.nekolaska.calabiyau.feature.wiki.voting.api.VotingApi
 import com.nekolaska.calabiyau.feature.wiki.voting.model.*
 import data.ApiResult
+import com.nekolaska.calabiyau.core.usage.Outcome
 import com.nekolaska.calabiyau.core.usage.UsageFeature
 import com.nekolaska.calabiyau.core.usage.UsageStats
 import com.nekolaska.calabiyau.core.usage.usageOutcome
@@ -16,7 +17,8 @@ internal class VotingScreenState(
     private val loggedIn: () -> Boolean = ::hasWikiLoginCookie,
     private val fetchConfig: suspend () -> ApiResult<PollConfig> = VotingApi::fetchPollConfig,
     private val fetchVotes: suspend (PollConfig) -> ApiResult<VoteState> = VotingApi::fetchVoteData,
-    private val writeVotes: suspend (VoteState, Set<String>) -> ApiResult<Unit> = VotingApi::submitVotes
+    private val writeVotes: suspend (VoteState, Set<String>) -> ApiResult<Unit> = VotingApi::submitVotes,
+    private val record: (Outcome) -> Unit = { UsageStats.result(UsageFeature.VOTE, it) }
 ) {
     var isLoadingConfig by mutableStateOf(true)
         private set
@@ -80,25 +82,49 @@ internal class VotingScreenState(
 
     suspend fun submit(): String? {
         val before = votes ?: return null
-        if (isSubmitting || isLoadingConfig || isLoadingData || !loggedIn()) return null
+        if (isSubmitting || isLoadingConfig || isLoadingData) return null
+        if (!loggedIn()) return "投票未提交，Wiki 登录已失效"
         val submitted = selectedNames.toSet()
         isSubmitting = true
         ++version // Any earlier read may no longer publish over this mutation.
         try {
             val result = writeVotes(before, submitted)
-            UsageStats.result(UsageFeature.VOTE, result.usageOutcome())
             currentCoroutineContext().ensureActive()
+            if (result is ApiResult.Error && result.apiCode == VotingApi.NOT_SENT) {
+                record(result.usageOutcome())
+                return result.message
+            }
             if (result is ApiResult.Success) votes = before.withSelectedNames(submitted)
             isLoadingData = true
             val refreshed = fetchVotes(before.config)
             currentCoroutineContext().ensureActive()
-            if (refreshed is ApiResult.Success) accept(refreshed.value)
-            return when (result) {
-                is ApiResult.Success if refreshed is ApiResult.Success -> "投票提交成功！"
-                is ApiResult.Success if refreshed is ApiResult.Error -> "投票已提交，但状态刷新失败：${refreshed.message}"
-                is ApiResult.Error if refreshed is ApiResult.Success -> "提交未完全成功，已同步服务器状态：${result.message}"
-                is ApiResult.Error if refreshed is ApiResult.Error -> "提交失败且状态刷新失败：${result.message}；${refreshed.message}"
-                else -> null
+            if (refreshed is ApiResult.Error) {
+                record(result.usageOutcome())
+                return if (result is ApiResult.Success) "投票已提交，暂时无法刷新票数" else "暂时无法确认投票结果"
+            }
+            val server = (refreshed as ApiResult.Success).value
+            if (!loggedIn() || !before.sameBallot(server) || before.session?.let { it.request() == null } == true) {
+                record(Outcome.OTHER)
+                votes = null
+                selectedNames = emptySet()
+                errorMessage = "账号或投票已变更，暂时无法确认投票结果"
+                return errorMessage
+            }
+            accept(server)
+            // Compare the user's choices, not global counts that can change while submitting.
+            val matched = selectedNames == submitted
+            val confirmed = matched && !hasVoteChanges(server, submitted)
+            record(when {
+                confirmed -> Outcome.OK
+                result is ApiResult.Error -> result.usageOutcome()
+                else -> Outcome.DATA
+            })
+            return when {
+                confirmed -> if (submitted.isEmpty()) "已取消投票" else "投票成功"
+                matched && submitted.isEmpty() -> "已取消投票，参与人数尚未同步"
+                matched -> "投票成功，参与人数尚未同步"
+                selectedNames == before.votedNames() -> "投票未生效"
+                else -> "部分选票未生效，已显示实际投票结果"
             }
         } finally {
             isLoadingData = false
@@ -108,6 +134,6 @@ internal class VotingScreenState(
 
     private fun accept(state: VoteState) {
         votes = state
-        selectedNames = state.pollDataMap.filterValues { it.userVoted }.keys.toSet()
+        selectedNames = state.votedNames()
     }
 }

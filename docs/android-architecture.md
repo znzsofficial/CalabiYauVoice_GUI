@@ -10,7 +10,7 @@
 - `downloadPage`：独立Svelte站点与Pages Worker，不属于Gradle子模块。根构建任务只是编排其构建/发布。
 - `webApp`：归档原型，默认不参与Gradle构建。
 
-依赖版本统一在 `gradle/libs.versions.toml`；网页依赖由 `downloadPage/package.json` 与锁文件维护。
+依赖版本统一在 `gradle/libs.versions.toml`；网页依赖由 `downloadPage/package.json` 与锁文件维护。Android 客户端采用 `compileSdk` 37.2（Backdrop 2.0.2、Capsule 2.1.4 的最低编译平台），本地和 CI 需要 `platforms;android-37.2`。共享模块仍使用 37.0；客户端最低系统版本 25、目标版本 37。正式客户端使用 AndroidX Material 3，归档 `webApp` 的多平台 Material 3 版本另计。
 
 `core/usage` 只接收固定类别的计数，使用独立客户端异步上传。主界面记录前台活跃，业务页面只报告结果；统计与 Wiki 身份、Cookie 和操作内容分离。数据保留及管理页见[使用统计](app-usage.md)。
 
@@ -40,7 +40,10 @@
 - `OfflineCache`保留好磁盘副本，校验失败/网络失败可回退。通用JSON envelope校验不能代替业务完整性校验；各图鉴/阅读页自行审核完整结构。
 - `ReadSingleFlight`合并相同读请求。旧owner取消时仍活跃的读者有界接管；当前读者自身取消必须透传。
 - `LoadState`将有效网络结果置于磁盘预取之上，包括成功空结果；异常/上游取消可重试，finally只收尾当前请求。
+- 角色详情、剧情故事、游戏历史、游戏 Tips、喵言喵语、BGM、联动、新人指南和三篇机制页显式接入 `RetryWikiReadOnReconnect`。只有当前 Hub 页面可交互、窗口聚焦且宿主在前台时才监听网络。系统快捷设置等短暂失焦期间，同一页面保留已确认的断网记录；切换页面或被 Wiki 浏览器覆盖时清除。确认恢复联网后，等当前读取结束，再对断网时读取的副本、网络失败或超时补读一次。`fallbackKind` 只随本次读取传递，不写进磁盘；遇到限流、条目不存在或解析失败，即使用了缓存也不自动重试。提交操作不接入。
+- `WikiParseSource.readArticle` 读取正文遇到传输错误时仍先查已验证的持久副本；没有可用副本才把原异常传给调用方。联网正文不能用短缓存重置磁盘副本的年龄。
 - `WikiEngine.safeGet`是suspend，底层 `awaitGetString`的取消绑定覆盖body消费和关闭。只对GET/HEAD自动重试，不重放业务写请求。
+- `WikiEngine.readImageUrls`、画廊与玩家装饰通过公共元数据的 `readSupplemental` 补查图片地址，默认 4 个并发名额中至多占用 2 个。主动读取相同地址时可提升已排队的任务。画廊与玩家装饰按原批次和键使用持久缓存，联网验证绕过短缓存，限流、失败时保留磁盘副本及其年龄。该限制只管地址查询，不限制图片清晰度。
 - 投票与卡组写入绑定发起时的账号会话，每次新请求前核验会话和任务状态；取消不代表已发送请求在服务器端回滚。
 - Hub跨页面快照只接收完整在线结果，绑定清理代数和请求序号。搜索复用当前快照，不维护另一份永久索引；离线/部分结果重入后仍有验证机会。
 

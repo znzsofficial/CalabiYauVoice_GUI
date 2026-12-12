@@ -1,6 +1,10 @@
 package com.nekolaska.calabiyau.feature.wiki.voting
 
 import com.nekolaska.calabiyau.feature.wiki.voting.model.*
+import com.nekolaska.calabiyau.core.usage.Outcome
+import com.nekolaska.calabiyau.core.wiki.WikiWriteOwner
+import com.nekolaska.calabiyau.feature.wiki.voting.api.VotingApi
+import com.nekolaska.calabiyau.feature.wiki.voting.source.VoteSubmitResult
 import data.ApiResult
 import kotlinx.coroutines.*
 import kotlin.test.*
@@ -33,7 +37,7 @@ class VotingScreenStateTest {
         state.load()
         assertEquals(1, writes)
         pending.complete(ApiResult.Success(Unit))
-        assertEquals("投票提交成功！", job.await())
+        assertEquals("投票成功", job.await())
         assertEquals(setOf("甲"), state.selectedNames)
         assertFalse(state.isSubmitting)
         assertEquals(2, reads)
@@ -47,7 +51,8 @@ class VotingScreenStateTest {
             writeVotes = { _, _ -> writes++; ApiResult.Error("partial") })
         state.load()
         state.toggle("甲")
-        assertTrue(state.submit().orEmpty().contains("已同步服务器状态"))
+        state.toggle("乙")
+        assertEquals("部分选票未生效，已显示实际投票结果", state.submit())
         assertEquals(1, writes)
         assertEquals(setOf("乙"), state.selectedNames)
     }
@@ -69,8 +74,74 @@ class VotingScreenStateTest {
             writeVotes = { _, _ -> writes++; ApiResult.Success(Unit) })
         state.load()
         state.toggle("甲")
-        assertTrue(state.submit().orEmpty().contains("投票已提交，但状态刷新失败"))
+        assertEquals("投票已提交，暂时无法刷新票数", state.submit())
         assertTrue(state.votes?.pollDataMap?.get("甲")?.userVoted == true)
         assertEquals(1, writes)
+    }
+
+    @Test fun unavailableVerificationDoesNotSubmitRefreshOrDiscardDraft() = runBlocking {
+        for (failure in listOf(false, true)) {
+            val outcomes = mutableListOf<Outcome>()
+            var reads = 0
+            val state = VotingScreenState({ true }, { ApiResult.Success(config) },
+                { reads++; ApiResult.Success(votes()) },
+                { before, selected -> VotingApi.submit(before, selected, WikiWriteOwner { true },
+                    { if (failure) throw java.net.SocketTimeoutException() else null },
+                    { _, _ -> error("Unexpected write") }) }, { outcomes += it })
+            state.load()
+            state.toggle("甲")
+            assertEquals("投票未提交，暂时无法验证登录状态", state.submit())
+            assertEquals(1, reads)
+            assertEquals(setOf("甲"), state.selectedNames)
+            assertTrue(hasVoteChanges(state.votes, state.selectedNames))
+            assertNotEquals(Outcome.OK, outcomes.single())
+        }
+    }
+
+    @Test fun ambiguousHttp200UsesAccountSelectionsNotVoteCountsAndNeverReplays() = runBlocking {
+        for (cancel in listOf(false, true)) {
+            val outcomes = mutableListOf<Outcome>()
+            val before = votes(if (cancel) "甲" else null)
+            val after = votes(if (cancel) null else "甲").copy(totalParticipants = 300)
+            var reads = 0
+            var writes = 0
+            val state = VotingScreenState({ true }, { ApiResult.Success(config) },
+                { ApiResult.Success(if (reads++ == 0) before else after) },
+                { current, names -> VotingApi.submit(current, names, WikiWriteOwner { true },
+                    { "fixture" }, { _, _ -> writes++; VoteSubmitResult(false, 200) }) }, { outcomes += it })
+            state.load()
+            state.toggle("甲")
+            assertEquals(if (cancel) "已取消投票" else "投票成功", state.submit())
+            assertEquals(listOf(Outcome.OK), outcomes)
+            assertEquals(1, writes)
+            assertEquals(2, reads)
+            assertEquals(after, state.votes)
+        }
+    }
+
+    @Test fun unconfirmedSelectionAndMissingParticipationAreDistinct() = runBlocking {
+        for (selected in listOf(false, true)) {
+            var reads = 0
+            val state = VotingScreenState({ true }, { ApiResult.Success(config) },
+                { ApiResult.Success(if (reads++ == 0 || !selected) votes() else votes("甲").copy(userVotedTotal = false)) },
+                { _, _ -> ApiResult.Error("HTTP 200") })
+            state.load()
+            state.toggle("甲")
+            assertEquals(if (selected) "投票成功，参与人数尚未同步" else "投票未生效", state.submit())
+            assertEquals(selected, hasVoteChanges(state.votes, state.selectedNames))
+        }
+    }
+
+    @Test fun changedBallotCannotConfirmAnotherSubmission() = runBlocking {
+        var reads = 0
+        val results = mutableListOf<Outcome>()
+        val state = VotingScreenState({ true }, { ApiResult.Success(config) },
+            { ApiResult.Success(if (reads++ == 0) votes() else votes("甲").copy(totalPollId = "different")) },
+            { _, _ -> ApiResult.Success(Unit) }, { results += it })
+        state.load()
+        state.toggle("甲")
+        assertTrue(state.submit().orEmpty().contains("无法确认"))
+        assertNull(state.votes)
+        assertNotEquals(Outcome.OK, results.single())
     }
 }

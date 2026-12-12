@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * 网络连通性监测工具。
@@ -16,18 +17,23 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  */
 object NetworkMonitor {
 
-    internal enum class Route { NONE, UNVALIDATED, VALIDATED }
+    internal enum class Route {
+        NONE, UNVALIDATED, VALIDATED;
+
+        fun networkFirst(forceRefresh: Boolean) = this == VALIDATED || (forceRefresh && this == UNVALIDATED)
+    }
+
+    private fun NetworkCapabilities.route() = when {
+        !hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> Route.NONE
+        hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> Route.VALIDATED
+        else -> Route.UNVALIDATED
+    }
 
     internal fun defaultRoute(context: Context): Route {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = cm.activeNetwork ?: return Route.NONE
         // Capabilities may not be available yet immediately after the default network changes.
-        val caps = cm.getNetworkCapabilities(network) ?: return Route.UNVALIDATED
-        return when {
-            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> Route.NONE
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> Route.VALIDATED
-            else -> Route.UNVALIDATED
-        }
+        return cm.getNetworkCapabilities(network)?.route() ?: Route.UNVALIDATED
     }
 
     /**
@@ -41,32 +47,36 @@ object NetworkMonitor {
      * 观察网络连接状态变化，返回 Flow<Boolean>。
      * true = 已连接，false = 未连接。
      */
-    fun observeNetworkState(context: Context): Flow<Boolean> = callbackFlow {
+    fun observeNetworkState(context: Context): Flow<Boolean> = observeRoutes(context, reportHandover = true)
+        .map { it == Route.VALIDATED }.distinctUntilChanged().conflate()
+
+    // A restored Internet route can reach the public Wiki even if Android's validation probe cannot.
+    internal fun observeReadRoute(context: Context): Flow<Route> = observeRoutes(context, reportHandover = false)
+
+    private fun observeRoutes(context: Context, reportHandover: Boolean): Flow<Route> = callbackFlow {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
         // 发送初始状态
-        trySend(isNetworkAvailable(context))
+        trySend(defaultRoute(context))
         val state = DefaultNetworkState<Network>()
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                trySend(state.available(network))
+                val validated = state.available(network)
+                // A handover is not a disconnect. Wait for capabilities on the new route.
+                if (reportHandover && !validated) trySend(Route.UNVALIDATED)
             }
 
             override fun onLost(network: Network) {
-                state.lost(network)?.let { trySend(it) }
+                state.lost(network)?.let { trySend(Route.NONE) }
             }
 
             override fun onCapabilitiesChanged(
                 network: Network,
                 networkCapabilities: NetworkCapabilities
             ) {
-                val hasInternet = networkCapabilities.hasCapability(
-                    NetworkCapabilities.NET_CAPABILITY_INTERNET
-                ) && networkCapabilities.hasCapability(
-                    NetworkCapabilities.NET_CAPABILITY_VALIDATED
-                )
-                state.capabilities(network, hasInternet)?.let { trySend(it) }
+                val route = networkCapabilities.route()
+                state.capabilities(network, route == Route.VALIDATED)?.let { trySend(route) }
             }
         }
 
@@ -75,5 +85,5 @@ object NetworkMonitor {
         awaitClose {
             cm.unregisterNetworkCallback(callback)
         }
-    }.distinctUntilChanged().conflate()
+    }.distinctUntilChanged()
 }

@@ -1,13 +1,15 @@
 package com.nekolaska.calabiyau.core.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -20,8 +22,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import data.ApiResult
 
 /** The cache preview clears [LoadState.isLoading] before the validation read finishes. */
@@ -142,24 +146,37 @@ internal fun WikiListTabs(
     onSelect: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(color = containerColor) {
-        PrimaryTabRow(selectedTabIndex = selected, containerColor = Color.Transparent) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val measurer = rememberTextMeasurer()
+        val cellWidth = constraints.maxWidth / labels.size.coerceAtLeast(1)
+        val style = MaterialTheme.typography.labelLarge
+        fun fits(labelStyle: TextStyle) = labels.all {
+            measurer.measure(it, labelStyle, softWrap = false).size.width <= cellWidth
+        }
+        val compact = !fits(style)
+        val labelStyle = if (compact) MaterialTheme.typography.labelMedium else style
+        val scroll = compact && !fits(labelStyle)
+        val tabs: @Composable () -> Unit = {
             labels.forEachIndexed { index, label ->
                 Tab(
                     selected = selected == index,
                     onClick = { onSelect(index) },
                     selectedContentColor = colors.primary,
-                    unselectedContentColor = colors.onSurfaceVariant,
-                    text = {
-                        Text(
-                            label,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    unselectedContentColor = colors.onSurfaceVariant
+                ) {
+                    Box(
+                        Modifier.heightIn(min = 48.dp).padding(horizontal = if (scroll) 12.dp else 0.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, style = labelStyle, textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
                     }
-                )
+                }
             }
+        }
+        if (scroll) {
+            PrimaryScrollableTabRow(selectedTabIndex = selected, containerColor = containerColor, edgePadding = 0.dp, tabs = tabs)
+        } else {
+            PrimaryTabRow(selectedTabIndex = selected, containerColor = containerColor, tabs = tabs)
         }
     }
 }

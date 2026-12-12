@@ -198,7 +198,7 @@ object GalleryParsers {
         val url = normalizeImageUrl(parts.firstOrNull().orEmpty()) ?: return null
         val descriptor = parts.getOrNull(1).orEmpty()
         val scale = when {
-            descriptor.endsWith("x") -> (descriptor.removeSuffix("x").toFloatOrNull() ?: 1f).times(100).roundToInt()
+            descriptor.endsWith("x") -> (descriptor.removeSuffix("x").toFloatOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return null).times(100).roundToInt()
             descriptor.endsWith("w") -> descriptor.removeSuffix("w").toIntOrNull() ?: 0
             else -> 1
         }
@@ -210,7 +210,8 @@ object GalleryParsers {
         return when {
             clean.startsWith("//") -> "https:$clean"
             clean.startsWith("/") -> "https://wiki.biligame.com$clean"
-            else -> clean
+            clean.startsWith("https://", true) || clean.startsWith("http://", true) -> clean
+            else -> null
         }
     }
 

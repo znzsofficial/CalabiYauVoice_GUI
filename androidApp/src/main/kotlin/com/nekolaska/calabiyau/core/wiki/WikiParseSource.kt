@@ -3,7 +3,10 @@ package com.nekolaska.calabiyau.core.wiki
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
 import com.nekolaska.calabiyau.core.network.NetworkMonitor
+import data.ErrorKind
 import data.SharedJson
+import data.toErrorKind
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -30,7 +33,8 @@ internal data class WikiArticleRequest(
     val prop: String = "wikitext|text"
 )
 internal data class WikiArticleSnapshot<T>(
-    val value: T, val isFromCache: Boolean, val ageMs: Long, val incompleteReason: String? = null
+    val value: T, val isFromCache: Boolean, val ageMs: Long, val incompleteReason: String? = null,
+    val fallbackKind: ErrorKind? = null
 )
 /** A readable response with an issue is for display only, after checking the complete disk copy. */
 internal data class WikiArticleValidation(val readable: Boolean, val incompleteReason: String? = null) {
@@ -77,7 +81,7 @@ object WikiParseSource {
         val value = memo[result.isFromCache]?.takeIf { it.first == result.payload }?.second
             ?: decode(result.payload, result.isFromCache)
             ?: throw UnusableWikiHtml(request.page)
-        return WikiArticleSnapshot(value, result.isFromCache, result.ageMs, result.incompleteArticleReason)
+        return WikiArticleSnapshot(value, result.isFromCache, result.ageMs, result.incompleteArticleReason, result.fallbackKind)
     }
 
     internal suspend fun loadArticle(
@@ -91,8 +95,9 @@ object WikiParseSource {
         }
         return OfflineCache.fetchWithPolicy(type, key, force, { validate(it, true).canCache }) { ticket ->
             val route = OfflineCache.defaultRoute()
-            fetchArticleWithCompleteness(page, validate, route == NetworkMonitor.Route.VALIDATED, route == NetworkMonitor.Route.UNVALIDATED,
-                network = { WikiEngine.safeGet(buildParseUrl(API, page, request.prop)) }, read = ::disk,
+            fetchArticleWithCompleteness(page, validate, route.networkFirst(force), route == NetworkMonitor.Route.UNVALIDATED,
+                // A short-lived metadata hit must not reset the age of a persistent article.
+                network = { WikiEngine.readPublicWiki(buildParseUrl(API, page, request.prop), forceRefresh = true) }, read = ::disk,
                 publish = { OfflineCache.put(ticket, it) })
         }
     }
@@ -112,9 +117,17 @@ object WikiParseSource {
         var freshIssue: String? = null
         var diskIssue: String? = null
         var partial: OfflineCache.CacheResult? = null
+        var readFailure: IOException? = null
         val selected = fetchValidatedCachePayload(online,
             network = {
-                network()?.takeIf { raw ->
+                val payload = try {
+                    network()
+                } catch (failure: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    readFailure = failure
+                    null
+                }
+                payload?.takeIf { raw ->
                     val result = validate(raw, false)
                     if (!result.canCache) {
                         rejected = true
@@ -137,9 +150,12 @@ object WikiParseSource {
             publish = { currentCoroutineContext().ensureActive(); publish(it) }, validate = { true }, tryNetworkOnMiss = tryNetworkOnMiss
         )
         // Carry the refresh issue in the single-flight result, never in the raw disk payload.
-        if (selected != null) return if (selected.isFromCache && freshIssue != null) {
-            selected.copy(incompleteArticleReason = freshIssue)
-        } else selected
+        if (selected != null) {
+            if (!selected.isFromCache) return selected
+            val cause = readFailure?.toErrorKind() ?: if (rejected) ErrorKind.PARSE else null
+            return selected.copy(incompleteArticleReason = freshIssue, fallbackKind = cause)
+        }
+        readFailure?.let { throw it }
         return partial ?: if (rejected) throw UnusableWikiHtml(page, freshIssue ?: diskIssue) else null
     }
 

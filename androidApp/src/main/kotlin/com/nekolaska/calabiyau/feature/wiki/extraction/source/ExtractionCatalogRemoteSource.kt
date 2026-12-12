@@ -102,7 +102,7 @@ object ExtractionCatalogRemoteSource {
         return OfflineCache.fetchWithPolicy(request.type, request.key, request.force, { valid(it, true).canCache }) { ticket ->
             val route = OfflineCache.defaultRoute()
             WikiParseSource.fetchArticleWithCompleteness(
-                request.page, valid, route == NetworkMonitor.Route.VALIDATED, route == NetworkMonitor.Route.UNVALIDATED,
+                request.page, valid, route.networkFirst(request.force), route == NetworkMonitor.Route.UNVALIDATED,
                 network = { get(buildParseUrl(WIKI_API, request.page, request.prop)) },
                 read = { OfflineCache.getEntry(request.type, request.key)?.let { OfflineCache.CacheResult(it.content, true, it.ageMs) } },
                 publish = { OfflineCache.put(ticket, it) }

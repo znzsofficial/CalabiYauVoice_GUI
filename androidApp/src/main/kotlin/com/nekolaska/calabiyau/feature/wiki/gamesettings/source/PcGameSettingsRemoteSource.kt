@@ -70,8 +70,9 @@ object PcGameSettingsRemoteSource {
         get: suspend () -> HttpTextResponse
     ): OfflineCache.CacheResult {
         val initialRoute = route()
+        val networkFirst = initialRoute.networkFirst(forceRefresh)
         suspend fun fallback() = read()?.takeIf { isValidPayload(it.payload) }
-        if (initialRoute != Route.VALIDATED) {
+        if (!networkFirst) {
             fallback()?.let { return it }
             if (initialRoute == Route.NONE) {
                 if (!forceRefresh) pause(750)
@@ -80,7 +81,7 @@ object PcGameSettingsRemoteSource {
             }
         }
         val payload = try { requestPayload(get) } catch (e: PcSettingsFailure) {
-            if (initialRoute == Route.VALIDATED) fallback()?.let { return it }
+            if (networkFirst) fallback()?.let { return it }
             if (forceRefresh || initialRoute == Route.NONE || !e.transient) throw e
             pause(6_500) // Leave the Wiki cooling interval between actual GETs.
             if (route() == Route.NONE) throw e

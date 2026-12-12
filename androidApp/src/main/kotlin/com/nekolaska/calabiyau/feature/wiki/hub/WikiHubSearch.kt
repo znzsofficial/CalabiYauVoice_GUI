@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
@@ -74,12 +75,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi.WeaponCategory
@@ -103,7 +107,11 @@ internal data class HubSearchEntry(
     val kind: SearchEntryKind = SearchEntryKind.Static,
     val aliases: List<String> = emptyList(),
     val weaponCategory: WeaponCategory? = null,
-)
+    val selection: HubSearchSelection? = null,
+) {
+    val searchAliases = HubSearchAliases.forTitle(kind, title)
+    val localTitle = if (kind == SearchEntryKind.Local) normalizeSearchText(title) else ""
+}
 
 internal data class GroupedSearchResults(
     val characters: List<HubSearchEntry> = emptyList(),
@@ -143,6 +151,7 @@ internal enum class SearchEntryKind {
     Weapon,
     Map,
     MapMode,
+    Local,
     Static,
 }
 
@@ -697,6 +706,7 @@ private fun searchEntry(
 @Composable
 internal fun HubSearchPanel(
     textFieldState: TextFieldState,
+    placeholder: String,
     onNavigateTo: (WikiRoute) -> Unit,
     factions: List<CharacterListApi.FactionData> = emptyList(),
     gameModes: List<GameModeData> = emptyList(),
@@ -705,6 +715,10 @@ internal fun HubSearchPanel(
     backdrop: Backdrop,
 ) {
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val history = rememberHubSearchHistory()
+    val navigation = LocalHubSearchNavigation.current
+    val snapshotGeneration = HubListDataSnapshot.generation
     val normalizedQuery = textFieldState.text.toString().trim()
     var searchActive by remember { mutableStateOf(false) }
 
@@ -716,6 +730,9 @@ internal fun HubSearchPanel(
     fun selectResult(entry: HubSearchEntry) {
         // A retained result row can still receive a click during collapse or before the next frame.
         if (!searchActive || !isPageActive || textFieldState.text.toString().trim() != normalizedQuery) return
+        if (snapshotGeneration != HubListDataSnapshot.generation) return
+        history.submit(normalizedQuery)
+        navigation?.prepare(entry.selection)
         textFieldState.edit { replace(0, length, "") }
         collapseSearch()
         onNavigateTo(entry.targetRoute)
@@ -724,7 +741,6 @@ internal fun HubSearchPanel(
     BackHandler(enabled = searchActive && isPageActive) { collapseSearch() }
 
     val weaponSnapshot = HubListDataSnapshot.weaponCategories
-    val snapshotGeneration = HubListDataSnapshot.generation
     val needsWeaponIndex = searchActive && isPageActive && weaponSnapshot == null
     var lightweightWeapons by remember(snapshotGeneration, needsWeaponIndex) {
         mutableStateOf<List<WeaponListApi.WeaponCategoryData>?>(null)
@@ -734,6 +750,11 @@ internal fun HubSearchPanel(
     }
     val weaponCategories = weaponSnapshot ?: lightweightWeapons.orEmpty()
     val isLoadingWeapons = needsWeaponIndex && lightweightWeapons == null
+    val readLocal = searchActive && isPageActive && normalizeSearchText(normalizedQuery).isNotEmpty()
+    val localIndex = if (readLocal) rememberLocalSearchEntries(factions, snapshotGeneration) else LocalSearchIndex()
+    val localMatches = remember(normalizedQuery, localIndex) {
+        matchingLocalEntries(normalizedQuery, localIndex.entries)
+    }
 
     val shape = smoothCornerShape(28.dp)
     val colors = MaterialTheme.colorScheme
@@ -754,7 +775,7 @@ internal fun HubSearchPanel(
                 state = textFieldState,
                 placeholder = {
                     Text(
-                        "搜索入口、角色、武器、地图",
+                        placeholder,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -803,6 +824,13 @@ internal fun HubSearchPanel(
                     }
                 } else null,
                 lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                onKeyboardAction = {
+                    if (searchActive && isPageActive) {
+                        history.submit(textFieldState.text.toString())
+                        keyboard?.hide()
+                    }
+                },
                 shape = shape,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
@@ -846,27 +874,35 @@ internal fun HubSearchPanel(
                             remember(normalizedQuery, entries) { buildGroupedSearchResults(normalizedQuery, entries) }
                         }
                         when {
+                            groupedResults == null && history.terms.isNotEmpty() -> {
+                                HubSearchHistoryRows(history) { term ->
+                                    if (searchActive && isPageActive && textFieldState.text.isBlank()) {
+                                        textFieldState.edit { replace(0, length, term) }
+                                    }
+                                }
+                            }
+
                             groupedResults == null -> {
                                 Text(
-                                    "输入关键词以搜索 Wiki 内容",
+                                    "已读资料：技能、活动、玩家装饰、弦溯物资",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
                                 )
                             }
 
-                            (isIndexLoading || isLoadingWeapons) && groupedResults.isEmpty -> {
+                            (isIndexLoading || isLoadingWeapons || localIndex.loading) && groupedResults.isEmpty && localMatches.isEmpty() -> {
                                 Text(
-                                    "正在加载搜索索引",
+                                    "正在搜索…",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
                                 )
                             }
 
-                            groupedResults.isEmpty -> {
+                            groupedResults.isEmpty && localMatches.isEmpty() -> {
                                 Text(
-                                    "没有匹配的入口",
+                                    "未找到相关结果",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
@@ -884,6 +920,7 @@ internal fun HubSearchPanel(
                                     groupedResults.relatedWeapons,
                                     ::selectResult
                                 )
+                                SearchResultSection("已读资料", localMatches, ::selectResult)
                                 // The mode directory and a map-mode filter can have the same title.
                                 val entryBeforeMaps = groupedResults.entries.firstOrNull()?.title == normalizedQuery &&
                                     groupedResults.maps.any { it.kind == SearchEntryKind.MapMode && it.title == normalizedQuery }
@@ -1025,12 +1062,16 @@ internal fun buildGroupedSearchResults(
 ): GroupedSearchResults {
     if (query.isBlank()) return GroupedSearchResults()
 
+    val normalized = normalizeSearchText(query)
+    if (normalized.isEmpty()) return GroupedSearchResults()
     val characters = dynamicEntries
         .filter { it.kind == SearchEntryKind.Character }
         .rankedMatches(query)
         .take(4)
     val matchedCharacterNames = characters.map { normalizeSearchText(it.title) }.toSet()
     val weapons = dynamicEntries.filter { it.kind == SearchEntryKind.Weapon }
+    val exactWeapons = weapons.filter { normalizeSearchText(it.title) == normalized || normalized in it.searchAliases }
+        .sortedBy { normalizeSearchText(it.title) != normalized }
     val relatedWeapons = weapons
         .mapNotNull { weapon ->
             val userMatch = weapon.aliases
@@ -1045,18 +1086,15 @@ internal fun buildGroupedSearchResults(
         }
         .sortedBy { it.first }
         .map { it.second }
-        .take(5)
     val directWeapons = weapons
         .rankedMatches(query)
-        .filterNot { weapon -> relatedWeapons.any { it.id == weapon.id } }
-        .take(5 - relatedWeapons.size)
     val maps = dynamicEntries
         .filter { it.kind == SearchEntryKind.Map || it.kind == SearchEntryKind.MapMode }
         .rankedMatches(query)
         .take(5)
     return GroupedSearchResults(
         characters = characters,
-        relatedWeapons = relatedWeapons + directWeapons,
+        relatedWeapons = (exactWeapons + relatedWeapons + directWeapons).distinctBy { it.id }.take(5),
         maps = maps,
         entries = matchingHubEntries(query),
     )
@@ -1101,6 +1139,7 @@ private fun HubSearchEntry.matchScore(query: String): Int? {
 
     val baseScore = when {
         titleText == q -> 0
+        q in searchAliases -> 5
         titleText.startsWith(q) -> 10
         kind == SearchEntryKind.Weapon && aliasTexts.any { it == q } -> 18
         titleText.contains(q) && kind != SearchEntryKind.Static -> 20
@@ -1123,11 +1162,12 @@ private fun SearchEntryKind.sortOffset(): Int = when (this) {
     SearchEntryKind.Weapon -> 2
     SearchEntryKind.Map -> 4
     SearchEntryKind.MapMode -> 8
+    SearchEntryKind.Local -> 0
     SearchEntryKind.Static -> 20
 }
 
-private fun normalizeSearchText(value: String): String {
-    return value.trim().lowercase()
+internal fun normalizeSearchText(value: String): String {
+    return value.lowercase().filterNot { it.isWhitespace() || it in "·•・-_" }
 }
 
 @Composable
@@ -1158,7 +1198,7 @@ private fun SearchResultSection(
         ) {
             Text(
                 entries.size.toString(),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
             )
@@ -1185,7 +1225,7 @@ private fun HubSearchResultRow(
         SearchEntryKind.Character -> colors.primaryContainer.copy(alpha = 0.78f) to colors.onPrimaryContainer
         SearchEntryKind.Weapon -> colors.secondaryContainer.copy(alpha = 0.82f) to colors.onSecondaryContainer
         SearchEntryKind.Map, SearchEntryKind.MapMode -> colors.tertiaryContainer.copy(alpha = 0.82f) to colors.onTertiaryContainer
-        SearchEntryKind.Static -> colors.primaryContainer.copy(alpha = 0.68f) to colors.onPrimaryContainer
+        SearchEntryKind.Local, SearchEntryKind.Static -> colors.primaryContainer.copy(alpha = 0.68f) to colors.onPrimaryContainer
     }
     Surface(
         onClick = onClick,

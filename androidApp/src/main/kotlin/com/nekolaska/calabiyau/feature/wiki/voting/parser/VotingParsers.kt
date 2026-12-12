@@ -62,15 +62,11 @@ object VotingParsers {
             }
             val pollId = ids.distinctBy { it.lowercase() }.singleOrNull() ?: return emptyList()
 
-            val answerBlock = container.selectFirst("div[answer=1]")
-            var userVoted = false
-            var votes: Int? = null
-
-            if (answerBlock != null) {
-                userVoted = answerBlock.selectFirst(".ajaxpoll-our-vote") != null ||
-                    answerBlock.select("input[checked]").isNotEmpty()
-                votes = answerBlock.selectFirst(".ajaxpoll-answer-vote span")?.text()?.trim()?.toIntOrNull()
-            }
+            // A missing answer cannot confirm a cancellation.
+            val answerBlock = container.selectFirst("div[answer=1]") ?: return emptyList()
+            val userVoted = answerBlock.hasClass("ajaxpoll-our-vote") ||
+                answerBlock.selectFirst(".ajaxpoll-our-vote, input[checked]") != null
+            var votes = answerBlock.selectFirst(".ajaxpoll-answer-vote span")?.text()?.trim()?.toIntOrNull()
 
             if (votes == null) {
                 votes = participantCount

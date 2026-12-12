@@ -1,6 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.interactionitem
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,27 +36,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
-import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSizes
+import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
+import com.nekolaska.calabiyau.core.ui.CatalogQualityBadge
 import com.nekolaska.calabiyau.core.ui.HorizontalFilterChips
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
-import com.nekolaska.calabiyau.core.ui.WikiListSkeleton
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
+import com.nekolaska.calabiyau.core.ui.catalogQualityColor
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.interactionitem.api.InteractionItemApi
 import com.nekolaska.calabiyau.feature.wiki.interactionitem.model.INTERACTION_ITEM_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.interactionitem.model.InteractionItemInfo
-import com.nekolaska.calabiyau.feature.wiki.item.model.Quality
 
 private const val FILTER_ALL = "全部"
 
@@ -97,23 +102,20 @@ fun InteractionItemScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("互动道具", fontWeight = FontWeight.Bold) },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
-                    OpenWikiActionButton(wikiUrl = INTERACTION_ITEM_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
-                }
+            WikiPageTopBar(
+                title = "互动道具", onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+                wikiUrl = INTERACTION_ITEM_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl
             )
         }
     ) { innerPadding ->
         ApiResourceContent(
             state = state,
             modifier = Modifier.padding(innerPadding),
-            loading = { mod -> WikiListSkeleton(mod) }
+            loading = { mod -> InteractionItemSkeleton(mod) }
         ) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 220.dp),
+                columns = interactionItemColumns(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -125,8 +127,8 @@ fun InteractionItemScreen(
                             keyword = keyword,
                             onKeywordChange = { keyword = it },
                             onClear = { keyword = "" },
-                            isSearching = state.isLoading,
-                            placeholder = "搜索互动道具 / 简介 / 获得方式"
+                            isSearching = false,
+                            placeholder = "搜索道具、简介或来源"
                         )
                         HorizontalFilterChips(
                             items = qualityFilters,
@@ -134,6 +136,14 @@ fun InteractionItemScreen(
                             label = { it },
                             onSelected = { selectedQuality = it }
                         )
+                    }
+                }
+                if (filteredItems.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        CatalogEmptyResults(message = "没有匹配的互动道具", onClear = {
+                            keyword = ""
+                            selectedQuality = FILTER_ALL
+                        })
                     }
                 }
                 items(filteredItems, key = { it.name }) { item ->
@@ -146,55 +156,86 @@ fun InteractionItemScreen(
 }
 
 @Composable
-private fun InteractionItemCard(item: InteractionItemInfo) {
+private fun interactionItemColumns() = GridCells.Adaptive(220.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
+
+@Composable
+private fun InteractionItemSkeleton(modifier: Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    val bodyHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
+    LazyVerticalGrid(
+        columns = interactionItemColumns(),
+        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载互动道具" },
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShimmerBox(Modifier.fillMaxWidth().height(AppSizes.searchMinHeight), AppShapes.sheet)
+                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(3) { ShimmerBox(Modifier.weight(1f).height(32.dp), AppShapes.chip) }
+                }
+            }
+        }
+        items(6) {
+            InteractionItemFrame {
+                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(1.35f), smoothCornerShape(18.dp))
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SkeletonTextLine(widthFraction = 0.6f, height = with(density) { typography.titleSmall.lineHeight.toDp() })
+                    SkeletonTextLine(height = bodyHeight * 2)
+                    ShimmerBox(Modifier.fillMaxWidth().height(bodyHeight * 2 + 26.dp), AppShapes.chip)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InteractionItemFrame(content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(
-            1.dp,
-            item.quality?.qualityColor()?.copy(alpha = 0.4f)
-                ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        )
-    ) {
+        shape = smoothCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) { content() }
+}
+
+@Composable
+private fun InteractionItemCard(item: InteractionItemInfo) {
+    val tint = item.quality?.let { catalogQualityColor(it.level).copy(alpha = 0.14f) } ?: Color.Transparent
+    var loaded by remember(item.iconUrl) { mutableStateOf(false) }
+    var failed by remember(item.iconUrl) { mutableStateOf(item.iconUrl.isNullOrBlank()) }
+    InteractionItemFrame {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.35f)
-                    .clip(smoothCornerShape(16.dp)),
+                    .clip(smoothCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(Brush.verticalGradient(listOf(tint, Color.Transparent))),
                 contentAlignment = Alignment.Center
             ) {
-                if (!item.iconUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = item.iconUrl,
-                        contentDescription = item.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(18.dp)
-                    )
-                } else {
+                if (!loaded) {
                     Icon(
                         Icons.Outlined.CardGiftcard,
-                        contentDescription = null,
+                        contentDescription = if (failed) "图片暂不可用" else "图片加载中",
                         modifier = Modifier.size(42.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                item.quality?.let { quality ->
-                    Surface(
-                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                        shape = smoothCapsuleShape(),
-                        color = quality.qualityColor().copy(alpha = 0.85f)
-                    ) {
-                        Text(
-                            quality.displayName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
+                if (!failed) {
+                    AsyncImage(
+                        model = item.iconUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(18.dp),
+                        onSuccess = { loaded = true },
+                        onError = { failed = true }
+                    )
                 }
+                CatalogQualityBadge(label = item.quality?.displayName, level = item.quality?.level, padding = 6.dp)
             }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
@@ -205,18 +246,14 @@ private fun InteractionItemCard(item: InteractionItemInfo) {
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     item.description.ifBlank { "暂无简介" },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Surface(shape = smoothCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -242,13 +279,4 @@ private fun InteractionItemCard(item: InteractionItemInfo) {
             }
         }
     }
-}
-
-@Composable
-private fun Quality?.qualityColor() = when (this) {
-    Quality.LEGENDARY -> Color(0xFFEF4444)
-    Quality.PERFECT -> Color(0xFFF59E0B)
-    Quality.SUPERIOR -> Color(0xFFA855F7)
-    Quality.EXQUISITE -> Color(0xFF3B82F6)
-    null -> MaterialTheme.colorScheme.outline
 }

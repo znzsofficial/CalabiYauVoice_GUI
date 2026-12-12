@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.core.cache
 
+import com.nekolaska.calabiyau.core.network.NetworkMonitor.Route
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import data.ApiResult
 import kotlinx.coroutines.*
@@ -106,6 +107,29 @@ class CacheConsistencyTest {
         val fresh = fetchValidatedCachePayload(true, { "new" },
             { OfflineCache.CacheResult(disk, true, 10) }, { disk = it }, { true })
         assertEquals("new", disk); assertEquals(false, fresh?.isFromCache)
+    }
+
+    @Test fun forceRefreshOnUnvalidatedRouteReplacesOnlyWithValidData() = runBlocking {
+        var disk = OfflineCache.CacheResult("old", true, 1234)
+        var calls = 0
+        suspend fun open(route: Route, force: Boolean, response: String?) = fetchValidatedCachePayload(
+            online = route.networkFirst(force), tryNetworkOnMiss = route == Route.UNVALIDATED,
+            network = { calls++; response }, read = { disk },
+            publish = { disk = OfflineCache.CacheResult(it, true, 0) }, validate = { it == "old" || it == "new" }
+        )
+        val original = disk
+        assertEquals(original, open(Route.NONE, true, "new"))
+        assertEquals(original, open(Route.UNVALIDATED, false, "new"))
+        assertEquals(0, calls)
+        assertEquals(original, open(Route.UNVALIDATED, true, null))
+        assertEquals(original, open(Route.UNVALIDATED, true, "invalid"))
+        assertEquals(2, calls)
+        assertEquals(original, disk)
+        assertEquals(false, open(Route.UNVALIDATED, true, "new")?.isFromCache)
+        assertEquals("new", disk.payload)
+        assertEquals(3, calls)
+        assertEquals(false, open(Route.VALIDATED, false, "new")?.isFromCache)
+        assertEquals(4, calls)
     }
 
     @Test fun unvalidatedNetworkWithNoDiskStillReadsOnFirstOpen() = runBlocking {

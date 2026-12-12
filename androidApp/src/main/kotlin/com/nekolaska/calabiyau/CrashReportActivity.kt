@@ -54,8 +54,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.core.net.toUri
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlinx.coroutines.launch
 
 class CrashReportActivity : ComponentActivity() {
@@ -230,8 +231,8 @@ private fun CrashReportScreen(
                     Text(
                         text = crashLog,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
+                        style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                        lineHeight = 1.5.em,
                         modifier = Modifier
                             .horizontalScroll(rememberScrollState())
                             .padding(12.dp)
@@ -305,7 +306,7 @@ private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
                     }
                 }
                 SelectionContainer {
-                    Text(preview, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text(preview, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall.tacticalTabular())
                 }
             }
         },

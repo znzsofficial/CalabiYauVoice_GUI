@@ -206,14 +206,17 @@ object WikiEngine {
     suspend fun fetchImageUrls(fileNames: List<String>): Map<String, String> = readImageUrls(fileNames).urls
 
     internal suspend fun readImageUrls(fileNames: List<String>, forceRefresh: Boolean = false): ImageUrlBatch =
-        readImageUrlBatch(fileNames) { url ->
-            try {
-                readPublicWiki(url, forceRefresh)
-            } catch (error: IOException) {
-                recordReadFailure(url, error.message.orEmpty())
-                null
-            }
-        }
+        readImageUrlBatch(fileNames) { url -> readImageMetadata(url, forceRefresh) }
+
+    // OfflineCache owns the durable copy and its age. A network attempt must bypass the short TTL.
+    internal suspend fun readImageMetadata(
+        url: String, forceRefresh: Boolean = true, source: PublicWikiMetadata = metadata
+    ): String? = try {
+        source.readSupplemental(url, forceRefresh)
+    } catch (error: IOException) {
+        recordReadFailure(url, error.message.orEmpty())
+        null
+    }
 
     /**
      * Android 专有：批量获取角色头像 URL（基于 fetchImageUrls）。

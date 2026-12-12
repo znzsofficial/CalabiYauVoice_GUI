@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -18,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
+import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppTheme
 import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
@@ -46,6 +49,23 @@ internal fun WallpaperSettingsPreview() = RestoredSettingsPreview(SettingsPage.W
 @SettingsSizes
 @Composable
 internal fun DownloadSettingsPreview() = RestoredSettingsPreview(SettingsPage.DOWNLOADS)
+
+@Preview(name = "离线资料", widthDp = 393, heightDp = 680, locale = "zh-rCN")
+@Preview(name = "离线资料 · 深色", widthDp = 393, heightDp = 680, locale = "zh-rCN", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "离线资料 · 窄屏大字", widthDp = 320, heightDp = 960, fontScale = 1.5f, locale = "zh-rCN")
+@Composable
+internal fun OfflineMaterialsPreview() = PreviewEnvironment {
+    Column {
+        OfflineMaterialsContent(
+            entries = OfflineMaterial.entries.associateWith { item ->
+                val file = if (item == OfflineMaterial.HISTORY) null else OfflineCache.EntryInfo(183_451, 1795303800000L)
+                OfflineMaterialState(file, file != null && item != OfflineMaterial.BGM)
+            },
+            enabled = true, active = null, removing = false, inspectionFailed = false,
+            feedback = null, onInspect = {}, onUpdate = {}, onRemove = {}, onDismiss = {}
+        )
+    }
+}
 
 // SettingsScreen's first rememberSaveable is its navigation stack. Restore only that entry,
 // using the production saved form, so previews include the real scaffold and insets.

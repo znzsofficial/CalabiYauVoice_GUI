@@ -30,6 +30,8 @@
 
 ## 媒体与系统集成
 
+- 图片预览加载失败可原位重试。滚轮以鼠标位置为中心缩放，静图和 GIF 的平移按图片等比适配后的实际宽高限位，窗口改变大小时重新约束偏移。缩回原比例或双击时恢复居中。切换图片地址会重置重试和菜单状态。
+
 - [`AudioPlayerManager`](../desktopApp/src/main/kotlin/ui/components/AudioPlayerManager.kt) 是单实例播放器。音频按流解码，必要时降混；停止时撤销网络、关闭流与音频线路。批量 WAV 转换走 [`AudioConverter`](../desktopApp/src/main/kotlin/util/AudioConverter.kt)，部分本地媒体操作的取消要等当前阻塞调用返回。
 - [`NativeFlacDecoder`](../desktopApp/src/main/kotlin/jna/flac/NativeFlacDecoder.kt) 使用 Windows x64 `libFLAC.dll`，加载前校验指纹。排查 Release 包时先核对 `appResources/windows-x64` 是否随包复制；开发时可查看 `calabiyau.libflac.path` 指定的路径。
 - [`AssetToolsWindow`](../desktopApp/src/main/kotlin/ui/screens/AssetToolsWindow.kt) 集中图片、GIF、字幕、PCM 编辑和频谱工具。GIF 预览按预算决定动画或静态首帧，GIF 导出逐帧处理后原子发布。音频与频谱算法优先复用 `shared`；文件选择、拖放、打开目录和剪贴板由桌面模块衔接系统。

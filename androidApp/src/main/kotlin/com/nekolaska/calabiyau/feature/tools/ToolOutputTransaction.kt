@@ -89,6 +89,11 @@ internal fun InputStream.copyToolBytes(out: OutputStream, limit: Long = Long.MAX
     }
 }
 
+/** A temporary file cleanup failure must not replace the operation's result or cancellation. */
+internal fun File.deleteTempQuietly() {
+    val _ = runCatching { delete() }
+}
+
 internal fun File.copyToolFile(target: File) = inputStream().use { input ->
     target.outputStream().use { output -> input.copyToolBytes(output) }
 }

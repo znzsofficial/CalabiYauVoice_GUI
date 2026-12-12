@@ -1,11 +1,13 @@
 package com.nekolaska.calabiyau.core.wiki
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import data.ErrorKind
 
 data class WikiHtmlPageSourceResult(
     val html: String,
     val isFromCache: Boolean,
-    val ageMs: Long
+    val ageMs: Long,
+    val fallbackKind: ErrorKind? = null
 )
 
 suspend fun fetchWikiHtmlPage(

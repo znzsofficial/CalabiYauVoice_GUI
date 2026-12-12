@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,12 +49,10 @@ import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
-import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
 import com.nekolaska.calabiyau.core.ui.PreviewImage
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
 import com.nekolaska.calabiyau.core.ui.WikiIconBox
@@ -116,16 +113,11 @@ fun PlayerLevelScreen(
     WikiReadingScaffold(
         reference = true,
         topBar = {
-            TopAppBar(
-                title = { Text(page.title, fontWeight = FontWeight.Bold) },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                actions = {
-                    RefreshActionButton(
-                        onClick = { state.reload(forceRefresh = true) },
-                        enabled = !state.isLoading && !state.isShowingCachedPrefetch
-                    )
-                    OpenWikiActionButton(page.wikiUrl, onOpenWikiUrl, contentDescription = "查看 Wiki 原文")
-                },
+            WikiPageTopBar(
+                title = page.title, onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) },
+                refreshEnabled = !state.isLoading && !state.isShowingCachedPrefetch,
+                wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl,
                 colors = wikiReadingTopBarColors()
             )
         }

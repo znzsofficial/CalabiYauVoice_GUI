@@ -6,6 +6,36 @@ import kotlin.test.assertNull
 
 class BgmParsersTest {
 
+    @Test fun blankSlotsKeepAudioNamesAndCoversAligned() {
+        for (separator in listOf("|", ",")) {
+            val page = BgmParsers.parsePage(
+                """<div class="mw-parser-output">
+                    <div class="playerBox" data-name=" |缺音频|第三首|第四首" data-cover="one.jpg|skip.jpg| |four.jpg"
+                         data-music="https://ex.com/BGM-One.mp3||https://ex.com/three.mp3|https://ex.com/four.mp3"></div>
+                    <a title="BGM封面-第三首.jpg" href="https://ex.com/three.jpg">cover</a>
+                </div>""".replace("|", separator)
+            )
+            assertEquals(listOf("One", "第三首", "第四首"), page.tracks.map { it.title })
+            assertEquals(listOf("one.jpg", "https://ex.com/three.jpg", "four.jpg"), page.tracks.map { it.coverUrl })
+            assertEquals(listOf("BGM-One.mp3", "three.mp3", "four.mp3"), page.tracks.map { it.audioUrl.substringAfterLast('/') })
+        }
+    }
+
+    @Test
+    fun invalidPlayerEntriesDoNotShiftLaterNamesOrCovers() {
+        val page = BgmParsers.parsePage(
+            """<div class="mw-parser-output">
+                <div class="alert"><a href="https://example.org/alert.mp3">公告</a></div>
+                <div class="playerBox" data-name="占位|主题曲" data-cover="one.jpg|two.jpg"
+                     data-music="https://example.org/error?name=one.mp3|//example.org/two.mp3?v=1"></div>
+            </div>"""
+        )
+        val track = page.tracks.single()
+        assertEquals("主题曲", track.title)
+        assertEquals("two.jpg", track.coverUrl)
+        assertEquals("https://example.org/two.mp3?v=1", track.audioUrl)
+    }
+
     @Test
     fun enrichesCharacterTrackFromAlbumTable() {
         val page = BgmParsers.parsePage(

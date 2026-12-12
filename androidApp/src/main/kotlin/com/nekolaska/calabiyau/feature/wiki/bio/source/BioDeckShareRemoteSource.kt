@@ -35,7 +35,7 @@ object BioDeckShareRemoteSource {
         return OfflineCache.fetchWithPolicy(type, cacheKey, forceRefresh, validate) { ticket ->
             val route = OfflineCache.defaultRoute()
             WikiParseSource.fetchArticlePayload("晶源感染卡组索引", { payload, _ -> validate(payload) },
-                online = route == NetworkMonitor.Route.VALIDATED,
+                online = route.networkFirst(forceRefresh),
                 tryNetworkOnMiss = route == NetworkMonitor.Route.UNVALIDATED,
                 network = network,
                 read = { OfflineCache.getEntry(type, cacheKey)?.let { OfflineCache.CacheResult(it.content, true, it.ageMs) } },

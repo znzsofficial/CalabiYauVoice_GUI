@@ -116,7 +116,7 @@ internal object UsageStats {
         val generation = epoch
         if (app == null || !enabled) return
         val date = day()
-        serial.execute { runCatching {
+        serial.execute { val _ = runCatching {
             if (!enabled || generation != epoch) return@execute
             val state = journal ?: read(date).also {
                 journal = it
@@ -199,7 +199,7 @@ internal object UsageStats {
                     backoff = minOf(backoff * 2, MAX_BACKOFF)
                     s.retryDelayMs = backoff
                 }
-                runCatching { save(s) }
+                val _ = runCatching { save(s) }
                 schedule(generation)
             } }
         }

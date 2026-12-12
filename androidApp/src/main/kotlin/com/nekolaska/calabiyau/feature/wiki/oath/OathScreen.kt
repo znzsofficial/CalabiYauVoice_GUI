@@ -1,34 +1,29 @@
 package com.nekolaska.calabiyau.feature.wiki.oath
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Stars
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.oath.api.OathApi
 import com.nekolaska.calabiyau.feature.wiki.oath.model.*
 
-private enum class OathTab(val label: String, val icon: ImageVector) {
-    OVERVIEW("概览", Icons.Outlined.FavoriteBorder),
-    LEVELS("等级", Icons.Outlined.TableChart),
-    GIFTS("礼物", Icons.Outlined.CardGiftcard),
-    BONDS("羁绊", Icons.Outlined.Stars)
+private enum class OathTab(val label: String) {
+    OVERVIEW("概览"), LEVELS("等级"), GIFTS("礼物"), BONDS("羁绊")
 }
 
 private const val ALL_GIFT_SOURCES = "全部礼物"
@@ -97,17 +92,14 @@ fun OathScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            WikiPageTopBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     scrolledContainerColor = MaterialTheme.colorScheme.surface
                 ),
-                title = { Text("誓约", fontWeight = FontWeight.Bold) },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) })
-                    OpenWikiActionButton(wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl)
-                }
+                title = "誓约", onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+                wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl
             )
         }
     ) { innerPadding ->
@@ -116,7 +108,7 @@ fun OathScreen(
             modifier = Modifier.padding(innerPadding),
             isDataEmpty = { it.levels.isEmpty() && it.birthdayGifts.isEmpty() && it.favorGifts.isEmpty() && it.bondSections.isEmpty() },
             enablePullToRefresh = false,
-            loading = { mod -> WikiListSkeleton(modifier = mod, chipRows = 2) }
+            loading = { mod -> OathSkeleton(mod) }
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -124,15 +116,8 @@ fun OathScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    PrimaryTabRow(selectedTabIndex = selectedTab.ordinal, containerColor = MaterialTheme.colorScheme.surface) {
-                        OathTab.entries.forEach { tab ->
-                            Tab(
-                                selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
-                                text = { Text(tab.label) },
-                                icon = { Icon(tab.icon, contentDescription = null) }
-                            )
-                        }
+                    WikiListTabs(OathTab.entries.map { it.label }, selectedTab.ordinal, MaterialTheme.colorScheme.surface) {
+                        selectedTab = OathTab.entries[it]
                     }
                 }
                 if (selectedTab != OathTab.OVERVIEW && selectedTab != OathTab.LEVELS) {
@@ -141,10 +126,10 @@ fun OathScreen(
                             keyword = keyword,
                             onKeywordChange = { keyword = it },
                             onClear = { keyword = "" },
-                            isSearching = state.isLoading,
+                            isSearching = false,
                             placeholder = when (selectedTab) {
-                                OathTab.GIFTS -> "搜索礼物 / 简介 / 角色"
-                                OathTab.BONDS -> "搜索羁绊之物 / 简介"
+                                OathTab.GIFTS -> "搜索礼物、简介或角色"
+                                OathTab.BONDS -> "搜索羁绊之物或简介"
                                 else -> "搜索"
                             }
                         )
@@ -168,6 +153,17 @@ fun OathScreen(
                                 onSelectedSourceChange = { selectedGiftSource = it }
                             )
                         }
+                        if (page.birthdayGifts.isEmpty() && page.favorGifts.isEmpty()) {
+                            item { CatalogEmptyResults(message = "暂无礼物资料") }
+                        } else if (filteredBirthdayGifts.isEmpty() && filteredFavorGifts.isEmpty()) {
+                            item {
+                                CatalogEmptyResults(message = "没有匹配的礼物", onClear = {
+                                    keyword = ""
+                                    selectedCharacter = "全部角色"
+                                    selectedGiftSource = ALL_GIFT_SOURCES
+                                })
+                            }
+                        }
                         if (filteredBirthdayGifts.isNotEmpty()) {
                             item { SectionTitle("角色生日专属礼物", filteredBirthdayGifts.size) }
                             items(filteredBirthdayGifts, key = { "birthday-${it.character}-${it.name}" }) { gift ->
@@ -188,11 +184,23 @@ fun OathScreen(
                             }
                         }
                     }
-                    OathTab.BONDS -> items(filteredBondSections, key = { it.character }) { section ->
-                        BondSectionCard(
-                            section = section,
-                            onPreviewImage = { url, title -> previewImage = PreviewImage(url, title) }
-                        )
+                    OathTab.BONDS -> {
+                        if (page.bondSections.isEmpty()) {
+                            item { CatalogEmptyResults(message = "暂无羁绊之物资料") }
+                        } else if (filteredBondSections.isEmpty()) {
+                            item {
+                                CatalogEmptyResults(message = "没有匹配的羁绊之物", onClear = {
+                                    keyword = ""
+                                    selectedCharacter = "全部角色"
+                                })
+                            }
+                        }
+                        items(filteredBondSections, key = { it.character }) { section ->
+                            BondSectionCard(
+                                section = section,
+                                onPreviewImage = { url, title -> previewImage = PreviewImage(url, title) }
+                            )
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(18.dp)) }
@@ -210,31 +218,75 @@ fun OathScreen(
 }
 
 @Composable
-private fun OathOverview(page: OathPage) {
-    Card(
-        shape = smoothCornerShape(32.dp),
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+private fun OathSkeleton(modifier: Modifier) = ShimmerGroup {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
+    val bodyHeight = with(density) { typography.bodyMedium.lineHeight.toDp() }
+    LazyColumn(
+        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载誓约资料" },
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text(page.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            if (page.summary.isNotBlank()) {
-                Text(page.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, lineHeight = 22.sp)
+        item {
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceAround) {
+                repeat(OathTab.entries.size) { ShimmerBox(Modifier.width(40.dp).height(with(density) { typography.labelLarge.lineHeight.toDp() })) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatPill("等级", page.levels.size.toString(), Modifier.weight(1f))
-                StatPill("礼物", (page.birthdayGifts.size + page.favorGifts.size).toString(), Modifier.weight(1f))
-                StatPill("羁绊", page.bondSections.sumOf { it.items.size }.toString(), Modifier.weight(1f))
+        }
+        item { ShimmerBox(Modifier.fillMaxWidth().height(AppSizes.searchMinHeight), AppShapes.sheet) }
+        repeat(2) {
+            item {
+                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(3) { ShimmerBox(Modifier.weight(1f).height(32.dp), AppShapes.chip) }
+                }
+            }
+        }
+        item { SkeletonTextLine(widthFraction = .7f, height = titleHeight) }
+        items(4) {
+            Surface(shape = AppShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ShimmerBox(Modifier.size(60.dp), smoothCornerShape(18.dp))
+                        Column(Modifier.weight(1f)) {
+                            SkeletonTextLine(widthFraction = .8f, height = titleHeight)
+                            SkeletonTextLine(widthFraction = .45f, height = with(density) { typography.labelMedium.lineHeight.toDp() })
+                        }
+                    }
+                    SkeletonTextLine(height = bodyHeight * 2)
+                    SkeletonTextLine(widthFraction = .6f, height = bodyHeight)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun StatPill(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = smoothCornerShape(20.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f)) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+private fun OathOverview(page: OathPage) {
+    Card(
+        shape = AppShapes.card,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Text(page.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            if (page.summary.isNotBlank()) {
+                Text(page.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatPill("等级", page.levels.size.toString())
+                StatPill("礼物", (page.birthdayGifts.size + page.favorGifts.size).toString())
+                StatPill("羁绊", page.bondSections.sumOf { it.items.size }.toString())
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatPill(label: String, value: String) {
+    Surface(shape = AppShapes.compactCard, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, style = MaterialTheme.typography.titleMedium.tacticalTabular(), fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -242,17 +294,25 @@ private fun StatPill(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun OathLevelCard(level: OathLevel) {
-    Card(shape = smoothCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(shape = AppShapes.card, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = smoothCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text("Lv.${level.level}", modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), fontWeight = FontWeight.Bold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text("Lv.${level.level}", modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge.tacticalTabular(), fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.width(14.dp))
-                Text(level.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(level.name, modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
-            DetailInfoRow("升级所需好感度", level.requiredFavor, labelWidth = 116.dp)
-            DetailInfoRow("累计所需好感度", level.totalFavor, labelWidth = 116.dp)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = if (maxWidth >= 236.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) 2 else 1,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TacticalSpecTile("升级所需好感度", level.requiredFavor, Modifier.weight(1f))
+                    TacticalSpecTile("累计所需好感度", level.totalFavor, Modifier.weight(1f))
+                }
+            }
         }
     }
 }
@@ -261,7 +321,7 @@ private fun OathLevelCard(level: OathLevel) {
 private fun BirthdayGiftCard(gift: OathBirthdayGift, onPreviewImage: (String, String) -> Unit) {
     InfoCard(title = gift.name, subtitle = gift.character, icon = Icons.Outlined.CardGiftcard, imageUrl = gift.imageUrl, onPreviewImage = onPreviewImage) {
         Text(gift.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DetailInfoRow("效果", gift.effect, labelWidth = 116.dp)
+        DetailField(label = "效果", value = gift.effect)
     }
 }
 
@@ -297,7 +357,7 @@ private fun FavorGiftCard(
 
 @Composable
 private fun BondSectionCard(section: OathBondSection, onPreviewImage: (String, String) -> Unit) {
-    Card(shape = smoothCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(shape = AppShapes.card, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             SectionTitle(section.character, section.items.size)
             section.items.forEachIndexed { index, item ->
@@ -321,7 +381,7 @@ private fun BondItemView(item: OathBondItem, onPreviewImage: (String, String) ->
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text(item.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 20.sp)
+            Text(item.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -335,7 +395,7 @@ private fun InfoCard(
     onPreviewImage: (String, String) -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(shape = smoothCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(shape = AppShapes.card, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -348,7 +408,7 @@ private fun InfoCard(
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -371,7 +431,7 @@ private fun SectionTitle(title: String, count: Int) {
         Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Surface(shape = smoothCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -400,17 +460,15 @@ private fun GiftSourceChips(sources: List<String>, selectedSource: String, onSel
 private fun AssistPill(text: String, highlighted: Boolean = false) {
     val containerColor = if (highlighted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
     val contentColor = if (highlighted) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
-    val borderColor = if (highlighted) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     Surface(
         shape = smoothCornerShape(12.dp),
         color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(1.dp, borderColor)
+        contentColor = contentColor
     ) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.tacticalTabular(),
             fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal
         )
     }

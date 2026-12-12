@@ -131,6 +131,19 @@ class GalleryParsersTest {
     }
 
     @Test
+    fun lazyPlaceholderAndMalformedDensityDoNotSuppressOriginalLookup() {
+        val images = GalleryParsers.parseHtml("表情包", """
+            <div class="mw-parser-output">
+              <a class="image" href="/klbq/文件:表情_1.png"><img src="data:image/gif;base64,AAAA"
+                data-src="//example.com/thumb/a/ab/s.png/180px-s.png" srcset="//example.com/bad.png NaNx"></a>
+              <a class="image" href="/klbq/文件:表情_2.png"><img src="data:image/gif;base64,AAAA"
+                data-src="//example.com/original.png"></a>
+            </div>
+        """.trimIndent()).single().second
+        assertEquals(listOf(null, "https://example.com/original.png"), images.map { it.directImageUrl })
+    }
+
+    @Test
     fun emptyHtmlReturnsEmptyList() {
         assertTrue(GalleryParsers.parseHtml("图鉴", "<div></div>").isEmpty())
     }

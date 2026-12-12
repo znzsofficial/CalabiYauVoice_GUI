@@ -67,7 +67,7 @@ internal object PlayerDecorationRemoteSource : DecorationSource {
     override suspend fun fetchImageUrls(fileNames: List<String>, forceRefresh: Boolean): Map<String, String> =
         fetchBatchImageUrls(fileNames.map { it.replace('_', ' ') }) { url ->
             OfflineCache.fetchWithCache(OfflineCache.Type.DECORATIONS, imageCacheKey(url), forceRefresh) {
-                WikiEngine.safeGet(url)
+                WikiEngine.readImageMetadata(url)
             }?.payload
         }.withRequestedAliases(fileNames)
 

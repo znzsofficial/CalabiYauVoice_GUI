@@ -1,15 +1,17 @@
 package data
 
+import util.HttpStatusFailure
+
 /**
  * 错误类型分类，便于 UI 精准展示错误状态。
  * 优先使用该字段判断错误类型，避免对错误消息做字符串匹配。
  */
 enum class ErrorKind {
-    /** 网络不可达、DNS/连接失败 */
+    /** 网络不可达、DNS/连接失败或上游暂时不可用 */
     NETWORK,
     /** 读/连/写超时 */
     TIMEOUT,
-    /** 经过 WikiEngine 重试后仍返回 403/429/503（CDN/WAF 拦截） */
+    /** 站点限流、CDN/WAF 拦截或冷却中 */
     CDN_BLOCKED,
     /** JSON/wikitext 解析失败 */
     PARSE,
@@ -24,18 +26,24 @@ enum class ErrorKind {
  * 调用处：API 层的 `catch (e: Exception)` 块。
  */
 fun Throwable.toErrorKind(): ErrorKind = when (this) {
-    is java.net.UnknownHostException,
-    is java.net.ConnectException,
-    is java.net.NoRouteToHostException -> ErrorKind.NETWORK
-    is java.net.SocketTimeoutException,
-    is java.io.InterruptedIOException -> ErrorKind.TIMEOUT
-    else -> {
-        val msg = message.orEmpty()
-        when {
-            "403" in msg || "429" in msg || "503" in msg || "CDN" in msg -> ErrorKind.CDN_BLOCKED
-            else -> ErrorKind.UNKNOWN
-        }
+    is WikiMetadataCooldown -> ErrorKind.CDN_BLOCKED
+    is WikiProbePending -> ErrorKind.NETWORK
+    is WikiMetadataApiFailure -> when (code) {
+        "missingtitle" -> ErrorKind.NOT_FOUND
+        "ratelimited", "toomanyconcurrent", "maxlag" -> ErrorKind.CDN_BLOCKED
+        else -> ErrorKind.NETWORK
     }
+    is WikiQueryFailure -> ErrorKind.PARSE
+    is HttpStatusFailure -> when (status) {
+        403, 429, 567 -> ErrorKind.CDN_BLOCKED
+        404, 410 -> ErrorKind.NOT_FOUND
+        408, 504 -> ErrorKind.TIMEOUT
+        in 500..599 -> ErrorKind.NETWORK
+        else -> ErrorKind.UNKNOWN
+    }
+    is java.io.InterruptedIOException -> ErrorKind.TIMEOUT
+    is java.io.IOException -> ErrorKind.NETWORK
+    else -> ErrorKind.UNKNOWN
 }
 
 /**
@@ -50,7 +58,9 @@ sealed interface ApiResult<out T> {
     data class Success<T>(
         val value: T,
         val isOffline: Boolean = false,
-        val cacheAgeMs: Long = 0L
+        val cacheAgeMs: Long = 0L,
+        /** Why this read fell back to cached data. Never persisted with the cached content. */
+        val fallbackKind: ErrorKind? = null
     ) : ApiResult<T>
 
     /**

@@ -14,12 +14,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,14 +42,15 @@ fun MechanicsScreen(
             cachedFetch = { MechanicsApi.fetch(kind, cacheOnly = true) },
             fetch = { force -> MechanicsApi.fetch(kind, forceRefresh = force, allowMemoryCache = false) }
         )
+        RetryWikiReadOnReconnect(state)
         MechanicsPageLayout(kind, state, onBack, onOpenWikiUrl, onOpenCharacter)
     }
 }
 
 @Composable
 private fun rememberMechanicsSelection(kind: MechanicsKind, state: LoadState<MechanicsPage>): SectionSelectionState {
-    val availableIds = if (state.isLoading || state.isOffline || state.error != null) emptyList() else state.data.sections.map { it.id }
-    return rememberSectionSelection(kind.name, availableIds)
+    val availableIds = state.settledReadingData?.sections.orEmpty().map { it.id }
+    return rememberReadingSelection(kind.pageName, availableIds)
 }
 
 @Composable
@@ -81,23 +80,11 @@ internal fun MechanicsPageLayout(
     WikiReadingScaffold(
         reference = kind == MechanicsKind.AUGMENTATION,
         topBar = {
-            TopAppBar(
-                title = {
-                    val typography = MaterialTheme.typography
-                    Text(
-                        kind.pageName,
-                        style = if (LocalDensity.current.fontScale >= 1.35f) typography.titleMedium else typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = { BackNavButton(onClick = onBack) },
-                colors = wikiReadingTopBarColors(),
-                actions = {
-                    RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
-                    OpenWikiActionButton(wikiUrl = kind.url, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "查看 Wiki 原文")
-                }
+            WikiPageTopBar(
+                title = kind.pageName, onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+                wikiUrl = kind.url, onOpenWikiUrl = onOpenWikiUrl,
+                colors = wikiReadingTopBarColors()
             )
         }
     ) { padding ->
@@ -122,9 +109,12 @@ internal fun MechanicsPageLayout(
                     retainedErrorMessage = ::retainedWikiPageError,
                     loading = { MechanicsSkeleton(it, kind, selection.selectedKey) }
                 ) {
-                    if (current != null) scrollStates.SaveableStateProvider(current.id) {
+                    val count = (current?.blocks?.size ?: 0) + if (roleOverview) 1 else 0
+                    if (current != null) scrollStates.SaveableStateProvider(readingStateKey(current.id, count)) {
                         MechanicsChapter(
                             chapter = current,
+                            page = kind.pageName,
+                            saveProgress = state.settledReadingData != null && selection.selectedKey == current.id,
                             roleShortcuts = if (roleOverview) roleSections else emptyList(),
                             onSelectSection = selection::select,
                             open = open,

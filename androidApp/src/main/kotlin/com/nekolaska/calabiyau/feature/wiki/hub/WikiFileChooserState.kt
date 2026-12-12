@@ -13,7 +13,10 @@ internal class WikiFileChooserState<O : Any, T>(
     private var disposed = false
 
     fun begin(owner: O, callback: (T?) -> Unit): Long? {
-        if (disposed || pending || !currentOwner(owner)) { runCatching { callback(null) }; return null }
+        if (disposed || pending || !currentOwner(owner)) {
+            val _ = runCatching { callback(null) }
+            return null
+        }
         val id = ++nextId
         active = Request(id, owner, callback)
         pending = true; pendingChanged(true)
@@ -23,13 +26,15 @@ internal class WikiFileChooserState<O : Any, T>(
         if (disposed) return
         val request = active
         active = null; pending = false; pendingChanged(false)
-        request?.callback?.let { callback -> runCatching { callback(value.takeIf { currentOwner(request.owner) }) } }
+        request?.callback?.let { callback ->
+            val _ = runCatching { callback(value.takeIf { currentOwner(request.owner) }) }
+        }
     }
     fun launchFailed(id: Long) { if (active?.id == id) complete(null) }
     fun invalidate(owner: O) {
         active?.takeIf { it.owner === owner }?.let { request ->
             val callback = request.callback; request.callback = null
-            runCatching { callback?.invoke(null) }
+            val _ = runCatching { callback?.invoke(null) }
         }
     }
     fun dispose() {

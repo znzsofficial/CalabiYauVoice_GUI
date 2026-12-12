@@ -241,7 +241,16 @@ fun FileManagerScreen(
             loadedRead = readRequest
             loadError = null
             selectedFiles = selectedFiles.intersect(files.map { it.absolutePath }.toSet())
-            if (selectedFiles.isEmpty()) isSelectionMode = false
+            if (selectedFiles.isEmpty()) {
+                isSelectionMode = false
+                showBatchDeleteDialog = false
+            }
+            val actionFile = selectedFile
+            if (actionFile != null && actionFile !in files) {
+                selectedFile = null
+                showRenameDialog = false
+                showDeleteDialog = false
+            }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             currentCoroutineContext().ensureActive()
@@ -249,6 +258,8 @@ fun FileManagerScreen(
             files = emptyList(); entries = emptyList(); metadataByPath = emptyMap()
             loadedRead = null
             selectedFiles = emptySet(); isSelectionMode = false
+            selectedFile = null
+            showRenameDialog = false; showDeleteDialog = false; showBatchDeleteDialog = false
             loadError = DirectoryReadFailure(readRequest, fileOperationFailureMessage(e.javaClass.simpleName, e))
         }
     }
@@ -707,18 +718,24 @@ fun FileManagerScreen(
         val file = selectedFile!!
         var newName by remember(file.absolutePath) { mutableStateOf(file.name) }
         var renameError by remember(file.absolutePath) { mutableStateOf<String?>(null) }
+        val nameError = when {
+            newName.isBlank() -> "请输入名称"
+            !validManagedFileName(newName) -> "名称不能为 .、..，也不能包含斜线或控制字符"
+            else -> renameError
+        }
+        val dismissRename = { if (!isMutating) showRenameDialog = false }
         AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
+            onDismissRequest = dismissRename,
             title = { Text("重命名") },
             text = {
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it; renameError = null },
                     label = { Text("新名称") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     singleLine = true,
-                    isError = renameError != null,
-                    supportingText = renameError?.let { message -> { Text(message) } },
+                    isError = nameError != null,
+                    supportingText = nameError?.let { message -> { Text(message) } },
                     enabled = !isMutating,
                     shape = smoothCornerShape(16.dp)
                 )
@@ -746,7 +763,7 @@ fun FileManagerScreen(
                 ) { Text(if (isMutating) "处理中…" else "确定") }
             },
             dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text("取消") }
+                TextButton(onClick = dismissRename, enabled = !isMutating) { Text("取消") }
             }
         )
     }
@@ -760,7 +777,8 @@ fun FileManagerScreen(
             text = {
                 Text(
                     if (entries.any { it.file == file && it.directory }) "确定要删除文件夹「${file.name}」及其所有内容吗？"
-                    else "确定要删除「${file.name}」吗？"
+                    else "确定要删除「${file.name}」吗？",
+                    modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
             shape = AppShapes.dialog,
@@ -811,7 +829,8 @@ fun FileManagerScreen(
                         if (parts.isNotEmpty()) append("（${parts.joinToString("、")}）")
                         append("吗？")
                         if (folderCount > 0) append("\n\n⚠️ 文件夹将连同其中所有内容一起删除！")
-                    }
+                    },
+                    modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
             shape = AppShapes.dialog,

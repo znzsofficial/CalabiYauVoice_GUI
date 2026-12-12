@@ -122,6 +122,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.capsule.ContinuousRoundedRectangle
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.media.AudioPlayerManager
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
@@ -132,6 +133,7 @@ import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
 import com.nekolaska.calabiyau.core.ui.liquidGlass
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.CookieSessionGuard
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 import com.nekolaska.calabiyau.core.wiki.CustomProfileEditDialog
@@ -361,7 +363,7 @@ fun MainScreen(
                 scaleX = 1f - 0.07f * p
                 scaleY = 1f - 0.07f * p
                 alpha = 1f - 0.25f * p
-                shape = androidx.compose.foundation.shape.RoundedCornerShape((24 * p).dp)
+                shape = ContinuousRoundedRectangle((24 * p).dp)
                 clip = p > 0.02f
             }
         }
@@ -675,9 +677,9 @@ private fun AppDrawerContent(
         NavigationDrawerItemDefaults.colors(
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
             unselectedContainerColor = Color.Transparent,
-            selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.primary,
-            selectedBadgeColor = MaterialTheme.colorScheme.primary,
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedBadgeColor = MaterialTheme.colorScheme.onPrimaryContainer,
             unselectedIconColor = MaterialTheme.colorScheme.onSurface,
             unselectedTextColor = MaterialTheme.colorScheme.onSurface,
             unselectedBadgeColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1131,7 +1133,7 @@ private fun WikiUserInfoCard(
                     }
                     Text(
                         text = "编辑 ${userInfo.editCount} 次",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
@@ -1289,7 +1291,7 @@ private fun WikiUserInfoBottomSheet(
                     }
                     Text(
                         text = "Wiki ID: ${userInfo.id}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     val sheetBio = customProfile?.bio
@@ -1328,7 +1330,7 @@ private fun WikiUserInfoBottomSheet(
                         tint = if (likedByMe) MaterialTheme.colorScheme.primary else LocalContentColor.current
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("$likeCount")
+                    Text("$likeCount", style = MaterialTheme.typography.labelLarge.tacticalTabular())
                 }
             }
 
@@ -1634,7 +1636,7 @@ private fun ActivityItemCard(item: ActivityItem) {
                     ) {
                         Text(
                             text = item.badge,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                             color = if (item.badgePositive)
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             else
@@ -1671,7 +1673,7 @@ private fun ActivityItemCard(item: ActivityItem) {
                 if (time.isNotBlank()) {
                     Text(
                         text = time,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1697,7 +1699,7 @@ private fun UserDetailRow(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,

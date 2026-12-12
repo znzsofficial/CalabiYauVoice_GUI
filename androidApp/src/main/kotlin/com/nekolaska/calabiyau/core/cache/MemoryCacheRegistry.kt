@@ -19,7 +19,7 @@ object MemoryCacheRegistry {
     fun clearAll() {
         val snapshot = synchronized(clearers) { clearers.values.toList() }
         snapshot.forEach { clearer ->
-            runCatching { clearer() }
+            val _ = runCatching { clearer() }
         }
     }
 }

@@ -30,10 +30,8 @@ import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
-import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
-import com.nekolaska.calabiyau.core.ui.OpenWikiActionButton
-import com.nekolaska.calabiyau.core.ui.RefreshActionButton
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
@@ -76,22 +74,12 @@ fun GameModeScreen(
 
     WikiReadingScaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(if (focusedMode == null) "战斗模式" else "模式介绍", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    BackNavButton(onClick = onBack)
-                },
-                actions = {
-                    RefreshActionButton(
-                        onClick = { state.reload(forceRefresh = true) },
-                        enabled = !state.isLoading && !state.isShowingCachedPrefetch
-                    )
-                    OpenWikiActionButton(
-                        wikiUrl = focusedMode?.articleUrl ?: extractionArticleUrl("战斗模式"),
-                        onOpenWikiUrl = onOpenWikiUrl,
-                        contentDescription = "查看 Wiki 原文"
-                    )
-                },
+            WikiPageTopBar(
+                title = if (focusedMode == null) "战斗模式" else "模式介绍", onBack = onBack,
+                onRefresh = { state.reload(forceRefresh = true) },
+                refreshEnabled = !state.isLoading && !state.isShowingCachedPrefetch,
+                wikiUrl = focusedMode?.articleUrl ?: extractionArticleUrl("战斗模式"),
+                onOpenWikiUrl = onOpenWikiUrl,
                 colors = wikiReadingTopBarColors()
             )
         }

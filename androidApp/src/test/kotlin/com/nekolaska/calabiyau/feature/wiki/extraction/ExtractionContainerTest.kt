@@ -153,8 +153,15 @@ class ExtractionContainerTest {
         val first = assertIs<ApiResult.Success<List<ExtractionEntry>>>(api.fetch()).value
         val index = buildDropLookup(first)
         listOf("警", "警探", "切割器", "不存在", "").forEach { query ->
-            index.keys.filter { it.name.contains(query) }
-            first.filter { it.matches(query) }
+            val keys = index.keys.filter { it.name.contains(query) }
+            val entries = first.filter { it.matches(query) }
+            if (query.isEmpty()) {
+                assertEquals(index.keys.toList(), keys)
+                assertEquals(first, entries)
+            } else if (query == "不存在") {
+                assertTrue(keys.isEmpty())
+                assertTrue(entries.isEmpty())
+            }
         }
         assertEquals(1, calls)
         html = "<p>结构失效</p>"

@@ -161,10 +161,10 @@ internal fun loadWavAudioForPreview(
 ): LoadedWavAudio? {
     val tempInput = materializeInputToFile(context, input, stagingDir) ?: return null
     val wav = readPcmWav(tempInput) ?: return null.also {
-        if (input.file == null) runCatching { tempInput.delete() }
+        if (input.file == null) tempInput.deleteTempQuietly()
     }
     if (wav.channels !in 1..2) {
-        if (input.file == null) runCatching { tempInput.delete() }
+        if (input.file == null) tempInput.deleteTempQuietly()
         return null
     }
 
@@ -241,7 +241,7 @@ internal fun trimWavInputSilence(
             )
         }
     } finally {
-        if (shouldDeleteTemp) runCatching { tempInput.delete() }
+        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
     }
 }
 
@@ -258,7 +258,7 @@ internal fun convertWavChannels(
             convertPcmWavChannels(resolved.file, outputDir, mode)
         }
     } finally {
-        if (shouldDeleteTemp) runCatching { tempInput.delete() }
+        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
     }
 }
 
@@ -277,7 +277,7 @@ internal fun adjustWavVolume(
             adjustPcmWavVolume(resolved.file, outputDir, mode, gainPercent, targetPeakPercent)
         }
     } finally {
-        if (shouldDeleteTemp) runCatching { tempInput.delete() }
+        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
     }
 }
 
@@ -296,7 +296,7 @@ internal fun inspectWavMeta(context: Context, input: PickedInput): WavMeta? {
             }
         }
     } finally {
-        if (shouldDeleteTemp) runCatching { tempInput.delete() }
+        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
     }
 }
 
@@ -305,7 +305,7 @@ private data class ResolvedPcmWavInput(
     val shouldDelete: Boolean
 ) : AutoCloseable {
     override fun close() {
-        if (shouldDelete) runCatching { file.delete() }
+        if (shouldDelete) file.deleteTempQuietly()
     }
 }
 
@@ -419,10 +419,10 @@ private fun decodeAudioInputToTempWav(context: Context, input: PickedInput, stag
     catch (_: Exception) {
         null
     } finally {
-        runCatching { codec?.stop() }
-        runCatching { codec?.release() }
-        runCatching { extractor.release() }
-        if (shouldDeleteSource) runCatching { sourceFile.delete() }
+        val _ = runCatching { codec?.stop() }
+        val _ = runCatching { codec?.release() }
+        val _ = runCatching { extractor.release() }
+        if (shouldDeleteSource) sourceFile.deleteTempQuietly()
     }
 }
 
@@ -474,7 +474,7 @@ internal fun inspectAudioMeta(context: Context, input: PickedInput): AudioMeta? 
             size = size
         )
     }.getOrNull().also {
-        runCatching { retriever.release() }
+        val _ = runCatching { retriever.release() }
     }
 }
 
@@ -729,7 +729,7 @@ private inline fun processResolvedPcmWav(
     return try {
         resolvePcmWavInputFile(context, tempInput)?.use { resolved -> block(resolved.file) }
     } finally {
-        if (shouldDeleteTemp) runCatching { tempInput.delete() }
+        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
     }
 }
 

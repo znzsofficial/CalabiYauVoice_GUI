@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -36,6 +37,7 @@ fun BeginnerGuideScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
         cachedFetch = { BeginnerGuideApi.fetch(cacheOnly = true) },
         fetch = { force -> BeginnerGuideApi.fetch(forceRefresh = force, allowMemoryCache = false) }
     )
+    RetryWikiReadOnReconnect(state)
     BeginnerGuidePageLayout(state, onBack, onOpenWikiUrl)
 }
 
@@ -45,7 +47,8 @@ internal fun BeginnerGuidePageLayout(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
-    val selection = rememberSectionSelection(BEGINNER_GUIDE_PAGE, state.data.sections.map { it.id })
+    val settled = state.settledReadingData
+    val selection = rememberReadingSelection(BEGINNER_GUIDE_PAGE, settled?.sections.orEmpty().map { it.id })
     val scrollStates = rememberSaveableStateHolder()
     val uriHandler = LocalUriHandler.current
     val showSnack = rememberSnackbarLauncher()
@@ -54,14 +57,11 @@ internal fun BeginnerGuidePageLayout(
         else runCatching { uriHandler.openUri(url) }.onFailure { showSnack("无法打开链接") }
     }
     WikiReadingScaffold(topBar = {
-        TopAppBar(
-            title = { Text(BEGINNER_GUIDE_PAGE, fontWeight = FontWeight.Bold) },
-            navigationIcon = { BackNavButton(onClick = onBack) },
-            colors = wikiReadingTopBarColors(),
-            actions = {
-                RefreshActionButton(onClick = { state.reload(forceRefresh = true) }, enabled = !state.isLoading)
-                OpenWikiActionButton(wikiUrl = BEGINNER_GUIDE_URL, onOpenWikiUrl = onOpenWikiUrl, contentDescription = "查看 Wiki 原文")
-            }
+        WikiPageTopBar(
+            title = BEGINNER_GUIDE_PAGE, onBack = onBack,
+            onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
+            wikiUrl = BEGINNER_GUIDE_URL, onOpenWikiUrl = onOpenWikiUrl,
+            colors = wikiReadingTopBarColors()
         )
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -73,8 +73,18 @@ internal fun BeginnerGuidePageLayout(
                 retainedErrorMessage = ::retainedWikiPageError,
                 loading = { BeginnerGuideSkeleton(it) }
             ) {
-                if (current != null) scrollStates.SaveableStateProvider(current.id) {
+                val count = current?.let { it.blocks.size + if (it.title == "常见问题") 1 else 0 } ?: 0
+                if (current != null) scrollStates.SaveableStateProvider(readingStateKey(current.id, count)) {
+                    val saved = rememberReadingPosition(BEGINNER_GUIDE_PAGE, current.id, count)
+                    val list = rememberLazyListState(saved.index, saved.offset)
+                    if (settled != null && selection.selectedKey == current.id) {
+                        SaveReadingPosition(BEGINNER_GUIDE_PAGE, current.id, count) {
+                            if (list.isScrollInProgress || list.layoutInfo.totalItemsCount != count) null
+                            else ReadingPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+                        }
+                    }
                     LazyColumn(
+                        state = list,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
