@@ -21,6 +21,41 @@ const validInt = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
 const object = v => v != null && typeof v === "object" && !Array.isArray(v);
 const only = (v, keys) => object(v) && Object.keys(v).every(k => keys.includes(k));
 
+const wikiMetrics = ["start", "other", "http567", "blocked", "memory", "joined", "probe", "recovered", "fresh", "fallback", "failed"];
+
+// Preserve the event version through a same-day upgrade, independently of the latest active version.
+function snapshotCounts(entries) {
+  const counts = Object.fromEntries(entries.filter(([key]) => metrics.includes(key)));
+  const wiki = new Map();
+  for (const [key, value] of entries) {
+    const match = /^wiki_(\d{1,3}\.\d{1,3}\.\d{1,3})_([a-z0-9]+)$/.exec(key);
+    if (!value || !match || !wikiMetrics.includes(match[2])) continue;
+    const [, version, metric] = match;
+    if (!wiki.has(version)) {
+      if (wiki.size >= 3) continue;
+      wiki.set(version, {});
+    }
+    wiki.get(version)[metric] = value;
+  }
+  if (wiki.size) counts.wiki = Object.fromEntries(wiki);
+  return JSON.stringify(counts);
+}
+
+function wikiSummary(db, end) {
+  // Count installations across the whole window. Local cooldowns alone have no HTTP denominator.
+  const sums = wikiMetrics.map(key => `COALESCE(SUM(json_extract(v.value,'$.${key}')),0) AS "${key}"`);
+  return db.prepare(`WITH windows(span) AS (VALUES(7),(14),(30))
+    SELECT span, v.key AS version,
+      COUNT(DISTINCT u.install_key) FILTER (WHERE json_extract(v.value,'$.http567') > 0
+        OR json_extract(v.value,'$.other') > 0) AS responding,
+      COUNT(DISTINCT u.install_key) FILTER (WHERE json_extract(v.value,'$.http567') > 0) AS affected,
+      ${sums.join(",\n      ")}
+    FROM app_usage_daily u JOIN json_each(u.counts,'$.wiki') v
+    JOIN windows ON u.day > ? - span
+    WHERE u.day BETWEEN ? AND ? GROUP BY span,v.key ORDER BY span,responding DESC,v.key`)
+    .bind(end,end-29,end);
+}
+
 // Both statements must run in the same D1 batch. No uploads can modify these days (7-day backfill).
 // A partial day may span several batches. Select the same primary keys in deterministic order.
 export function archiveUsage(db, now = today(), limit = 500) {
@@ -54,9 +89,8 @@ export async function recordUsage(request, env) {
     const entries = Object.entries(r.counts);
     if (entries.some(([, value]) => !validInt(value, 0, 100000))) throw new HttpError(400, "统计字段无效");
     // Retired or not-yet-supported counters must not block the rest of a daily snapshot.
-    const counts = Object.fromEntries(entries.filter(([key]) => metrics.includes(key)));
     seen.add(r.day);
-    return { ...r, counts: JSON.stringify(counts) };
+    return { ...r, counts: snapshotCounts(entries) };
   });
   if (!env.GUEST_SECRET || env.GUEST_SECRET.length < 32) throw new HttpError(503, "统计暂不可用");
   const ip = request.headers.get("CF-Connecting-IP");
@@ -106,7 +140,7 @@ export async function usageSummary(db) {
   const retention = offset => `SUM(CASE WHEN c.day=c.cohort AND c.active=1 AND c.day+${offset} < ? THEN
     COALESCE((SELECT r.active FROM app_usage_daily r WHERE r.day=c.day+${offset} AND r.install_key=c.install_key),0)
     END) AS d${offset}`;
-  const [daily, versions, older, featureStats] = await db.batch([
+  const [daily, versions, older, featureStats, wiki] = await db.batch([
     db.prepare(`SELECT c.day,SUM(c.active) AS dau,SUM(c.starts) AS starts,
       SUM(CASE WHEN c.day=c.cohort THEN c.active ELSE 0 END) AS installs,${retention(1)},${retention(7)}
       FROM app_usage_daily c WHERE c.day BETWEEN ? AND ? GROUP BY c.day`).bind(end,end,start,end),
@@ -118,6 +152,7 @@ export async function usageSummary(db) {
     )`).bind(start),
     db.prepare(`SELECT ${[...sums, ...distinctInstalls].join(",\n      ")}
       FROM app_usage_daily WHERE day BETWEEN ? AND ?`).bind(start,end),
+    wikiSummary(db, end),
   ]);
   const dailyByDay=new Map(daily.results.map(r=>[r.day,r]));
   const [featureRow] = featureStats.results;
@@ -132,5 +167,5 @@ export async function usageSummary(db) {
   const first = since ?? (daily.results.length ? Math.min(...daily.results.map(r => r.day)) : null);
   const lifetime = {since:first === null ? null : new Date(first*86400000).toISOString().slice(0,10),
     starts:starts+days.reduce((n,d)=>n+d.starts,0), newInstalls:newInstalls+days.reduce((n,d)=>n+d.newInstalls,0)};
-  return json({days, versions:versions.results, totals, lifetime, featureInstalls});
+  return json({days, versions:versions.results, totals, lifetime, featureInstalls, wiki:wiki.results});
 }

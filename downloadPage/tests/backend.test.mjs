@@ -174,6 +174,67 @@ test("app usage upserts daily snapshots and deduplicates feature use without exp
   assert.equal((await call("/api/admin/usage")).status,401);
 });
 
+test("Wiki metrics keep event versions and distinct response denominators across upgrades and retries", async () => {
+  await reset();
+  const now = Math.floor((Date.now()+28800000)/86400000);
+  const install = crypto.randomUUID();
+  const upload = (id, seq, counts, ip) => call("/api/app/usage", "POST", {
+    schema:1, install:id, cohort:now-7,
+    days:[{day:now, version:"2.5.2", seq, active:1, starts:1, counts}],
+  }, {"CF-Connecting-IP":`192.0.2.${ip}`});
+  const counts = {
+    "wiki_2.5.1_http567":2, "wiki_2.5.1_other":8, "wiki_2.5.1_blocked":5,
+    "wiki_2.5.2_other":3, "wiki_2.5.2_fallback":1, "wiki_2.5.2_failed":2,
+    "wiki_2.5.2_url":1, "wiki_bad_http567":1, cards_ok:2,
+  };
+  assert.equal((await upload(install,2,counts,1)).status,200);
+  assert.equal((await upload(install,1,{},2)).status,200);
+  assert.equal((await upload(install,2,{},3)).status,200);
+  assert.equal((await upload(crypto.randomUUID(),1,{"wiki_2.5.1_blocked":2},4)).status,200);
+  assert.equal((await upload(crypto.randomUUID(),1,{"wiki_2.5.1_other":1},5)).status,200);
+  assert.equal((await upload(install,3,{"wiki_2.5.2_http567":100001},6)).status,400);
+  const saved = await db.prepare("SELECT * FROM app_usage_daily WHERE seq=2").first();
+  assert.deepEqual(JSON.parse(saved.counts), {cards_ok:2, wiki:{
+    "2.5.1":{http567:2,other:8,blocked:5}, "2.5.2":{other:3,fallback:1,failed:2},
+  }});
+  const prior = JSON.stringify({wiki:{"2.5.1":{http567:1}}});
+  for (const [age,key] of [[1,saved.install_key],[7,"earlier"],[14,"older"],[29,"oldest"],[30,"outside"]]) {
+    await db.prepare("INSERT INTO app_usage_daily VALUES(?,?,?,'2.5.1',1,1,1,?)").bind(now-age,key,now-31,prior).run();
+  }
+  const summary = await (await usageSummary(db)).json();
+  assert.equal(summary.days.at(-1).dau,3);
+  assert.equal(summary.wiki.length,6);
+  assert.deepEqual(summary.wiki.filter(r=>r.version==="2.5.1").map(r=>
+    [r.span,r.responding,r.affected,r.http567,r.other,r.blocked]), [[7,2,1,3,9,7],[14,3,2,4,9,7],[30,5,4,6,9,7]]);
+  const upgraded = summary.wiki.find(r=>r.version==="2.5.2");
+  assert.deepEqual([upgraded.responding,upgraded.affected,upgraded.fallback,upgraded.failed],[1,0,1,2]);
+  assert.ok(!JSON.stringify(summary).includes(saved.install_key));
+  assert.ok(!JSON.stringify(summary).includes(install));
+});
+
+test("a full eight-day Wiki snapshot fits the upload budget and caps versions independently of features", async () => {
+  await reset();
+  const now = Math.floor((Date.now()+28800000)/86400000);
+  const { totals } = await (await usageSummary(db)).json();
+  const counts = Object.fromEntries(Object.keys(totals).map(key => [key, 100000]));
+  for (const version of ["999.999.997", "999.999.998", "999.999.999"]) {
+    for (const key of ["start","other","http567","blocked","memory","joined","probe","recovered","fresh","fallback","failed"]) {
+      counts[`wiki_${version}_${key}`] = 100000;
+    }
+  }
+  const days = Array.from({length:8}, (_,i) => ({
+    day:now-i, version:"999.999.999", seq:1000000, active:1, starts:10000, counts,
+  }));
+  days[0].counts = {...counts, "wiki_1.0.0_http567":1};
+  const body = {schema:1, install:crypto.randomUUID(), cohort:now-7, days};
+  assert.ok(JSON.stringify(body).length <= 16 * 1024);
+  assert.equal((await call("/api/app/usage","POST",body,{"CF-Connecting-IP":"192.0.2.27"})).status,200);
+  const report = await (await usageSummary(db)).json();
+  assert.equal(report.totals.cards_ok,800000);
+  assert.equal(report.wiki.length,9);
+  assert.ok(report.wiki.every(r => r.recovered === (r.span === 7 ? 700000 : 800000)));
+});
+
 test("usage batches eight days, reads fresh totals and only runs maintenance with pending work", async t => {
   await reset();
   const batches = [];
@@ -197,7 +258,8 @@ test("usage batches eight days, reads fresh totals and only runs maintenance wit
   assert.equal(initial.days.at(-8).d1,1);
   assert.equal(initial.days.at(-8).d7,null); // Today is still open.
   assert.equal(initial.days.at(-6).d1,null); // Active, but no new installs.
-  assert.deepEqual(batches.splice(0),[3,4]);
+  assert.deepEqual(initial.wiki,[]);
+  assert.deepEqual(batches.splice(0),[3,5]);
   await db.batch(Array.from({length:9},(_,i) => db.prepare("INSERT INTO write_throttle(key,last_at) VALUES(?,0)").bind(`expired:${i}`)));
   await upload(2);
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM write_throttle WHERE last_at=0").first("n"),1);
@@ -205,7 +267,7 @@ test("usage batches eight days, reads fresh totals and only runs maintenance wit
   assert.equal(updated.lifetime.starts,16);
   assert.equal(updated.totals.vote_ok,16);
   assert.equal(updated.featureInstalls.vote,1);
-  assert.deepEqual(batches,[3,1,4]);
+  assert.deepEqual(batches,[3,1,5]);
 
   // Fail the last statement after archiving: both history and deletion must roll back, not the upload.
   const expired = now-45;

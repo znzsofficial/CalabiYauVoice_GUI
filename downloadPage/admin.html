@@ -890,6 +890,30 @@
         max-height: 22rem;
       }
 
+      .wiki-table :is(th, td):first-child {
+        position: sticky;
+        left: 0;
+        background: var(--surface);
+        box-shadow: 1px 0 var(--border);
+      }
+
+      .wiki-table th:first-child {
+        background: var(--surface-subtle);
+      }
+
+      .wiki-table small {
+        display: block;
+        color: var(--muted);
+        font-size: 0.76rem;
+      }
+
+      .wiki-detail summary {
+        margin: 12px 0 8px;
+        color: var(--muted);
+        font-size: 0.84rem;
+        cursor: pointer;
+      }
+
       .usage-daily thead th {
         position: sticky;
         top: 0;
@@ -1548,6 +1572,40 @@
                   </thead>
                   <tbody id="usageDays"></tbody>
                 </table>
+              </div>
+            </section>
+
+            <section class="subcard" id="wikiHealth">
+              <div class="subcard-head">
+                <h3 id="wikiHealthTitle">Wiki 网络健康</h3>
+                <div class="chart-controls" role="group" aria-label="网络统计时间范围">
+                  <button type="button" class="active" data-wiki-span="7" aria-pressed="true">近 7 天</button>
+                  <button type="button" data-wiki-span="14" aria-pressed="false">近 14 天</button>
+                  <button type="button" data-wiki-span="30" aria-pressed="false">近 30 天</button>
+                </div>
+              </div>
+              <p class="hint" id="wikiStatus" role="status"></p>
+              <div id="wikiResults" hidden>
+                <div class="table-frame usage-table wiki-table" role="region" aria-labelledby="wikiHealthTitle" tabindex="0">
+                  <table aria-labelledby="wikiHealthTitle">
+                    <thead><tr>
+                      <th>版本</th><th>受影响安装</th><th>567 响应</th><th>请求启动</th><th>本地拦截</th><th>探测恢复 / 发起</th>
+                    </tr></thead>
+                    <tbody id="wikiRows"></tbody>
+                  </table>
+                </div>
+                <details class="wiki-detail">
+                  <summary id="wikiCacheTitle">查看缓存与请求合并</summary>
+                  <p class="hint">名单仅含角色和地图。刷新失败时，回退占比按成功使用旧名单的次数计算。</p>
+                  <div class="table-frame usage-table wiki-table" role="region" aria-labelledby="wikiCacheTitle" tabindex="0">
+                    <table aria-labelledby="wikiCacheTitle">
+                      <thead><tr>
+                        <th>版本</th><th>内存命中</th><th>合并请求</th><th>近期名单命中</th><th>名单回退 / 刷新失败</th>
+                      </tr></thead>
+                      <tbody id="wikiCacheRows"></tbody>
+                    </table>
+                  </div>
+                </details>
               </div>
             </section>
 
@@ -2243,6 +2301,40 @@
         el.innerHTML = `${escapeHtml(value.toLocaleString("zh-CN"))}<span class="kpi-unit">${escapeHtml(unit)}</span>`;
       }
 
+      let wikiSamples = [];
+      let wikiSpan = 7;
+      function renderWikiHealth() {
+        const samples = wikiSamples.filter(row => row.span === wikiSpan);
+        $("wikiResults").hidden = !samples.length;
+        $("wikiStatus").textContent = samples.length
+          ? "仅统计公共 Wiki 接口。受影响安装按收到响应的安装去重，567 占比按全部响应计算。升级前后分版本统计，横线表示没有样本。"
+          : `近 ${wikiSpan} 天暂无网络统计。Android 2.5.1 起支持上报，旧版数据不参与比较。`;
+        const count = value => Number(value).toLocaleString("zh-CN");
+        function ratio(n, d) {
+          if (!d) return "—";
+          const rate = 100 * n / d;
+          const label = rate > 0 && rate < 0.01 ? "&lt;0.01%" : `${Number(rate.toFixed(2))}%`;
+          return `${label}<small>${count(n)} / ${count(d)}</small>`;
+        }
+        function table(id, cells) {
+          $(id).innerHTML = samples.map(row => `<tr><td><span class="mono-chip">${escapeHtml(row.version)}</span></td>${
+            cells(row).map(value => `<td>${value}</td>`).join("")}</tr>`).join("");
+        }
+        table("wikiRows", r => [ratio(r.affected, r.responding), ratio(r.http567, r.http567 + r.other),
+          count(r.start), count(r.blocked), r.probe || r.recovered ? `${count(r.recovered)} / ${count(r.probe)}` : "—"]);
+        table("wikiCacheRows", r => [count(r.memory), count(r.joined), count(r.fresh), ratio(r.fallback, r.fallback + r.failed)]);
+      }
+
+      const wikiRanges = document.querySelectorAll("[data-wiki-span]");
+      wikiRanges.forEach(btn => btn.addEventListener("click", () => {
+        wikiSpan = Number(btn.dataset.wikiSpan);
+        wikiRanges.forEach(b => {
+          b.classList.toggle("active", b === btn);
+          b.setAttribute("aria-pressed", String(b === btn));
+        });
+        renderWikiHealth();
+      }));
+
       async function loadUsage() {
         // Reopening the tab can reuse an in-flight read, unless it stalled or crossed Beijing midnight.
         const now = Date.now();
@@ -2275,7 +2367,7 @@
             return;
           }
           if (!response.ok) throw new Error(`读取统计失败（HTTP ${response.status}）`);
-          const { days, versions, totals, lifetime, featureInstalls } = await response.json();
+          const { days, versions, totals, lifetime, featureInstalls, wiki = [] } = await response.json();
           if (ticket !== usageVersion) return;
           if (lifetime.since === null) {
             $("usageContent").hidden = true;
@@ -2297,6 +2389,9 @@
           usageRecentAsc = days.filter((d) => d.date >= lifetime.since);
           chartActiveIndex = usageRecentAsc.length - 1;
           renderUsageChart();
+
+          wikiSamples = wiki;
+          renderWikiHealth();
 
           const recent = [...usageRecentAsc].reverse();
           rows("usageDays", recent.map((d) => [d.date, d.starts, d.dau, d.newInstalls]));
