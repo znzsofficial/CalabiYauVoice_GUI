@@ -155,6 +155,7 @@ internal enum class SearchEntryKind {
     Static,
 }
 
+// Keep the known navigation names searchable before any mode is opened. Complete lists supersede these.
 private val fallbackMapNames = listOf(
     "维里昂裂隙",
     "欧拉港口",
@@ -172,6 +173,11 @@ private val fallbackMapNames = listOf(
     "香槟镇",
     "黑塔",
     "卡丘训练场",
+    "科斯迷特", "奥卡努斯", "莱布伦城",
+    "莱特园区", "2号仓库", "花明弓道馆", "鹿鹿潮玩区", "水下发电厂", "码头小镇",
+    "离境区", "亚克萨工厂", "簌雪东区", "泰芙绿洲", "厄瑞洞窟", "熔岩工厂",
+    "迦纳古城", "洛希街区", "极地研究所", "欧拉夜港", "猩红废墟", "虚空残岸",
+    "狄拉克矿区",
 )
 
 private val hubSearchEntries = listOf(
@@ -710,6 +716,7 @@ internal fun HubSearchPanel(
     onNavigateTo: (WikiRoute) -> Unit,
     factions: List<CharacterListApi.FactionData> = emptyList(),
     gameModes: List<GameModeData> = emptyList(),
+    supplementalMapNames: List<String> = emptyList(),
     isIndexLoading: Boolean = false,
     isPageActive: Boolean = true,
     backdrop: Backdrop,
@@ -741,16 +748,18 @@ internal fun HubSearchPanel(
     BackHandler(enabled = searchActive && isPageActive) { collapseSearch() }
 
     val weaponSnapshot = HubListDataSnapshot.weaponCategories
-    val needsWeaponIndex = searchActive && isPageActive && weaponSnapshot == null
-    var lightweightWeapons by remember(snapshotGeneration, needsWeaponIndex) {
+    val searching = searchActive && isPageActive
+    val readLocal = searching && normalizeSearchText(normalizedQuery).isNotEmpty()
+    val needsWeaponIndex = readLocal && weaponSnapshot == null
+    // Focusing the empty field only shows history. Reuse a loaded index across edits in this session.
+    var lightweightWeapons by remember(snapshotGeneration, searching) {
         mutableStateOf<List<WeaponListApi.WeaponCategoryData>?>(null)
     }
     LaunchedEffect(snapshotGeneration, needsWeaponIndex) {
-        if (needsWeaponIndex) lightweightWeapons = HubWeaponSearchIndex.load()
+        if (needsWeaponIndex && lightweightWeapons == null) lightweightWeapons = HubWeaponSearchIndex.load()
     }
     val weaponCategories = weaponSnapshot ?: lightweightWeapons.orEmpty()
     val isLoadingWeapons = needsWeaponIndex && lightweightWeapons == null
-    val readLocal = searchActive && isPageActive && normalizeSearchText(normalizedQuery).isNotEmpty()
     val localIndex = if (readLocal) rememberLocalSearchEntries(factions, snapshotGeneration) else LocalSearchIndex()
     val localMatches = remember(normalizedQuery, localIndex) {
         matchingLocalEntries(normalizedQuery, localIndex.entries)
@@ -868,8 +877,8 @@ internal fun HubSearchPanel(
                         // The empty prompt never consumes the index. In particular, first-page data
                         // arrivals shouldn't build character, weapon and map entries before typing.
                         val groupedResults = if (normalizedQuery.isEmpty()) null else {
-                            val entries = remember(factions, weaponCategories, gameModes) {
-                                buildDynamicSearchEntries(factions, weaponCategories, gameModes)
+                            val entries = remember(factions, weaponCategories, gameModes, supplementalMapNames) {
+                                buildDynamicSearchEntries(factions, weaponCategories, gameModes, supplementalMapNames)
                             }
                             remember(normalizedQuery, entries) { buildGroupedSearchResults(normalizedQuery, entries) }
                         }
@@ -940,6 +949,7 @@ internal fun buildDynamicSearchEntries(
     factions: List<CharacterListApi.FactionData>,
     weaponCategories: List<WeaponListApi.WeaponCategoryData>,
     gameModes: List<GameModeData>,
+    supplementalMapNames: List<String> = emptyList(),
 ): List<HubSearchEntry> {
     val characterEntries = factions.flatMap { faction ->
         faction.characters.map { character ->
@@ -1007,7 +1017,7 @@ internal fun buildDynamicSearchEntries(
             )
         }
     }
-    missingFallbackMaps(gameModes).forEach { mapName ->
+    missingFallbackMaps(gameModes, supplementalMapNames).forEach { mapName ->
         mapsByName.putIfAbsent(
             mapName,
             HubSearchEntry(
@@ -1025,7 +1035,7 @@ internal fun buildDynamicSearchEntries(
         HubSearchEntry(
             id = "map_mode_${mode.displayName}",
             title = mode.displayName,
-            subtitle = "地图模式 · ${mode.maps.size} 张地图",
+            subtitle = if (mode.maps.isEmpty()) "地图模式" else "地图模式 · ${mode.maps.size} 张地图",
             keywords = listOf(mode.displayName, mode.templateName, "地图", "模式地图"),
             icon = Icons.Outlined.Map,
             targetRoute = WikiRoute.ModeMaps(mode.templateName),
@@ -1045,11 +1055,11 @@ internal fun buildDynamicSearchEntries(
     return characterEntries + weaponEntries + mapsByName.values + mapModeEntries
 }
 
-internal fun missingFallbackMaps(modes: List<GameModeData>): List<String> {
+internal fun missingFallbackMaps(modes: List<GameModeData>, supplementalNames: List<String> = emptyList()): List<String> {
     val expected = MapListApi.GAME_MODES.map { it.second }.toSet()
-    if (modes.map { it.templateName }.toSet() == expected && modes.all { it.loadError == null }) return emptyList()
+    if (modes.map { it.templateName }.toSet() == expected && modes.all { it.loadError == null && it.maps.isNotEmpty() }) return emptyList()
     val present = modes.flatMap { it.maps }.map { it.name }.toSet()
-    return fallbackMapNames.filterNot(present::contains)
+    return (fallbackMapNames + supplementalNames).distinct().filterNot(present::contains)
 }
 
 private fun existingRouteImageUrl(entry: HubSearchEntry?): String? {

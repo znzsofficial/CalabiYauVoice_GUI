@@ -9,6 +9,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 
 class CachedWikiApiTest {
+    @Test fun recentDiskHitDoesNotLoseAgeInPermanentMemory() = runBlocking {
+        val api = TestCachedWikiApi()
+        api.nextResult = ApiResult.Success("recent", isOffline = false, cacheAgeMs = 1L)
+        assertEquals(api.nextResult, api.fetch())
+        api.nextResult = ApiResult.Success("updated")
+        assertEquals(api.nextResult, api.fetch())
+        assertEquals(2, api.networkFetchCount)
+    }
 
     @Test fun incompleteResponseRemainsRetryableAndDoesNotReplaceLastCompleteMemory() = runBlocking {
         var calls = 0

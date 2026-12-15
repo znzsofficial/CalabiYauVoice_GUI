@@ -14,6 +14,8 @@ class HubSnapshotTest {
         assertNull(published)
         HubListDataSnapshot.capture("test", { ApiResult.Success(listOf(2)) }, { true }, { published = it })
         assertEquals(listOf(2), published)
+        HubListDataSnapshot.capture("test", { ApiResult.Success(listOf(3), cacheAgeMs = 1) }, { true }, { published = it })
+        assertNull(published)
         HubListDataSnapshot.capture("test", { ApiResult.Success(listOf(1), isOffline = true) }, { true }, { published = it })
         assertNull(published)
     }

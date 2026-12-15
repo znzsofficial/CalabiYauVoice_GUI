@@ -19,19 +19,19 @@ class WikiPortraitPrefetchPolicyTest {
     }
 
     @Test
-    fun visibleItemsComeBeforeAtMostTwoNeighbours() {
-        assertEquals(listOf(4, 5, 6, 7, 3), portraitPrefetchIndices(30, listOf(6, 4, 5, 4)))
-        assertEquals(listOf(0, 1, 2, 3), portraitPrefetchIndices(30, listOf(0, 1)))
-        assertEquals(listOf(28, 29, 27, 26), portraitPrefetchIndices(30, listOf(28, 29)))
-        assertEquals(listOf(1, 2, 3, 0), portraitPrefetchIndices(30, listOf(1, 2), neighbourCount = 100))
+    fun visibleItemsAreNeverRequestedAgainAndOnlyTwoNeighboursAreWarmed() {
+        assertEquals(listOf(7, 3), portraitPrefetchIndices(30, listOf(6, 4, 5, 4)))
+        assertEquals(listOf(2, 3), portraitPrefetchIndices(30, listOf(0, 1)))
+        assertEquals(listOf(27, 26), portraitPrefetchIndices(30, listOf(28, 29)))
+        assertEquals(listOf(3, 0), portraitPrefetchIndices(30, listOf(1, 2), neighbourCount = 100))
     }
 
     @Test
     fun invalidAndSparseIndicesCannotSeedTheEntireFaction() {
-        assertEquals(listOf(2, 8, 9, 1), portraitPrefetchIndices(12, listOf(-1, 2, 8, 15)))
+        assertEquals(listOf(9, 1), portraitPrefetchIndices(12, listOf(-1, 2, 8, 15)))
         assertEquals(emptyList(), portraitPrefetchIndices(3, listOf(-1, 3)))
-        assertEquals(listOf(0), portraitPrefetchIndices(1, listOf(0)))
-        assertEquals(listOf(2), portraitPrefetchIndices(12, listOf(2), neighbourCount = -1))
+        assertEquals(emptyList(), portraitPrefetchIndices(1, listOf(0)))
+        assertEquals(emptyList(), portraitPrefetchIndices(12, listOf(2), neighbourCount = -1))
     }
 
     @Test

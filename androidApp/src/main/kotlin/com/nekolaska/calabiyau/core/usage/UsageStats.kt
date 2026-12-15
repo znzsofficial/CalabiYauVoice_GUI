@@ -3,10 +3,12 @@ package com.nekolaska.calabiyau.core.usage
 import android.content.Context
 import android.os.SystemClock
 import android.util.AtomicFile
+import com.nekolaska.calabiyau.BuildConfig
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import data.ApiResult
 import data.ErrorKind
 import data.SharedJson
+import data.WikiReadEvent
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
@@ -70,7 +72,7 @@ internal object UsageStats {
     private val transport = Executors.newSingleThreadExecutor()
     private val client by lazy { OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(10, TimeUnit.SECONDS).build() }
-    @Volatile private var app: Context? = null
+    @Volatile private var attached = false
     @Volatile private var enabled = false
     @Volatile private var epoch = 0L
     private var firstForeground = true
@@ -78,17 +80,23 @@ internal object UsageStats {
     // Everything below is owned by serial.
     private var journal: Journal? = null
     private var timer: ScheduledFuture<*>? = null
+    private var pendingSave: ScheduledFuture<*>? = null
     private var sending = false
     private var nextSend = 0L
     private var backoff = INTERVAL
-    private fun file() = AtomicFile(File(checkNotNull(app).noBackupFilesDir, "usage-v1.json"))
-    private val version by lazy { val c = checkNotNull(app); c.packageManager.getPackageInfo(c.packageName, 0).versionName.orEmpty() }
+    private lateinit var journalFile: AtomicFile
+    private val version = BuildConfig.VERSION_NAME
 
     @Synchronized fun attach(context: Context) {
-        if (app != null) return
+        if (attached) return
         enabled = AppPrefs.usageStatsEnabled
-        app = context.applicationContext
-        if (!enabled) serial.execute { file().delete() }
+        val app = context.applicationContext
+        val clearOnAttach = !enabled
+        serial.execute {
+            journalFile = AtomicFile(File(app.noBackupFilesDir, "usage-v1.json"))
+            if (clearOnAttach) journalFile.delete()
+        }
+        attached = true
     }
 
     @Synchronized fun setEnabled(value: Boolean) {
@@ -97,7 +105,8 @@ internal object UsageStats {
         call?.cancel(); call = null
         serial.execute {
             timer?.cancel(false); timer = null; sending = false; nextSend = 0; backoff = INTERVAL
-            journal = null; file().delete()
+            pendingSave?.cancel(false); pendingSave = null
+            journal = null; journalFile.delete()
         }
         if (value) mark(active = true) // Turning it on is a visit, not a new process launch.
     }
@@ -112,9 +121,12 @@ internal object UsageStats {
     fun balanceTrendOpened() = mark(metric = "balance_trend_open")
     fun balanceTrendLoaded(outcome: BalanceTrendLoadOutcome) = mark(metric = "balance_trend_${outcome.key}")
 
-    private fun mark(active: Boolean = false, cold: Boolean = false, metric: String? = null) {
+    fun wikiRead(event: WikiReadEvent) = wiki(event.metric())
+    fun wiki(metric: WikiMetric) = mark(wiki = metric)
+
+    private fun mark(active: Boolean = false, cold: Boolean = false, metric: String? = null, wiki: WikiMetric? = null) {
         val generation = epoch
-        if (app == null || !enabled) return
+        if (!attached || !enabled) return
         val date = day()
         serial.execute { val _ = runCatching {
             if (!enabled || generation != epoch) return@execute
@@ -130,21 +142,29 @@ internal object UsageStats {
             if (date < state.cohort) return@execute
             state.days.keys.removeAll { it !in (date - 7)..date }
             val r = state.days.getOrPut(date) { Bucket(version) }
-            if (metric != null || cold || (active && r.active == 0) || version != r.version) {
+            val wikiChanged = wiki != null && r.counts.recordWiki(version, wiki)
+            if (wikiChanged || metric != null || cold || (active && r.active == 0) || version != r.version) {
                 r.seq = (r.seq + 1).coerceAtMost(1000000); r.version = version
                 if (active) r.active = 1
                 if (cold) r.starts = (r.starts + 1).coerceAtMost(10000)
                 if (metric != null) r.counts[metric] = ((r.counts[metric] ?: 0) + 1).coerceAtMost(100000)
-                save(state)
+                // Coalesce bursts from a page into one disk write on the existing serial executor.
+                if (!wikiChanged) save(state)
+                else if (pendingSave == null) pendingSave = serial.schedule({
+                    pendingSave = null
+                    if (enabled && epoch == generation) {
+                        val _ = runCatching { save(state) }
+                    }
+                }, 750, TimeUnit.MILLISECONDS)
             }
             schedule(generation)
         } }
     }
     private fun read(date: Int): Journal = runCatching {
-        SharedJson.decodeFromString(Journal.serializer(), file().readFully().toString(Charsets.UTF_8))
+        SharedJson.decodeFromString(Journal.serializer(), journalFile.readFully().toString(Charsets.UTF_8))
     }.getOrElse { Journal(UUID.randomUUID().toString(), date) }
     private fun save(s: Journal) {
-        val f = file(); val stream = f.startWrite()
+        val f = journalFile; val stream = f.startWrite()
         try { stream.write(SharedJson.encodeToString(Journal.serializer(), s).toByteArray(Charsets.UTF_8)); f.finishWrite(stream) }
         catch (e: Exception) { f.failWrite(stream); throw e }
     }

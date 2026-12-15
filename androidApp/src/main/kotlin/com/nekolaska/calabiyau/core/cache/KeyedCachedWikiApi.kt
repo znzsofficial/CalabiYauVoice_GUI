@@ -10,9 +10,9 @@ import kotlinx.coroutines.ensureActive
  * 适用于以 pageName / category 之类键值区分结果的 API。
  * 负责统一内存缓存、离线缓存与网络请求的顺序。
  */
-abstract class KeyedCachedWikiApi<K, T>(private val name: String) {
+abstract class KeyedCachedWikiApi<K, T>(private val name: String, lifetimeMs: Long? = null) {
 
-    private val cache = VersionedMemoryCache<K, ApiResult.Success<T>>()
+    private val cache = VersionedMemoryCache<K, ApiResult.Success<T>>(lifetimeMs)
 
     init {
         MemoryCacheRegistry.register(name) { clearMemoryCache() }

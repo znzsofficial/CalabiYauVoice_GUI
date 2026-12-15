@@ -3,27 +3,16 @@ package com.nekolaska.calabiyau.feature.character.list
 import com.nekolaska.calabiyau.core.cache.CachedWikiApi
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
-import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
-import com.nekolaska.calabiyau.core.wiki.fetchBatchImageUrls
 import com.nekolaska.calabiyau.core.wiki.retainFailedWikiListGroups
-import com.nekolaska.calabiyau.core.wiki.wikiListHtml
+import com.nekolaska.calabiyau.core.wiki.WikiListReader
+import data.WikiReadPriority
 import data.ApiResult
 import data.ErrorKind
 import data.SharedJson
 import data.ioApiCall
 import data.toErrorKind
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import org.jsoup.Jsoup
-import util.buildParseUrl
 import util.buildWikiUrl
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 角色列表 API（Android）。
@@ -31,17 +20,17 @@ import java.util.concurrent.ConcurrentHashMap
  * 通过 MediaWiki parse API 渲染 `{{阵营角色|阵营名}}` 模板，
  * 从返回的 HTML 中提取角色名、链接和图片 URL。
  */
-object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("CharacterListApi") {
+object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("CharacterListApi", OfflineCache.LIST_FRESH_MS) {
 
-    override fun shouldCache(value: List<FactionData>): Boolean = value.all { it.loadError == null }
+    override fun shouldCache(value: List<FactionData>): Boolean = isComplete(value) && value.none { it.portraitsPending }
+
+    internal fun isComplete(groups: List<FactionData>): Boolean =
+        groups.map { it.faction } == FACTIONS && groups.all { it.loadError == null && !it.isBundled && it.characters.isNotEmpty() }
 
     private const val API = "https://wiki.biligame.com/klbq/api.php"
-    private val portraitSemaphore = Semaphore(3)
 
-    private suspend fun cachedPortraits(faction: String): Map<String, String> =
-        OfflineCache.getEntry(OfflineCache.Type.CHARACTER_LIST, "portraits_$faction")?.let {
-            runCatching { SharedJson.decodeFromString<Map<String, String>>(it.content) }.getOrNull()
-        }.orEmpty()
+    private suspend fun cachedPortraits(faction: String) =
+        decodePortraits(OfflineCache.getEntry(OfflineCache.Type.CHARACTER_LIST, "portraits_$faction"))
 
     /** 四个阵营（与 Wiki 首页"超弦体 & 晶源体"内容块一致） */
     val FACTIONS = listOf("欧泊", "剪刀手", "乌尔比诺", "晶源体")
@@ -57,17 +46,20 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
         val faction: String,
         val characters: List<CharacterInfo>,
         val loadError: String? = null,
-        val offlineAgeMs: Long? = null
+        val offlineAgeMs: Long? = null,
+        val isBundled: Boolean = false,
+        val portraitsPending: Boolean = false
     )
 
     internal fun retainFailedFactions(previous: List<FactionData>, incoming: List<FactionData>): List<FactionData> =
         retainFailedWikiListGroups(previous, incoming, FactionData::faction, { it.loadError != null }) { fresh, old ->
-            if (old.characters.isEmpty()) fresh else fresh.copy(characters = old.characters, offlineAgeMs = old.offlineAgeMs)
+            if (old.characters.isEmpty() || (old.isBundled && fresh.characters.isNotEmpty())) fresh
+            else old.copy(loadError = fresh.loadError)
         }
 
     /**
      * 获取所有阵营的角色列表。
-     * 并行请求四个阵营，返回按 [FACTIONS] 顺序排列的结果。
+     * 返回按 [FACTIONS] 顺序排列的结果。
      */
     suspend fun fetchAllFactions(
         forceRefresh: Boolean = false,
@@ -80,19 +72,63 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
     )
 
     override suspend fun fetchFromCache() = ioApiCall("读取角色列表缓存失败") {
-        loadFactions("所有阵营缓存加载失败", ::loadCachedFaction)
+        loadFactions("所有阵营缓存加载失败") {
+            fetchFaction(it, forceRefresh = false, cacheOnly = true, saved = cachedPortraits(it))
+        }
     }
 
-    override suspend fun fetchFromNetwork(forceRefresh: Boolean) = ioApiCall("获取角色列表失败") {
-        loadFactions("所有阵营加载失败") { fetchFaction(it, forceRefresh) }
+    override suspend fun fetchFromNetwork(forceRefresh: Boolean) = readFactions(forceRefresh)
+
+    internal suspend fun refreshFactions(
+        forceRefresh: Boolean,
+        preferred: () -> Int,
+        onFaction: suspend (FactionData) -> Unit
+    ) = fetchAndCache { readFactions(forceRefresh, preferred, onFaction) }
+
+    private suspend fun readFactions(
+        forceRefresh: Boolean,
+        preferred: () -> Int = { 0 },
+        onFaction: suspend (FactionData) -> Unit = {}
+    ) = ioApiCall("获取角色列表失败") {
+        val tickets = FACTIONS.associateWith { OfflineCache.captureWrite(OfflineCache.Type.CHARACTER_LIST, "portraits_$it") }
+        val saved = mutableMapOf<String, Map<String, PortraitEntry>>()
+        val result = loadFactions("所有阵营加载失败", preferred, onFaction) { faction ->
+            val portraits = cachedPortraits(faction)
+            saved[faction] = portraits
+            fetchFaction(faction, forceRefresh, false, portraits, preferred, onFaction)
+        }
+        when (result) {
+            is ApiResult.Error -> result
+            is ApiResult.Success -> result.copy(value = enrichPortraits(
+                result.value, forceRefresh, read = { saved.getValue(it) },
+                publish = { faction, portraits ->
+                    OfflineCache.put(tickets.getValue(faction), SharedJson.encodeToString(portraits))
+                }
+            ))
+        }
     }
 
-    internal suspend fun loadFactions(allFailed: String, load: suspend (String) -> ApiResult<FactionData>): ApiResult<List<FactionData>> = coroutineScope {
-        val results = FACTIONS.map { faction -> async { load(faction) } }.awaitAll()
+    // Keep the remaining templates out of the request queue so a tab change can promote the next read.
+    internal suspend fun loadFactions(
+        allFailed: String,
+        preferred: () -> Int = { 0 },
+        onFaction: suspend (FactionData) -> Unit = {},
+        load: suspend (String) -> ApiResult<FactionData>
+    ): ApiResult<List<FactionData>> {
+        val remaining = FACTIONS.indices.toMutableSet()
+        val byIndex = mutableMapOf<Int, ApiResult<FactionData>>()
+        while (remaining.isNotEmpty()) {
+            val index = preferred().takeIf { it in remaining } ?: remaining.first()
+            remaining.remove(index)
+            val result = load(FACTIONS[index])
+            byIndex[index] = result
+            if (result is ApiResult.Success) onFaction(result.value)
+        }
+        val results = FACTIONS.indices.map(byIndex::getValue)
         val successes = results.filterIsInstance<ApiResult.Success<FactionData>>()
         if (successes.isEmpty()) {
             val first = results.firstNotNullOf { it as? ApiResult.Error }
-            return@coroutineScope ApiResult.Error("$allFailed: ${first.message}", kind = first.kind)
+            return first.copy(message = "$allFailed: ${first.message}")
         }
         val factions = results.mapIndexed { index, result ->
             when (result) {
@@ -100,53 +136,34 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
                 is ApiResult.Error -> FactionData(FACTIONS[index], emptyList(), result.message)
             }
         }
-        ApiResult.Success(factions, isOffline = successes.any { it.isOffline }, cacheAgeMs = successes.maxOf { it.cacheAgeMs })
+        return ApiResult.Success(factions, isOffline = successes.any { it.isOffline }, cacheAgeMs = successes.maxOf { it.cacheAgeMs },
+            fallbackKind = successes.firstNotNullOfOrNull { it.fallbackKind })
     }
 
     private suspend fun fetchFaction(
         faction: String,
-        forceRefresh: Boolean
+        forceRefresh: Boolean,
+        cacheOnly: Boolean,
+        saved: Map<String, PortraitEntry>,
+        preferred: () -> Int = { 0 },
+        preview: suspend (FactionData) -> Unit = {}
     ): ApiResult<FactionData> {
+        fun row(items: List<CharacterInfo>, age: Long?, error: String? = null) =
+            FactionData(faction, items.map { it.copy(portraitUrl = saved[it.name]?.url) }, error, age)
         return try {
-            val portraitTicket = OfflineCache.captureWrite(OfflineCache.Type.CHARACTER_LIST, "portraits_$faction")
-            val wikitext = "{{阵营角色|$faction}}"
-            val url = buildWikiUrl(API, "action" to "parse", "text" to wikitext, "prop" to "text", "contentmodel" to "wikitext", "format" to "json")
-
-            val result = OfflineCache.fetchWithCache(
-                type = OfflineCache.Type.CHARACTER_LIST,
-                key = "faction_$faction",
-                forceRefresh = forceRefresh,
-                validatePayload = CharacterListParser::isValidPayload
-            ) { WikiEngine.safeGet(url) }
-                ?: return ApiResult.Error(
-                    "请求 $faction 失败，且无离线缓存",
-                    kind = ErrorKind.NETWORK
-                )
-            val html = wikiListHtml(result.payload)
-                ?: return ApiResult.Error("解析 $faction HTML 失败", kind = ErrorKind.PARSE)
-
-            val characters = parseCharactersFromHtml(html)
-            if (characters.isEmpty()) {
-                return ApiResult.Error("未找到 $faction 角色数据", kind = ErrorKind.NOT_FOUND)
-            }
-            // 立绘始终补抓：批量 imageinfo 请求成本低，缓存路径也执行，
-            // 避免首次抓取被限流后缓存里的立绘永远缺失。
-            val savedPortraits = cachedPortraits(faction)
-            val cachedCharacters = characters.map { it.copy(portraitUrl = savedPortraits[it.name]) }
-            val withPortraits = try { fetchPortraits(cachedCharacters) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { cachedCharacters }
-            val resolved = withPortraits.mapNotNull { char -> char.portraitUrl?.let { char.name to it } }.toMap()
-            if (resolved.isNotEmpty()) OfflineCache.put(portraitTicket, SharedJson.encodeToString(savedPortraits + resolved))
+            val result = WikiListReader(CharacterListParser::decode).read(
+                OfflineCache.Type.CHARACTER_LIST, "faction_$faction", cacheOnly, forceRefresh,
+                preview = { items, age -> preview(row(items, age)) }
+            ) {
+                val url = buildWikiUrl(API, "action" to "parse", "text" to "{{阵营角色|$faction}}",
+                    "prop" to "text", "contentmodel" to "wikitext", "format" to "json")
+                val priority = if (faction == FACTIONS.getOrNull(preferred())) WikiReadPriority.INTERACTIVE else WikiReadPriority.PAGE
+                WikiEngine.readPublicWiki(url, forceRefresh = true, priority)
+            } ?: return ApiResult.Error("没有可用的 $faction 名单", kind = ErrorKind.NETWORK)
+            val source = result.source
             ApiResult.Success(
-                FactionData(
-                    faction,
-                    withPortraits,
-                    loadError = "刷新 $faction 时未取得新的有效角色名单，已读取缓存".takeIf { forceRefresh && result.isFromCache },
-                    offlineAgeMs = result.ageMs.takeIf { result.isFromCache }
-                ),
-                isOffline = result.isFromCache,
-                cacheAgeMs = result.ageMs
+                row(result.items, source.ageMs.takeIf { source.isFallback }, result.refreshError(forceRefresh, faction)),
+                source.isFallback, source.listAgeMs, source.fallbackKind
             )
         } catch (e: CancellationException) {
             throw e
@@ -154,111 +171,4 @@ object CharacterListApi : CachedWikiApi<List<CharacterListApi.FactionData>>("Cha
             ApiResult.Error("加载 $faction 失败: ${e.message}", kind = e.toErrorKind())
         }
     }
-
-    private suspend fun loadCachedFaction(faction: String): ApiResult<FactionData> {
-        return try {
-            val entry = OfflineCache.getEntry(
-                type = OfflineCache.Type.CHARACTER_LIST,
-                key = "faction_$faction"
-            ) ?: return ApiResult.Error("没有 $faction 缓存", kind = ErrorKind.NETWORK)
-
-            if (!CharacterListParser.isValidPayload(entry.content))
-                return ApiResult.Error("$faction 缓存结构不完整，请联网刷新", kind = ErrorKind.PARSE)
-            val html = wikiListHtml(entry.content)
-                ?: return ApiResult.Error("解析 $faction 缓存 HTML 失败", kind = ErrorKind.PARSE)
-
-            val characters = parseCharactersFromHtml(html)
-            if (characters.isEmpty()) {
-                return ApiResult.Error("未找到 $faction 角色缓存数据", kind = ErrorKind.NOT_FOUND)
-            }
-
-            val portraits = cachedPortraits(faction)
-            ApiResult.Success(
-                FactionData(faction, characters.map { it.copy(portraitUrl = portraits[it.name]) }, offlineAgeMs = entry.ageMs),
-                isOffline = true,
-                cacheAgeMs = entry.ageMs
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ApiResult.Error("加载 $faction 缓存失败: ${e.message}", kind = e.toErrorKind())
-        }
-    }
-
-    /**
-     * 从渲染后的 HTML 中提取角色信息。
-     *
-     * HTML 结构：
-     * ```
-     * <div class="hvr-bounce-out" ...>
-     *   <div ...><a href="/klbq/角色名" title="角色名"><img src="图片URL" ...></a></div>
-     *   <a href="/klbq/角色名" title="角色名"><span ...>角色名</span></a>
-     * </div>
-     * ```
-     */
-    private fun parseCharactersFromHtml(html: String): List<CharacterInfo> = CharacterListParser.parse(html)
-
-    /**
-     * 批量获取角色立绘 URL。
-     *
-     * 首选：立绘文件名遵循 "角色名-初始立绘.png" 规律，用批量 imageinfo 一次查 50 个，
-     * 把请求数从「每角色一次页面渲染」降到「每 50 角色一次」，避免触发 EdgeOne 频率拦截
-     * （此前并发逐角色抓页面经常收到 567 拦截页，解析失败被静默吞掉导致 fallback）。
-     *
-     * 兜底：规律查不到的角色（命名不同/无初始立绘）退回逐角色页面解析，限并发 3。
-     */
-    private suspend fun fetchPortraits(
-        characters: List<CharacterInfo>
-    ): List<CharacterInfo> = withContext(Dispatchers.IO) {
-        if (characters.isEmpty()) return@withContext characters
-        val byBatchUrl = fetchPortraitsViaImageInfo(characters)
-        val missing = characters.filter { it.portraitUrl == null && it.name !in byBatchUrl }
-        // 批量查询已覆盖标准命名；剩余数量过多说明批量失败或整批命名特殊，
-        // 此时逐页兜底既慢又容易再次触发限流，直接保留卡片缩略图展示。
-        val byPage = if (missing.isEmpty() || missing.size > 8) emptyMap() else fetchPortraitsViaPages(missing)
-        characters.map { char ->
-            char.copy(portraitUrl = byBatchUrl[char.name] ?: byPage[char.name] ?: char.portraitUrl)
-        }
-    }
-
-    /** 「角色名-初始立绘.png」规律 + 批量 imageinfo，一次请求查一批。 */
-    private suspend fun fetchPortraitsViaImageInfo(
-        characters: List<CharacterInfo>
-    ): Map<String, String> = withContext(Dispatchers.IO) {
-        val fileNames = characters.map { "${it.name}-初始立绘.png" }
-        fetchBatchImageUrls(fileNames, API) { url -> WikiEngine.safeGet(url) }
-            .mapKeys { (fileName, _) -> fileName.removeSuffix("-初始立绘.png") }
-    }
-
-    private val portraitPattern = Regex("""^.+-[^|\]\n{}]+立绘\.(?:png|jpg|jpeg|webp)$""", RegexOption.IGNORE_CASE)
-
-    /** 逐角色页面解析兜底；限并发 3，失败时保留原数据而不是静默丢立绘。 */
-    private suspend fun fetchPortraitsViaPages(
-        characters: List<CharacterInfo>
-    ): Map<String, String> = withContext(Dispatchers.IO) {
-        val result = ConcurrentHashMap<String, String>()
-        characters.map { char ->
-            async {
-                portraitSemaphore.withPermit {
-                    try {
-                        val url = buildParseUrl(API, char.name, "text")
-                        val body = WikiEngine.safeGet(url) ?: return@withPermit
-                        val html = wikiListHtml(body) ?: return@withPermit
-                        val portraitSrc = Jsoup.parse(html).select("img[src][alt]")
-                            .firstOrNull { img -> portraitPattern.matches(img.attr("alt").trim()) }
-                            ?.attr("src")
-                        WikiImageUrls.originalFromThumbnail(portraitSrc)
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { result[char.name] = it }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // 立绘抓取失败只影响 portraitUrl，列表数据保留
-                    }
-                }
-            }
-        }.awaitAll()
-        result.toMap()
-    }
-
 }

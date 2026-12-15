@@ -15,6 +15,9 @@ object MapListParsers {
             parsed.cards.map { MapInfo(it.name, it.wikiUrl, it.imageUrl) }, html)
     }
 
-    internal fun isValidPayload(payload: String): Boolean =
-        wikiListHtml(payload)?.let { parseWikiListCards(it, CARDS).complete } == true
+    internal fun decode(payload: String): List<MapInfo>? =
+        wikiListHtml(payload)?.let { parseWikiListCards(it, CARDS) }
+            ?.takeIf { it.complete }?.cards?.map { MapInfo(it.name, it.wikiUrl, it.imageUrl) }
+
+    internal fun isValidPayload(payload: String): Boolean = decode(payload) != null
 }

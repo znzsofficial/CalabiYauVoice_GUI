@@ -7,6 +7,7 @@ import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import data.ApiResult
 import data.SharedJson
+import data.WikiReadPriority
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,13 +59,13 @@ internal object WallpaperApi {
     }
     init { MemoryCacheRegistry.register("WallpaperSelection", selection::clear) }
 
-    private val filenames = object : CachedWikiApi<List<String>>("WallpaperFiles") {
+    private val filenames = object : CachedWikiApi<List<String>>("WallpaperFiles", OfflineCache.LIST_FRESH_MS) {
         override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<List<String>> {
             val raw = OfflineCache.fetchWithCache(type, "wallpaper_file_names", forceRefresh,
-                validatePayload = { parseFiles(it).isNotEmpty() }) {
-                WikiEngine.safeGet(buildParseUrl(API, "壁纸", "wikitext"))
+                validatePayload = { parseFiles(it).isNotEmpty() }, preferRecent = true) {
+                WikiEngine.readPublicWiki(buildParseUrl(API, "壁纸", "wikitext"), true, WikiReadPriority.PAGE)
             } ?: return ApiResult.Error("壁纸名单暂不可用")
-            return ApiResult.Success(parseFiles(raw.payload), raw.isFromCache, raw.ageMs)
+            return ApiResult.Success(parseFiles(raw.payload), raw.isFallback, raw.listAgeMs)
         }
     }
 
@@ -74,8 +75,11 @@ internal object WallpaperApi {
             val name = files.randomOrNull() ?: return@select null
             val url = buildWikiUrl(API, "action" to "query", "titles" to "文件:$name", "prop" to "imageinfo",
                 "iiprop" to "url", "redirects" to "1", "format" to "json")
-            val raw = OfflineCache.fetchWithCache(type, "wallpaper_image_url_$name", forceRefresh = manual || rotate,
-                validatePayload = { imageUrl(it) != null }) { WikiEngine.safeGet(url) }
+            val raw = OfflineCache.fetchWithCache(type, "wallpaper_image_url_$name", forceRefresh = manual,
+                validatePayload = { imageUrl(it) != null }, preferRecent = true) {
+                val priority = if (manual) WikiReadPriority.INTERACTIVE else WikiReadPriority.SUPPLEMENTAL
+                WikiEngine.readPublicWiki(url, true, priority)
+            }
             raw?.let { imageUrl(it.payload) }
         }
     }

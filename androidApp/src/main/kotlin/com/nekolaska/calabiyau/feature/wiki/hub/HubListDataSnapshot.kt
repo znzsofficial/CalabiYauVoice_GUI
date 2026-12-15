@@ -4,6 +4,8 @@ import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
+import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.cache.TimedValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -16,7 +18,7 @@ import kotlinx.coroutines.ensureActive
  * Hub 列表数据的进程级快照：
  * 主级页面切换会销毁 Hub 分支，重建时同步恢复数据避免重新转圈；
  * 搜索索引等其他消费者也可直接复用（命中时零请求）。
- * 会话内不自动刷新，新数据由列表页下拉刷新覆盖。
+ * 按原始校验时间到期，重入不续期。
  */
 internal object HubListDataSnapshot {
     private val lock = Any()
@@ -42,14 +44,38 @@ internal object HubListDataSnapshot {
         synchronized(lock) {
             context.ensureActive()
             if (generation == ticket && requests[key] == request) {
-                publish(if (result is ApiResult.Success && !result.isOffline && complete(result.value)) result.value else null)
+                // A recent list read from disk is usable online but must keep its original expiry.
+                publish(if (result is ApiResult.Success && !result.isOffline && result.cacheAgeMs == 0L &&
+                    complete(result.value)) result.value else null)
             }
         }
         return result
     }
-    var factions: List<CharacterListApi.FactionData>? by mutableStateOf(null)
+    private var roster by mutableStateOf<TimedValue<List<CharacterListApi.FactionData>>?>(null)
+    var factions: List<CharacterListApi.FactionData>?
+        get() = roster?.fresh(System.currentTimeMillis())
+        set(value) {
+            roster = value?.let {
+                // Re-enter via the still-fresh disk lists to retry only missing or expired artwork.
+                val lifetime = if (it.any { row -> row.portraitsPending }) 300_000L else OfflineCache.LIST_FRESH_MS
+                TimedValue(it, System.currentTimeMillis(), lifetime)
+            }
+        }
 
-    var gameModes: List<GameModeData>? by mutableStateOf(null)
+    private var maps by mutableStateOf<TimedValue<List<GameModeData>>?>(null)
+    val mapsCheckedAt get() = maps?.savedAt
+    var gameModes: List<GameModeData>?
+        get() = maps?.fresh(System.currentTimeMillis())
+        set(value) = publishMaps(value, System.currentTimeMillis())
 
-    var weaponCategories: List<WeaponListApi.WeaponCategoryData>? by mutableStateOf(null)
+    fun publishMaps(value: List<GameModeData>?, oldestCheck: Long) {
+        maps = value?.let { TimedValue(it, oldestCheck, OfflineCache.LIST_FRESH_MS) }
+    }
+
+    private var weapons by mutableStateOf<TimedValue<List<WeaponListApi.WeaponCategoryData>>?>(null)
+    var weaponCategories: List<WeaponListApi.WeaponCategoryData>?
+        get() = weapons?.fresh(System.currentTimeMillis())
+        set(value) {
+            weapons = value?.let { TimedValue(it, System.currentTimeMillis(), OfflineCache.LIST_FRESH_MS) }
+        }
 }

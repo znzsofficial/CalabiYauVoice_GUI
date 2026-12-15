@@ -14,9 +14,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.SingletonImageLoader
+import com.nekolaska.calabiyau.core.network.NetworkMonitor
 import com.nekolaska.calabiyau.core.wiki.prefetchWikiPortraits
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Only speculative portrait work is suspended; visible images remain mounted for shared transitions. */
@@ -35,12 +37,15 @@ internal fun HubPortraitPrefetch(
     val currentWindow by rememberUpdatedState(window)
     LaunchedEffect(context, lifecycle, transition, sharedScope) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow {
+            val candidates = snapshotFlow {
                 val settled = isPortraitRouteSettled(
                     transition?.currentState, transition?.targetState,
                     transition?.isRunning == true || sharedScope?.isTransitionActive == true
                 )
                 if (settled) currentWindow() else emptyList()
+            }
+            combine(candidates, NetworkMonitor.observePrefetchAllowed(context)) { urls, allowed ->
+                if (allowed) urls else emptyList()
             }.collectLatest { urls ->
                 if (urls.isNotEmpty()) {
                     delay(160.milliseconds)

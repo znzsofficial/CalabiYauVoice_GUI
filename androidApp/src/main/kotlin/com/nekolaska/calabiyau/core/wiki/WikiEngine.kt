@@ -1,12 +1,16 @@
 package com.nekolaska.calabiyau.core.wiki
 
+import android.content.Context
+import androidx.core.content.edit
 import com.nekolaska.calabiyau.CalabiYauApplication
 import com.nekolaska.calabiyau.CrashContextStore
 import com.nekolaska.calabiyau.core.cache.MemoryCacheRegistry
+import com.nekolaska.calabiyau.core.usage.UsageStats
 import data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
@@ -17,6 +21,27 @@ import util.awaitGetToFile
 import util.awaitSuccessfulGetString
 import util.downloadResourceAtomically
 import util.withSafeReadRetries
+
+// Only fixed categories go to Logcat. Page names, searches and file names stay out of the log.
+internal fun wikiReadCategory(url: HttpUrl): String = when (url.queryParameter("action")) {
+    "parse" -> {
+        val template = url.queryParameter("text").orEmpty()
+        when {
+            template.startsWith("{{游戏地图|") -> "map-list"
+            template.startsWith("{{阵营角色|") -> "character-list"
+            template.isNotEmpty() -> "template"
+            else -> "article"
+        }
+    }
+    "query" -> when {
+        url.queryParameter("prop") == "imageinfo" -> "image-info"
+        url.queryParameter("prop") == "revisions" -> "revisions"
+        url.queryParameter("list") == "search" -> "search"
+        else -> "query"
+    }
+    "ask" -> "catalog"
+    else -> "other"
+}
 
 object WikiEngine {
 
@@ -53,8 +78,33 @@ object WikiEngine {
         .build()
 
     val client: OkHttpClient = httpWithWikiHeaders.newBuilder().withSafeReadRetries().build()
+    // Observe actual public API responses only, never cache hits or locally rejected reads.
+    private val metadataClient = httpWithWikiHeaders.newBuilder().addInterceptor { chain ->
+        chain.proceed(chain.request()).also { response ->
+            if (response.code == 567) {
+                android.util.Log.w("WikiMetadata", "HTTP 567 category=${wikiReadCategory(response.request.url)}")
+            }
+        }
+    }.build()
     private val jsonParser = SharedJson
-    private val metadata = publicWikiMetadata(httpWithWikiHeaders)
+    private val metadata = publicWikiMetadata(
+        metadataClient, maxConcurrentReads = 2, minStartIntervalMillis = 800L,
+        onEvent = UsageStats::wikiRead,
+        cooldownStore = object : WikiCooldownStore {
+            private fun preferences() = CalabiYauApplication.instanceOrNull
+                ?.getSharedPreferences("wiki_transport", Context.MODE_PRIVATE)
+
+            override fun readUntilMillis() = preferences()?.getLong("resumeAt", 0L) ?: 0L
+            override fun saveUntilMillis(until: Long) {
+                preferences()?.edit { putLong("resumeAt", until) }
+            }
+        }
+    )
+
+    internal fun logReadStats() {
+        val stats = metadata.stats()
+        if (stats.starts + stats.restrictedLocally > 0) android.util.Log.i("WikiMetadata", stats.toString())
+    }
     private val nameCache = WikiEngineCore.CharacterNameCache()
 
     init { MemoryCacheRegistry.register("PublicWikiMetadata", metadata::clear) }
@@ -71,7 +121,7 @@ object WikiEngine {
             if (url.substringBefore('?') == WikiEngineCore.API_BASE_URL) {
                 // Article sources own their persistent fallback and age. A stale metadata body must not
                 // masquerade as a fresh article when one of those sources is publishing to disk.
-                val result = metadata.get(url, forceRefresh)
+                val result = metadata.get(url, forceRefresh, WikiReadPriority.PAGE)
                 if (result.stale) return null
                 return result.body
             }
@@ -105,7 +155,10 @@ object WikiEngine {
     // === 委托给 WikiEngineCore 的公共 API ===
 
     suspend fun readPublicWiki(url: String, forceRefresh: Boolean = false): String =
-        metadata.read(url, forceRefresh, allowStale = false)
+        readPublicWiki(url, forceRefresh, WikiReadPriority.INTERACTIVE)
+
+    internal suspend fun readPublicWiki(url: String, forceRefresh: Boolean, priority: WikiReadPriority): String =
+        metadata.read(url, forceRefresh, allowStale = false, priority = priority)
 
     suspend fun lookupExactFiles(input: String, forceRefresh: Boolean = false): ExactFileLookupResult =
         WikiEngineCore.lookupExactFiles(input, metadata, forceRefresh)

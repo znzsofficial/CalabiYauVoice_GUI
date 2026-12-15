@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong
  * 缓存按类型分目录存储，文件名为 key 的 MD5 哈希。
  *
  * 缓存策略：
- * - 有网络时：先请求网络，成功后写入缓存；失败则回退到任意磁盘缓存（即便已过期）
+ * - 有网络时：角色、地图列表普通打开可复用近期有效副本；其余优先联网，失败时回退磁盘
  * - 无网络时：读取磁盘缓存（即便已过期），返回数据 + 离线标记
  * - 缓存有效期：默认 7 天，可按类型自定义。过期条目不会在读取时自动删除，
  *   由 [pruneExpired] 定期清理（建议挂在应用启动流程中异步执行一次）
@@ -78,6 +78,11 @@ object OfflineCache {
 
     private const val HOUR = 3_600_000L
     private const val DAY = 86_400_000L
+    internal const val LIST_FRESH_MS = 6 * HOUR
+    internal fun retentionMs(type: Type): Long = when (type) {
+        Type.CHARACTER_LIST, Type.MAP_LIST, Type.WEAPON_LIST -> type.maxAgeMs + 7 * DAY
+        else -> type.maxAgeMs
+    }
 
     /** 磁盘缓存读取结果（含年龄与过期标记）。 */
     data class CacheEntry(
@@ -102,8 +107,15 @@ object OfflineCache {
         val isFromCache: Boolean,
         val ageMs: Long,
         internal val incompleteArticleReason: String? = null,
-        internal val fallbackKind: ErrorKind? = null
-    )
+        internal val fallbackKind: ErrorKind? = null,
+        internal val freshListHit: Boolean = false,
+        internal val retryAfterSeconds: Long? = null
+    ) {
+        internal val isFallback: Boolean get() = isFromCache && !freshListHit
+
+        // The list APIs reserve zero for live data eligible for a session snapshot.
+        internal val listAgeMs: Long get() = if (freshListHit) ageMs.coerceAtLeast(1L) else ageMs
+    }
 
     // ── 请求去重 ──
     private val inflight = ReadSingleFlight<String, CacheResult?>()
@@ -260,7 +272,7 @@ object OfflineCache {
             val type = typeByDir[dirName] ?: return@forEach
             // The same path may have been replaced by a completed refresh since the directory was listed.
             cacheMutationLock.withLock {
-                if (file.isFile && now - file.lastModified() > type.maxAgeMs) {
+                if (file.isFile && now - file.lastModified() > retentionMs(type)) {
                     file.delete()
                 }
             }
@@ -273,7 +285,7 @@ object OfflineCache {
      * 行为：
      * 1. `forceRefresh` → 更新写入代数但保留旧磁盘副本，使用独立 inflight
      * 2. 并发相同 key 的请求共享同一个 [CompletableDeferred]（请求去重）
-     * 3. 有网络：网络请求成功则写入并返回；失败则回退到任何磁盘缓存（即便已过期）
+     * 3. 普通打开角色、地图列表可复用近期验证通过的副本；联网失败时可回退过期副本
      * 4. 无网络：直接读磁盘缓存（即便已过期）
      *
      * @return [CacheResult]；全部失败（无网络且无缓存）返回 null
@@ -283,9 +295,10 @@ object OfflineCache {
         key: String,
         forceRefresh: Boolean = false,
         validatePayload: (String) -> Boolean = { true },
+        preferRecent: Boolean = false,
         networkFetch: suspend () -> String?
     ): CacheResult? = fetchWithPolicy(type, key, forceRefresh, validatePayload) { ticket ->
-        doFetch(type, key, ticket, forceRefresh, validatePayload, networkFetch)
+        doFetch(type, key, ticket, forceRefresh, validatePayload, preferRecent, networkFetch)
     }
 
     /** Keep a source-specific read policy inside the existing single flight and write generation. */
@@ -326,7 +339,7 @@ object OfflineCache {
                     if (::appContext.isInitialized) {
                         val detail = when {
                             result == null -> "null result | type=${type.dir} | key=$key | forceRefresh=$forceRefresh"
-                            result.isFromCache -> "cache fallback | type=${type.dir} | key=$key | ageMs=${result.ageMs}"
+                            result.isFallback -> "cache fallback | type=${type.dir} | key=$key | ageMs=${result.ageMs}"
                             else -> null
                         }
                         if (detail != null) CrashContextStore.record(appContext, "OfflineCache.fetchWithCache", detail)
@@ -355,11 +368,13 @@ object OfflineCache {
         cacheGeneration: WriteTicket,
         forceRefresh: Boolean,
         validatePayload: (String) -> Boolean,
+        preferRecent: Boolean,
         networkFetch: suspend () -> String?
     ): CacheResult? {
         val route = defaultRoute()
 
         return fetchValidatedCachePayload(route.networkFirst(forceRefresh),
+            preferRecentList = preferRecent && !forceRefresh,
             tryNetworkOnMiss = route == NetworkMonitor.Route.UNVALIDATED, network = {
             try {
                 networkFetch()
@@ -397,11 +412,12 @@ object OfflineCache {
         if (!::cacheDir.isInitialized) return@withContext
         try {
             val writer = currentCoroutineContext()
-            publishIfCurrent(expectedGeneration) {
-                val target = cacheFile(type, key)
-                val temp = File.createTempFile(".cache-", ".tmp", target.parentFile)
-                try {
-                    temp.writeText(json, Charsets.UTF_8)
+            val target = cacheFile(type, key)
+            // Stage on the same filesystem. Only the generation check and atomic rename require the lock.
+            val temp = File.createTempFile(".cache-", ".tmp", target.parentFile)
+            try {
+                temp.writeText(json, Charsets.UTF_8)
+                publishIfCurrent(expectedGeneration) {
                     writer.ensureActive()
                     try {
                         Os.rename(temp.absolutePath, target.absolutePath)
@@ -409,9 +425,9 @@ object OfflineCache {
                     } catch (error: ErrnoException) {
                         throw java.io.IOException("Could not publish cache entry", error)
                     }
-                } finally {
-                    temp.delete()
                 }
+            } finally {
+                temp.delete()
             }
         } catch (e: CancellationException) {
             throw e

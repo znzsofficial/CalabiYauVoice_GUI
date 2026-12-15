@@ -1,10 +1,14 @@
 package com.nekolaska.calabiyau.core.wiki
 
+import com.nekolaska.calabiyau.feature.character.list.BundledCharacters
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.character.list.CharacterListParser
+import com.nekolaska.calabiyau.feature.character.list.PortraitEntry
+import com.nekolaska.calabiyau.feature.character.list.enrichPortraits
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListSource
 import com.nekolaska.calabiyau.feature.wiki.game.parser.GameModeParsers
+import com.nekolaska.calabiyau.feature.wiki.hub.missingFallbackMaps
 import com.nekolaska.calabiyau.feature.wiki.map.parser.MapListParsers
 import data.SharedJson
 import kotlinx.coroutines.runBlocking
@@ -49,6 +53,8 @@ class WikiListsRealPageAuditTest {
         )
         // Four other application modes are genuinely absent from this navbox, not inferred aliases.
         assertEquals(expected, GameModeParsers.parseModeMapMapping(text))
+        val coldSearchNames = missingFallbackMaps(emptyList())
+        assertTrue(coldSearchNames.containsAll(expected.values.flatten()), "Cold search must work before loading map cards")
     }
 
     @Test fun fourIndividualFactionTemplatesKeepAll29ArticleIdentitiesAndArtwork() {
@@ -65,11 +71,34 @@ class WikiListsRealPageAuditTest {
             assertTrue(CharacterListParser.isValidPayload(payload), faction)
             val characters = CharacterListParser.parse(assertNotNull(wikiListHtml(payload)))
             assertEquals(identities, characters.map { it.name }, faction)
+            val bundled = BundledCharacters.factions.single { it.faction == faction }.characters
+            assertEquals(identities, bundled.map { it.name }, faction)
+            assertTrue(bundled.all { wikiArticleTitle(it.wikiUrl) == it.name }, faction)
             assertTrue(characters.all { wikiArticleTitle(it.wikiUrl) == it.name }, faction)
             assertTrue(characters.all { it.imageUrl.startsWith("https://patchwiki.biligame.com/") && "/thumb/" !in it.imageUrl }, faction)
             characters.map { it.name }
         }
         assertEquals(29, names.distinct().size)
+    }
+
+    @Test fun capturedFactionsShareOnePortraitLookupAndReuseItOnReentry() = runBlocking {
+        val dir = directory()
+        val groups = CharacterListApi.FACTIONS.map { faction ->
+            val html = assertNotNull(wikiListHtml(read(dir, "faction-$faction")))
+            CharacterListApi.FactionData(faction, CharacterListParser.parse(html))
+        }
+        val saved = mutableMapOf<String, Map<String, PortraitEntry>>()
+        val batches = mutableListOf<Int>()
+        suspend fun open() = enrichPortraits(groups, false, read = { saved[it].orEmpty() },
+            publish = { faction, images -> saved[faction] = images },
+            batch = { files ->
+                batches.add(files.size)
+                ImageUrlBatch(files.associateWith { "https://example.org/$it" }, complete = true)
+            }, page = { throw AssertionError("Unexpected single page lookup") })
+        val first = open()
+        assertEquals(listOf(29), batches)
+        assertEquals(first, open())
+        assertEquals(listOf(29), batches)
     }
 
     @Test fun representativeMapTemplatesKeepExactIdentitiesIncludingModeAbsentFromNavbox() {

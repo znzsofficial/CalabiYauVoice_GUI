@@ -14,6 +14,7 @@ import okhttp3.Headers
 import util.HttpStatusFailure
 import util.HttpTextResponse
 import java.io.IOException
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
@@ -25,6 +26,224 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class PublicWikiMetadataTest {
+    @Test fun telemetrySeparatesResponsesFromLocalDecisionsAndCannotBreakReads() = runBlocking {
+        val clock = AtomicLong()
+        val events = ConcurrentLinkedQueue<WikiReadEvent>()
+        val client = PublicWikiMetadata(
+            transport = { if (clock.get() == 0L) response(567, retryAfter = "90") else response() },
+            nowMillis = clock::get,
+            onEvent = { events.add(it); error("observer unavailable") }
+        )
+        val url = wikiUrl("a")
+        repeat(2) { assertFailsWith<WikiMetadataCooldown> { client.read(url) } }
+        clock.set(100_000)
+        client.read(url)
+        client.read(url)
+        assertEquals(listOf(WikiReadEvent.START, WikiReadEvent.HTTP_567, WikiReadEvent.BLOCKED,
+            WikiReadEvent.START, WikiReadEvent.PROBE, WikiReadEvent.RESPONSE, WikiReadEvent.RECOVERED,
+            WikiReadEvent.MEMORY), events.toList())
+    }
+
+    @Test
+    fun restartRestoresRemainingWallTimeButRunsOnTheMonotonicClockAndClearsOnSuccess() = runBlocking {
+        val wall = AtomicLong(1_000_000)
+        val elapsed = AtomicLong(0)
+        val store = object : WikiCooldownStore {
+            var until = 0L
+            override fun readUntilMillis() = until
+            override fun saveUntilMillis(until: Long) { this.until = until }
+        }
+        val calls = AtomicInteger()
+        fun client() = PublicWikiMetadata(
+            transport = { if (calls.incrementAndGet() == 1) response(567, retryAfter = "90") else response() },
+            nowMillis = elapsed::get, wallClockMillis = wall::get, cooldownStore = store
+        )
+        val first = client()
+        assertFailsWith<WikiMetadataCooldown> { first.read(wikiUrl("a")) }
+        assertEquals(1L, first.stats().responses567)
+        wall.addAndGet(35_000)
+        val second = client()
+        val failure = assertFailsWith<WikiMetadataCooldown> { second.read(wikiUrl("b"), forceRefresh = true) }
+        assertEquals(55L, failure.retryAfterSeconds)
+        second.clear()
+        wall.addAndGet(99_000)
+        assertFailsWith<WikiMetadataCooldown> { second.read(wikiUrl("c")) }
+        assertEquals(1, calls.get())
+        elapsed.addAndGet(55_000)
+        second.read(wikiUrl("probe"))
+        second.read(wikiUrl("probe"))
+        assertEquals(0L, store.until)
+        assertEquals(WikiReadStats(1, 1, 0, 2, 0), second.stats())
+    }
+
+    @Test
+    fun foregroundCanOvertakeWaitingSupplementAndPageBeforeActualSend() = runBlocking {
+        withTimeout(5_000) {
+            val starts = ConcurrentLinkedQueue<String>()
+            val now = AtomicLong()
+            val sleeping = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val metadata = PublicWikiMetadata(
+                transport = { starts += it.substringAfter("titles="); response() },
+                nowMillis = now::get, maxConcurrentReads = 1, minStartIntervalMillis = 800,
+                pause = { wait ->
+                    sleeping.complete(Unit)
+                    resume.await()
+                    now.addAndGet(wait)
+                }
+            )
+            metadata.read(wikiUrl("first"))
+            val image = async { metadata.readSupplemental(wikiUrl("image")) }
+            sleeping.await()
+            val page = async(start = CoroutineStart.UNDISPATCHED) {
+                metadata.read(wikiUrl("page"), priority = WikiReadPriority.PAGE)
+            }
+            val lookup = async(start = CoroutineStart.UNDISPATCHED) { metadata.read(wikiUrl("lookup")) }
+            val joined = async(start = CoroutineStart.UNDISPATCHED) { metadata.read(wikiUrl("lookup")) }
+            resume.complete(Unit)
+            listOf(image, page, lookup, joined).forEach { it.await() }
+            assertEquals(listOf("first", "lookup", "page", "image"), starts.toList())
+            assertEquals(1L, metadata.stats().joined)
+        }
+    }
+
+    @Test
+    fun cacheHitsAndCancelledWaitsDoNotConsumeTheNextStart() = runBlocking {
+        withTimeout(5_000) {
+            val now = AtomicLong()
+            val starts = ConcurrentLinkedQueue<Pair<String, Long>>()
+            val sleeping = CompletableDeferred<Long>()
+            val metadata = PublicWikiMetadata(
+                transport = { url ->
+                    starts += url.substringAfter("titles=") to now.get()
+                    response()
+                },
+                nowMillis = now::get, maxConcurrentReads = 2, minStartIntervalMillis = 800,
+                pause = { wait ->
+                    if (sleeping.complete(wait)) awaitCancellation()
+                    now.addAndGet(wait)
+                }
+            )
+            metadata.read(wikiUrl("page"))
+            now.set(200)
+            val cancelled = async { metadata.readSupplemental(wikiUrl("abandoned")) }
+            assertEquals(600L, sleeping.await())
+            assertEquals(query(1), metadata.read(wikiUrl("page")))
+            cancelled.cancelAndJoin()
+            metadata.read(wikiUrl("page"), forceRefresh = true)
+            metadata.readSupplemental(wikiUrl("image"))
+            now.set(20_000)
+            metadata.read(wikiUrl("afterIdle"))
+            metadata.read(wikiUrl("next"))
+            assertEquals(listOf(
+                "page" to 0L, "page" to 800L, "image" to 1_600L,
+                "afterIdle" to 20_000L, "next" to 20_800L
+            ), starts.toList())
+        }
+    }
+
+    @Test
+    fun restrictionDuringSpacingStopsBothQueuedAndJoinedReads() = runBlocking {
+        withTimeout(5_000) {
+            val now = AtomicLong()
+            val started = CompletableDeferred<Unit>()
+            val waiting = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val calls = AtomicInteger()
+            val metadata = PublicWikiMetadata(
+                transport = {
+                    calls.incrementAndGet()
+                    started.complete(Unit)
+                    waiting.await()
+                    response(567)
+                },
+                nowMillis = now::get, maxConcurrentReads = 2, minStartIntervalMillis = 800,
+                pause = { wait ->
+                    waiting.complete(Unit)
+                    resume.await()
+                    now.addAndGet(wait)
+                }
+            )
+            val first = async { assertFailsWith<WikiMetadataCooldown> { metadata.read(wikiUrl("first")) } }
+            started.await()
+            val image = async(start = CoroutineStart.UNDISPATCHED) {
+                assertFailsWith<WikiMetadataCooldown> { metadata.readSupplemental(wikiUrl("image")) }
+            }
+            val joined = async(start = CoroutineStart.UNDISPATCHED) {
+                assertFailsWith<WikiMetadataCooldown> { metadata.get(wikiUrl("image"), forceRefresh = true) }
+            }
+            assertEquals(300L, first.await().retryAfterSeconds)
+            resume.complete(Unit)
+            assertEquals(300L, image.await().retryAfterSeconds)
+            assertEquals(300L, joined.await().retryAfterSeconds)
+            assertEquals(1, calls.get())
+        }
+    }
+
+    @Test
+    fun afterRetryAfterOnlyOneProbeRunsThenStartsGraduallySpeedUp() = runBlocking {
+        withTimeout(5_000) {
+            val now = AtomicLong()
+            val starts = ConcurrentLinkedQueue<Long>()
+            val probeStarted = CompletableDeferred<Unit>()
+            val releaseProbe = CompletableDeferred<Unit>()
+            val metadata = PublicWikiMetadata(
+                transport = { url ->
+                    starts += now.get()
+                    when (url) {
+                        wikiUrl("limited") -> response(567, retryAfter = "3")
+                        wikiUrl("probe") -> {
+                            probeStarted.complete(Unit)
+                            releaseProbe.await()
+                            response()
+                        }
+                        else -> {
+                            check(releaseProbe.isCompleted)
+                            response()
+                        }
+                    }
+                },
+                nowMillis = now::get, maxConcurrentReads = 2, minStartIntervalMillis = 800,
+                pause = { now.addAndGet(it) }
+            )
+            assertEquals(3L, assertFailsWith<WikiMetadataCooldown> { metadata.get(wikiUrl("limited")) }.retryAfterSeconds)
+            now.set(2_999)
+            assertFailsWith<WikiMetadataCooldown> { metadata.get(wikiUrl("early"), forceRefresh = true) }
+            now.set(3_000)
+            val probe = async { metadata.read(wikiUrl("probe")) }
+            probeStarted.await()
+            val queued = async(start = CoroutineStart.UNDISPATCHED) { metadata.read(wikiUrl("queued")) }
+            releaseProbe.complete(Unit)
+            assertEquals(query(1), probe.await())
+            assertEquals(query(1), queued.await())
+            metadata.read(wikiUrl("third"))
+            metadata.read(wikiUrl("fourth"))
+            assertEquals(listOf(0L, 3_000L, 5_400L, 7_000L, 7_800L), starts.toList())
+        }
+    }
+
+    @Test
+    fun repeatedRestrictionsSlowRecoveryButAQuietPeriodResetsIt() = runBlocking {
+        val now = AtomicLong()
+        val starts = ConcurrentLinkedQueue<Long>()
+        val metadata = PublicWikiMetadata(
+            transport = { url ->
+                starts += now.get()
+                if (url.contains("limited")) response(567, retryAfter = "10") else response()
+            },
+            nowMillis = now::get, minStartIntervalMillis = 800, pause = { now.addAndGet(it) }
+        )
+        for ((index, expected) in listOf(2400L, 4000L, 5600L, 5600L, 2400L).withIndex()) {
+            if (index == 4) now.addAndGet(121_000L)
+            assertFailsWith<WikiMetadataCooldown> { metadata.read(wikiUrl("limited$index")) }
+            now.addAndGet(10_000L)
+            metadata.read(wikiUrl("probe$index"))
+            metadata.read(wikiUrl("next$index"))
+            val (probe, next) = starts.toList().takeLast(2)
+            assertEquals(expected, next - probe)
+        }
+    }
+
     @Test
     fun backgroundImagesLeaveSlotsForBothTheCurrentPageAndActiveSearch() = runBlocking {
         withTimeout(5_000) {

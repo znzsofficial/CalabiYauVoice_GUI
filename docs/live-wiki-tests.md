@@ -43,6 +43,18 @@
 
 **同日晚间（[2.2.4](releases/2.2.4.md)）：** `EXTRACTION_SPLIT_AUDIT_DIR` 的迁页回归核对物资新页、配件 Q8、旧缓存及错页拒收。两个版本的快照和结果分别保留。
 
+## 站长更新巡检
+
+站长的 Wiki 用户名是 `5205017`。先看[个人贡献](https://wiki.biligame.com/klbq/Special:Contributions/5205017)，再查[该账号的公开日志](https://wiki.biligame.com/klbq/api.php?action=query&list=logevents&leuser=5205017&lelimit=50&format=json)核对上传、移动和删除。判断 Android 是否受影响时，另看[全站最近更改](https://wiki.biligame.com/klbq/Special:RecentChanges)，其他编辑者也会改动客户端读取的页面。
+
+1. **确定范围**。从上次核查的北京时间和最后修订号接续。用[贡献 API](https://wiki.biligame.com/klbq/api.php?action=query&format=json&curtimestamp=1&list=usercontribs&ucuser=5205017&uclimit=100&ucprop=ids%7Ctitle%7Ctimestamp%7Ccomment)从新到旧查询，追加 `ucend` 指定上次核查时间（UTC）。以返回的 `curtimestamp` 记录本次截止时间。若响应含 `continue` 对象，将其中所有键值带入下一次请求，直到覆盖目标区间。按 `revid` 去重，日志单独统计。
+2. **核对实际差异**。按页面汇总，比较区间内首条修订的 `parentid` 与末条的 `revid`，例如[壁纸页前后差异](https://wiki.biligame.com/klbq/index.php?oldid=120263&diff=122228)。新建页直接看正文。多人交叉编辑时逐条核对父修订，避免把其他人的改动算给站长。
+3. **判断客户端影响**。对照 Android 实际读取的 wikitext、渲染 HTML 或接口字段。样式变化重点看选择器和交互是否受影响；模板、字段或数据来源变化时，优先用[本地快照](#本地完整快照入口)和对应解析器回放。记录已核对的范围和未验证项，区分贡献列表查全、源码比对和客户端验证。
+
+连续请求至少间隔 6.5 秒。遇 HTTP 403／429／567 停止请求，记录已查到的修订和剩余范围，不能据此判定没有更新。
+
+**最近核查**截至北京时间 2026-12-15 15:12:38（下次追加 `&ucend=2026-12-15T07:12:38Z`），站长最新修订为 `122478`。自 [12 月 12 日交接](handoffs/2026-12-12-post-2.4.2.md)以来共 252 条公开编辑，涉及 37 页。已比对 36 个非文件页的区间差异并核对新增心夏贺图的壁纸页结构，未发现 Android 需要适配的变化。未做真机验证。
+
 ## 怎样判断每日 CI 是否真的联网
 
 [`Wiki live smoke`](../.github/workflows/wiki-live-smoke.yml) 的计划时间是北京时间 **05:30**（UTC 21:30），实际启动可能延后。先看该次运行的提交，再看 `Wiki 实时检查` 摘要中的联网用例数、活动详情和防具页名及字节数。`LIVE_WIKI_TEST=1` 只是开关：在[11 月 24 日修复前的定时运行](https://github.com/znzsofficial/CalabiYauVoice_GUI/actions/runs/45333014925)中，测试任务显示 `FROM-CACHE`，不能用那次绿灯证明当天的上游兼容性。

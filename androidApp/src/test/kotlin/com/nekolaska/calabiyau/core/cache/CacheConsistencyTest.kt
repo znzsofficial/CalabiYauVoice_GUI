@@ -7,6 +7,69 @@ import kotlinx.coroutines.*
 import kotlin.test.*
 
 class CacheConsistencyTest {
+    @Test fun timedMemoryHitsNeverRenewTheSourceAge() = runBlocking {
+        var time = 5L
+        var calls = 0
+        val api = object : CachedWikiApi<Int>("timed-test", 100, { time }) {
+            override suspend fun fetchFromNetwork(forceRefresh: Boolean) = ApiResult.Success(++calls)
+        }
+        api.fetch()
+        time = 104
+        api.fetch()
+        assertEquals(1, calls)
+        time = 105
+        api.fetch()
+        assertEquals(2, calls)
+        time = 10
+        api.fetch()
+        assertEquals(3, calls)
+    }
+
+    @Test fun onlyPublicCatalogsKeepExpiredCopiesForOneExtraWeek() {
+        for (type in OfflineCache.Type.entries) {
+            val extra = when (type) {
+                OfflineCache.Type.CHARACTER_LIST, OfflineCache.Type.WEAPON_LIST, OfflineCache.Type.MAP_LIST -> 7L * 86_400_000
+                else -> 0L
+            }
+            assertEquals(type.maxAgeMs + extra, OfflineCache.retentionMs(type))
+        }
+    }
+
+    @Test fun recentListHitKeepsDiskAgeAndNeverPublishesOrLooksOffline() = runBlocking {
+        val disk = OfflineCache.CacheResult("cards", true, OfflineCache.LIST_FRESH_MS - 1)
+        val result = assertNotNull(fetchValidatedCachePayload(
+            online = true, network = { error("recent lists need no refresh") }, read = { disk },
+            publish = { error("must not refresh disk age") }, validate = { it == "cards" }, preferRecentList = true
+        ))
+        assertTrue(result.isFromCache)
+        assertFalse(result.isFallback)
+        assertEquals(disk.ageMs, result.ageMs)
+        assertFalse(disk.freshListHit)
+        assertEquals(1L, result.copy(ageMs = 0).listAgeMs)
+        assertEquals(0L, OfflineCache.CacheResult("network", false, 0).listAgeMs)
+    }
+
+    @Test fun listPreferenceStillValidatesDiskAndRespectsExpiryForceAndOfflineFallback() = runBlocking {
+        var calls = 0
+        var writes = 0
+        suspend fun open(age: Long, body: String = "cards", online: Boolean = true,
+                         prefer: Boolean = true, response: String? = "updated") =
+            fetchValidatedCachePayload(online, network = { calls++; response },
+                read = { OfflineCache.CacheResult(body, true, age) }, publish = { writes++ },
+                validate = { it in listOf("cards", "updated") }, preferRecentList = prefer)
+        assertEquals("updated", open(0, "broken")?.payload)
+        assertEquals("updated", open(-1)?.payload)
+        assertEquals("updated", open(OfflineCache.LIST_FRESH_MS)?.payload)
+        assertEquals("updated", open(1, prefer = false)?.payload)
+        assertTrue(assertNotNull(open(1, prefer = false, response = null)).isFallback)
+        assertTrue(assertNotNull(open(1, online = false)).isFallback)
+        val old = assertNotNull(open(OfflineCache.LIST_FRESH_MS, response = "broken"))
+        assertTrue(old.isFallback)
+        assertEquals(OfflineCache.LIST_FRESH_MS, old.ageMs)
+        assertEquals(6, calls)
+        assertEquals(4, writes)
+    }
+
     @Test fun oldSingletonRequestCannotOverwriteForceRefresh() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()

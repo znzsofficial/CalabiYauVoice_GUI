@@ -6,58 +6,27 @@ import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
 import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
 import com.nekolaska.calabiyau.core.wiki.WikiArticleSnapshot
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
-import com.nekolaska.calabiyau.core.wiki.wikiListHtml
+import com.nekolaska.calabiyau.core.wiki.WikiListReader
+import com.nekolaska.calabiyau.core.wiki.WikiListResult
+import com.nekolaska.calabiyau.feature.wiki.map.model.MapInfo
 import com.nekolaska.calabiyau.feature.wiki.map.model.MapDetail
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_MAP
 import com.nekolaska.calabiyau.feature.wiki.map.parser.MapDetailParsers
 import com.nekolaska.calabiyau.feature.wiki.map.parser.MapListParsers
 import util.buildWikiUrl
 
-data class MapListSourceResult(
-    val html: String,
-    val isFromCache: Boolean,
-    val ageMs: Long
-)
-
 object MapRemoteSource {
 
     private const val API = "https://wiki.biligame.com/klbq/api.php"
 
-    suspend fun fetchModeHtml(templateName: String, forceRefresh: Boolean): MapListSourceResult? {
-        val wikitext = "{{游戏地图|$templateName}}"
-        val url = buildWikiUrl(API, "action" to "parse", "text" to wikitext, "prop" to "text", "contentmodel" to "wikitext", "format" to "json")
-
-        val result = OfflineCache.fetchWithCache(
-            type = OfflineCache.Type.MAP_LIST,
-            key = "mode_card_$templateName",
-            forceRefresh = forceRefresh,
-            validatePayload = MapListParsers::isValidPayload
-        ) { WikiEngine.safeGet(url) } ?: return null
-
-        val html = wikiListHtml(result.payload) ?: return null
-
-        return MapListSourceResult(
-            html = html,
-            isFromCache = result.isFromCache,
-            ageMs = result.ageMs
-        )
-    }
-
-    suspend fun loadCachedModeHtml(templateName: String): MapListSourceResult? {
-        val entry = OfflineCache.getEntry(
-            type = OfflineCache.Type.MAP_LIST,
-            key = "mode_card_$templateName"
-        ) ?: return null
-
-        if (!MapListParsers.isValidPayload(entry.content)) return null
-        val html = wikiListHtml(entry.content) ?: return null
-
-        return MapListSourceResult(
-            html = html,
-            isFromCache = true,
-            ageMs = entry.ageMs
-        )
-    }
+    internal suspend fun readMode(templateName: String, forceRefresh: Boolean, cacheOnly: Boolean): WikiListResult<MapInfo>? =
+        WikiListReader(MapListParsers::decode).read(
+            OfflineCache.Type.MAP_LIST, "mode_card_$templateName", cacheOnly, forceRefresh
+        ) {
+            val url = buildWikiUrl(API, "action" to "parse", "text" to "{{游戏地图|$templateName}}",
+                "prop" to "text", "contentmodel" to "wikitext", "format" to "json")
+            WikiEngine.readPublicWiki(url, forceRefresh = true)
+        }
 
     internal suspend fun readMapDetail(mapName: String, forceRefresh: Boolean, cacheOnly: Boolean,
         load: WikiArticleLoader): WikiArticleSnapshot<MapDetail>? {

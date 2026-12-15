@@ -32,7 +32,7 @@ import util.wikiPathEncode
  * 通过 Semantic MediaWiki ask API 获取各分类武器列表，
  * 主武器图片通常使用 `文件:武器名-weapon.png`，旧页面也可能使用使用者名。
  */
-object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<WeaponListApi.WeaponCategoryData>>("WeaponListApi") {
+object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<WeaponListApi.WeaponCategoryData>>("WeaponListApi", OfflineCache.LIST_FRESH_MS) {
 
     override fun shouldCache(value: List<WeaponCategoryData>): Boolean = value.all { it.isComplete }
     override fun shouldEvictUncacheableSuccess(value: List<WeaponCategoryData>): Boolean =

@@ -7,13 +7,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -47,24 +44,62 @@ class PublicWikiMetadata(
     private val wallClockMillis: () -> Long = System::currentTimeMillis,
     private val maxCacheEntries: Int = 100,
     private val maxCacheBytes: Long = 16L * 1024 * 1024,
-    maxConcurrentReads: Int = 4
+    maxConcurrentReads: Int = 4,
+    private val minStartIntervalMillis: Long = 0L,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+    private val cooldownStore: WikiCooldownStore? = null,
+    private val onEvent: (WikiReadEvent) -> Unit = {}
 ) {
+    private fun record(event: WikiReadEvent) {
+        // Diagnostics must never change the fate of a read or strand a waiter.
+        try { onEvent(event) } catch (_: Exception) { }
+    }
+
     init {
         require(maxCacheEntries >= 0 && maxCacheBytes >= 0)
+        require(minStartIntervalMillis in 0..Long.MAX_VALUE / MAX_RECOVERY_MULTIPLIER)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val requestSlots = Semaphore(maxConcurrentReads)
-    private val supplementalLimit = (maxConcurrentReads / 2).coerceAtLeast(1)
-    private val queuedSupplements = linkedSetOf<Flight>()
-    private var activeSupplements = 0
-    private val recoveryProbe = Mutex()
+    private val queue = WikiReadQueue<Flight>(maxConcurrentReads)
+    private var starts = 0L
+    private var memoryHits = 0L
+    private var joined = 0L
+    private var restrictedLocally = 0L
+    private var responses567 = 0L
+    private var nextStartAt: Long? = null
+    private var intervalMultiplier = 1L
+    private var recoveryMultiplier = RECOVERY_MULTIPLIER
+    private var lastRecoveryAt: Long? = null
     private val lock = Any()
     private val flights = mutableMapOf<FlightKey, Flight>()
     private val cache = LinkedHashMap<String, CachedRead>(16, 0.75f, true)
     private var cacheBytes = 0L
     private var cacheGeneration = 0L
     private var cooldown: Cooldown? = null
+    private var restored = false
+
+    fun stats(): WikiReadStats = synchronized(lock) {
+        WikiReadStats(starts, memoryHits, joined, restrictedLocally, responses567)
+    }
+
+    // Read preferences on the first dispatcher job, never during UI initialization.
+    private fun restoreCooldown(now: Long) {
+        if (restored) return
+        restored = true
+        val until = runCatching { cooldownStore?.readUntilMillis() }.getOrNull() ?: return
+        if (until <= 0L) return
+        val remaining = (until - wallClockMillis()).coerceAtLeast(0)
+        cooldown = Cooldown(deadline(now, remaining))
+    }
+
+    private fun persistCooldown(now: Long) {
+        val store = cooldownStore ?: return
+        val remaining = cooldown?.let { (it.probeAfter - now).coerceAtLeast(0L) }
+        val expiry = if (remaining == null) 0L else deadline(wallClockMillis(), remaining)
+        // A storage failure must not disable the in-process gate or discard the response.
+        val _ = runCatching { store.saveUntilMillis(expiry) }
+    }
 
     private class Cooldown(val until: Long, var probeAfter: Long = until)
     private data class CachedRead(val body: String, val savedAt: Long, val bytes: Long, val verified: Boolean = true)
@@ -73,6 +108,8 @@ class PublicWikiMetadata(
     private inner class Flight(val key: FlightKey) {
         val waiters = mutableMapOf<CancellableContinuation<PublicWikiRead>, Boolean>()
         val job = scope.launch(start = CoroutineStart.LAZY) { fetch(this@Flight) }
+        // Even cancellation before the lazy job's first instruction must release its queue entry.
+        init { job.invokeOnCompletion { synchronized(lock) { queue.remove(this@Flight) } } }
         fun hasActiveWaiters(): Boolean = waiters.keys.any { it.isActive }
         fun hasForcedWaiter(): Boolean = waiters.any { (waiter, forced) -> forced && waiter.isActive }
     }
@@ -83,10 +120,9 @@ class PublicWikiMetadata(
     )
 
     /** A forced read bypasses fresh hits; during cooldown it can only serve flagged stale data. */
-    suspend fun get(url: String, forceRefresh: Boolean = false): PublicWikiRead =
-        request(url, forceRefresh, supplemental = false)
-
-    private suspend fun request(url: String, forceRefresh: Boolean, supplemental: Boolean): PublicWikiRead =
+    suspend fun get(
+        url: String, forceRefresh: Boolean = false, priority: WikiReadPriority = WikiReadPriority.INTERACTIVE
+    ): PublicWikiRead =
         suspendCancellableCoroutine { waiter ->
             val (flight, abandoned) = synchronized(lock) {
                 if (!waiter.isActive) return@suspendCancellableCoroutine
@@ -99,6 +135,8 @@ class PublicWikiMetadata(
                 if (!forceRefresh) {
                     val cached = cache[url]
                     if (cached != null && cached.verified && now - cached.savedAt < CACHE_TTL_MS) {
+                        memoryHits++
+                        record(WikiReadEvent.MEMORY)
                         waiter.resumeWith(Result.success(PublicWikiRead(cached.body)))
                         return@suspendCancellableCoroutine
                     }
@@ -110,48 +148,29 @@ class PublicWikiMetadata(
                     return@suspendCancellableCoroutine
                 }
                 val previous = flights[key]
-                val current = previous?.takeIf { it.hasActiveWaiters() }
-                    ?: Flight(key).also {
-                        if (previous != null) queuedSupplements.remove(previous)
-                        flights[key] = it
-                        if (supplemental) queuedSupplements.add(it)
-                    }
+                val current = previous?.takeIf { it.hasActiveWaiters() }?.also {
+                    joined++
+                    record(WikiReadEvent.JOINED)
+                }
+                    ?: Flight(key).also { flights[key] = it }
                 current.waiters[waiter] = forceRefresh
-                // An explicit read of the same URL promotes the existing flight, never a second GET.
-                if (!supplemental) queuedSupplements.remove(current)
+                queue.enqueue(current, priority)
                 current to previous?.takeUnless { it === current }
             }
             waiter.invokeOnCancellation { cancelWaiter(flight, waiter) }
             abandoned?.job?.cancel()
-            if (supplemental) startSupplements() else flight.job.start()
+            flight.job.start()
         }
-
-    // Admit supplements before they queue for the global semaphore. A cancelled lazy job may
-    // never enter fetch(), so release its place on job completion, including pre-start cancellation.
-    private fun startSupplements() {
-        while (true) {
-            val next = synchronized(lock) {
-                if (activeSupplements >= supplementalLimit) return
-                val flight = queuedSupplements.firstOrNull() ?: return
-                queuedSupplements.remove(flight)
-                activeSupplements++
-                flight
-            }
-            next.job.invokeOnCompletion {
-                synchronized(lock) { activeSupplements-- }
-                startSupplements()
-            }
-            next.job.start()
-        }
-    }
 
     /** Use [get] when callers distinguish stale data from a fresh response. */
-    suspend fun read(url: String, forceRefresh: Boolean = false, allowStale: Boolean = true): String =
-        get(url, forceRefresh).bodyForRead(allowStale)
+    suspend fun read(
+        url: String, forceRefresh: Boolean = false, allowStale: Boolean = true,
+        priority: WikiReadPriority = WikiReadPriority.INTERACTIVE
+    ): String = get(url, forceRefresh, priority).bodyForRead(allowStale)
 
     /** For background image enrichment only. Refresh bypasses the TTL, not the concurrency limit. */
     suspend fun readSupplemental(url: String, forceRefresh: Boolean = false): String =
-        request(url, forceRefresh, supplemental = true).bodyForRead(allowStale = false)
+        get(url, forceRefresh, WikiReadPriority.SUPPLEMENTAL).bodyForRead(allowStale = false)
 
     private fun PublicWikiRead.bodyForRead(allowStale: Boolean): String {
         if (stale && !allowStale) throw WikiMetadataCooldown(retryAfterSeconds)
@@ -173,14 +192,13 @@ class PublicWikiMetadata(
             flight.waiters.remove(waiter)
             if (flight.hasActiveWaiters()) return
             flights.remove(flight.key)
-            queuedSupplements.remove(flight)
         }
         flight.job.cancel()
     }
 
     private suspend fun fetch(flight: Flight) {
         val completion = try {
-            requestSlots.withPermit { fetchIfAllowed(flight) }
+            fetchIfAllowed(flight)
         } catch (failure: Throwable) {
             finish(flight) {
                 if (failure !is CancellationException) markUnverified(flight.key)
@@ -190,28 +208,59 @@ class PublicWikiMetadata(
         completion?.let { completed -> completed.waiters.forEach { it.resumeWith(completed.result) } }
     }
 
-    private suspend fun fetchIfAllowed(flight: Flight, ownsProbe: Boolean = false): Completion? {
-        val (url, generation) = flight.key
-        val observedCooldown = synchronized(lock) {
-            if (!isLive(flight)) return null
-            val now = nowMillis()
-            coolingRead(flight.key, now, flight.hasForcedWaiter())?.let { paused -> return finish(flight) { paused } }
-            pendingProbe(now)?.let { paused ->
-                return finish(flight) {
-                    if (flight.hasForcedWaiter()) markUnverified(flight.key)
-                    Result.failure(paused)
+    private suspend fun fetchIfAllowed(flight: Flight): Completion? {
+        // Re-select after every suspension. An interactive read can take the next start
+        // even when an image is already sleeping for the minimum interval.
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            var probe: Cooldown? = null
+            var wait = 0L
+            val turn = synchronized(lock) {
+                if (!isLive(flight)) return null
+                val now = nowMillis()
+                restoreCooldown(now)
+                coolingRead(flight.key, now, flight.hasForcedWaiter())?.let { paused ->
+                    return finish(flight) { paused }
+                }
+                pendingProbe(now)?.let { paused ->
+                    return finish(flight) {
+                        if (flight.hasForcedWaiter()) markUnverified(flight.key)
+                        Result.failure(paused)
+                    }
+                }
+                queue.turn(flight).also { signal ->
+                    if (signal == null) {
+                        probe = cooldown
+                        wait = reserveStart(now, probe != null)
+                        if (wait == 0L) {
+                            queue.start(flight, probe != null)
+                            starts++
+                            record(WikiReadEvent.START)
+                            if (probe != null) record(WikiReadEvent.PROBE)
+                        }
+                    }
                 }
             }
-            cooldown
-        }
-        // Active reads are bounded while healthy. Only one probe checks an expired cooldown.
-        if (observedCooldown != null && !ownsProbe) {
-            val probeResult = recoveryProbe.withLock {
-                if (synchronized(lock) { cooldown == null }) null else fetchIfAllowed(flight, ownsProbe = true)
+            when {
+                turn != null -> turn.await()
+                wait > 0L -> pause(wait)
+                else -> return fetchResponse(flight, probe)
             }
-            return probeResult ?: fetchIfAllowed(flight)
         }
+    }
 
+    // Start-to-start, with no saved-up burst after idle time. Only verified responses
+    // speed up the next start. Failed requests must not consume recovery steps.
+    private fun reserveStart(now: Long, probing: Boolean): Long {
+        if (minStartIntervalMillis == 0L) return 0L
+        nextStartAt?.let { if (now < it) return it - now }
+        if (probing) intervalMultiplier = recoveryMultiplier
+        nextStartAt = deadline(now, minStartIntervalMillis * intervalMultiplier)
+        return 0L
+    }
+
+    private suspend fun fetchResponse(flight: Flight, observedCooldown: Cooldown?): Completion? {
+        val (url, generation) = flight.key
         currentCoroutineContext().ensureActive()
         val response = try {
             transport(url)
@@ -220,6 +269,7 @@ class PublicWikiMetadata(
             return finishUnavailable(flight, failure, observedCooldown, PROBE_RETRY_MS)
         }
         currentCoroutineContext().ensureActive()
+        record(if (response.code == 567) WikiReadEvent.HTTP_567 else WikiReadEvent.RESPONSE)
         val validation = try {
             validate(url, response)
         } catch (failure: IOException) {
@@ -231,13 +281,28 @@ class PublicWikiMetadata(
             val now = nowMillis()
             val retryIn = validation.cooldownMillis
             if (retryIn != null) {
+                // Count a new episode or a rejected probe once, even if several older reads fail.
+                if (minStartIntervalMillis > 0 && (cooldown == null || cooldown === observedCooldown)) {
+                    val recent = lastRecoveryAt?.let { now - it in 0L until RECOVERY_WINDOW_MS } == true
+                    recoveryMultiplier = if (observedCooldown != null || recent) {
+                        minOf(MAX_RECOVERY_MULTIPLIER, recoveryMultiplier + 2L)
+                    } else RECOVERY_MULTIPLIER
+                }
                 val until = maxOf(cooldown?.until ?: now, deadline(now, retryIn))
                 cooldown = Cooldown(until, probeAfter = maxOf(until, cooldown?.probeAfter ?: now))
+                if (response.code == 567) responses567++
+                persistCooldown(now)
                 markUnverified(flight.key)
                 restrictedRead(url, until - now)
             } else {
                 if (validation.cacheable) {
-                    if (ownsProbe && cooldown === observedCooldown) cooldown = null
+                    if (observedCooldown != null && cooldown === observedCooldown) {
+                        cooldown = null
+                        persistCooldown(now)
+                        lastRecoveryAt = now
+                        record(WikiReadEvent.RECOVERED)
+                    }
+                    if (cooldown == null && intervalMultiplier > 1L) intervalMultiplier--
                     if (generation == cacheGeneration) remember(url, response.body, now)
                 } else {
                     postponeProbe(observedCooldown, retryDelay(response, PROBE_RETRY_MS))
@@ -259,7 +324,9 @@ class PublicWikiMetadata(
 
     private fun postponeProbe(probe: Cooldown?, retryIn: Long) {
         if (probe != null && cooldown === probe) {
-            probe.probeAfter = deadline(nowMillis(), maxOf(retryIn, PROBE_RETRY_MS))
+            val now = nowMillis()
+            probe.probeAfter = deadline(now, maxOf(retryIn, PROBE_RETRY_MS))
+            persistCooldown(now)
         }
     }
 
@@ -285,6 +352,8 @@ class PublicWikiMetadata(
     private fun coolingRead(key: FlightKey, now: Long, forced: Boolean): Result<PublicWikiRead>? {
         val until = cooldown?.until ?: return null
         if (now >= until) return null
+        restrictedLocally++
+        record(WikiReadEvent.BLOCKED)
         if (forced) markUnverified(key)
         return restrictedRead(key.url, until - now)
     }
@@ -395,6 +464,9 @@ class PublicWikiMetadata(
     private fun String?.isRateLimit(): Boolean = this == "ratelimited" || this == "toomanyconcurrent" || this == "maxlag"
 
     private companion object {
+        const val RECOVERY_MULTIPLIER = 3L
+        const val MAX_RECOVERY_MULTIPLIER = 7L
+        const val RECOVERY_WINDOW_MS = 120_000L
         const val CACHE_TTL_MS = 60_000L
         const val RATE_LIMIT_MS = 60_000L
         const val WAF_COOLDOWN_MS = 300_000L

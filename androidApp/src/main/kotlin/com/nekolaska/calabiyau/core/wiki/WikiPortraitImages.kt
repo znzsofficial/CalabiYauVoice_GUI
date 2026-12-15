@@ -13,25 +13,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-private const val PREFETCH_CONCURRENCY = 2
-
-private val portraitPrefetchBudget = PortraitPrefetchBudget(PREFETCH_CONCURRENCY)
+private val portraitPrefetchBudget = PortraitPrefetchBudget()
 
 fun wikiPortraitUrl(url: String?): String? = WikiImageUrls.originalFromThumbnail(url)
 
 fun wikiPortraitRequest(
     context: Context,
     url: String?,
-    crossfade: Boolean = true
+    crossfade: Boolean = true,
+    placeholder: MemoryCache.Key? = null
 ): ImageRequest? {
     val data = wikiPortraitUrl(url) ?: return null
     return ImageRequest.Builder(context)
         .data(data)
+        .apply { placeholder?.let { placeholderMemoryCacheKey(it) } }
         .memoryCachePolicy(CachePolicy.ENABLED)
         .diskCachePolicy(CachePolicy.ENABLED)
         .networkCachePolicy(CachePolicy.ENABLED)
@@ -40,38 +38,25 @@ fun wikiPortraitRequest(
 }
 
 @OptIn(ExperimentalCoilApi::class)
-suspend fun ImageLoader.prefetchWikiPortraits(
-    context: Context,
-    urls: Collection<String?>,
-    concurrency: Int = PREFETCH_CONCURRENCY
-) {
-    val pending = withContext(Dispatchers.IO) {
-        urls.mapNotNull(::wikiPortraitUrl)
-            .distinct()
-            .filterNot(::isWikiPortraitCached)
-    }
-    if (pending.isEmpty()) return
-
-    val semaphore = Semaphore(concurrency.coerceAtLeast(1))
+internal suspend fun ImageLoader.prefetchWikiPortraits(context: Context, urls: Collection<String?>) {
+    val pending = urls.mapNotNull(::wikiPortraitUrl).distinct()
     coroutineScope {
         pending.map { url ->
             async {
                 try {
-                    semaphore.withPermit {
-                        portraitPrefetchBudget.run(url) {
-                            // Another caller may have completed while this request waited.
-                            if (withContext(Dispatchers.IO) { isWikiPortraitCached(url) }) return@run
-                            val result = execute(
-                                ImageRequest.Builder(context)
-                                    .data(url)
-                                    .memoryCachePolicy(CachePolicy.DISABLED)
-                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                    .decoderFactory(BlackholeDecoder.Factory())
-                                    .build()
-                            )
-                            if (result is ErrorResult && result.throwable is CancellationException) {
-                                throw result.throwable
-                            }
+                    portraitPrefetchBudget.run(url) {
+                        // Another caller may have completed while this request waited.
+                        if (withContext(Dispatchers.IO) { isWikiPortraitCached(url) }) return@run
+                        val result = execute(
+                            ImageRequest.Builder(context)
+                                .data(url)
+                                .memoryCachePolicy(CachePolicy.DISABLED)
+                                .diskCachePolicy(CachePolicy.ENABLED)
+                                .decoderFactory(BlackholeDecoder.Factory())
+                                .build()
+                        )
+                        if (result is ErrorResult && result.throwable is CancellationException) {
+                            throw result.throwable
                         }
                     }
                 } catch (error: CancellationException) {

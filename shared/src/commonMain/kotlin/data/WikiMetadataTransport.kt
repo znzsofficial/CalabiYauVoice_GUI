@@ -14,7 +14,13 @@ private const val MAX_METADATA_BYTES = 16 * 1024 * 1024
 internal fun Headers.isWikiChallenge(): Boolean = get("CF-Mitigated").equals("challenge", ignoreCase = true)
 
 /** Use the platform's public Wiki headers, without its session or media retry policy. */
-fun publicWikiMetadata(baseClient: OkHttpClient): PublicWikiMetadata {
+fun publicWikiMetadata(
+    baseClient: OkHttpClient,
+    maxConcurrentReads: Int = 4,
+    minStartIntervalMillis: Long = 0L,
+    cooldownStore: WikiCooldownStore? = null,
+    onEvent: (WikiReadEvent) -> Unit = {}
+): PublicWikiMetadata {
     val client = baseClient.newBuilder()
         .cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false)
@@ -26,5 +32,6 @@ fun publicWikiMetadata(baseClient: OkHttpClient): PublicWikiMetadata {
         client.newCall(Request.Builder().url(url).build()).awaitResponseText(maxBodyBytes = MAX_METADATA_BYTES) { status, headers ->
             status in backoffStatuses || headers.isWikiChallenge()
         }
-    })
+    }, maxConcurrentReads = maxConcurrentReads, minStartIntervalMillis = minStartIntervalMillis,
+        cooldownStore = cooldownStore, onEvent = onEvent)
 }

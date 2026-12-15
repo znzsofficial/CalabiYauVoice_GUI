@@ -167,7 +167,7 @@ internal fun SettingsHome(
             SettingsToggleItem(
                 icon = Icons.Outlined.Shield,
                 title = "匿名使用统计",
-                subtitle = "上报每日使用次数，不含账号",
+                subtitle = "上报使用与网络计数，不含账号",
                 checked = statsEnabled,
                 onCheckedChange = { enabled ->
                     if (isActive()) {

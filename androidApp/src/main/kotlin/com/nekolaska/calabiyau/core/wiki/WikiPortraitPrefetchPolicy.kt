@@ -6,7 +6,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-/** Visible items first, then at most two neighbours in total; never seed an offscreen list. */
+/** Visible items belong to AsyncImage. Only warm up to two offscreen neighbours. */
 internal fun portraitPrefetchIndices(
     itemCount: Int,
     visibleIndices: Collection<Int>,
@@ -16,7 +16,7 @@ internal fun portraitPrefetchIndices(
     if (!isVisible || itemCount <= 0) return emptyList()
     val visible = visibleIndices.filter { it in 0 until itemCount }.distinct().sorted()
     if (visible.isEmpty()) return emptyList()
-    val result = visible.toMutableList()
+    val result = mutableListOf<Int>()
     var before = visible.first() - 1
     var after = visible.last() + 1
     var remaining = neighbourCount.coerceIn(0, 2)

@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.core.cache
 
 import data.ApiResult
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Wiki API 对象的通用缓存基类。
@@ -9,9 +11,13 @@ import data.ApiResult
  * 以及 fetch 的缓存优先策略。子类只需实现 [fetchFromNetwork]，
  * 需要离线缓存支持时额外实现 [fetchFromCache]。
  */
-abstract class CachedWikiApi<T>(private val name: String) {
+abstract class CachedWikiApi<T>(
+    private val name: String,
+    lifetimeMs: Long? = null,
+    now: () -> Long = System::currentTimeMillis
+) {
 
-    private val cache = VersionedMemoryCache<Unit, ApiResult.Success<T>>()
+    private val cache = VersionedMemoryCache<Unit, ApiResult.Success<T>>(lifetimeMs, now)
 
     init {
         MemoryCacheRegistry.register(name) { cache.clear() }
@@ -38,9 +44,17 @@ abstract class CachedWikiApi<T>(private val name: String) {
         if (!forceRefresh && !cacheOnly && allowMemoryCache) {
             cache.get(Unit)?.let { return it }
         }
-        val token = if (cacheOnly) null else cache.begin(Unit)
-        val result = if (cacheOnly) fetchFromCache() else fetchFromNetwork(forceRefresh)
-        if (token != null && result is ApiResult.Success && !result.isOffline && shouldCache(result.value)) {
+        if (cacheOnly) return fetchFromCache()
+        return fetchAndCache { fetchFromNetwork(forceRefresh) }
+    }
+
+    /** Preview callbacks stay local to the reader. Only the final response may update memory. */
+    protected suspend fun fetchAndCache(read: suspend () -> ApiResult<T>): ApiResult<T> {
+        val token = cache.begin(Unit)
+        val result = read()
+        currentCoroutineContext().ensureActive()
+        // A time-limited disk hit must not turn into a process-lifetime snapshot.
+        if (result is ApiResult.Success && !result.isOffline && result.cacheAgeMs == 0L && shouldCache(result.value)) {
             cache.publish(Unit, token, ApiResult.Success(result.value))
         }
         return result

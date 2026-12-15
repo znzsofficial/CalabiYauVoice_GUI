@@ -32,12 +32,10 @@ import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.launcher.LauncherIconTheme
-import com.nekolaska.calabiyau.core.cache.AppCacheBootstrap
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.feature.settings.UpdateApi
 import com.nekolaska.calabiyau.feature.settings.UpdateApkCleanup
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
-import com.nekolaska.calabiyau.feature.wiki.gallery.WallpaperApi
 import com.nekolaska.calabiyau.core.ui.AppTheme
 import com.nekolaska.calabiyau.core.navigation.MainScreen
 import com.nekolaska.calabiyau.feature.download.DownloadViewModel
@@ -58,6 +56,11 @@ class MainActivity : ComponentActivity() {
     private val shortcutTargetState = mutableStateOf<String?>(null)
     private val shortcutRequestKeyState = mutableIntStateOf(0)
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) WikiEngine.logReadStats()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         var keepSplashOnScreen = true
         val splashScreen = installSplashScreen()
@@ -77,19 +80,8 @@ class MainActivity : ComponentActivity() {
         NotificationHelper.createChannel(this)
         AppPrefs.init(this)
         UsageStats.attach(applicationContext)
-        lifecycleScope.launch(Dispatchers.IO) { UpdateApkCleanup.cleanupAfterLaunch(applicationContext) }
         LauncherIconTheme.syncWithPreference(this, AppPrefs.launcherIconTheme)
         OfflineCache.init(this)
-        AppCacheBootstrap.ensureRegistered()
-        WebViewWarmup.start(this)
-        // 仅在冷启动时异步清理过期磁盘缓存，避免配置变更时重复执行。
-        if (savedInstanceState == null) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                OfflineCache.pruneExpired()
-                WallpaperApi.refresh()
-            }
-        }
-
         PortraitRepository.init(
             fetchFilesInCategory = { cat, audio -> WikiEngine.fetchFilesInCategory(cat, audio) },
             searchFilesFn = { kw, audio -> WikiEngine.searchFiles(kw, audio) },
@@ -115,6 +107,12 @@ class MainActivity : ComponentActivity() {
                     // 主界面和系统栏都完成至少一帧后，再由 Compose 覆盖层退场。
                     withFrameNanos { }
                     showSplashCover = false
+                    // API singletons register their own caches on first use. Keep optional work off the first frame.
+                    WebViewWarmup.start(this@MainActivity)
+                    if (savedInstanceState == null) {
+                        lifecycleScope.launch(Dispatchers.IO) { OfflineCache.pruneExpired() }
+                    }
+                    lifecycleScope.launch(Dispatchers.IO) { UpdateApkCleanup.cleanupAfterLaunch(applicationContext) }
                     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         while (true) {
                             UsageStats.foreground()

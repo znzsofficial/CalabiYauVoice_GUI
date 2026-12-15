@@ -4,6 +4,7 @@
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 从源码运行。
 - **接续开发**：[根协作指南](../AGENTS.md)列出命令与仓库边界；按下方模块和功能找现行约定。
+- **核对 Wiki 更新**：[站长更新巡检](live-wiki-tests.md#站长更新巡检)提供站长贡献、操作日志和全站最近更改入口，以及判断 Android 是否需要适配的方法。
 - **验证与发版**：[设备验收](device-acceptance.md)查看已确认反馈和需要条件的补验，[Wiki 快照测试](live-wiki-tests.md)定位数据问题，[发布清单](release-version-checklist.md)指导上线。
 
 ## 架构与基础设施
@@ -18,7 +19,7 @@
 - [桌面端指南](desktop-implementation-guide.md)：Windows 窗口、媒体处理及分发。
 - [下载站与网页工具](../downloadPage/README.md) · [网页端视觉与交互设计规范](web-ui-design-guide.md)：搜索、台词、Wiki 导航、视觉规范与请求调度。
 - [用户系统后端](user-system-backend.md)：账号、留言/通知、崩溃报告、管理 API 和 D1 迁移。
-- [Android 匿名使用统计](app-usage.md)：历史总数、近 30 天趋势、留存、45 天明细归档与 D1 容量。
+- [Android 匿名使用统计](app-usage.md)涵盖历史总数、近 30 天趋势、留存、按版本比较 Wiki 567 与缓存回退、45 天明细归档和 D1 容量。
 
 ## Wiki 功能专题
 

@@ -1,0 +1,92 @@
+package com.nekolaska.calabiyau.feature.wiki.hub
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.ui.rememberLoadState
+import com.nekolaska.calabiyau.feature.wiki.map.api.MapListApi
+import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
+import data.ApiResult
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+/** The picker always has every mode. Empty rows represent unread templates, never successful reads. */
+internal class HubMapState(
+    restored: List<GameModeData>? = HubListDataSnapshot.gameModes,
+    private val readMode: suspend (Int, Boolean) -> ApiResult<GameModeData> = MapListApi::fetchSelected,
+    private val readNames: suspend (Boolean) -> ApiResult<List<String>> = MapListApi::fetchSearchNames,
+    private val now: () -> Long = System::currentTimeMillis
+) {
+    var modes by mutableStateOf(restored ?: MapListApi.GAME_MODES.map { (name, template) ->
+        GameModeData(name, template, emptyList())
+    })
+        private set
+    private val verified = mutableMapOf<Int, Long>().apply {
+        if (restored != null) {
+            val checked = HubListDataSnapshot.mapsCheckedAt ?: now()
+            restored.indices.forEach { put(it, checked) }
+        }
+    }
+    var supplementalNames by mutableStateOf(emptyList<String>())
+        private set
+
+    suspend fun restoreDisk(read: suspend () -> ApiResult<List<GameModeData>> = {
+        MapListApi.fetchAllModes(cacheOnly = true)
+    }) {
+        if (verified.size == modes.size) return
+        val cached = (read() as? ApiResult.Success)?.value.orEmpty().associateBy { it.templateName }
+        currentCoroutineContext().ensureActive()
+        // A map selected while the disk scan was running takes precedence over its older copy.
+        modes = modes.map { row ->
+            if (row.maps.isNotEmpty()) row
+            else cached[row.templateName]?.takeIf { it.maps.isNotEmpty() } ?: row
+        }
+        loadNames(cacheOnly = true)
+    }
+
+    suspend fun loadNames(cacheOnly: Boolean) {
+        if (supplementalNames.isNotEmpty() || modes.all { it.maps.isNotEmpty() }) return
+        val result = readNames(cacheOnly) as? ApiResult.Success ?: return
+        currentCoroutineContext().ensureActive()
+        if (!cacheOnly || supplementalNames.isEmpty()) supplementalNames = result.value
+    }
+
+    suspend fun select(index: Int, force: Boolean): ApiResult<List<GameModeData>> {
+        val time = now()
+        verified.entries.removeAll { time - it.value !in 0L until OfflineCache.LIST_FRESH_MS }
+        if (!force && index in verified) return ApiResult.Success(modes)
+        return HubListDataSnapshot.capture("maps", fetch = {
+            val result = readMode(index, force)
+            currentCoroutineContext().ensureActive()
+            verified.remove(index)
+            when (result) {
+                is ApiResult.Error -> result
+                is ApiResult.Success -> {
+                    modes = modes.toMutableList().also { it[index] = result.value }
+                    if (!result.isOffline && result.cacheAgeMs == 0L && result.value.loadError == null) verified[index] = now()
+                    ApiResult.Success(modes, result.isOffline, result.cacheAgeMs, result.fallbackKind)
+                }
+            }
+        }, complete = { verified.size == it.size }, publish = {
+            HubListDataSnapshot.publishMaps(it, verified.values.minOrNull() ?: now())
+        })
+    }
+}
+
+@Composable
+internal fun rememberHubMaps(generation: Long): HubMapState {
+    val state = remember(generation) { HubMapState() }
+    LaunchedEffect(state) { state.restoreDisk() }
+    return state
+}
+
+/** Changing the selection or hiding its route cancels the old request, including queued reads. */
+@Composable
+internal fun HubMapState.rememberSelection(index: Int, active: Boolean) = key(this, index, active) {
+    rememberLoadState(initial = modes, enabled = active) { force -> select(index, force) }
+}

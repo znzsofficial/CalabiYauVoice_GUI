@@ -1,9 +1,11 @@
 package com.nekolaska.calabiyau.feature.wiki.map.api
 
 import com.nekolaska.calabiyau.core.cache.CachedWikiApi
+import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.core.wiki.retainFailedWikiListGroups
+import com.nekolaska.calabiyau.feature.wiki.game.source.GameModeRemoteSource
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
-import com.nekolaska.calabiyau.feature.wiki.map.parser.MapListParsers
 import com.nekolaska.calabiyau.feature.wiki.map.source.MapRemoteSource
 import data.ApiResult
 import data.ErrorKind
@@ -22,7 +24,7 @@ import kotlinx.coroutines.sync.withPermit
  * 通过 MediaWiki parse API 渲染 `{{游戏地图|模式名}}` 模板，
  * 从返回的 HTML 中提取地图名、链接和图片 URL。
  */
-object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi") {
+object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi", OfflineCache.LIST_FRESH_MS) {
 
     override fun shouldCache(value: List<GameModeData>): Boolean = value.all { it.loadError == null }
 
@@ -46,6 +48,21 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi") {
     internal fun retainFailedModes(previous: List<GameModeData>, incoming: List<GameModeData>): List<GameModeData> =
         retainFailedWikiListGroups(previous, incoming, GameModeData::templateName, { it.loadError != null }) { fresh, old ->
             if (old.maps.isEmpty()) fresh else fresh.copy(maps = old.maps, offlineAgeMs = old.offlineAgeMs)
+        }
+
+    /** A mode picker selection never populates the all-modes memory cache. */
+    internal suspend fun fetchSelected(index: Int, forceRefresh: Boolean): ApiResult<GameModeData> =
+        ioApiCall("获取地图列表失败") {
+            val (display, template) = GAME_MODES[index]
+            fetchMode(display, template, forceRefresh, cacheOnly = false)
+        }
+
+    /** The navigation template only supplies search names, never authoritative mode cards. */
+    internal suspend fun fetchSearchNames(cacheOnly: Boolean): ApiResult<List<String>> =
+        ioApiCall("获取地图名称失败") {
+            val mapping = GameModeRemoteSource.readModeMapMapping(false, cacheOnly, WikiParseSource::loadArticle)
+                ?: return@ioApiCall ApiResult.Error("暂无地图名称")
+            ApiResult.Success(mapping.value.values.flatten().distinct(), mapping.isFromCache, mapping.ageMs)
         }
 
     suspend fun fetchAllModes(
@@ -111,28 +128,16 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi") {
         cacheOnly: Boolean
     ): ApiResult<GameModeData> {
         return try {
-            val sourceResult = if (cacheOnly) {
-                MapRemoteSource.loadCachedModeHtml(templateName)
-            } else {
-                MapRemoteSource.fetchModeHtml(templateName, forceRefresh)
-            }
+            val result = MapRemoteSource.readMode(templateName, forceRefresh, cacheOnly)
                 ?: return ApiResult.Error("请求 $displayName 失败，且无离线缓存", kind = ErrorKind.NETWORK)
-
-            val maps = MapListParsers.parseMapsFromHtml(sourceResult.html)
-            if (maps.isEmpty()) {
-                return ApiResult.Error("未找到 $displayName 地图数据", kind = ErrorKind.NOT_FOUND)
-            }
+            val source = result.source
             ApiResult.Success(
                 GameModeData(
-                    displayName,
-                    templateName,
-                    maps,
-                    loadError = "刷新 $displayName 时未取得新的有效地图名单，已读取缓存"
-                        .takeIf { forceRefresh && sourceResult.isFromCache },
-                    offlineAgeMs = sourceResult.ageMs.takeIf { sourceResult.isFromCache }
+                    displayName, templateName, result.items,
+                    loadError = result.refreshError(forceRefresh, displayName),
+                    offlineAgeMs = source.ageMs.takeIf { source.isFallback }
                 ),
-                isOffline = sourceResult.isFromCache,
-                cacheAgeMs = sourceResult.ageMs
+                source.isFallback, source.listAgeMs, source.fallbackKind
             )
         } catch (e: CancellationException) {
             throw e

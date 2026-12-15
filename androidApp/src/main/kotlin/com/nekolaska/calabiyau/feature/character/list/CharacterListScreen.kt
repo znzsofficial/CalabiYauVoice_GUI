@@ -59,23 +59,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
+import com.nekolaska.calabiyau.BuildConfig
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
-import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.WikiGroupedListContent
 import com.nekolaska.calabiyau.core.ui.WikiListGroupFeedback
 import com.nekolaska.calabiyau.core.ui.WikiListTabs
-import com.nekolaska.calabiyau.core.ui.isWikiListPending
-import com.nekolaska.calabiyau.core.ui.rememberGroupedWikiListState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
-import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
 import com.nekolaska.calabiyau.feature.character.CharacterPortraitState
 import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
+import com.nekolaska.calabiyau.feature.wiki.hub.HubCharacterState
 import com.nekolaska.calabiyau.feature.wiki.hub.HubPortraitPrefetch
 import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
 import com.nekolaska.calabiyau.feature.wiki.hub.hubReadableTint
@@ -90,35 +89,28 @@ private val CharacterGridMaxWidth = 960.dp
 private const val CHARACTER_ARTWORK_RATIO = 5f / 8f
 
 @Composable
-fun CharacterListScreen(
+internal fun CharacterListScreen(
     onBack: () -> Unit,
     onOpenCharacterDetail: (name: String, portraitUrl: String?) -> Unit,
     initialTab: Int = 0,
     onTabChanged: ((Int) -> Unit)? = null,
     gridState: LazyGridState? = null,
-    loadState: LoadState<List<CharacterListApi.FactionData>>? = null,
+    state: HubCharacterState,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     isPageActive: Boolean = true
 ) {
-    val state = loadState ?: rememberGroupedWikiListState(
-        initial = emptyList<CharacterListApi.FactionData>(),
-        isGroupIncomplete = { it.loadError != null },
-        mergeData = CharacterListApi::retainFailedFactions,
-        cachedFetch = { CharacterListApi.fetchAllFactions(cacheOnly = true) },
-        fetch = { force -> CharacterListApi.fetchAllFactions(forceRefresh = force, allowMemoryCache = false) }
-    )
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var showBirthdayDialog by remember { mutableStateOf(false) }
     val selectedIndex = selectedTab.coerceIn(0, CharacterListApi.FACTIONS.lastIndex)
     val factionName = CharacterListApi.FACTIONS[selectedIndex]
-    val factions = state.data
+    val factions = state.factions
+    val isPending = state.pending
+    val pageError = state.error
     val currentFaction = factions.firstOrNull { it.faction == factionName }
     val characters = currentFaction?.characters.orEmpty()
-    val isPending = state.isWikiListPending
-    val pageError = state.error
     val hasContent = factions.any { it.characters.isNotEmpty() }
-    val retry = { if (isPageActive && !state.isWikiListPending) state.reload(forceRefresh = true) }
+    val retry = { if (isPageActive) state.retry() }
     val hasWallpaper = LocalHasWallpaper.current
     val colors = MaterialTheme.colorScheme
     val barSurface = remember(colors, hasWallpaper) {
@@ -163,7 +155,7 @@ fun CharacterListScreen(
                         onTabChanged?.invoke(index)
                     }
                 }
-                val issue = wikiListIssue("${factionName}角色", characters.isNotEmpty(), isPending, currentFaction?.loadError, pageError)
+                val issue = state.issueFor(currentFaction)
                 WikiListGroupFeedback(
                     issue = issue,
                     offlineAgeMs = currentFaction?.offlineAgeMs?.takeUnless { isPending },
@@ -174,6 +166,7 @@ fun CharacterListScreen(
                 when {
                     characters.isNotEmpty() -> CharacterGrid(
                         characters = characters,
+                        refreshId = state.refreshId,
                         onOpenCharacterDetail = onOpenCharacterDetail,
                         gridState = gridState,
                         prefetchEnabled = isPageActive && !showBirthdayDialog,
@@ -323,6 +316,7 @@ private object CharacterBirthdays {
 
 @Composable
 private fun CharacterGrid(
+    refreshId: Int,
     characters: List<CharacterListApi.CharacterInfo>,
     onOpenCharacterDetail: (name: String, portraitUrl: String?) -> Unit,
     prefetchEnabled: Boolean,
@@ -353,6 +347,7 @@ private fun CharacterGrid(
             items(characters, key = { it.name }) { character ->
                 CharacterCard(
                     character = character,
+                    refreshId = refreshId,
                     onClick = { onOpenCharacterDetail(character.name, it) },
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope
@@ -369,12 +364,13 @@ private fun CharacterGrid(
 
 @Composable
 private fun CharacterCard(
+    refreshId: Int,
     character: CharacterListApi.CharacterInfo,
     onClick: (String?) -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null
 ) {
-    val portrait = rememberCharacterPortrait(character.portraitUrl, character.imageUrl)
+    val portrait = rememberCharacterPortrait(character.portraitUrl, character.imageUrl, refreshId)
     Card(
         onClick = { onClick(portrait.current) },
         modifier = Modifier.fillMaxWidth(),
@@ -385,6 +381,7 @@ private fun CharacterCard(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CharacterListPortrait(
+                name = character.name,
                 portrait = portrait,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -420,6 +417,7 @@ private fun CharacterCard(
 
 @Composable
 internal fun CharacterListPortrait(
+    name: String,
     portrait: CharacterPortraitState,
     modifier: Modifier = Modifier,
     imageModifier: Modifier = Modifier,
@@ -427,7 +425,11 @@ internal fun CharacterListPortrait(
 ) {
     val context = LocalContext.current
     val url = portrait.current
-    val request = remember(context, url, crossfade) { wikiPortraitRequest(context, url, crossfade) }
+    // Only reuse a successfully decoded image from this character while a newer URL loads.
+    val lastImage = remember(name) { mutableStateOf<MemoryCache.Key?>(null) }
+    val request = remember(context, name, url, crossfade) {
+        wikiPortraitRequest(context, url, crossfade, lastImage.value)
+    }
     // Keep the card background and the missing-image placeholder out of the shared overlay.
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
         if (request != null && url != null) {
@@ -436,6 +438,13 @@ internal fun CharacterListPortrait(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = BiasAlignment(0f, -0.85f),
+                onSuccess = {
+                    lastImage.value = it.result.memoryCacheKey
+                    if (BuildConfig.DEBUG) {
+                        val image = it.result.image
+                        android.util.Log.d("WikiPortrait", "decoded=${image.width}x${image.height}")
+                    }
+                },
                 onError = { portrait.failed(url) },
                 modifier = Modifier.fillMaxSize().then(imageModifier)
             )

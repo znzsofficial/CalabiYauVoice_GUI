@@ -12,6 +12,9 @@ internal object CharacterListParser {
         return WikiParseLogger.finishList("CharacterListApi.parseCharactersFromHtml",
             parsed.cards.map { CharacterListApi.CharacterInfo(it.name, it.wikiUrl, it.imageUrl) }, html)
     }
-    fun isValidPayload(payload: String): Boolean =
-        wikiListHtml(payload)?.let { parseWikiListCards(it, CARDS).complete } == true
+    internal fun decode(payload: String): List<CharacterListApi.CharacterInfo>? =
+        wikiListHtml(payload)?.let { parseWikiListCards(it, CARDS) }
+            ?.takeIf { it.complete }?.cards?.map { CharacterListApi.CharacterInfo(it.name, it.wikiUrl, it.imageUrl) }
+
+    fun isValidPayload(payload: String): Boolean = decode(payload) != null
 }

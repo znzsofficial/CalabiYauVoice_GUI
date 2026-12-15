@@ -177,14 +177,9 @@ internal fun WikiHomePage(
     onOpenLibraryEntry: (WikiLibraryEntry) -> Unit,
     onOpenCharacterDetail: (name: String, portraitUrl: String?) -> Unit,
     onOpenMapDetail: (name: String, imageUrl: String?) -> Unit,
-    factions: List<CharacterListApi.FactionData>,
-    isLoadingCharacters: Boolean,
-    characterListError: ApiResult.Error?,
+    characterState: HubCharacterState,
     onRetryCharacters: () -> Unit,
-    gameModes: List<GameModeData>,
-    isLoadingMaps: Boolean,
-    mapListError: ApiResult.Error?,
-    onRetryMaps: () -> Unit,
+    mapState: HubMapState,
     selectedHomeFaction: Int,
     onHomeFactionChanged: (Int) -> Unit,
     selectedHomeMapMode: Int,
@@ -248,9 +243,10 @@ internal fun WikiHomePage(
                                     textFieldState = searchField,
                                     placeholder = hint,
                                     onNavigateTo = onNavigateTo,
-                                    factions = factions,
-                                    gameModes = gameModes,
-                                    isIndexLoading = isLoadingCharacters || isLoadingMaps,
+                                    factions = characterState.factions,
+                                    gameModes = mapState.modes,
+                                    supplementalMapNames = mapState.supplementalNames,
+                                    isIndexLoading = characterState.pending,
                                     isPageActive = isPageActive,
                                     backdrop = backdrop
                                 )
@@ -283,13 +279,17 @@ internal fun WikiHomePage(
                             onOpenAll = { onNavigateTo(if (showMaps) WikiRoute.Maps else WikiRoute.Characters) }
                         ) {
                             if (showMaps) {
+                                val index = selectedHomeMapMode.coerceIn(mapState.modes.indices)
+                                val selection = mapState.rememberSelection(index, isPageActive)
                                 MapPreviewSection(
-                                    gameModes, isLoadingMaps, mapListError, onRetryMaps, selectedHomeMapMode, onHomeMapModeChanged,
+                                    mapState.modes, selection.isLoading, selection.error,
+                                    { if (isPageActive && !selection.isLoading) selection.reload(forceRefresh = true) },
+                                    index, onHomeMapModeChanged,
                                     mapRowState, isPageActive, onOpenMapDetail, sharedTransitionScope, animatedVisibilityScope
                                 )
                             } else {
                                 CharacterPreviewSection(
-                                    factions, isLoadingCharacters, characterListError, onRetryCharacters, selectedHomeFaction, onHomeFactionChanged,
+                                    characterState, onRetryCharacters, selectedHomeFaction, onHomeFactionChanged,
                                     characterRowState, onOpenCharacterDetail, listState, viewport, isPageActive,
                                     sharedTransitionScope, animatedVisibilityScope
                                 )
@@ -1268,9 +1268,7 @@ private fun factionAccentColor(faction: String): Color? = when (faction) {
 
 @Composable
 private fun CharacterPreviewSection(
-    factions: List<CharacterListApi.FactionData>,
-    isLoading: Boolean,
-    error: ApiResult.Error?,
+    state: HubCharacterState,
     onRetry: () -> Unit,
     selectedFaction: Int,
     onSelectedFactionChanged: (Int) -> Unit,
@@ -1282,15 +1280,11 @@ private fun CharacterPreviewSection(
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?
 ) {
+    val factions = state.factions
+    val isLoading = state.pending
     val currentIndex = selectedFaction.coerceIn(0, factions.lastIndex.coerceAtLeast(0))
     val faction = factions.getOrNull(currentIndex)
-    val issue = wikiListIssue(
-        label = faction?.let { "${it.faction}角色" } ?: "角色资料",
-        hasContent = faction?.characters?.isNotEmpty() == true,
-        isPending = isLoading,
-        groupError = faction?.loadError,
-        pageError = error
-    )
+    val issue = state.issueFor(faction)
     if (faction == null) {
         if (isLoading) ShimmerGroup {
             PreviewFiltersSkeleton()
@@ -1384,6 +1378,7 @@ private fun CharacterPreviewSection(
         items(faction.characters, key = { it.name }) { character ->
             CharacterPortraitCard(
                 character,
+                state.refreshId,
                 factionColor,
                 { onOpenCharacterDetail(character.name, it) },
                 sharedTransitionScope,
@@ -1447,12 +1442,13 @@ private fun PreviewArtworkSkeleton(count: Int, width: Dp, ratio: Float) {
 @Composable
 private fun CharacterPortraitCard(
     character: CharacterListApi.CharacterInfo,
+    refreshId: Int,
     factionBaseColor: Color? = null,
     onClick: (String?) -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val portrait = rememberCharacterPortrait(character.portraitUrl, character.imageUrl)
+    val portrait = rememberCharacterPortrait(character.portraitUrl, character.imageUrl, refreshId)
     val cardShape = smoothCornerShape(PreviewCardRadius)
     val cardBgColor = MaterialTheme.colorScheme.surfaceContainerLow
     val captionGradient = remember(factionBaseColor) {
@@ -1475,6 +1471,7 @@ private fun CharacterPortraitCard(
         Box {
             // 立绘图片：使用原始比例 (280x680 ≈ 5:12)
             CharacterListPortrait(
+                name = character.name,
                 portrait = portrait,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2012,7 +2009,8 @@ internal fun MapListFullScreen(
             modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             hasContent = gameModes.any { it.maps.isNotEmpty() },
             isPending = isLoading,
-            pageError = error,
+            // A failed template does not disable the other modes in the picker.
+            pageError = error.takeIf { gameModes.isEmpty() },
             onRetry = onRetry,
             pullToRefresh = false
         ) {
