@@ -43,7 +43,7 @@
 
 ## 发布记录
 
-当前 Android 版本为 [2.5.1（77）](releases/2.5.1.md)，于 2026-12-15 发布。本版改进首页名单缓存、头像加载和 Wiki 567 冷却恢复，统计后台支持按版本比较网络健康。发布记录包含更新说明、APK 指纹、部署与验证结果。历史变更见[历版发布记录](releases/README.md)，客户端下载地址和 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+当前 Android 版本为 [2.5.2（78）](releases/2.5.2.md)，于 2026-12-17 发布。Android 和网页新增[主武器理论排行、双武器对比和 CSV 导出](data-export.md)。发布记录包含更新说明、APK 指纹、部署与验证结果。历史变更见[历版发布记录](releases/README.md)，客户端下载地址和 APK 归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
 ## 历史审查与交接
 
