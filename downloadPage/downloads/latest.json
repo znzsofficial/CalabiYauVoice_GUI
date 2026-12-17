@@ -1,8 +1,8 @@
 {
     "versionName": "2.5.2",
     "versionCode": 78,
-    "apkUrl": "/downloads/CalabiYauVoice-2.5.2.apk",
-    "apkSize": 0,
+    "apkUrl": "/downloads/CalabiYauVoice-2.5.2.apk?build=09c33883116d55b7",
+    "apkSize": 4856288,
     "releaseUrl": "/",
     "changelog": [
         "新增主武器理论排行，可按距离和强化状态查看 DPS、210 血和 230 血 TTK。离线也能查表。",
@@ -10,8 +10,15 @@
         "支持将武器排行、完整武器表、平衡排名和跨赛季趋势导出为 CSV。",
         "首页搜索 DPS 或 TTK 即可进入排行，返回首页时保留搜索和浏览位置。"
     ],
-    "publishedAt": "",
+    "publishedAt": "2026-12-17",
     "releases": [
+        {
+            "versionName": "2.5.2",
+            "versionCode": 78,
+            "apkUrl": "/downloads/CalabiYauVoice-2.5.2.apk?build=09c33883116d55b7",
+            "apkSize": 4856288,
+            "publishedAt": "2026-12-17"
+        },
         {
             "versionName": "2.5.1",
             "versionCode": 77,
