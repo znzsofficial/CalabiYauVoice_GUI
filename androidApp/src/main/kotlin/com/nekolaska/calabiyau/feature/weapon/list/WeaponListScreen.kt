@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GpsFixed
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -56,6 +57,7 @@ private const val WEAPON_ARTWORK_RATIO = 16f / 10f
 
 @Composable
 fun WeaponListScreen(
+    onOpenRanking: () -> Unit,
     onBack: () -> Unit,
     onOpenWeaponDetail: (weaponName: String, imageUrl: String?) -> Unit,
     initialTab: Int = 0,
@@ -95,6 +97,13 @@ fun WeaponListScreen(
         topBar = {
             TopAppBar(
                 title = { Text("武器一览", fontWeight = FontWeight.Bold) },
+                actions = {
+                    TextButton(enabled = isPageActive, onClick = onOpenRanking) {
+                        Icon(Icons.Outlined.Speed, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("理论排行")
+                    }
+                },
                 navigationIcon = {
                     BackNavButton(onClick = onBack)
                 },

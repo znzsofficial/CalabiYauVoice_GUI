@@ -60,14 +60,15 @@ android {
         version = release(libs.versions.android.compileSdk.get().toInt()) { minorApiLevel = 2 }
     }
     buildFeatures { buildConfig = true }
+    sourceSets.getByName("main").assets.directories.add("../downloadPage/public/data/weapons")
 
     defaultConfig {
         applicationId = "com.nekolaska.calabiyau"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 77
-        versionName = "2.5.1"
+        versionCode = 78
+        versionName = "2.5.2"
     }
 
     val localProps = Properties()

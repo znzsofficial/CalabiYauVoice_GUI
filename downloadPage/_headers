@@ -1,3 +1,7 @@
+/data/weapons/weapons-v1.json
+  Content-Type: application/json
+  Cache-Control: public, max-age=3600, must-revalidate
+
 /downloads/latest.json
   Content-Type: application/json
   Cache-Control: no-cache

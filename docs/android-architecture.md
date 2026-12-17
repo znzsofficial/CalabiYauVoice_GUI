@@ -25,7 +25,8 @@
 `MainActivity → core/navigation/MainScreen → WikiHubScreen / 下载 / 工具 / 设置 / 留言板`。
 
 - MainScreen管理主目的地、抽屉及覆盖在Hub上的Wiki浏览器；主页面退出组合，不让所有页面常驻。
-- Hub使用 `WikiRoute`、`WikiRouteCodec` 和页面保存域维护栈、筛选与滚动。转场中的旧页面回调须核验当前栈顶，预测返回由现有协调器负责。
+- Hub 由 [HubNavigation](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/hub/HubNavigation.kt) 维护访问栈和预测返回。每次入栈分配独立访问编号，重复打开同一路由也能分别恢复筛选与滚动。出栈时释放被移除页面的保存状态。旧版只记录路由的历史仍可恢复。
+- `WikiHubScreen` 管理转场和页面保存域，`HubDestinations` 分发页面，`HubBrowseState` 持有列表与页签。首页搜索将静态入口、动态索引、匹配规则和加载生命周期分给 `HubSearchCatalog`、`HubSearchIndex`、`HubSearchMatching`、`HubSearchSession`。聚焦空搜索框不会请求武器列表。
 - 首页分别保存角色与地图预览的筛选和位置。首页与设置复用六槽快捷入口编辑器，只有保存草稿才更新偏好；设置子页按父子关系返回。见[首页与设置导航](android-navigation-followup.md)。
 - 简单只读页使用 `LoadState`；投票、卡组、留言等复杂业务使用独立状态类；下载由ViewModel和StateFlow承接。没有“所有页面必须改成ViewModel”的要求。
 - 完整导航可通过 `WikiNativeLinks` 分流到明确匹配的原生页面；原文按钮、未知/带锚点/编辑/旧版本链接继续网页。

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
+import androidx.compose.material.icons.outlined.Download
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -178,12 +180,13 @@ fun BalanceDataScreen(
         }
         filterState = next
     }
-    val selectedMode = settings?.modes?.find { it.code == filterState.applied.mode }
-    val selectedMap = settings?.maps?.find { it.code == filterState.applied.map }
-    val selectedSeason = settings?.seasons?.find { it.code == filterState.applied.season }
-    val selectedSeason2 = settings?.seasons?.find { it.code == filterState.applied.compareSeason }
+    val selection = remember(settings, filterState) { BalanceQuerySelection(settings, filterState) }
+    val selectedMode = selection.mode
+    val selectedMap = selection.map
+    val selectedSeason = selection.season
+    val selectedSeason2 = selection.comparison
     val seasonCode = filterState.applied.season.orEmpty()
-    val selectedRanks = settings?.ranks?.filter { it.code in filterState.applied.ranks }.orEmpty()
+    val selectedRanks = selection.ranks
     val showAttackers = filterState.showAttackers
     val sortField = filterState.sortField
     val sortOrder = filterState.sortOrder
@@ -228,7 +231,7 @@ fun BalanceDataScreen(
     }
 
     // Only an applied query or an explicit retry/refresh can trigger a POST, never draft/side/sort edits.
-    val query = if (settings != null) filterState.applied.queryOrNull() else null
+    val query = selection.query
     val trendScope = query?.trendScope()
     val trackTrend = showTrend && isActive()
     val settingsOutcome = when {
@@ -324,11 +327,36 @@ fun BalanceDataScreen(
     val showScoreNote = (selectedSeason != null && !scoreAvailable) ||
         (selectedSeason2 != null && !BalanceSeasons.supportsScore(selectedSeason2.code))
 
-    // 排序后的列表
-    val sortedList = remember(balanceResult, showAttackers, sortField, sortOrder, seasonCode) {
-        val heroes = if (showAttackers) balanceResult?.attackers else balanceResult?.defenders
-        filterState.rankHeroes(heroes.orEmpty())
+    val sortedList = remember(selection, balanceResult) { selection.ranking(balanceResult) }
+    var trendMetric by rememberSaveable { mutableStateOf(SortField.WIN_RATE) }
+    var trendSelection by rememberSaveable(initialTrendCharacter, stateSaver = BalanceTrendSelectionSaver) {
+        mutableStateOf(BalanceTrendSelection())
     }
+    val chart = if (showTrend) {
+        val results = trend.seasonsFor(trendScope)
+        val unmatched = initialTrendCharacter.takeIf { settings != null && initialHeroId == null }
+        remember(trendScope, trendSeasons, results, showAttackers, characterMap,
+            trendMetric, trendSelection, initialHeroId, unmatched) {
+            BalanceTrendProjection(
+                if (trendScope == null) emptyList() else trendSeasons,
+                results, showAttackers, characterMap, trendMetric, trendSelection, initialHeroId, unmatched
+            )
+        }.also { projected ->
+            // Keep the first available hero when later seasons arrive. Route heroes follow metadata until edited.
+            LaunchedEffect(projected.selection, initialHeroId) {
+                if (initialHeroId == null && trendSelection.slots.isEmpty() && projected.heroes.isNotEmpty()) {
+                    trendSelection = projected.selection
+                }
+            }
+        }
+    } else null
+
+    val openExport = balanceExportAction(when {
+        isRefreshing || settings == null -> null
+        chart != null -> selection.trendExport(chart)
+        dataError != null -> null
+        else -> selection.rankingExport(balanceResult, sortedList)
+    })
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -337,7 +365,9 @@ fun BalanceDataScreen(
             BalanceDataTopBar(
                 onBack = onBack,
                 onRefresh = ::refreshCurrentTab,
-                refreshEnabled = !isRefreshing
+                refreshEnabled = !isRefreshing,
+                onExport = openExport ?: {},
+                exportEnabled = openExport != null
             )
         }
     ) { padding ->
@@ -394,7 +424,7 @@ fun BalanceDataScreen(
                             )
                         }
 
-                        if (showTrend) {
+                        if (chart != null) {
                             val trendSummary = balanceFilterSummary(
                                 mode = selectedMode?.name,
                                 season = null,
@@ -404,17 +434,14 @@ fun BalanceDataScreen(
                             )
                             tabState.SaveableStateProvider("trend") {
                                 BalanceTrendPanel(
-                                    seasons = if (trendScope != null) trendSeasons else emptyList(),
-                                    results = trend.seasonsFor(trendScope),
+                                    projection = chart,
+                                    onMetricChange = { trendMetric = it },
+                                    onSelectionChange = { trendSelection = it },
                                     isLoading = isRefreshing,
                                     scopeLabels = trendSummary.scopeLabels,
                                     onOpenScope = openFilters,
-                                    showAttackers = showAttackers,
                                     onSideToggle = { filterState = filterState.copy(showAttackers = it) },
-                                    characterMap = characterMap,
                                     onRetry = ::retryTrendFailures,
-                                    initialHeroId = initialHeroId,
-                                    unmatchedCharacterName = initialTrendCharacter.takeIf { settings != null && initialHeroId == null },
                                     onLoadOutcome = if (trackTrend && trendVisit != TrendVisit.REPORTED) ::recordTrendVisit else null,
                                     settingsError = settingsError
                                 )
@@ -488,13 +515,20 @@ fun BalanceDataScreen(
 internal fun BalanceDataTopBar(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    refreshEnabled: Boolean
+    refreshEnabled: Boolean,
+    onExport: () -> Unit = {},
+    exportEnabled: Boolean = false
 ) {
     val background = MaterialTheme.colorScheme.background
     TopAppBar(
         title = { Text("平衡数据", fontWeight = FontWeight.Bold) },
         navigationIcon = { BackNavButton(onClick = onBack) },
-        actions = { RefreshActionButton(onClick = onRefresh, enabled = refreshEnabled) },
+        actions = {
+            IconButton(onClick = onExport, enabled = exportEnabled) {
+                Icon(Icons.Outlined.Download, contentDescription = "导出 CSV")
+            }
+            RefreshActionButton(onClick = onRefresh, enabled = refreshEnabled)
+        },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background)
     )
 }
@@ -538,7 +572,7 @@ internal fun FilterSummaryBar(
 ) {
     val summary = balanceFilterSummary(mode, season, map, rankNames, compareSeason)
     BalanceScopePanel(
-        summary = summary.headline,
+        summary = summary.scopeLabels,
         onOpen = onOpen,
         modifier = Modifier.padding(start = BalancePageGutter, end = BalancePageGutter, top = 8.dp),
         compareLabel = summary.compareLabel
@@ -547,7 +581,7 @@ internal fun FilterSummaryBar(
 
 @Composable
 internal fun BalanceScopePanel(
-    summary: String,
+    summary: List<String>,
     onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
     compareLabel: String? = null
@@ -609,7 +643,12 @@ internal fun BalanceScopePanel(
                         }
                     }
                 } else {
-                    Text(summary, style = type.bodyMedium.tacticalTabular(), color = colors.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        summary.forEach { label ->
+                            Text(label, style = type.bodyMedium.tacticalTabular(), color = colors.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }

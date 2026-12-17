@@ -48,6 +48,7 @@ object OfflineCache {
         MAP_DETAIL("map_detail", 7 * DAY),
         CHARACTER_LIST("character_list", 7 * DAY),
         WEAPON_LIST("weapon_list", 7 * DAY),
+        WEAPON_STATS("weapon_stats", 30 * DAY),
         MAP_LIST("map_list", 7 * DAY),
         ANNOUNCEMENTS("announcements", 2 * HOUR),
         ACTIVITIES("activities", 2 * HOUR),

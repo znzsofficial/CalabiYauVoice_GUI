@@ -696,10 +696,10 @@
     outline-offset: 2px;
 }
 
-/* Streamlined 3-column Bento tool strip */
+/* Two-column tool grid */
 .eco-bento {
     display: grid;
-    grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 }
 
@@ -726,6 +726,7 @@
 .bento-card:nth-child(1) { animation-delay: 0.11s; }
 .bento-card:nth-child(2) { animation-delay: 0.16s; }
 .bento-card:nth-child(3) { animation-delay: 0.21s; }
+.bento-card:nth-child(4) { animation-delay: 0.26s; }
 
 .bento-card:hover {
     border-color: color-mix(in oklch, var(--brand-accent) 48%, var(--border));

@@ -199,16 +199,21 @@ private fun BalanceTrendTacticalPreview(
                 BalanceDataTopBar(onBack = {}, onRefresh = {}, refreshEnabled = !loading)
                 BalanceDataTabs(showTrend = true, onShowTrend = {})
                 BalanceTrendPanel(
-                    seasons = if (scopeLoading) emptyList() else seasons,
-                    results = results,
+                    projection = BalanceTrendProjection(
+                        seasons = if (scopeLoading) emptyList() else seasons,
+                        results = results,
+                        showAttackers = false,
+                        characters = trendPreviewHeroes.mapValues { (id, name) -> CharacterMeta(id.toString(), name, "", id, "") },
+                        metric = BalanceMetric.WIN_RATE,
+                        savedSelection = if (scopeLoading) BalanceTrendSelection() else initialSelection
+                    ),
+                    onMetricChange = {},
+                    onSelectionChange = {},
                     isLoading = loading,
                     scopeLabels = listOf("排位爆破", "全地图", "全段位"),
                     onOpenScope = if (scopeLoading) null else fun() {},
-                    showAttackers = false,
                     onSideToggle = {},
-                    characterMap = trendPreviewHeroes.mapValues { (id, name) -> CharacterMeta(id.toString(), name, "", id, "") },
                     onRetry = { _, _ -> },
-                    initialSelection = if (scopeLoading) BalanceTrendSelection() else initialSelection,
                     initialSeasonCode = pendingSeasonCode,
                     settingsError = if (settingsFailed) ApiResult.Error("未能读取最新设置", ErrorKind.NETWORK) else null
                 )

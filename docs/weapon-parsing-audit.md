@@ -4,6 +4,8 @@ Android 武器详情从该武器的正式文章读取**常规模式**与独立�
 
 ## 常规数据与战术道具
 
+`WeaponDetailApi` 保留公开入口，组装正文、主图和战术道具冷却结果。`source/WeaponDetailSource` 和 `source/WeaponMainImageSource` 负责读取与缓存。`parser/WeaponDetailParser` 解析正文，`WeaponDamageParser` 与 `WeaponDamageTables` 分别处理伤害规则和表格布局，`TacticalCooldownParser` 处理冷却表。新增模板样式时优先用历史样本补对应解析器测试。
+
 - [`WeaponDetailApi`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/weapon/detail/WeaponDetailApi.kt) 使用 `WikiParseSource.readArticle` 读取同一文章的源码和渲染正文。新版从「常规模式」区块匹配主模板、武器数据、机制、详细性能及弦能增幅网络，仍兼容旧版平铺的章节和仅有源码的旧磁盘缓存。新版正文缺少源码已声明的关键章节时保留完整缓存；源码注释与更新历史不当成已公布数据。
 - PC 与移动端各读各自的字段和部位倍率。渲染表格优先、同平台模板补缺；近战同时兼容独立伤害表和模板中的轻击、冲刺、重击数据。焚焰者等只有伤害说明的武器展示原文说明，明确的 `0` 照常保留。
 - 「详细性能（Wiki 参考）」优先读取常规模式正文的分组、标签、数值和单位，兼容新版卡片和旧表格。缺失项可回退到明确的模板原值，保留 `0`，跳过空值和只剩单位的占位。来源提示置顶统一展示，纯数值分组与「武器机制／道具数据」均借用 `TacticalSpecTile` 响应式网格，参考公式及长句说明单独用柔和底槽呈现并保留「推测」标记。增幅按所属模式、分组和实际面板键读取，强化值不计入基础伤害。使用者按完整姓名匹配角色；只有能确认角色身份时才提供跳转。

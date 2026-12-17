@@ -37,6 +37,7 @@
 - [活动与往期奖励](android-wiki-ui-architecture.md#活动详情)：原生阅读、奖励目录、原文章节及旧版活动缓存。
 - [角色详情](character-detail-presentation.md)：技能、设定、关系和呈现规则。
 - [武器解析](weapon-parsing-audit.md)：详情数据来源、图片文件名回退、伏闪时间轴及模式增幅。
+- [武器与平衡数据导出](data-export.md)涵盖 CSV 字段、排行口径、原图校验和静态数据更新。
 - [玩家装饰](player-decoration-catalogs.md)：Lua 双表/HTML 主源、获取方式、缺图和预览。
 - [列表健壮性](wiki-list-resilience.md)：角色、武器和地图的身份与完整性；通用 HTML 解析与图片查询另见 [Wiki 开发指南](android-wiki-feature-guide.md)。
 

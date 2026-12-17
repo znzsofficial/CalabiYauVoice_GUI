@@ -9,6 +9,34 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class WikiHubSearchTest {
+    @Test fun directAndGroupedCatalogSearchAgreeAfterNormalization() {
+        for (query in listOf(" T-t_K ", "D・P•S", " 武 器 排 行 ", " - · ")) {
+            val direct = matchingHubEntries(query)
+            assertEquals(direct, buildGroupedSearchResults(query, emptyList()).entries)
+            if (normalizeSearchText(query).isEmpty()) assertEquals(emptyList(), direct)
+            else assertEquals(WikiRoute.WeaponRanking, direct.first().targetRoute)
+        }
+    }
+
+    @Test fun onlyAnExactModeCollisionPromotesTheStaticDirectory() {
+        val entry = matchingHubEntries("武器排行").first()
+        val results = GroupedSearchResults(
+            maps = listOf(entry.copy(kind = SearchEntryKind.MapMode)),
+            entries = listOf(entry)
+        )
+        assertEquals(true, results.entryBeforeMaps(entry.title))
+        assertEquals(false, results.entryBeforeMaps(entry.title.take(2)))
+        assertEquals(false, results.copy(maps = listOf(entry.copy(kind = SearchEntryKind.Map))).entryBeforeMaps(entry.title))
+    }
+
+    @Test fun weaponRankingIsRestorableAndFindable() {
+        val route = WikiRoute.WeaponRanking
+        assertEquals(route, decodeRoute(route.encode()))
+        for (query in listOf("ttk", "DPS", "武器排行")) {
+            assertEquals(route, buildGroupedSearchResults(query, emptyList()).entries.first().targetRoute)
+        }
+    }
+
     @Test fun ambiguousNicknameKeepsEachCharacterAndRealTitleWins() {
         val names = listOf("白墨", "艾卡", "喷子")
         val factions = listOf(FactionData("测试", names.map { CharacterInfo(it, "", "") }))

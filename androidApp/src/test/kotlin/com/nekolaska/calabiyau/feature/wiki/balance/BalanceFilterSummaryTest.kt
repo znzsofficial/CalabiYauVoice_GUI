@@ -6,7 +6,7 @@ import kotlin.test.assertNull
 
 class BalanceFilterSummaryTest {
     @Test
-    fun defaultsStayOnOneLineUntilAComparisonIsChosen() {
+    fun defaultsProvideIndependentLabels() {
         val summary = balanceFilterSummary(
             mode = "排位爆破",
             season = "敕魂命途",
@@ -15,7 +15,7 @@ class BalanceFilterSummaryTest {
             compareSeason = null
         )
 
-        assertEquals("敕魂命途 · 排位爆破 · 全地图 · 全段位", summary.headline)
+        assertEquals(listOf("敕魂命途", "排位爆破", "全地图", "全段位"), summary.scopeLabels)
         assertNull(summary.compareLabel)
     }
 
@@ -29,7 +29,7 @@ class BalanceFilterSummaryTest {
             compareSeason = " 赤刃行动 "
         )
 
-        assertEquals("敕魂命途 · 排位爆破 · 404基地 · 2 个段位", summary.headline)
+        assertEquals(listOf("敕魂命途", "排位爆破", "404基地", "2 个段位"), summary.scopeLabels)
         assertEquals("对比 赤刃行动", summary.compareLabel)
     }
 }

@@ -21,37 +21,50 @@ data class CardRefreshProbability(
     val stage4: String
 )
 
+sealed interface BioCatalogItem {
+    val faction: String
+}
+
+sealed interface BioCard : BioCatalogItem {
+    val name: String
+    val category: String
+    val rarity: Int
+    val maxLevel: String
+    val effect: String
+    val imageUrl: String?
+}
+
 data class PcCard(
-    val name: String,
-    val faction: String,
-    val rarity: Int,
-    val category: String,
+    override val name: String,
+    override val faction: String,
+    override val rarity: Int,
+    override val category: String,
     val defaultTag: String,
     val acquireType: String,
     val releaseDate: String,
-    val maxLevel: String,
-    val effect: String,
+    override val maxLevel: String,
+    override val effect: String,
     val roles: List<String>,
-    val imageUrl: String?,
+    override val imageUrl: String?,
     val refreshProbability: CardRefreshProbability?,
     val cardId: String = ""
-)
+) : BioCard
 
 data class MobileCard(
-    val name: String,
-    val faction: String,
-    val category: String,
-    val rarity: Int,
-    val maxLevel: String,
-    val effect: String,
-    val imageUrl: String?
-)
+    override val name: String,
+    override val faction: String,
+    override val category: String,
+    override val rarity: Int,
+    override val maxLevel: String,
+    override val effect: String,
+    override val imageUrl: String?
+) : BioCard
 
 data class SharedDeck(
-    val faction: String,
+    override val faction: String,
     val title: String,
     val author: String,
     val shareId: String,
     val intro: String,
     val cardNames: List<String>
-)
+) : BioCatalogItem

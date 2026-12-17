@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { build } from 'esbuild';
+import { csvText } from '../src/csv.ts';
+
+// Bundle the navigation alias dependency using the same resolver as the browser build.
+const bundle = await build({entryPoints:['src/weaponStats.ts'],bundle:true,write:false,format:'esm',platform:'browser'});
+const {parseWeaponTable, rankWeapons, weaponRows, formatWeaponState, distanceNotice, sampleAt, nearestDistance,
+  unionMeters, deltaFrom, statesForCharacter, isUnlistedWeapon, resolveWeaponAvatarId, weaponKey} =
+  await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+
+const data = parseWeaponTable(JSON.parse(readFileSync('public/data/weapons/weapons-v1.json','utf8')));
+test('source distances and enhanced states stay separate', () => {
+  const base = rankWeapons(data,'dps',10,true,'');
+  assert.equal(base.length,23);
+  const tied=rankWeapons(data,'dps',25,false,'');
+  assert.deepEqual(tied.slice(0,3).map(s=>s.rank),[1,1,3]);
+  assert.deepEqual(weaponRows(data,{samples:tied,metric:'dps'}).slice(1,4).map(r=>r[3]),[1,1,3]);
+  assert.equal(rankWeapons(data,'dps',15,true,'').length,3);
+  assert.equal(rankWeapons(data,'ttk210',50,true,'艾卡').length,0);
+  assert.equal(rankWeapons(data,'ttk210',50,false,'艾卡').length,3);
+  assert.equal(rankWeapons(data,'ttk230',10,false,'米雪儿').length,6);
+  assert.equal(base.find(({row})=>row.name==='米雪儿').row.dps[0],287);
+  assert.throws(()=>parseWeaponTable({...data,rows:[...data.rows,data.rows[0]]}));
+});
+test('a previous revision or a partial snapshot cannot replace a complete table', () => {
+  assert.throws(() => parseWeaponTable(data, data.revision + 1));
+  assert.throws(() => parseWeaponTable({...data, rows:data.rows.slice(0,-1)}));
+  assert.throws(() => parseWeaponTable({...data, sampleCount:data.sampleCount+1}));
+  const rows=data.rows.slice(1);
+  assert.throws(() => parseWeaponTable({...data,rows,stateCount:rows.length,sampleCount:data.sampleCount-5}));
+});
+test('full export and filtered ranking, no extrapolated head values', () => {
+  const rows = weaponRows(data);
+  assert.equal(rows.length,476);
+  assert.ok(rows.every(r=>r.length===30));
+  assert.deepEqual(rows[1].slice(25,27),['0.0863','2.504']);
+  assert.deepEqual(rows[1].slice(10,15),[287,691,777,36,42]);
+  assert.ok(rows[2].slice(13,25).every(n=>n===null));
+  const metric='ttk230';
+  const samples=rankWeapons(data,metric,20,true,'');
+  const filtered=weaponRows(data,{samples,metric});
+  assert.equal(filtered.length,24);
+  assert.equal(filtered[1][3],1);
+  assert.ok(filtered.slice(2).every((r,i)=>r[12]>=filtered[i+1][12]));
+});
+test('CSV preserves zero, BOM, quotes and blocks spreadsheet formulas', () => {
+  assert.equal(csvText([['=A','1,2','a"b',0,null]]), '\uFEFF"\'=A","1,2","a""b","0",""\r\n');
+});
+
+test('local aliases, display states and empty search causes', () => {
+  const search = (q,base=true) => rankWeapons(data,'dps',10,base,q);
+  assert.deepEqual(['无','无/多重射击','无-三觉','伤害-三觉'].map(formatWeaponState),['基础','多重射击','三觉','伤害 + 三觉']);
+  for (const term of [' 糖猫 ', 'M4A1', '米雪儿']) assert.equal(search(term)[0].row.name, '米雪儿');
+  assert.equal(search('珐格兰丝')[0].row.name, '珐格兰斯');
+  assert.equal(search('射速').length, 0);
+  assert.ok(search('射速',false).length > 0);
+  assert.equal(search('伤害 + 三觉',false)[0].row.name, '米雪儿');
+  assert.equal(search('constructor').length, 0);
+  assert.equal(isUnlistedWeapon('心夏'),true);
+  assert.equal(isUnlistedWeapon('谢幕曲'),true);
+  assert.equal(isUnlistedWeapon(''),false);
+  assert.equal(resolveWeaponAvatarId('静风'),null);
+  assert.equal(resolveWeaponAvatarId('珐格兰斯'),120);
+  assert.equal(new Set(data.rows.map(weaponKey)).size,95);
+});
+
+test('missing distances stay absent and comparison sign follows side order', () => {
+  const [a]=statesForCharacter(data,'艾卡'), [b]=statesForCharacter(data,'明');
+  assert.deepEqual(unionMeters(a,b),[10,15,20,25,30,40,50]);
+  assert.equal(sampleAt(b,15),null);
+  assert.equal(sampleAt(a,40),null);
+  assert.equal(nearestDistance(b,15),10);
+  assert.equal(distanceNotice(10,true),null);
+  assert.match(distanceNotice(15,true),/腰射/);
+  assert.match(distanceNotice(50,false),/独头弹/);
+  assert.equal(deltaFrom(sampleAt(a,10),b.ttk210[0],'ttk210'),-deltaFrom(sampleAt(b,10),a.ttk210[0],'ttk210'));
+  assert.equal(deltaFrom(sampleAt(a,10),a.dps[0],'dps'),0);
+});

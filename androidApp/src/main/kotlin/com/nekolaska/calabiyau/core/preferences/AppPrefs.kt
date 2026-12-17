@@ -45,6 +45,9 @@ object AppPrefs {
     private lateinit var prefs: SharedPreferences
     private lateinit var appContext: Context
     private lateinit var wallpaperPreference: ObservablePreference<String?>
+    private lateinit var concurrencyPreference: ObservablePreference<Int>
+    private lateinit var desktopModePreference: ObservablePreference<Boolean>
+    private lateinit var autoRefreshPreference: ObservablePreference<Boolean>
     private val quickEntryIds = MutableStateFlow<List<String>>(emptyList())
     private val quickEntryLayout = MutableStateFlow(HOME_QUICK_LAYOUT_GRID)
 
@@ -54,8 +57,17 @@ object AppPrefs {
         wallpaperPreference = ObservablePreference(prefs.getString("wallpaperUrl", null)) { value ->
             prefs.edit { putString("wallpaperUrl", value) }
         }
+        concurrencyPreference = ObservablePreference(prefs.getInt("maxConcurrency", 8).coerceIn(1, 32)) { value ->
+            prefs.edit { putInt("maxConcurrency", value) }
+        }
+        desktopModePreference = observableFlag("wikiDesktopMode")
+        autoRefreshPreference = observableFlag("wallpaperAutoRefresh")
         quickEntryIds.value = readHomeQuickEntryIds()
         quickEntryLayout.value = readHomeQuickEntryLayout()
+    }
+
+    private fun observableFlag(key: String) = ObservablePreference(prefs.getBoolean(key, false)) { value ->
+        prefs.edit { putBoolean(key, value) }
     }
 
     private fun readHomeQuickEntryIds(): List<String> =
@@ -132,7 +144,11 @@ object AppPrefs {
         get() = prefs.getString("savePath", null) ?: defaultSavePath
         set(value) = prefs.edit { putString("savePath", value) }
 
-    var maxConcurrency by constrainedIntPref(8, 1, 32)
+    val maxConcurrencyState get() = concurrencyPreference.state
+    var maxConcurrency: Int
+        get() = concurrencyPreference.value
+        set(value) { concurrencyPreference.value = value.coerceIn(1, 32) }
+
     var themeMode by intPref(THEME_SYSTEM)
 
     /** 搜索历史（最多 20 条，逗号分隔存储） */
@@ -169,7 +185,11 @@ object AppPrefs {
     var bottomBarStyle by intPref(BAR_STYLE_BOTTOM_APP_BAR)
     var offlineCacheNeverExpire by booleanPref(false)
     var customSeedColor by intPref(SEED_WALLPAPER)
-    var wikiDesktopMode by booleanPref(false)
+    val wikiDesktopModeState get() = desktopModePreference.state
+    var wikiDesktopMode: Boolean
+        get() = desktopModePreference.value
+        set(value) { desktopModePreference.value = value }
+
     var downloadHistoryJson: String
         get() = prefs.getString("downloadHistoryJson", "[]") ?: "[]"
         set(value) = prefs.edit { putString("downloadHistoryJson", value) }
@@ -203,7 +223,10 @@ object AppPrefs {
     var wallpaperUrl: String?
         get() = wallpaperPreference.value
         set(value) { wallpaperPreference.value = value }
-    var wallpaperAutoRefresh by booleanPref(false)
+    val wallpaperAutoRefreshState get() = autoRefreshPreference.state
+    var wallpaperAutoRefresh: Boolean
+        get() = autoRefreshPreference.value
+        set(value) { autoRefreshPreference.value = value }
     var wallpaperSeedColorCache by intPref(0)
     var wallpaperSeedColorUrl by stringPref()
     var anonymousNickname by stringPref()

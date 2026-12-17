@@ -1,6 +1,9 @@
 <script lang="ts">
   import './balance-dialog.css';
+  import { csvText } from './csv';
+  import { downloadBlob } from './search/download/blob';
   import BalanceAvatar from './BalanceAvatar.svelte';
+  import CsvExport from './CsvExport.svelte';
   import { supportsBalanceScore } from './balanceSeasons';
   import { balanceMetrics, formatBalanceMetric, balanceDelta, filterBalanceHeroes, hasBalanceStats } from './balanceView';
   import type { BalanceOption, BalanceHero, BalanceStatus, SortField, BalanceSettings, BalanceResult, CompareData } from './balanceView';
@@ -65,6 +68,35 @@
 
   function clearLocalFilters(): void { query = ''; position = ''; }
 
+  const exportScope = $derived.by(() => {
+    const fields = balanceMetrics.map(m => m.label + (m.field === 'winRate' || m.field === 'selectRate' ? '(%)' : ''));
+    const season = (item: BalanceOption | undefined, code: string) => item ? `S${code} · ${item.name}` : `S${code}`;
+    const sideLabel = showAttackers ? '进攻方' : '防守方';
+    const ranks = selectedRankCodes.map(code => settings?.ranks.find(r => r.code === code)?.name ?? code);
+    const sort = balanceMetrics.find(m => m.field === effectiveSort)!.label + (sortDesc ? '降序' : '升序');
+    const mode = selectedMode?.name || selectedModeCode;
+    const map = selectedMap?.name || '全地图';
+    const rank = ranks.join('、') || '全段位';
+    const scope = [mode, map, rank, sideLabel, season(selectedSeason, selectedSeasonCode), sort];
+    const header = ['模式','地图','段位','阵营','赛季','排序','排名','角色ID','角色', ...fields,
+      ...(hasCompare ? ['对比赛季', ...fields.map(name => '对比' + name)] : [])];
+    const comparison = hasCompare ? `含 S${selectedSeason2Code} 对比数据` : '仅当前赛季';
+    const role = settings?.positions.find(item => item.code === position)?.name;
+    const filters = [map, rank, role, query.trim() && `名称含“${query.trim()}”`].filter(Boolean).join('，');
+    const description = `S${selectedSeasonCode} ${mode}，${sideLabel}，${comparison}。${filters}，按${sort}排列。`;
+    return { header, scope, sideLabel, description, previousSeason: season(selectedSeason2, selectedSeason2Code) };
+  });
+
+  function exportRanking() {
+    const { header, scope, sideLabel, previousSeason } = exportScope;
+    const rows = activeList.map((hero, i) => [
+      ...scope, i + 1, hero.id, hero.heroName, ...balanceMetrics.map(m => metricValue(hero, m.field)),
+      ...(hasCompare ? [previousSeason, ...balanceMetrics.map(m => previousValue(hero, m.field))] : [])
+    ]);
+    downloadBlob(new Blob([csvText([header, ...rows])], { type: 'text/csv;charset=utf-8' }),
+      `平衡排名-S${selectedSeasonCode}-${sideLabel}.csv`);
+  }
+
   function metricValue(hero: BalanceHero, field: SortField): number | undefined {
     return field === 'score' && !scoreAvailable ? undefined : hero[field];
   }
@@ -118,10 +150,12 @@
           <div class="bd-mobile-summary">
             <span class="bd-summary-season">
               {selectedSeason ? `S${selectedSeason.code} ${selectedSeason.name}` : '赛季'}
-              {#if selectedSeason2}<span class="bd-summary-vs">vs S{selectedSeason2.code}</span>{/if}
+              {#if selectedSeason2}<span class="bd-summary-vs">对比 S{selectedSeason2.code}</span>{/if}
             </span>
-            <span class="bd-summary-sub">
-              {selectedMode?.name || '全部模式'} · {selectedMap?.name || '全图'} · {rankSummary}
+            <span class="bd-scope">
+              <span>{selectedMode?.name || '全部模式'}</span>
+              <span>{selectedMap?.name || '全部地图'}</span>
+              <span>{rankSummary}</span>
             </span>
           </div>
           <button
@@ -148,13 +182,13 @@
             </span></label>
             <label class="bd-field bd-season"><span>当前赛季</span><span class="bd-select-wrap">
               <select value={selectedSeasonCode} onchange={(e) => onSelectSeason(e.currentTarget.value)} aria-label="当前赛季">
-                {#each settings.seasons as season (season.code)}<option value={season.code}>S{season.code} · {season.name}</option>{/each}
+                {#each settings.seasons as season (season.code)}<option value={season.code}>S{season.code} {season.name}</option>{/each}
               </select><iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon>
             </span></label>
             <label class="bd-field bd-compare"><span>对比赛季</span><span class="bd-select-wrap">
               <select value={selectedSeason2Code} onchange={(e) => onSelectSeason2(e.currentTarget.value)} aria-label="对比赛季">
                 <option value="">不对比</option>
-                {#each settings.seasons.filter(s => s.code !== selectedSeasonCode) as season (season.code)}<option value={season.code}>S{season.code} · {season.name}</option>{/each}
+                {#each settings.seasons.filter(s => s.code !== selectedSeasonCode) as season (season.code)}<option value={season.code}>S{season.code} {season.name}</option>{/each}
               </select><iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon>
             </span></label>
             <button type="button" class:bd-filter-active={filtersOpen || filterCount > 0} class="bd-filter-toggle" aria-expanded={filtersOpen} aria-controls="bd-advanced" onclick={() => filtersOpen = !filtersOpen}>
@@ -194,8 +228,12 @@
       </div>
 
       <div class="bd-context">
-        <p>{selectedSeason ? `S${selectedSeason.code} ${selectedSeason.name}` : '正在连接官网'}<span class="bd-context-dot">·</span>{selectedMap?.name || '全部地图'}<span class="bd-context-dot">·</span>{rankSummary}</p>
-        <span class="bd-result-count" role="status">{balanceStatus === 'loading' ? '查询中…' : balanceStatus === 'ready' ? `${activeList.length} / ${validCount} 位超弦体` : ''}</span>
+        <div class="bd-scope">
+          <span>{selectedSeason ? `S${selectedSeason.code} ${selectedSeason.name}` : '正在连接官网'}</span>
+          <span>{selectedMap?.name || '全部地图'}</span>
+          <span>{rankSummary}</span>
+        </div>
+        <span class="bd-result-count" role="status">{balanceStatus === 'loading' ? '查询中…' : balanceStatus === 'ready' ? `显示 ${activeList.length} 位，共 ${validCount} 位` : ''}</span>
       </div>
 
       {#if balanceStatus === 'error' && balanceResult}
@@ -204,9 +242,9 @@
       {#if hasCompare}
         <div class="bd-compare-legend">
           {#if comparisonMalformed}
-            <span role="status"><strong>对比赛季数据暂不可用</strong> · 仍可查看当前赛季</span>
+            <span role="status"><strong>对比赛季数据暂不可用</strong>，仍可查看当前赛季。</span>
           {:else}
-            <span><strong>上排</strong> 当前赛季 <span class="bd-legend-divider">/</span> <strong>下排</strong> {selectedSeason2?.name} <span class="bd-legend-note">· 变化以对比赛季为基准</span></span>
+            <span class="bd-legend-scope"><span><strong>上排</strong> 当前赛季</span><span><strong>下排</strong> {selectedSeason2?.name}</span><span class="bd-legend-note">变化以对比赛季为基准</span></span>
           {/if}
           <button type="button" class="bd-text-button" onclick={onSwapSeasons} title="互换当前与对比赛季"><iconify-icon icon="lucide:arrow-left-right" aria-hidden="true"></iconify-icon>互换</button>
         </div>
@@ -236,7 +274,7 @@
           <div class="bd-empty"><iconify-icon icon={validCount ? 'lucide:search-x' : 'lucide:chart-no-axes-column'}></iconify-icon><h3>{validCount ? '没有匹配的超弦体' : '暂无有效统计'}</h3><p>{validCount ? '试试其他角色名，或取消定位筛选。' : '官网未提供当前赛季、地图、段位与攻防方的有效数据。试试其他查询条件。'}</p>{#if query || position}<button type="button" class="bd-action" onclick={clearLocalFilters}>清除搜索与定位</button>{:else if filterCount}<button type="button" class="bd-action" onclick={onResetFilters}>查看全部地图与段位</button>{/if}</div>
         {:else}
           <table class="bd-table" class:bd-comparing={hasCompare}>
-            <caption class="bd-sr-only">{selectedSeason?.name} · {showAttackers ? '进攻方' : '防守方'}。{#if hasCompare && !comparisonMalformed}与{selectedSeason2?.name}对比，上排当前，下排对比。{/if}</caption>
+            <caption class="bd-sr-only">{selectedSeason?.name}的{showAttackers ? '进攻方' : '防守方'}排名。{#if hasCompare && !comparisonMalformed}与{selectedSeason2?.name}对比，上排当前，下排对比。{/if}</caption>
             <thead><tr><th scope="col" class="bd-rank">#</th><th scope="col" class="bd-name-col">超弦体</th>
               {#each balanceMetrics as { field, label } (field)}<th scope="col" class:bd-sorted={effectiveSort === field} aria-sort={effectiveSort === field ? sortDesc ? 'descending' : 'ascending' : 'none'}>
                 <button type="button" disabled={field === 'score' && !scoreAvailable} onclick={() => onSetSort(field)}>{label}<iconify-icon icon={effectiveSort === field ? sortDesc ? 'lucide:arrow-down' : 'lucide:arrow-up' : 'lucide:arrow-down-up'}></iconify-icon></button>
@@ -256,6 +294,10 @@
       <span class="bd-footer-note"><iconify-icon icon="lucide:info" aria-hidden="true"></iconify-icon>{!scoreAvailable || (hasCompare && !compareScoreAvailable) ? 'S8 以前无表现分，以 — 标示。' : hasCompare ? 'pp = 百分点；数值变化不代表角色强弱。' : '仅展示官网有有效统计的超弦体。'}</span>
       <div class="bd-footer-actions">
         <a href="https://klbq.idreamsky.com/balanceData" target="_blank" rel="noopener noreferrer" class="bd-footer-source">数据来源 <iconify-icon icon="lucide:arrow-up-right" aria-hidden="true"></iconify-icon></a>
+        <CsvExport disabled={settingsLoading || balanceStatus !== 'ready' || comparisonMalformed}
+          options={[{ title: '当前筛选排名', rows: activeList.length, columns: exportScope.header.length,
+            description: exportScope.description, download: exportRanking }]}
+          note="包含排名、角色、胜率、选取率、K/D、回合均伤和表现分。缺失数据留空。" />
         <button type="button" class="bd-text-button" disabled={settingsLoading || balanceStatus === 'loading' || balanceStatus === 'idle'} onclick={onRefresh} aria-label="刷新平衡数据"><iconify-icon icon="lucide:rotate-cw" aria-hidden="true"></iconify-icon>刷新</button>
       </div>
     </footer>

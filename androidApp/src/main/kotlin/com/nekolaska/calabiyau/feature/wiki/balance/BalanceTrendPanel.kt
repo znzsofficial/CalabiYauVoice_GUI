@@ -74,112 +74,53 @@ import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.usage.BalanceTrendLoadOutcome
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric
-import com.nekolaska.calabiyau.feature.wiki.balance.model.CharacterMeta
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
 import data.ApiResult
-import data.BalanceSeasons
 
-private val BalanceTrendSelectionSaver = listSaver<BalanceTrendSelection, Any>(
+internal val BalanceTrendSelectionSaver = listSaver<BalanceTrendSelection, Any>(
     save = { it.savedValues() },
     restore = { BalanceTrendSelection.restore(it) }
 )
 
 @Composable
 internal fun BalanceTrendPanel(
-    seasons: List<FilterOption>,
-    results: Map<String, BalanceTrendSeason>,
+    projection: BalanceTrendProjection,
+    onMetricChange: (BalanceMetric) -> Unit,
+    onSelectionChange: (BalanceTrendSelection) -> Unit,
     isLoading: Boolean,
     scopeLabels: List<String>,
     onOpenScope: (() -> Unit)?,
-    showAttackers: Boolean,
     onSideToggle: (Boolean) -> Unit,
-    characterMap: Map<Int, CharacterMeta>,
     onRetry: (retrySettings: Boolean, retryFailedSeasons: Boolean) -> Unit,
-    initialHeroId: Int? = null,
-    unmatchedCharacterName: String? = null,
-    initialSelection: BalanceTrendSelection = BalanceTrendSelection(),
     onLoadOutcome: ((BalanceTrendLoadOutcome) -> Unit)? = null,
     settingsError: ApiResult.Error? = null,
     initialSeasonCode: String? = null
 ) {
-    var metric by rememberSaveable { mutableStateOf(BalanceMetric.WIN_RATE) }
     var selectedSeason by rememberSaveable { mutableStateOf(initialSeasonCode) }
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var pickerDraft by rememberSaveable(stateSaver = BalanceTrendSelectionSaver) {
         mutableStateOf(BalanceTrendSelection())
     }
-    var savedSelection by rememberSaveable(stateSaver = BalanceTrendSelectionSaver) {
-        mutableStateOf(initialSelection)
-    }
     val colors = MaterialTheme.colorScheme
     val palette = rememberBalanceTrendPalette()
     val scopeLoading = onOpenScope == null
-    val scoreAvailable = seasons.any { BalanceSeasons.supportsScore(it.code) }
-    val chartMetric = if (metric == BalanceMetric.SCORE && !scoreAvailable) BalanceMetric.WIN_RATE else metric
-    val bySeason = remember(seasons, results, showAttackers) {
-        seasons.map { season ->
-            val result = results[season.code]?.data
-            (if (showAttackers) result?.attackers else result?.defenders).orEmpty().associateBy { it.id }
-        }
-    }
-    val heroNames = remember(characterMap, bySeason) {
-        buildMap {
-            characterMap.forEach { (id, hero) ->
-                if (id != 0 && hero.name.isNotBlank()) put(id, hero.name.trim())
-            }
-            bySeason.forEach { heroes ->
-                heroes.values.forEach { hero ->
-                    if (hero.id != 0 && !hero.isPlaceholder && hero.heroName.isNotBlank()) {
-                        putIfAbsent(hero.id, hero.heroName.trim())
-                    }
-                }
-            }
-        }
-    }
-    val availableHeroIds = remember(bySeason, seasons, chartMetric) {
-        seasons.indices.reversed().flatMap { index ->
-            val seasonCode = seasons[index].code
-            bySeason[index].values.filter { hero ->
-                hero.id != 0 && hero.valueFor(chartMetric, seasonCode) != null
-            }.map { it.id }
-        }.distinct()
-    }
-    val defaultHeroId = when {
-        unmatchedCharacterName != null -> null
-        initialHeroId != null -> initialHeroId
-        else -> availableHeroIds.firstOrNull { it in heroNames }
-    }
-    val defaultHero = defaultHeroId?.let { id -> heroNames[id]?.let { BalanceTrendHero(id, it) } }
-    val selection = savedSelection.withDefault(defaultHero)
-    val selectedHeroes = selection.slots.filterNotNull()
-    LaunchedEffect(selection, initialHeroId) {
-        // Until the user edits the selection, a route's character is resolved from current metadata.
-        if (initialHeroId == null && savedSelection.slots.isEmpty() && selection.slots.isNotEmpty()) {
-            savedSelection = selection
-        }
-    }
-    val candidateNames = remember(availableHeroIds, heroNames, selection) {
-        val orderedNames = buildMap {
-            availableHeroIds.forEach { id -> heroNames[id]?.let { put(id, it) } }
-            putAll(heroNames)
-        }
-        selection.candidateNames(orderedNames)
-    }
-    val selectionCleared = savedSelection.slots.isNotEmpty() && selectedHeroes.isEmpty()
-    val unmatched = unmatchedCharacterName.takeIf { savedSelection.slots.isEmpty() }
-    val series = remember(selection, bySeason, seasons, chartMetric, palette.series) {
+    val seasons = projection.seasons
+    val results = projection.results
+    val showAttackers = projection.showAttackers
+    val scoreAvailable = projection.scoreAvailable
+    val chartMetric = projection.chartMetric
+    val selection = projection.selection
+    val selectedHeroes = projection.heroes
+    val candidateNames = projection.candidateNames
+    val selectionCleared = projection.selectionCleared
+    val unmatched = projection.unmatched
+    val series = remember(projection, palette.series) {
         selection.slots.mapIndexedNotNull { slot, hero ->
             if (hero == null) return@mapIndexedNotNull null
-            val values = seasons.mapIndexed { seasonIndex, season ->
-                bySeason[seasonIndex][hero.id]?.valueFor(chartMetric, season.code)
-            }
-            BalanceTrendSeries(hero.name, palette.series[slot], slot, values)
+            BalanceTrendSeries(hero.name, palette.series[slot], slot, projection.readings.getValue(hero.id))
         }
     }
-    val scale = remember(series, chartMetric) {
-        val values = series.flatMap { it.values }.filterNotNull()
-        if (values.isEmpty()) null else BalanceTrendScale.fromValues(values, chartMetric.displayStep)
-    }
+    val scale = projection.scale
     if (onLoadOutcome != null) {
         val outcome = balanceTrendLoadOutcome(
             seasons, results, isLoading || scopeLoading,
@@ -193,20 +134,15 @@ internal fun BalanceTrendPanel(
     val failures = seasons.filter { results[it.code]?.failed == true }
     val allSeasonsUnavailable = failures.isNotEmpty() && failures.size == seasons.size &&
         failures.none { results[it.code]?.data != null }
-    val awaitingSeasonResults = seasons.any { it.code !in results }
+    val awaitingSeasonResults = projection.awaitingResults
     val showChartSkeleton = scopeLoading || (scale == null && !selectionCleared && unmatched == null && awaitingSeasonResults)
-    val rangeLabel = when {
-        seasons.isEmpty() -> null
-        seasons.size == 1 -> "S${seasons.first().code}"
-        else -> "S${seasons.first().code}–S${seasons.last().code}"
-    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(start = BalancePageGutter, end = BalancePageGutter, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        BalanceScopePanel(summary = (listOfNotNull(rangeLabel) + scopeLabels).joinToString(" · "), onOpen = onOpenScope)
+        BalanceScopePanel(summary = listOfNotNull(trendSeasonRangeLabel(seasons)) + scopeLabels, onOpen = onOpenScope)
         BalanceSideToggle(showAttackers, onSideToggle, enabled = !scopeLoading)
         FlowRow(
             Modifier.fillMaxWidth(),
@@ -220,7 +156,7 @@ internal fun BalanceTrendPanel(
                 enabled = !scopeLoading,
                 options = BalanceMetric.entries.filter { it != BalanceMetric.SCORE || scoreAvailable },
                 optionLabel = BalanceMetric::label,
-                onPick = { metric = it }
+                onPick = onMetricChange
             )
             TrendFilterButton(
                 label = "选择角色 ${selectedHeroes.size}/$MAX_TREND_HEROES",
@@ -333,7 +269,7 @@ internal fun BalanceTrendPanel(
                 onSelectionChange = { pickerDraft = it },
                 onCancel = ::closePicker,
                 onDone = {
-                    if (pickerDraft.slots.isNotEmpty()) savedSelection = pickerDraft
+                    if (pickerDraft.slots.isNotEmpty()) onSelectionChange(pickerDraft)
                     closePicker()
                 }
             )
@@ -604,7 +540,7 @@ private fun TrendReadout(
                         BalanceSkeletonLabel(if (metric.isPercent) 88.dp else 38.dp, type.labelSmall)
                     } else {
                         Text(
-                            if (metric.isPercent) "较上季 · 百分点" else "较上季",
+                            if (metric.isPercent) "较上季（百分点）" else "较上季",
                             color = colors.onSurfaceVariant,
                             style = type.labelSmall,
                             textAlign = TextAlign.End

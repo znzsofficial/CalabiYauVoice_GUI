@@ -64,12 +64,12 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsHome(
-    concurrency: Int,
-    desktopMode: Boolean,
-    wallpaperAutoRefresh: Boolean,
     isActive: () -> Boolean,
     open: (SettingsPage) -> Unit
 ) {
+    val concurrency by AppPrefs.maxConcurrencyState.collectAsState()
+    val desktopMode by AppPrefs.wikiDesktopModeState.collectAsState()
+    val wallpaperAutoRefresh by AppPrefs.wallpaperAutoRefreshState.collectAsState()
     val layout by AppPrefs.homeQuickEntryLayoutState.collectAsState()
     val layoutLabel = if (layout == AppPrefs.HOME_QUICK_LAYOUT_BUTTONS) "六按钮" else "网格"
     val theme = themeModeLabel(LocalThemeMode.current.intValue)

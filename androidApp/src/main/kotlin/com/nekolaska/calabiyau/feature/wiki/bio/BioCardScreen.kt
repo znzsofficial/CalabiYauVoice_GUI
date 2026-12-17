@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
@@ -68,7 +68,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,7 +114,6 @@ import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.WikiListTabs
 import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
-import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
@@ -123,6 +121,8 @@ import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.usage.CardVisit
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioCardApi
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
+import com.nekolaska.calabiyau.feature.wiki.bio.model.BioCard
+import com.nekolaska.calabiyau.feature.wiki.bio.model.BioCatalogItem
 import com.nekolaska.calabiyau.feature.wiki.bio.model.CardPageData
 import com.nekolaska.calabiyau.feature.wiki.bio.model.CardRefreshProbability
 import com.nekolaska.calabiyau.feature.wiki.bio.model.DeckCardOption
@@ -180,75 +180,14 @@ fun BioCardScreen(
     })
     val isSubmittingDeck = submission.isSubmitting
 
-    var pcKeyword by rememberSaveable { mutableStateOf("") }
-    var mobileKeyword by rememberSaveable { mutableStateOf("") }
-    var deckKeyword by rememberSaveable { mutableStateOf("") }
-    var pcFaction by rememberSaveable { mutableStateOf("全部阵营") }
-    var pcCategory by rememberSaveable { mutableStateOf("全部分类") }
-    var pcRarity by rememberSaveable { mutableIntStateOf(0) }
-    var mobileFaction by rememberSaveable { mutableStateOf("全部阵营") }
-    var mobileCategory by rememberSaveable { mutableStateOf("全部分类") }
-    var mobileRarity by rememberSaveable { mutableIntStateOf(0) }
-    var deckFaction by rememberSaveable { mutableStateOf("全部卡组") }
-
-    var selectedPcCard by remember { mutableStateOf<PcCard?>(null) }
-    var selectedMobileCard by remember { mutableStateOf<MobileCard?>(null) }
-    var selectedDeck by remember { mutableStateOf<SharedDeck?>(null) }
+    var selectedItem by remember { mutableStateOf<BioCatalogItem?>(null) }
     var previewImage by remember { mutableStateOf<PreviewImage?>(null) }
     var isComposerExpanded by rememberSaveable { mutableStateOf(false) }
     var showCardSelector by rememberSaveable { mutableStateOf(false) }
     val tabStates = rememberSaveableStateHolder()
 
     val data = state.data
-    val pcKeys = remember(data.pcCards) {
-        val cards = data.pcCards.distinct()
-        cards.zip(catalogKeys(cards) { "${it.cardId}:${it.faction}:${it.category}:${it.name}" }).toMap()
-    }
-    val mobileKeys = remember(data.mobileCards) {
-        val cards = data.mobileCards.distinct()
-        cards.zip(catalogKeys(cards) { "${it.faction}:${it.category}:${it.name}" }).toMap()
-    }
-    val deckKeys = remember(data.decks) {
-        val decks = data.decks.distinct()
-        decks.zip(catalogKeys(decks) { "${it.faction}:${it.title}:${it.author}" }).toMap()
-    }
-    val pcFactions = remember(data.pcCards) { listOf("全部阵营") + data.pcCards.map { it.faction }.filter { it.isNotBlank() }.distinct() }
-    val pcCategories = remember(data.pcCards) { listOf("全部分类") + data.pcCards.map { it.category }.filter { it.isNotBlank() }.distinct() }
-    val mobileFactions = remember(data.mobileCards) { listOf("全部阵营") + data.mobileCards.map { it.faction }.filter { it.isNotBlank() }.distinct() }
-    val mobileCategories = remember(data.mobileCards) { listOf("全部分类") + data.mobileCards.map { it.category }.filter { it.isNotBlank() }.distinct() }
-    val deckFactions = remember(data.decks) { listOf("全部卡组") + data.decks.map { it.faction }.filter { it.isNotBlank() }.distinct() }
-
-    val filteredPc = remember(data.pcCards, pcKeyword, pcFaction, pcCategory, pcRarity) {
-        val term = pcKeyword.trim()
-        data.pcCards.distinct().filter {
-            (term.isEmpty() || it.name.contains(term, true) ||
-                it.effect.contains(term, true) ||
-                it.roles.any { role -> role.contains(term, true) }) &&
-                (pcFaction == "全部阵营" || it.faction == pcFaction) &&
-                (pcCategory == "全部分类" || it.category == pcCategory) &&
-                (pcRarity == 0 || it.rarity == pcRarity)
-        }
-    }
-    val filteredMobile = remember(data.mobileCards, mobileKeyword, mobileFaction, mobileCategory, mobileRarity) {
-        val term = mobileKeyword.trim()
-        data.mobileCards.distinct().filter {
-            (term.isEmpty() || it.name.contains(term, true) ||
-                it.effect.contains(term, true)) &&
-                (mobileFaction == "全部阵营" || it.faction == mobileFaction) &&
-                (mobileCategory == "全部分类" || it.category == mobileCategory) &&
-                (mobileRarity == 0 || it.rarity == mobileRarity)
-        }
-    }
-    val filteredDecks = remember(data.decks, deckKeyword, deckFaction) {
-        val term = deckKeyword.trim()
-        data.decks.distinct().filter {
-            (term.isEmpty() || it.title.contains(term, true) ||
-                it.author.contains(term, true) ||
-                it.intro.contains(term, true) ||
-                it.cardNames.any { card -> card.contains(term, true) }) &&
-                (deckFaction == "全部卡组" || it.faction == deckFaction)
-        }
-    }
+    val catalog = remember(tab, data) { BioCatalog(tab, data) }
 
     var previousTab by remember { mutableStateOf(selectedTab) }
     val tabEntrance = remember { Animatable(1f) }
@@ -283,9 +222,7 @@ fun BioCardScreen(
                     )
                     BioTabBar(selectedTab) { tab ->
                         keyboard?.hide()
-                        selectedPcCard = null
-                        selectedMobileCard = null
-                        selectedDeck = null
+                        selectedItem = null
                         selectedTab = tab
                     }
                 }
@@ -296,70 +233,20 @@ fun BioCardScreen(
             val listState = rememberLazyListState()
             var showFilterSheet by rememberSaveable { mutableStateOf(false) }
 
-            val currentKeyword = when (selectedTab) {
-                BioCardTab.PC -> pcKeyword
-                BioCardTab.MOBILE -> mobileKeyword
-                BioCardTab.DECK -> deckKeyword
-            }
-            val hasActiveFilter = when (selectedTab) {
-                BioCardTab.PC -> pcFaction != "全部阵营" || pcCategory != "全部分类" || pcRarity != 0
-                BioCardTab.MOBILE -> mobileFaction != "全部阵营" || mobileCategory != "全部分类" || mobileRarity != 0
-                BioCardTab.DECK -> deckFaction != "全部卡组"
-            }
-            val canOpenFilter = when (selectedTab) {
-                BioCardTab.PC -> data.pcCards.isNotEmpty()
-                BioCardTab.MOBILE -> data.mobileCards.isNotEmpty()
-                BioCardTab.DECK -> deckFactions.size > 1
-            }
-            val isTabEmpty = data.loadedTab != selectedTab || when (selectedTab) {
-                BioCardTab.PC -> data.pcCards.isEmpty()
-                BioCardTab.MOBILE -> data.mobileCards.isEmpty()
-                BioCardTab.DECK -> data.deckWikiUrl.isBlank()
-            }
+            var query by rememberSaveable(stateSaver = BioQuery.Saver) { mutableStateOf(BioQuery()) }
+            val rows = remember(catalog, query) { catalog.results(query) }
             val summaryText = when {
-                state.isLoading && isTabEmpty -> "正在读取…"
-                state.error != null && isTabEmpty -> "加载失败"
-                else -> when (selectedTab) {
-                    BioCardTab.PC -> buildCardSummary(pcFaction, pcCategory, pcRarity, filteredPc.size)
-                    BioCardTab.MOBILE -> buildCardSummary(mobileFaction, mobileCategory, mobileRarity, filteredMobile.size)
-                    BioCardTab.DECK -> "$deckFaction · ${filteredDecks.size} 个卡组"
-                }
+                state.isLoading && data.isUnavailable(tab) -> "正在读取…"
+                state.error != null && data.isUnavailable(tab) -> "加载失败"
+                else -> catalog.summary(query, rows.size)
             }
 
-            fun scrollTop() {
+            fun applyQuery(next: BioQuery) {
+                query = next
                 scope.launch { listState.scrollToItem(0) }
             }
 
-            fun updateKeyword(value: String) {
-                when (selectedTab) {
-                    BioCardTab.PC -> pcKeyword = value
-                    BioCardTab.MOBILE -> mobileKeyword = value
-                    BioCardTab.DECK -> deckKeyword = value
-                }
-                scrollTop()
-            }
-
-            fun resetFilters() {
-                when (selectedTab) {
-                    BioCardTab.PC -> {
-                        pcKeyword = ""
-                        pcFaction = "全部阵营"
-                        pcCategory = "全部分类"
-                        pcRarity = 0
-                    }
-                    BioCardTab.MOBILE -> {
-                        mobileKeyword = ""
-                        mobileFaction = "全部阵营"
-                        mobileCategory = "全部分类"
-                        mobileRarity = 0
-                    }
-                    BioCardTab.DECK -> {
-                        deckKeyword = ""
-                        deckFaction = "全部卡组"
-                    }
-                }
-                scrollTop()
-            }
+            fun resetFilters() = applyQuery(BioQuery())
 
             val entranceOffsetPx = with(LocalDensity.current) { 10.dp.toPx() }
             Column(
@@ -377,9 +264,9 @@ fun BioCardScreen(
                 ) {
                     SearchBar(
                         modifier = Modifier.weight(1f),
-                        keyword = currentKeyword,
-                        onKeywordChange = ::updateKeyword,
-                        onClear = { updateKeyword("") },
+                        keyword = query.keyword,
+                        onKeywordChange = { applyQuery(query.copy(keyword = it)) },
+                        onClear = { applyQuery(query.copy(keyword = "")) },
                         isSearching = false,
                         placeholder = if (LocalDensity.current.fontScale >= 1.35f) {
                             if (selectedTab == BioCardTab.DECK) "搜索卡组" else "搜索卡牌"
@@ -394,18 +281,18 @@ fun BioCardScreen(
                             keyboard?.hide()
                             showFilterSheet = true
                         },
-                        enabled = canOpenFilter,
+                        enabled = catalog.canFilter,
                         modifier = Modifier.size(48.dp),
                         shape = TacticalStyle.iconFrameShape,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = if (hasActiveFilter) {
+                            containerColor = if (query.filtered) {
                                 MaterialTheme.colorScheme.secondaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             }
                         )
                     ) {
-                        BadgedBox(badge = { if (hasActiveFilter) Badge() }) {
+                        BadgedBox(badge = { if (query.filtered) Badge() }) {
                             Icon(Icons.Outlined.Tune, contentDescription = "筛选")
                         }
                     }
@@ -413,7 +300,7 @@ fun BioCardScreen(
 
                 BioFilterStatusRow(
                     summary = summaryText,
-                    hasActiveFilter = hasActiveFilter || currentKeyword.isNotBlank(),
+                    hasActiveFilter = query.active,
                     onReset = ::resetFilters,
                     modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall)
                 )
@@ -426,13 +313,7 @@ fun BioCardScreen(
                             alpha = tabEntrance.value
                             translationY = (1f - tabEntrance.value) * entranceOffsetPx
                         },
-                    isDataEmpty = {
-                        it.loadedTab != selectedTab || when (selectedTab) {
-                            BioCardTab.PC -> it.pcCards.isEmpty()
-                            BioCardTab.MOBILE -> it.mobileCards.isEmpty()
-                            BioCardTab.DECK -> it.deckWikiUrl.isBlank()
-                        }
-                    },
+                    isDataEmpty = { it.isUnavailable(tab) },
                     enablePullToRefresh = false,
                     loading = { mod -> BioCardSkeleton(selectedTab, mod) }
                 ) {
@@ -494,115 +375,34 @@ fun BioCardScreen(
                             }
                         }
 
-                        when (selectedTab) {
-                            BioCardTab.PC -> {
-                                if (filteredPc.isEmpty()) {
-                                    item(key = "empty-pc") {
-                                        EmptyBioCardState(
-                                            text = "没有匹配的 PC 卡牌",
-                                            onClear = if (hasActiveFilter || currentKeyword.isNotBlank()) ::resetFilters else null
-                                        )
-                                    }
-                                } else {
-                                    itemsIndexed(
-                                        filteredPc,
-                                        key = { _, card -> "pc:${checkNotNull(pcKeys[card])}" },
-                                        contentType = { _, _ -> "bio-card" }
-                                    ) { _, card ->
-                                        val isTalent = card.category.contains("天赋")
-                                        val accentColor = if (isTalent) talentColor(card.faction) else rarityColor(card.rarity)
-                                        val badgeLabel = if (isTalent) card.category else rarityLabel(card.rarity)
-                                        val meta = listOfNotNull(
-                                            card.faction.takeIf { it.isNotBlank() },
-                                            card.category.takeIf { it.isNotBlank() && !isTalent },
-                                            card.maxLevel.takeIf { it.isNotBlank() }?.let { "满级 $it" },
-                                            card.defaultTag.takeIf { it.isNotBlank() }
-                                        ).joinToString(" · ")
-                                        BioCardItem(
-                                            modifier = Modifier.animateItem(
-                                                fadeInSpec = tween(180),
-                                                placementSpec = tween(220, easing = FastOutSlowInEasing),
-                                                fadeOutSpec = tween(120)
-                                            ),
-                                            imageUrl = card.imageUrl,
-                                            title = card.name,
-                                            meta = meta,
-                                            effect = card.effect,
-                                            badge = badgeLabel,
-                                            accentColor = accentColor,
-                                            fallbackIcon = Icons.Outlined.SportsEsports,
-                                            onClick = { selectedPcCard = card }
-                                        )
-                                    }
-                                }
+                        if (rows.isEmpty()) {
+                            item(key = "empty-${tab.name.lowercase()}") {
+                                EmptyBioCardState(
+                                    text = when (tab) {
+                                        BioCardTab.PC -> "没有匹配的 PC 卡牌"
+                                        BioCardTab.MOBILE -> "没有匹配的移动端卡牌"
+                                        BioCardTab.DECK -> "没有匹配的卡组"
+                                    },
+                                    onClear = if (query.active) ::resetFilters else null
+                                )
                             }
-
-                            BioCardTab.MOBILE -> {
-                                if (filteredMobile.isEmpty()) {
-                                    item(key = "empty-mobile") {
-                                        EmptyBioCardState(
-                                            text = "没有匹配的移动端卡牌",
-                                            onClear = if (hasActiveFilter || currentKeyword.isNotBlank()) ::resetFilters else null
-                                        )
-                                    }
-                                } else {
-                                    itemsIndexed(
-                                        filteredMobile,
-                                        key = { _, card -> "mobile:${checkNotNull(mobileKeys[card])}" },
-                                        contentType = { _, _ -> "bio-card" }
-                                    ) { _, card ->
-                                        val isTalent = card.category.contains("天赋")
-                                        val accentColor = if (isTalent) talentColor(card.faction) else rarityColor(card.rarity)
-                                        val badgeLabel = if (isTalent) card.category else rarityLabel(card.rarity)
-                                        val meta = listOfNotNull(
-                                            card.faction.takeIf { it.isNotBlank() },
-                                            card.category.takeIf { it.isNotBlank() && !isTalent },
-                                            card.maxLevel.takeIf { it.isNotBlank() }?.let { "满级 $it" }
-                                        ).joinToString(" · ")
-                                        BioCardItem(
-                                            modifier = Modifier.animateItem(
-                                                fadeInSpec = tween(180),
-                                                placementSpec = tween(220, easing = FastOutSlowInEasing),
-                                                fadeOutSpec = tween(120)
-                                            ),
-                                            imageUrl = card.imageUrl,
-                                            title = card.name,
-                                            meta = meta,
-                                            effect = card.effect,
-                                            badge = badgeLabel,
-                                            accentColor = accentColor,
-                                            fallbackIcon = Icons.Outlined.PhoneAndroid,
-                                            onClick = { selectedMobileCard = card }
-                                        )
-                                    }
-                                }
-                            }
-
-                            BioCardTab.DECK -> {
-                                if (filteredDecks.isEmpty()) {
-                                    item(key = "empty-deck") {
-                                        EmptyBioCardState(
-                                            text = "没有匹配的卡组",
-                                            onClear = if (hasActiveFilter || currentKeyword.isNotBlank()) ::resetFilters else null
-                                        )
-                                    }
-                                } else {
-                                    itemsIndexed(
-                                        filteredDecks,
-                                        key = { _, deck -> "deck:${checkNotNull(deckKeys[deck])}" },
-                                        contentType = { _, _ -> "bio-deck" }
-                                    ) { _, deck ->
-                                        BioDeckItem(
-                                            modifier = Modifier.animateItem(
-                                                fadeInSpec = tween(180),
-                                                placementSpec = tween(220, easing = FastOutSlowInEasing),
-                                                fadeOutSpec = tween(120)
-                                            ),
-                                            deck = deck,
-                                            onClick = { selectedDeck = deck },
-                                            onCopyShareId = { copyText("分享码", deck.shareId) }
-                                        )
-                                    }
+                        } else {
+                            items(rows, key = { it.key }, contentType = {
+                                if (it.item is SharedDeck) "bio-deck" else "bio-card"
+                            }) { row ->
+                                val modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(180),
+                                    placementSpec = tween(220, easing = FastOutSlowInEasing),
+                                    fadeOutSpec = tween(120)
+                                )
+                                when (val entry = row.item) {
+                                    is BioCard -> BioCatalogCard(entry, modifier) { selectedItem = entry }
+                                    is SharedDeck -> BioDeckItem(
+                                        modifier = modifier,
+                                        deck = entry,
+                                        onClick = { selectedItem = entry },
+                                        onCopyShareId = { copyText("分享码", entry.shareId) }
+                                    )
                                 }
                             }
                         }
@@ -615,76 +415,47 @@ fun BioCardScreen(
             }
 
             if (showFilterSheet) {
-                when (selectedTab) {
-                    BioCardTab.PC -> BioCardFilterSheet(
-                        factions = pcFactions,
-                        categories = pcCategories,
-                        selectedFaction = pcFaction,
-                        selectedCategory = pcCategory,
-                        selectedRarity = pcRarity,
-                        onFactionChange = { pcFaction = it; scrollTop() },
-                        onCategoryChange = { pcCategory = it; scrollTop() },
-                        onRarityChange = { pcRarity = it; scrollTop() },
-                        onReset = {
-                            pcFaction = "全部阵营"
-                            pcCategory = "全部分类"
-                            pcRarity = 0
-                            scrollTop()
-                        },
-                        onDismiss = { showFilterSheet = false }
+                val selectedFaction = query.faction ?: tab.allFactions
+                val setFaction: (String) -> Unit = { value ->
+                    applyQuery(query.copy(faction = value.takeUnless { it == tab.allFactions }))
+                }
+                val reset = { applyQuery(query.resetFilters()) }
+                val dismiss = { showFilterSheet = false }
+                if (tab == BioCardTab.DECK) {
+                    BioDeckFilterSheet(
+                        factions = catalog.factions,
+                        selectedFaction = selectedFaction,
+                        onFactionChange = setFaction,
+                        onReset = reset,
+                        onDismiss = dismiss
                     )
-
-                    BioCardTab.MOBILE -> BioCardFilterSheet(
-                        factions = mobileFactions,
-                        categories = mobileCategories,
-                        selectedFaction = mobileFaction,
-                        selectedCategory = mobileCategory,
-                        selectedRarity = mobileRarity,
-                        onFactionChange = { mobileFaction = it; scrollTop() },
-                        onCategoryChange = { mobileCategory = it; scrollTop() },
-                        onRarityChange = { mobileRarity = it; scrollTop() },
-                        onReset = {
-                            mobileFaction = "全部阵营"
-                            mobileCategory = "全部分类"
-                            mobileRarity = 0
-                            scrollTop()
+                } else {
+                    BioCardFilterSheet(
+                        factions = catalog.factions,
+                        categories = catalog.categories,
+                        selectedFaction = selectedFaction,
+                        selectedCategory = query.category ?: ALL_CATEGORIES,
+                        selectedRarity = query.rarity,
+                        onFactionChange = setFaction,
+                        onCategoryChange = { value ->
+                            applyQuery(query.copy(category = value.takeUnless { it == ALL_CATEGORIES }))
                         },
-                        onDismiss = { showFilterSheet = false }
-                    )
-
-                    BioCardTab.DECK -> BioDeckFilterSheet(
-                        factions = deckFactions,
-                        selectedFaction = deckFaction,
-                        onFactionChange = { deckFaction = it; scrollTop() },
-                        onReset = {
-                            deckFaction = "全部卡组"
-                            scrollTop()
-                        },
-                        onDismiss = { showFilterSheet = false }
+                        onRarityChange = { applyQuery(query.copy(rarity = it)) },
+                        onReset = reset,
+                        onDismiss = dismiss
                     )
                 }
             }
 
-            selectedPcCard?.let { card ->
-                PcCardDetailSheet(
-                    card = card,
-                    onPreviewImage = { previewImage = it },
-                    onDismiss = { selectedPcCard = null }
+            when (val entry = selectedItem) {
+                is PcCard -> PcCardDetailSheet(entry, onPreviewImage = { previewImage = it }, onDismiss = { selectedItem = null })
+                is MobileCard -> MobileCardDetailSheet(entry, onPreviewImage = { previewImage = it }, onDismiss = { selectedItem = null })
+                is SharedDeck -> DeckDetailSheet(
+                    deck = entry,
+                    onDismiss = { selectedItem = null },
+                    onCopyShareId = { copyText("分享码", entry.shareId) }
                 )
-            }
-            selectedMobileCard?.let { card ->
-                MobileCardDetailSheet(
-                    card = card,
-                    onPreviewImage = { previewImage = it },
-                    onDismiss = { selectedMobileCard = null }
-                )
-            }
-            selectedDeck?.let { deck ->
-                DeckDetailSheet(
-                    deck = deck,
-                    onDismiss = { selectedDeck = null },
-                    onCopyShareId = { copyText("分享码", deck.shareId) }
-                )
+                null -> Unit
             }
             previewImage?.let { preview ->
                 ImagePreviewDialog(
@@ -697,14 +468,26 @@ fun BioCardScreen(
     }
 }
 
-private fun buildCardSummary(faction: String, category: String, rarity: Int, count: Int): String {
-    val activeParts = buildList {
-        if (faction != "全部阵营") add(faction)
-        if (category != "全部分类") add(category)
-        if (rarity != 0) add(rarityLabel(rarity))
-    }
-    val prefix = if (activeParts.isEmpty()) "全部卡牌" else activeParts.joinToString(" · ")
-    return "$prefix · $count 张"
+@Composable
+private fun BioCatalogCard(card: BioCard, modifier: Modifier, onClick: () -> Unit) {
+    val isTalent = card.category.contains("天赋")
+    val meta = listOfNotNull(
+        card.faction.takeIf { it.isNotBlank() },
+        card.category.takeIf { it.isNotBlank() && !isTalent },
+        card.maxLevel.takeIf { it.isNotBlank() }?.let { "满级 $it" },
+        (card as? PcCard)?.defaultTag?.takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
+    BioCardItem(
+        modifier = modifier,
+        imageUrl = card.imageUrl,
+        title = card.name,
+        meta = meta,
+        effect = card.effect,
+        badge = if (isTalent) card.category else rarityLabel(card.rarity),
+        accentColor = if (isTalent) talentColor(card.faction) else rarityColor(card.rarity),
+        fallbackIcon = if (card is PcCard) Icons.Outlined.SportsEsports else Icons.Outlined.PhoneAndroid,
+        onClick = onClick
+    )
 }
 
 @Composable

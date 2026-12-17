@@ -1,16 +1,16 @@
 {
-    "versionName": "2.5.1",
-    "versionCode": 77,
-    "apkUrl": "/downloads/CalabiYauVoice-2.5.1.apk?build=189370dece4123dc",
-    "apkSize": 4801156,
+    "versionName": "2.5.2",
+    "versionCode": 78,
+    "apkUrl": "/downloads/CalabiYauVoice-2.5.2.apk",
+    "apkSize": 0,
     "releaseUrl": "/",
     "changelog": [
-        "首页优先显示近期缓存的角色和地图名单，减少重复请求，优先加载当前可见的头像。",
-        "遇到 Wiki 访问限制（567）时会暂停重复请求，重启后继续等待。冷却结束后逐步恢复加载。",
-        "优化弱网下的资料读取，刷新失败时尽量保留可用缓存，并提示重试时间。",
-        "匿名使用统计新增 Wiki 请求、访问限制和缓存次数，可在设置中关闭。"
+        "新增主武器理论排行，可按距离和强化状态查看 DPS、210 血和 230 血 TTK。离线也能查表。",
+        "可将任意武器状态设为比较基准，也能并排查看两把武器的伤害、击杀时间和所需弹数。",
+        "支持将武器排行、完整武器表、平衡排名和跨赛季趋势导出为 CSV。",
+        "首页搜索 DPS 或 TTK 即可进入排行，返回首页时保留搜索和浏览位置。"
     ],
-    "publishedAt": "2026-12-15",
+    "publishedAt": "",
     "releases": [
         {
             "versionName": "2.5.1",

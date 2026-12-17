@@ -1,7 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
 import android.net.Uri
-import androidx.compose.runtime.saveable.listSaver
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
@@ -53,6 +52,7 @@ internal fun WikiRoute.encode(): String = when (this) {
     WikiRoute.ExtractionWorkshop -> "extractionWorkshop"
     is WikiRoute.ExtractionCatalog -> "extractionCatalog|${kind.name}" +
         if (kind == ExtractionCatalogKind.DROPS && difficulty != DropDifficulty.BASE) "|${difficulty.key}" else ""
+    WikiRoute.WeaponRanking -> "weaponRanking"
     WikiRoute.BalanceData -> "balanceData"
     is WikiRoute.BalanceTrend -> character?.let { "balanceTrend$ROUTE_SEPARATOR${encodeRoutePart(it)}" } ?: "balanceTrend"
     WikiRoute.Voting -> "voting"
@@ -149,6 +149,7 @@ internal fun decodeRoute(encoded: String): WikiRoute? {
                 DropDifficulty.current.firstOrNull { it.key == parts[2] }?.let { WikiRoute.ExtractionCatalog(kind, it) }
             } else null
         }
+        "weaponRanking" -> WikiRoute.WeaponRanking
         "balanceData" -> WikiRoute.BalanceData
         "balanceTrend" -> WikiRoute.BalanceTrend(decodeRoutePart(parts.getOrNull(1)))
         "voting" -> WikiRoute.Voting
@@ -197,10 +198,3 @@ internal fun decodeRoute(encoded: String): WikiRoute? {
         else -> null
     }
 }
-
-internal val wikiRouteStackSaver = listSaver<List<WikiRoute>, String>(
-    save = { stack -> stack.map(WikiRoute::encode) },
-    restore = { encodedStack ->
-        encodedStack.mapNotNull(::decodeRoute).ifEmpty { listOf(WikiRoute.Home) }
-    }
-)

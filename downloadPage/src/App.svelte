@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { toError, formatFileSize as _formatFileSize } from './search/utils';
   import BalanceDialog from './BalanceDialog.svelte';
+  import WeaponDialog from './WeaponDialog.svelte';
+  let weapons: WeaponDialog;
   import { createBalanceDataLoader, createBalanceSettingsLoader, reconcileBalanceFilters } from './balanceRequests';
   import { supportsBalanceScore } from './balanceSeasons';
   import type {
@@ -368,6 +370,7 @@
         <a href="/search/">资源搜索</a>
         <a href="/nav/">Wiki 导航</a>
         <button type="button" onclick={openBalance}>平衡数据</button>
+        <button type="button" onclick={() => weapons.open()}>武器排行</button>
         <a href="#changelog">更新日志</a>
       </nav>
 
@@ -523,6 +526,17 @@
           <span class="faction-pill is-def"><i class="faction-dot"></i><span>防守方</span></span>
           <span class="bento-tag">双赛季对比</span>
         </span>
+      </button>
+      <button class="bento-card" type="button" onclick={() => weapons.open()}>
+        <span class="bento-head">
+          <span class="bento-icon is-accent" aria-hidden="true"><iconify-icon icon="lucide:table-2"></iconify-icon></span>
+          <span class="bento-titles">
+            <span class="bento-title">武器排行</span>
+            <span class="bento-sub">按距离查看主武器秒伤和击杀时间，对比强化效果</span>
+          </span>
+          <span class="bento-arrow" aria-hidden="true">→</span>
+        </span>
+        <span class="bento-strip" aria-hidden="true"><span class="bento-tag">DPS</span><span class="bento-tag">TTK</span><span class="bento-tag">CSV 导出</span></span>
       </button>
     </nav>
 
@@ -729,6 +743,7 @@
   </div>
 </dialog>
 
+<WeaponDialog bind:this={weapons} />
 <BalanceDialog
   bind:dialogRef={balanceDialogRef}
   {settings} {characterMap} {positionMap} {settingsLoading} {settingsStale}

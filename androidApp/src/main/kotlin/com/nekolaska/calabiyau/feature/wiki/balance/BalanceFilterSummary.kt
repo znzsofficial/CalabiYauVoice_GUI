@@ -2,15 +2,19 @@ package com.nekolaska.calabiyau.feature.wiki.balance
 
 import com.nekolaska.calabiyau.feature.wiki.balance.model.FilterOption
 
-internal fun FilterOption.trendSeasonLabel(): String = "S$code · $name"
+internal fun FilterOption.trendSeasonLabel(): String = "S$code  $name"
+
+internal fun trendSeasonRangeLabel(seasons: List<FilterOption>): String? = when (seasons.size) {
+    0 -> null
+    1 -> "S${seasons.first().code}"
+    else -> "S${seasons.first().code}–S${seasons.last().code}"
+}
 
 /** 平衡数据页顶部显示当前查询摘要，段位明细留在筛选弹层。 */
 internal data class BalanceFilterSummary(
     val scopeLabels: List<String>,
     val compareLabel: String?
-) {
-    val headline: String get() = scopeLabels.joinToString(" · ")
-}
+)
 
 internal fun balanceFilterSummary(
     mode: String?,

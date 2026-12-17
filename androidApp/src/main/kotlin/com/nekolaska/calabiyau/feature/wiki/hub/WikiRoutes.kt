@@ -33,6 +33,7 @@ sealed interface WikiRoute {
     data object ExtractionArmor : WikiRoute
     data object ExtractionWorkshop : WikiRoute
     data class ExtractionCatalog(val kind: ExtractionCatalogKind, val difficulty: DropDifficulty = DropDifficulty.BASE) : WikiRoute
+    data object WeaponRanking : WikiRoute
     data object BalanceData : WikiRoute
     data class BalanceTrend(val character: String? = null) : WikiRoute
     data object Voting : WikiRoute

@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.Event
@@ -750,6 +751,7 @@ internal val allQuickEntries = listOf(
     QuickEntry("memes", "梗百科", Icons.Outlined.AutoAwesome, WikiRoute.Memes),
     QuickEntry("collaborations", "联动", Icons.Outlined.Handshake, WikiRoute.Collaborations),
     QuickEntry("bgm", "BGM", Icons.Outlined.MusicNote, WikiRoute.Bgm),
+    QuickEntry("weapon_ranking", "武器排行", Icons.Outlined.Speed, WikiRoute.WeaponRanking),
     QuickEntry("balance_data", "平衡", Icons.Outlined.BarChart, WikiRoute.BalanceData),
     QuickEntry("game_modes", "玩法", Icons.Outlined.Extension, WikiRoute.GameplayHub),
     QuickEntry("extraction_hub", "弦溯战线", Icons.Outlined.Explore, WikiRoute.ExtractionHub),

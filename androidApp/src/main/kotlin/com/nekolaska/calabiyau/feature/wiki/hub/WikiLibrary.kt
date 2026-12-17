@@ -100,6 +100,7 @@ internal fun WikiRoute.libraryEntry(): WikiLibraryEntry? {
         WikiRoute.ExtractionArmor -> "弦溯防具"
         WikiRoute.ExtractionWorkshop -> "弦溯工坊"
         is WikiRoute.ExtractionCatalog -> if (kind == ExtractionCatalogKind.DROPS) "${kind.title}（${difficulty.label}）" else kind.title
+        WikiRoute.WeaponRanking -> "主武器理论排行"
         WikiRoute.BalanceData -> "平衡数据"
         WikiRoute.Voting -> "投票"
         WikiRoute.BioCards -> "生化卡牌（PC 端）"
