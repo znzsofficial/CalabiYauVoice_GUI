@@ -39,7 +39,7 @@ internal object HubListDataSnapshot {
                             publish: (List<T>?) -> Unit): ApiResult<List<T>> {
         val context = currentCoroutineContext()
         context.ensureActive()
-        val (ticket, request) = synchronized(lock) { generation to (++requestId).also { requests[key] = it } }
+        val [ticket, request] = synchronized(lock) { generation to (++requestId).also { requests[key] = it } }
         val result = fetch()
         synchronized(lock) {
             context.ensureActive()

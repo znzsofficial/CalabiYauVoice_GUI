@@ -16,47 +16,60 @@ private val trendHeader = listOf("赛季", "角色ID", "角色", "数据状态")
 
 private fun FilterOption.csvSeason() = "S$code · $name"
 
+internal enum class BalanceColumnGroup { SCOPE, AGENTS, METRICS, COMPARISON }
+
 internal fun balanceCsvGroups(trend: Boolean, comparison: Boolean) = buildList {
-    add("统计范围" to scopeHeader)
-    add("角色与赛季" to if (trend) trendHeader else rankHeader)
-    add("表现指标" to metricHeader)
-    if (!trend && comparison) add("赛季对比" to compareHeader)
+    add(BalanceColumnGroup.SCOPE to scopeHeader)
+    add(BalanceColumnGroup.AGENTS to if (trend) trendHeader else rankHeader)
+    add(BalanceColumnGroup.METRICS to metricHeader)
+    if (!trend && comparison) add(BalanceColumnGroup.COMPARISON to compareHeader)
 }
+
 private fun metrics(hero: HeroBalanceData?, code: String) =
     BalanceMetric.entries.map { hero?.valueFor(it, code) }
 
 /** Keep only an in-memory descriptor. Materialize bytes on save, never in saved activity state. */
 internal data class BalanceExport(
     val filename: String,
-    val summary: List<String>,
+    val scope: BalanceCsvScope,
+    val seasons: String?,
+    val selection: ExportSelection,
     val rows: Int,
     val snapshot: () -> String,
-    val trend: Boolean = false,
-    val comparison: Boolean = false
 ) {
-    val groups get() = balanceCsvGroups(trend, comparison)
+    val trend get() = selection is ExportSelection.Trend
+    val groups get() = balanceCsvGroups(trend, (selection as? ExportSelection.Ranking)?.comparisonCode != null)
+}
+
+internal sealed interface ExportSelection {
+    data class Ranking(val metric: BalanceMetric, val order: BalanceSortOrder, val comparisonCode: String?) : ExportSelection
+    data class Trend(val agentCount: Int) : ExportSelection
 }
 
 internal fun BalanceCsvScope.rankingExport(
-    season: FilterOption, sort: String, heroes: List<HeroBalanceData>,
+    season: FilterOption, metric: BalanceMetric, order: BalanceSortOrder, heroes: List<HeroBalanceData>,
     comparison: FilterOption?, previous: CompareSideData?
 ) = BalanceExport(
     filename = "平衡排名-S${season.code}-$side",
-    summary = listOfNotNull("S${season.code}", comparison?.let { "含对比 S${it.code}" }) + fields + sort,
+    scope = this,
+    seasons = "S${season.code}",
+    selection = ExportSelection.Ranking(metric, order, comparison?.code),
     rows = heroes.size,
-    snapshot = { balanceRankingCsv(this, season, sort, heroes, comparison, previous) },
-    comparison = comparison != null
+    snapshot = {
+        val sort = metric.label + if (order == BalanceSortOrder.DESC) "降序" else "升序"
+        balanceRankingCsv(this, season, sort, heroes, comparison, previous)
+    }
 )
 
 internal fun BalanceCsvScope.trendExport(
     seasons: List<FilterOption>, results: Map<String, BalanceTrendSeason>, selected: List<BalanceTrendHero>
 ) = BalanceExport(
     filename = "平衡趋势-$side",
-    summary = listOfNotNull(trendSeasonRangeLabel(seasons)) + fields +
-        listOf("已选 ${selected.size} 位角色", "含全部指标，另列加载失败和无数据状态"),
+    scope = this,
+    seasons = trendSeasonRangeLabel(seasons),
+    selection = ExportSelection.Trend(selected.size),
     rows = seasons.size * selected.size,
-    snapshot = { balanceTrendCsv(this, seasons, results, selected) },
-    trend = true
+    snapshot = { balanceTrendCsv(this, seasons, results, selected) }
 )
 
 internal fun balanceRankingCsv(
@@ -83,14 +96,14 @@ internal fun balanceTrendCsv(
     for (season in seasons) {
         val result = results[season.code]
         val heroes = if (scope.attack) result?.data?.attackers else result?.data?.defenders
-        for (hero in selected) {
-            val values = metrics(heroes?.find { it.id == hero.id }, season.code)
+        for ((id, name) in selected) {
+            val values = metrics(heroes?.find { it.id == id }, season.code)
             val state = when {
                 result?.error != null -> "加载失败"
                 values.all { it == null } -> "无数据"
                 else -> "正常"
             }
-            add(scope.fields + listOf(season.csvSeason(), hero.id, hero.name, state) + values)
+            add(scope.fields + listOf(season.csvSeason(), id, name, state) + values)
         }
     }
 })

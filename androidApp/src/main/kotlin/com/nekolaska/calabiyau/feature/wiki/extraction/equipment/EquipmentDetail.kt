@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.equipment
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
@@ -43,6 +45,7 @@ internal fun EquipmentDetail(
     kind: EquipmentKind, series: EquipmentSeries, item: EquipmentVariant,
     isActive: () -> Boolean, onSelect: (EquipmentVariant) -> Unit, onOriginal: () -> Unit, onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     var compareId by rememberSaveable(series.key) { mutableStateOf<Int?>(null) }
     var showImage by rememberSaveable(series.key, item.id) { mutableStateOf(false) }
     val peer = series.variants.find { it.id == compareId && it.id != item.id }
@@ -59,7 +62,7 @@ internal fun EquipmentDetail(
     if (showImage && !image.isNullOrBlank() && isActive()) {
         ImagePreviewDialog(
             model = WikiImageUrls.originalFromThumbnail(image),
-            contentDescription = "${series.name}，${item.quality.label}，装备图",
+            contentDescription = texts.getString(R.string.combat_equipment_image, series.name, item.quality.label),
             onDismiss = { if (isActive()) showImage = false }
         )
     }
@@ -71,16 +74,17 @@ internal fun EquipmentDetailPanel(
     onSelect: (EquipmentVariant) -> Unit, onCompare: (EquipmentVariant?) -> Unit,
     onOriginal: () -> Unit, onDismiss: () -> Unit, onPreview: () -> Unit
 ) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val fields = remember(item) { item.displayFields() }
     val peerFields = remember(peer) { peer?.displayFields().orEmpty() }
     val proseFields = remember(item) {
         buildList {
             if (item.lootText.isNotBlank()) add(ExtractionField("来源", item.lootText))
-            item.sourceTags.forEach { (label, text) ->
+            item.sourceTags.forEach { [label, text] ->
                 // Cost and search duration also appear in the comparison.
                 val remaining = if (label == "用途") {
-                    text.split(" · ").filterNot { it.startsWith("售价 ") || it.startsWith("搜刮 ") }.joinToString(" · ")
+                    text.split(" · ").filterNot { it.startsWith("售价 ") || it.startsWith("搜刮 ") }.joinToString("、")
                 } else text
                 if (remaining.isNotBlank()) add(ExtractionField(label, remaining))
             }
@@ -88,29 +92,29 @@ internal fun EquipmentDetailPanel(
         }
     }
     ExtractionSheetBody(footer = {
-        ExtractionSheetFooter("关闭", onDismiss) { ExtractionOriginalButton(onOriginal) }
+        ExtractionSheetFooter(texts.getString(R.string.core_ui_close), onDismiss) { ExtractionOriginalButton(onOriginal) }
     }) {
         item(key = "header") {
             ExtractionDetailHeader(
                 title = series.name,
                 accent = equipmentQualityColor(item.quality, colors.surfaceContainerLow),
                 artwork = if (item.imageUrl.isNullOrBlank()) null else { modifier ->
-                    EquipmentThumbnail(kind, item, modifier, previewLabel = "查看${series.name}${item.quality.label}原图", onPreview = onPreview)
+                    EquipmentThumbnail(kind, item, modifier, previewLabel = texts.getString(R.string.combat_view_original_image_of_alt, series.name, item.quality.label), onPreview = onPreview)
                 }
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     EquipmentQualityLabel(item.quality, asBadge = true)
                     item.tags.filter { it.isNotBlank() }.forEach { TacticalBadge(it, tabular = true) }
-                    TacticalBadge("编号 ${item.id}", tabular = true)
+                    TacticalBadge(texts.getString(R.string.combat_id, item.id), tabular = true)
                 }
             }
         }
         if (series.variants.size > 1) item(key = "qualities") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TacticalSectionHeader("品质与对比")
+                TacticalSectionHeader(texts.getString(R.string.combat_compare_rarities))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     VariantMenu(
-                        label = "当前 ${item.quality.label}",
+                        label = texts.getString(R.string.combat_current, item.quality.label),
                         quality = item.quality,
                         variants = series.variants,
                         selectedId = item.id,
@@ -120,7 +124,7 @@ internal fun EquipmentDetailPanel(
                         onSelect(chosen)
                     }
                     VariantMenu(
-                        label = if (peer == null) "选择对比品质" else "对比 ${peer.quality.label}",
+                        label = if (peer == null) texts.getString(R.string.combat_choose_rarity) else texts.getString(R.string.page_vs, peer.quality.label),
                         quality = peer?.quality,
                         variants = series.variants.filterNot { it.id == item.id },
                         selectedId = peer?.id,
@@ -140,14 +144,14 @@ internal fun EquipmentDetailPanel(
                     ) {
                         Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("互换品质")
+                        Text(texts.getString(R.string.combat_swap_rarities))
                     }
                     TextButton(
                         onClick = { if (isActive()) onCompare(null) },
                         modifier = Modifier.heightIn(min = 48.dp),
                         shape = TacticalStyle.tileShape,
                         colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant)
-                    ) { Text("取消对比") }
+                    ) { Text(texts.getString(R.string.combat_stop_comparing)) }
                 }
             }
         }

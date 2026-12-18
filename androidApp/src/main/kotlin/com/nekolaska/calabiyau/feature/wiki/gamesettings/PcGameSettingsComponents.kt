@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.gamesettings
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,19 +68,19 @@ internal fun PcSettingsListHeader(view: PcSettingsView, category: String, countL
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "$category · $countLabel",
+                text = "$category，$countLabel",
                 style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                 color = colors.onSurfaceVariant
             )
             if (view == PcSettingsView.RECOMMENDATIONS) {
                 Text(
-                    "Wiki 画质建议，实际效果因设备而异",
+                    stringResource(R.string.catalog_ui_graphics_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
             }
         }
-        if (onReset != null) TextButton(onClick = onReset) { Text("重置") }
+        if (onReset != null) TextButton(onClick = onReset) { Text(stringResource(R.string.catalog_ui_reset)) }
     }
 }
 
@@ -168,7 +170,7 @@ private fun PcSettingsReferenceRow(modifier: Modifier, block: PcSettingsBlock.Re
                                             TacticalSpecTile(
                                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                                 label = field.label,
-                                                value = field.value.ifBlank { "原文未注明" },
+                                                value = field.value.ifBlank { stringResource(R.string.catalog_ui_unspecified) },
                                                 tabular = true
                                             )
                                         }
@@ -180,7 +182,7 @@ private fun PcSettingsReferenceRow(modifier: Modifier, block: PcSettingsBlock.Re
                                     TacticalSpecTile(
                                         modifier = Modifier.fillMaxWidth(),
                                         label = field.label,
-                                        value = field.value.ifBlank { "原文未注明" },
+                                        value = field.value.ifBlank { stringResource(R.string.catalog_ui_unspecified) },
                                         tabular = true
                                     )
                                 }
@@ -212,7 +214,7 @@ private fun PcSettingRow(modifier: Modifier, setting: PcSettingsBlock.Setting, t
                 )
                 Icon(
                     Icons.Outlined.ChevronRight,
-                    contentDescription = "查看设置详情",
+                    contentDescription = stringResource(R.string.catalog_ui_setting_detail),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                     modifier = Modifier.size(18.dp)
                 )
@@ -223,12 +225,12 @@ private fun PcSettingRow(modifier: Modifier, setting: PcSettingsBlock.Setting, t
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 TacticalBadge(
-                    text = if (setting.isQuickReference) "Wiki 建议" else "默认",
+                    text = if (setting.isQuickReference) stringResource(R.string.catalog_ui_suggestion) else stringResource(R.string.catalog_ui_default),
                     modifier = Modifier.padding(top = 2.dp),
                     highlighted = setting.isQuickReference
                 )
                 Text(
-                    setting.field(primaryLabel)?.takeIf(String::isNotBlank) ?: "原文未注明",
+                    setting.field(primaryLabel)?.takeIf(String::isNotBlank) ?: stringResource(R.string.catalog_ui_unspecified),
                     style = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                     fontWeight = FontWeight.SemiBold,
                     color = if (setting.isQuickReference) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -285,9 +287,10 @@ private fun PcSettingsParagraph(modifier: Modifier = Modifier, block: PcSettings
     }
 }
 
+@Composable
 internal fun fieldLabel(label: String): String = when (label) {
-    "默认" -> "原厂默认（Wiki记录）"
-    "推荐" -> "Wiki 建议"
+    "默认" -> stringResource(R.string.catalog_ui_factory)
+    "推荐" -> stringResource(R.string.catalog_ui_suggestion)
     else -> label
 }
 
@@ -357,7 +360,7 @@ internal fun PcSettingsDetailSheet(setting: PcSettingsBlock.Setting, section: Pc
                                 )
                             }
                             Text(
-                                value.ifBlank { "原文未注明" },
+                                value.ifBlank { stringResource(R.string.catalog_ui_unspecified) },
                                 style = MaterialTheme.typography.titleMedium.tacticalTabular(),
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -384,7 +387,7 @@ internal fun PcSettingsDetailSheet(setting: PcSettingsBlock.Setting, section: Pc
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        "Wiki 参考建议，适合的设置因设备和个人习惯而异。",
+                        stringResource(R.string.catalog_ui_settings_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -406,7 +409,7 @@ internal fun PcSettingsDetailSheet(setting: PcSettingsBlock.Setting, section: Pc
                                 }
                                 DetailField(
                                     label = fieldLabel(field.label),
-                                    value = field.value.ifBlank { "原文未注明" }
+                                    value = field.value.ifBlank { stringResource(R.string.catalog_ui_unspecified) }
                                 )
                             }
                         }
@@ -417,7 +420,7 @@ internal fun PcSettingsDetailSheet(setting: PcSettingsBlock.Setting, section: Pc
         if (notes.isNotEmpty()) {
             item(key = "notes-title") {
                 TacticalSectionHeader(
-                    title = "本节说明",
+                    title = stringResource(R.string.catalog_ui_notes),
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
@@ -445,8 +448,9 @@ internal fun PcSettingsSkeleton(modifier: Modifier = Modifier, knowledge: Boolea
     val valueHeight = with(LocalDensity.current) { typography.bodyLarge.lineHeight.toDp() }
     val bodyHeight = with(LocalDensity.current) { typography.bodySmall.lineHeight.toDp() }
     val paragraphHeight = with(LocalDensity.current) { typography.bodyMedium.lineHeight.toDp() }
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_settings)
     LazyColumn(
-        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载 PC 游戏设置" },
+        modifier = modifier.fillMaxSize().semantics { contentDescription = loadingLabel },
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         userScrollEnabled = false

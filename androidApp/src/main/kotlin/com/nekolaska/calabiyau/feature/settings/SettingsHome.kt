@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.settings
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -71,13 +73,13 @@ internal fun SettingsHome(
     val desktopMode by AppPrefs.wikiDesktopModeState.collectAsState()
     val wallpaperAutoRefresh by AppPrefs.wallpaperAutoRefreshState.collectAsState()
     val layout by AppPrefs.homeQuickEntryLayoutState.collectAsState()
-    val layoutLabel = if (layout == AppPrefs.HOME_QUICK_LAYOUT_BUTTONS) "六按钮" else "网格"
+    val layoutLabel = if (layout == AppPrefs.HOME_QUICK_LAYOUT_BUTTONS) stringResource(R.string.layout_six) else stringResource(R.string.layout_grid)
     val theme = themeModeLabel(LocalThemeMode.current.intValue)
     val wallpaperUrl by AppPrefs.wallpaperUrlState.collectAsState()
     val followsWallpaperColor = LocalSeedColor.current.intValue == AppPrefs.SEED_WALLPAPER
 
     Column(Modifier.fillMaxWidth()) {
-        SettingsGroupHeader("个性化", topPadding = AppSpacing.small)
+        SettingsGroupHeader(stringResource(R.string.personalize), topPadding = AppSpacing.small)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -143,12 +145,14 @@ internal fun SettingsHome(
             }
         }
 
-        SettingsGroupHeader("通用")
+        SettingsGroupHeader(stringResource(R.string.general))
         SettingsCard {
+            LanguageSetting()
+            SettingsDivider()
             SettingsItem(
                 icon = Icons.Outlined.Folder,
                 title = SettingsPage.DOWNLOADS.title,
-                value = "同时下载 $concurrency 项",
+                value = stringResource(R.string.downloads_count, concurrency),
                 tabularValue = true,
                 onClick = { open(SettingsPage.DOWNLOADS) }
             )
@@ -156,18 +160,18 @@ internal fun SettingsHome(
             SettingsItem(
                 icon = Icons.Outlined.Language,
                 title = SettingsPage.WIKI.title,
-                value = if (desktopMode) "桌面版网页" else "移动版网页",
+                value = if (desktopMode) stringResource(R.string.desktop_site) else stringResource(R.string.mobile_site),
                 onClick = { open(SettingsPage.WIKI) }
             )
         }
 
-        SettingsGroupHeader("隐私")
+        SettingsGroupHeader(stringResource(R.string.privacy))
         var statsEnabled by remember { mutableStateOf(AppPrefs.usageStatsEnabled) }
         SettingsCard {
             SettingsToggleItem(
                 icon = Icons.Outlined.Shield,
-                title = "匿名使用统计",
-                subtitle = "上报使用与网络计数，不含账号",
+                title = stringResource(R.string.usage),
+                subtitle = stringResource(R.string.usage_detail),
                 checked = statsEnabled,
                 onCheckedChange = { enabled ->
                     if (isActive()) {
@@ -178,7 +182,7 @@ internal fun SettingsHome(
             )
         }
 
-        SettingsGroupHeader("应用")
+        SettingsGroupHeader(stringResource(R.string.application))
         SettingsCard {
             SettingsUpdateItem(isActive = isActive)
             SettingsDivider()
@@ -274,7 +278,7 @@ private fun WallpaperHeroCard(
                         if (!wallpaperUrl.isNullOrBlank() && !isPreview) {
                             AsyncImage(
                                 model = wallpaperUrl,
-                                contentDescription = "当前壁纸缩略图",
+                                contentDescription = stringResource(R.string.wall_thumb),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -318,7 +322,7 @@ private fun WallpaperHeroCard(
                             )
                             if (followsWallpaperColor) {
                                 SettingsValueBadge(
-                                    text = "跟随取色",
+                                    text = stringResource(R.string.wall_color),
                                     highlighted = true,
                                     modifier = Modifier.align(Alignment.CenterVertically)
                                 )
@@ -328,7 +332,7 @@ private fun WallpaperHeroCard(
                     }
 
                     Text(
-                        text = refreshFeedback ?: if (wallpaperAutoRefresh) "启动时随机更换" else "手动更换",
+                        text = refreshFeedback ?: if (wallpaperAutoRefresh) stringResource(R.string.wall_auto) else stringResource(R.string.wall_manual),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 2,
@@ -364,7 +368,7 @@ private fun WallpaperHeroCard(
                                 )
                             }
                             Text(
-                                text = if (isRefreshing) "更换中…" else "换一张",
+                                text = if (isRefreshing) stringResource(R.string.wall_busy) else stringResource(R.string.wall_change),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1

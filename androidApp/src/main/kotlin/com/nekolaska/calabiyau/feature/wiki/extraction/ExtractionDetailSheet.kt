@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -57,17 +60,18 @@ internal fun ExtractionItemDetailPanel(
     onDismiss: () -> Unit,
     onPreview: () -> Unit
 ) {
+    val texts = LocalResources.current
     val image = entry.imageUrl?.takeIf { it.isNotBlank() }
     var imageReady by remember(image) { mutableStateOf(false) }
     val isAttachment = kind == ExtractionCatalogKind.ATTACHMENTS
     val colors = MaterialTheme.colorScheme
     val fields = remember(entry.fields) { entry.fields.filter { it.value.isNotBlank() }.distinct() }
-    val (metrics, prose) = remember(fields) {
-        val (values, descriptions) = fields.partition { it.label in itemMetricLabels }
+    val [metrics, prose] = remember(fields) {
+        val [values, descriptions] = fields.partition { it.label in itemMetricLabels }
         val price = if (values.none { it.label == "价值" }) listOf(ExtractionField("价值", "未公布")) else emptyList()
         (price + values) to descriptions
     }
-    val (effects, other) = remember(prose) { prose.partition { it.label in itemEffectLabels } }
+    val [effects, other] = remember(prose) { prose.partition { it.label in itemEffectLabels } }
     val descriptionField = remember(entry.description, fields) {
         entry.description.takeIf { it.isNotBlank() && fields.none { f -> f.value == it } }
             ?.let { ExtractionField("描述", it) }
@@ -83,21 +87,21 @@ internal fun ExtractionItemDetailPanel(
         )
     }
     ExtractionSheetBody(footer = {
-        ExtractionSheetFooter("关闭", onDismiss) { ExtractionOriginalButton(onOpenOriginal) }
+        ExtractionSheetFooter(texts.getString(R.string.core_ui_close), onDismiss) { ExtractionOriginalButton(onOpenOriginal) }
     }) {
         item("title") {
             ExtractionDetailHeader(
                 title = entry.name,
                 accent = catalogQualityMark(entry.quality, colors.surfaceContainerLow),
                 artwork = if (image == null) null else { modifier ->
-                    ExtractionArtworkFrame(modifier, previewLabel = "查看${entry.name}原图", onPreview = onPreview.takeIf { imageReady }) {
+                    ExtractionArtworkFrame(modifier, previewLabel = texts.getString(R.string.combat_view_original_image_of, entry.name), onPreview = onPreview.takeIf { imageReady }) {
                         ExtractionCatalogArtwork(entry, Modifier.fillMaxSize().padding(6.dp), onReady = { imageReady = it })
                     }
                 }
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (entry.qualityLabel.isNotBlank()) ExtractionCatalogQualityBadge(entry.qualityLabel, entry.quality)
-                    if (entry.category.isNotBlank()) TacticalBadge(if (isAttachment) "槽位：${entry.category}" else entry.category, tabular = true)
+                    if (entry.category.isNotBlank()) TacticalBadge(if (isAttachment) texts.getString(R.string.combat_slot, entry.category) else entry.category, tabular = true)
                 }
             }
         }
@@ -132,7 +136,7 @@ internal fun ExtractionDetailSheet(
     containerDetails: Boolean = false,
     initialPoolQuality: String? = null,
     artwork: DropArtworkIndex = DropArtworkIndex.Empty,
-    dismissLabel: String = "返回",
+    dismissLabel: String = stringResource(R.string.go_back),
     onViewSourceNotes: (() -> Unit)? = null,
     sharedSourceList: Boolean = false,
     evidenceGroups: List<ExtractionDropPoolGroup> = entry.dropPoolGroups,
@@ -141,12 +145,13 @@ internal fun ExtractionDetailSheet(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val subject = when (entry.type) {
-        ExtractionEntryType.DROP_SOURCE -> "来源说明"
-        ExtractionEntryType.DROP_STAGE -> "首领阶段对照"
-        ExtractionEntryType.DROP_POOL -> "掉落池"
-        ExtractionEntryType.ITEM -> "掉落图鉴"
+        ExtractionEntryType.DROP_SOURCE -> texts.getString(R.string.combat_source_notes)
+        ExtractionEntryType.DROP_STAGE -> texts.getString(R.string.combat_boss_stages)
+        ExtractionEntryType.DROP_POOL -> texts.getString(R.string.combat_drop_pools)
+        ExtractionEntryType.ITEM -> texts.getString(R.string.combat_drop_catalog)
     }
     val pending = resource.isLoading || resource.isShowingCachedPrefetch
     val offlineAgeMs = resource.cacheAgeMs.takeIf { resource.isOffline && !resource.isShowingCachedPrefetch }
@@ -183,7 +188,7 @@ internal fun ExtractionDetailSheet(
         if (entry.dropPoolGroups.isNotEmpty()) entry.fields.filterNot { it.label == "掉落池条目（完整）" } else entry.fields
     }
     val countRule = if (containerDetails && entry.dropCountState != DropCountState.ZERO) fields.firstOrNull { it.label == "件数概率" } else null
-    val (summaryFields, referenceFields) = remember(entry.type, fields) {
+    val [summaryFields, referenceFields] = remember(entry.type, fields) {
         fields.partition { entry.type == ExtractionEntryType.DROP_SOURCE && it.label in sourceSummaryLabels }
     }
     val otherFields = referenceFields.filterNot { it == countRule }
@@ -214,13 +219,14 @@ internal fun ExtractionDetailSheet(
 
     ExtractionFixedSheet(onDismiss, footer = {
         ExtractionSheetFooter(dismissLabel, onDismiss,
-            secondary = if (tableOriginal != null) ({ ExtractionOriginalButton(tableOriginal, label = "掉落表原文") }) else null)
+            secondary = if (tableOriginal != null) ({ ExtractionOriginalButton(tableOriginal, label = texts.getString(R.string.combat_wiki_drop_table)) }) else null)
     }) {
         item(key = "title", contentType = "title") {
-            ExtractionDetailHeader(entry.name, headerAccent) {
+            val titleParts = entry.name.dropLabelParts()
+            ExtractionDetailHeader(titleParts.lastOrNull() ?: entry.name, headerAccent) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val labels = (listOf(difficulty.label, entry.category, entry.qualityLabel) + entry.tags)
-                        .filter { it.isNotBlank() }.distinct()
+                    val labels = (titleParts.dropLast(1) + listOf(difficulty.label, entry.category, entry.qualityLabel) + entry.tags)
+                        .flatMap { it.dropLabelParts() }.distinct()
                     labels.forEach { label ->
                         val dot = if (label == entry.qualityLabel) {
                             catalogQualityMark(headerCode, colors.surfaceContainerHigh, label = entry.qualityLabel)
@@ -247,7 +253,7 @@ internal fun ExtractionDetailSheet(
             ) {
                 if (onViewSourceNotes != null) {
                     FilledTonalButton(onClick = onViewSourceNotes, modifier = Modifier.heightIn(min = 48.dp), shape = TacticalStyle.tileShape) {
-                        Text("来源说明")
+                        Text(texts.getString(R.string.combat_source_notes))
                     }
                 }
                 if (!difficulty.isLegacy && refreshError == null) OutlinedButton(
@@ -257,7 +263,7 @@ internal fun ExtractionDetailSheet(
                     shape = TacticalStyle.tileShape,
                     border = TacticalStyle.cardBorder()
                 ) {
-                    Text(if (pending) "正在刷新…" else "刷新$subject", color = if (pending) LocalContentColor.current else colors.onSurface)
+                    Text(if (pending) texts.getString(R.string.combat_refreshing) else texts.getString(R.string.combat_refresh, subject), color = if (pending) LocalContentColor.current else colors.onSurface)
                 }
             }
         }
@@ -275,7 +281,7 @@ internal fun ExtractionDetailSheet(
                         tint = colors.error
                     )
                     Text(
-                        "此来源固定掉落 0 件物品。",
+                        texts.getString(R.string.combat_this_source_always_drops_zero_items),
                         style = MaterialTheme.typography.bodySmall.tacticalTabular()
                     )
                 }
@@ -286,7 +292,7 @@ internal fun ExtractionDetailSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 offlineAgeMs?.let { OfflineBanner(ageMs = it) }
                 refreshError?.let { error ->
-                    val dataSubject = if (containerDetails) "容器掉落表" else subject
+                    val dataSubject = if (containerDetails) texts.getString(R.string.combat_container_drops) else subject
                     val title = "$dataSubject：${retainedWikiPageError(error)}"
                     if (difficulty.isLegacy) {
                         Text(
@@ -300,7 +306,7 @@ internal fun ExtractionDetailSheet(
                             loading = false,
                             title = title,
                             modifier = Modifier,
-                            retryLabel = "重试$dataSubject",
+                            retryLabel = texts.getString(R.string.combat_retry, dataSubject),
                             onRetry = { if (resource.error === error) onRefresh() }
                         )
                     }
@@ -317,9 +323,9 @@ internal fun ExtractionDetailSheet(
                             val reportedCount = countRule?.value
                             Text(
                                 when (reportedCount) {
-                                    "暂不可用" -> "件数概率暂不可用"
-                                    null, "", "—" -> "掉落件数未知"
-                                    else -> "掉落件数未知\n件数概率：$reportedCount"
+                                    "暂不可用" -> texts.getString(R.string.combat_drop_count_probabilities_unavailable)
+                                    null, "", "—" -> texts.getString(R.string.combat_unknown_drop_count)
+                                    else -> texts.getString(R.string.combat_unknown_drop_count_ncount_probabilities, reportedCount)
                                 },
                                 style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                 color = colors.onSurfaceVariant
@@ -330,7 +336,7 @@ internal fun ExtractionDetailSheet(
                 if (containerDetails && totalItems == 0) {
                     TacticalCard(compact = true) {
                         Text(
-                            if (entry.containerId == null) "候选物品尚未公布" else "已公布的掉落池中没有候选物品",
+                            if (entry.containerId == null) texts.getString(R.string.combat_possible_items_unpublished) else texts.getString(R.string.combat_no_possible_items_in_the_published_pool),
                             Modifier.fillMaxWidth().padding(12.dp),
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -349,13 +355,13 @@ internal fun ExtractionDetailSheet(
                         ) {
                             Icon(Icons.Outlined.Inventory2, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (entry.containerId == null) "查看共用掉落池" else "查看完整掉落池")
+                            Text(if (entry.containerId == null) texts.getString(R.string.combat_view_shared_pool) else texts.getString(R.string.combat_view_full_pool))
                         }
                     } else if (tableOriginal == null && entry.containerId == null) {
-                        Text("未关联候选池", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(texts.getString(R.string.combat_no_pool_linked), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                     if (entry.dropImages.isNotEmpty() || summaryFields.isNotEmpty()) {
-                        TacticalSectionHeader("掉落概览")
+                        TacticalSectionHeader(texts.getString(R.string.combat_drop_overview))
                     }
                 }
             }
@@ -379,13 +385,13 @@ internal fun ExtractionDetailSheet(
         if (entry.dropPoolGroups.isNotEmpty()) {
             item(key = "pool-search", contentType = "pool-search") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TacticalSectionHeader("候选物品")
+                    TacticalSectionHeader(texts.getString(R.string.combat_possible_items))
                     SearchBar(
                         keyword = poolQuery,
                         onKeywordChange = { poolQuery = it },
                         onClear = { poolQuery = "" },
                         isSearching = false,
-                        placeholder = "搜索候选物品"
+                        placeholder = texts.getString(R.string.combat_search_possible_items)
                     )
                     ExtractionPoolQualityFilter(
                         qualities = entry.dropPoolGroups.distinctBy { it.label }.map { it.label to it.qualityCode },
@@ -394,7 +400,7 @@ internal fun ExtractionDetailSheet(
                             selectedQuality = it
                             qualityFromItem = false
                         },
-                        summary = if (isFiltered) "$matchingItems / $totalItems 项" else "$totalItems 项"
+                        summary = if (isFiltered) texts.getString(R.string.combat_items_alt, matchingItems, totalItems) else texts.getString(R.string.ui_item_count, totalItems)
                     )
                     if (isFiltered) {
                         val focus = LocalFocusManager.current
@@ -402,10 +408,10 @@ internal fun ExtractionDetailSheet(
                             onClick = { focus.clearFocus(); showAllItems() },
                             modifier = Modifier.heightIn(min = 48.dp),
                             shape = TacticalStyle.tileShape
-                        ) { Text("查看全部候选物品") }
+                        ) { Text(texts.getString(R.string.combat_view_all_possible_items)) }
                     }
                     Text(
-                        if (sharedSourceList) "共用名单的顺序不代表此来源的掉率高低。" else "候选名单不代表物品掉率。",
+                        if (sharedSourceList) texts.getString(R.string.combat_the_shared_list_is_not_ordered_by) else texts.getString(R.string.combat_the_list_shows_possible_items_only_without),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -417,8 +423,8 @@ internal fun ExtractionDetailSheet(
                     qualityFromItem = false
                 }) else ({ poolQuery = "" })
                 TacticalEmptyResults(
-                    message = "没有符合条件的候选物品",
-                    actionLabel = if (effectiveQuality != null) "清除筛选" else "清除搜索",
+                    message = texts.getString(R.string.combat_no_matching_possible_items),
+                    actionLabel = if (effectiveQuality != null) texts.getString(R.string.combat_clear_filters) else texts.getString(R.string.ui_clear_search),
                     onClear = onClear
                 )
             }
@@ -450,7 +456,7 @@ internal fun ExtractionDetailSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "掉落规则与说明",
+                            texts.getString(R.string.combat_drop_rules_and_notes),
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.onSurface,
@@ -459,7 +465,7 @@ internal fun ExtractionDetailSheet(
                         Icon(
                             Icons.Outlined.ExpandMore,
                             modifier = Modifier.rotate(referenceRotation),
-                            contentDescription = if (referenceExpanded) "收起" else "展开",
+                            contentDescription = if (referenceExpanded) texts.getString(R.string.page_collapse) else texts.getString(R.string.combat_expand),
                             tint = colors.onSurfaceVariant
                         )
                     }
@@ -468,13 +474,13 @@ internal fun ExtractionDetailSheet(
             if (referenceExpanded) {
                 if (visibleContainerId != null) item(key = "container-id", contentType = "field") {
                     TacticalCard(Modifier.dropItemMotion(this), compact = true) {
-                        ExtractionDetailField("容器编号", visibleContainerId, Modifier.fillMaxWidth().padding(12.dp))
+                        ExtractionDetailField(texts.getString(R.string.combat_container_id), visibleContainerId, Modifier.fillMaxWidth().padding(12.dp))
                     }
                 }
                 if (containerDetails) item(key = "pool-rules", contentType = "description") {
                     TacticalCard(Modifier.dropItemMotion(this), compact = true) {
                         Text(
-                            "先确定件数，再按权重逐件独立抽取。单件抽中率不等于整箱至少获得一件该物品的概率。",
+                            texts.getString(R.string.combat_the_count_is_determined_first_each_item),
                             modifier = Modifier.padding(12.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
@@ -511,12 +517,13 @@ internal fun ExtractionDetailSheet(
 
 @Composable
 private fun ExtractionPoolQualityFilter(qualities: List<Pair<String, Int?>>, selectedQuality: String?, onSelect: (String?) -> Unit, summary: String) {
+    val texts = LocalResources.current
     var expanded by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         DropFilterBar(
             summary = summary,
-            label = "筛选品质",
+            label = texts.getString(R.string.combat_filter_by_rarity),
             onClick = { focus.clearFocus(); expanded = !expanded },
             conditions = if (selectedQuality == null) emptyList() else listOf(ExtractionFilterCondition(selectedQuality) { onSelect(null) })
         )
@@ -524,8 +531,8 @@ private fun ExtractionPoolQualityFilter(qualities: List<Pair<String, Int?>>, sel
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            TacticalFilterChip("全部品质", selectedQuality == null, onClick = { onSelect(null); expanded = false })
-            qualities.forEach { (label, code) ->
+            TacticalFilterChip(texts.getString(R.string.ui_rarity), selectedQuality == null, onClick = { onSelect(null); expanded = false })
+            qualities.forEach { [label, code] ->
                 val selected = selectedQuality == label
                 TacticalFilterChip(label, selected, onClick = { onSelect(label); expanded = false },
                     colorDot = catalogQualityMark(code, extractionChoiceBackground(selected), label = label))

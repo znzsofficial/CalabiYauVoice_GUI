@@ -11,7 +11,7 @@ internal object WeaponListSource {
         val query = root["query"] as? JsonObject ?: error("缺少武器查询结果")
         require(query["errors"] == null) { "武器查询返回错误" }
         val rows = query["results"] as? JsonObject ?: error("缺少武器列表")
-        require(rows.isNotEmpty() && rows.all { (name, value) ->
+        require(rows.isNotEmpty() && rows.all { [name, value] ->
             name.isNotBlank() && value is JsonObject && value["printouts"] is JsonObject
         }) { "武器列表结构不完整" }
         return rows

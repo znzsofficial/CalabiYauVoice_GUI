@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -92,12 +94,12 @@ internal fun WikiGameplayHubScreen(
     onOpenWikiUrl: (String) -> Unit,
     backdrop: Backdrop
 ) {
-    AggregatePageScaffold(title = "玩法与养成", onBack = onBack, backdrop = backdrop) { innerPadding, pageBackdrop ->
+    AggregatePageScaffold(title = stringResource(R.string.ui_group_gameplay), onBack = onBack, backdrop = backdrop) { innerPadding, pageBackdrop ->
         AggregateHubList(innerPadding) {
             item {
                 ActionCard(
-                    title = "战斗模式",
-                    subtitle = "查看所有战斗模式详情",
+                    title = stringResource(R.string.hub_game_modes),
+                    subtitle = stringResource(R.string.hub_game_modes_hint),
                     icon = Icons.Outlined.SportsEsports,
                     onClick = { onNavigateTo(WikiRoute.GameModes) },
                     backdrop = pageBackdrop
@@ -105,8 +107,8 @@ internal fun WikiGameplayHubScreen(
             }
             item {
                 ActionCard(
-                    title = "成就",
-                    subtitle = "查看战斗勋章、荣耀成就与光辉事迹",
+                    title = stringResource(R.string.hub_achievements),
+                    subtitle = stringResource(R.string.hub_browse_battle_medals_honors_and_feats),
                     icon = Icons.Outlined.EmojiEvents,
                     onClick = { onNavigateTo(WikiRoute.Achievements) },
                     backdrop = pageBackdrop
@@ -114,65 +116,65 @@ internal fun WikiGameplayHubScreen(
             }
             item {
                 ContentBlockCard(
-                    title = "角色培养",
+                    title = stringResource(R.string.hub_agent_progression),
                     icon = Icons.Outlined.FavoriteBorder,
                     items = listOf(
-                        "誓约" to "誓约",
-                        "印迹" to "印迹"
+                        stringResource(R.string.quick_oath) to "誓约",
+                        stringResource(R.string.quick_imprints) to "印迹"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
-                        "誓约" to { onNavigateTo(WikiRoute.Oath) },
-                        "印迹" to { onNavigateTo(WikiRoute.Imprints) }
+                        stringResource(R.string.quick_oath) to { onNavigateTo(WikiRoute.Oath) },
+                        stringResource(R.string.quick_imprints) to { onNavigateTo(WikiRoute.Imprints) }
                     ),
                     backdrop = pageBackdrop
                 )
             }
             item {
                 ContentBlockCard(
-                    title = "玩法系统",
+                    title = stringResource(R.string.hub_game_systems),
                     icon = Icons.Outlined.SportsEsports,
                     items = listOf(
-                        "弦化" to "弦化",
-                        "弦能增幅网络" to "弦能增幅网络",
-                        "特别行动" to "特别行动",
-                        "赫尔墨斯" to "赫尔墨斯",
-                        "玩家等级" to "玩家等级",
-                        "互动道具" to "好友",
-                        "超弦体定位" to "超弦体定位",
-                        "赛事系统" to "赛事系统"
+                        stringResource(R.string.ui_offline_stringify) to "弦化",
+                        stringResource(R.string.page_network) to "弦能增幅网络",
+                        stringResource(R.string.hub_special_operations) to "特别行动",
+                        stringResource(R.string.hub_hermes) to "赫尔墨斯",
+                        stringResource(R.string.hub_player_levels) to "玩家等级",
+                        stringResource(R.string.hub_interaction_items) to "好友",
+                        stringResource(R.string.ui_offline_roles) to "超弦体定位",
+                        stringResource(R.string.hub_tournaments) to "赛事系统"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
-                        "玩家等级" to { onNavigateTo(WikiRoute.PlayerLevels) },
-                        "弦化" to { onNavigateTo(WikiRoute.Mechanics(MechanicsKind.STRINGIFY)) },
-                        "超弦体定位" to { onNavigateTo(WikiRoute.Mechanics(MechanicsKind.ROLES)) },
-                        "弦能增幅网络" to { onNavigateTo(WikiRoute.Mechanics(MechanicsKind.AUGMENTATION)) },
-                        "互动道具" to { onNavigateTo(WikiRoute.InteractionItems) }
+                        stringResource(R.string.hub_player_levels) to { onNavigateTo(WikiRoute.PlayerLevels) },
+                        stringResource(R.string.ui_offline_stringify) to { onNavigateTo(WikiRoute.Mechanics(MechanicsKind.STRINGIFY)) },
+                        stringResource(R.string.ui_offline_roles) to { onNavigateTo(WikiRoute.Mechanics(MechanicsKind.ROLES)) },
+                        stringResource(R.string.page_network) to { onNavigateTo(WikiRoute.Mechanics(MechanicsKind.AUGMENTATION)) },
+                        stringResource(R.string.hub_interaction_items) to { onNavigateTo(WikiRoute.InteractionItems) }
                     ),
                     backdrop = pageBackdrop
                 )
             }
             item {
                 ContentBlockCard(
-                    title = "移动端内容",
+                    title = stringResource(R.string.hub_mobile_content),
                     icon = Icons.Outlined.PhoneAndroid,
                     items = listOf(
-                        "战斗模式" to MobileGameModes.PAGE_NAME,
-                        "超弦体天赋" to "超弦体天赋",
-                        "超弦推进卡牌" to "战斗模式/超弦推进",
-                        "晶源感染卡牌" to "战斗模式/晶源感染/移动端卡牌筛选",
-                        "载具外观" to "极限推进模式载具外观",
-                        "头像框" to "头像框"
+                        stringResource(R.string.hub_game_modes) to MobileGameModes.PAGE_NAME,
+                        stringResource(R.string.hub_stringer_talents) to "超弦体天赋",
+                        stringResource(R.string.hub_stringer_push_cards) to "战斗模式/超弦推进",
+                        stringResource(R.string.hub_outbreak_cards) to "战斗模式/晶源感染/移动端卡牌筛选",
+                        stringResource(R.string.hub_vehicle_skins) to "极限推进模式载具外观",
+                        stringResource(R.string.hub_avatar_frames) to "头像框"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
-                        "战斗模式" to { onNavigateTo(WikiRoute.MobileGameModes) },
-                        "超弦体天赋" to { onNavigateTo(WikiRoute.StringerTalents) },
-                        "超弦推进卡牌" to { onNavigateTo(WikiRoute.StringerPushCards) },
-                        "晶源感染卡牌" to { onNavigateTo(WikiRoute.BioMobileCards) },
-                        "载具外观" to { onNavigateTo(WikiRoute.VehicleSkins) },
-                        "头像框" to { onNavigateTo(WikiRoute.AvatarFrames) }
+                        stringResource(R.string.hub_game_modes) to { onNavigateTo(WikiRoute.MobileGameModes) },
+                        stringResource(R.string.hub_stringer_talents) to { onNavigateTo(WikiRoute.StringerTalents) },
+                        stringResource(R.string.hub_stringer_push_cards) to { onNavigateTo(WikiRoute.StringerPushCards) },
+                        stringResource(R.string.hub_outbreak_cards) to { onNavigateTo(WikiRoute.BioMobileCards) },
+                        stringResource(R.string.hub_vehicle_skins) to { onNavigateTo(WikiRoute.VehicleSkins) },
+                        stringResource(R.string.hub_avatar_frames) to { onNavigateTo(WikiRoute.AvatarFrames) }
                     ),
                     backdrop = pageBackdrop
                 )
@@ -187,12 +189,12 @@ internal fun WikiCatalogHubScreen(
     onNavigateTo: (WikiRoute) -> Unit,
     backdrop: Backdrop
 ) {
-    AggregatePageScaffold(title = "外观与图鉴", onBack = onBack, backdrop = backdrop) { innerPadding, pageBackdrop ->
+    AggregatePageScaffold(title = stringResource(R.string.home_cosmetics), onBack = onBack, backdrop = backdrop) { innerPadding, pageBackdrop ->
         AggregateHubList(innerPadding) {
             item {
                 ActionCard(
-                    title = "PC 道具图鉴",
-                    subtitle = "PC 端及双端共有的功能道具、货币与礼包",
+                    title = stringResource(R.string.hub_items),
+                    subtitle = stringResource(R.string.hub_pc_and_cross_platform_items_currencies_and),
                     icon = Icons.Outlined.Inventory2,
                     onClick = { onNavigateTo(WikiRoute.Items) },
                     backdrop = pageBackdrop
@@ -200,8 +202,8 @@ internal fun WikiCatalogHubScreen(
             }
             item {
                 ActionCard(
-                    title = "移动端道具图鉴",
-                    subtitle = "浏览移动端独有的功能道具、货币与礼包",
+                    title = stringResource(R.string.hub_mobile_items),
+                    subtitle = stringResource(R.string.hub_browse_mobile_only_items_currencies_and_pa),
                     icon = Icons.Outlined.Inventory2,
                     onClick = { onNavigateTo(WikiRoute.MobileItems) },
                     backdrop = pageBackdrop
@@ -209,8 +211,8 @@ internal fun WikiCatalogHubScreen(
             }
             item {
                 ActionCard(
-                    title = "时装筛选",
-                    subtitle = "浏览全部角色时装与外观",
+                    title = stringResource(R.string.hub_outfit_finder),
+                    subtitle = stringResource(R.string.hub_costumes_hint),
                     icon = Icons.Outlined.Checkroom,
                     onClick = { onNavigateTo(WikiRoute.Costumes()) },
                     backdrop = pageBackdrop
@@ -218,8 +220,8 @@ internal fun WikiCatalogHubScreen(
             }
             item {
                 ActionCard(
-                    title = "武器外观",
-                    subtitle = "浏览全部武器外观与皮肤",
+                    title = stringResource(R.string.page_skins),
+                    subtitle = stringResource(R.string.hub_weapon_skins_hint),
                     icon = Icons.Outlined.Palette,
                     onClick = { onNavigateTo(WikiRoute.WeaponSkins()) },
                     backdrop = pageBackdrop
@@ -227,8 +229,8 @@ internal fun WikiCatalogHubScreen(
             }
             item(key = "extraction_hub") {
                 ActionCard(
-                    title = "弦溯战线",
-                    subtitle = "物资、装备、工坊与掉落",
+                    title = stringResource(R.string.quick_extraction_hub),
+                    subtitle = stringResource(R.string.extraction_hint),
                     icon = Icons.Outlined.Explore,
                     onClick = { onNavigateTo(WikiRoute.ExtractionHub) },
                     backdrop = pageBackdrop
@@ -245,12 +247,12 @@ internal fun WikiExtensionHubScreen(
     onOpenWikiUrl: (String) -> Unit,
     backdrop: Backdrop
 ) {
-    AggregatePageScaffold(title = "游戏延伸", onBack = onBack, backdrop = backdrop) { innerPadding, pageBackdrop ->
+    AggregatePageScaffold(title = stringResource(R.string.home_more), onBack = onBack, backdrop = backdrop) { innerPadding, pageBackdrop ->
         AggregateHubList(innerPadding) {
             item {
                 ActionCard(
-                    title = "投票",
-                    subtitle = "查看并参与当前 Wiki 投票",
+                    title = stringResource(R.string.quick_voting),
+                    subtitle = stringResource(R.string.hub_voting_hint),
                     icon = Icons.Outlined.HowToVote,
                     onClick = { onNavigateTo(WikiRoute.Voting) },
                     backdrop = pageBackdrop
@@ -258,49 +260,49 @@ internal fun WikiExtensionHubScreen(
             }
             item("practical-guides") {
                 ContentBlockCard(
-                    title = "实用指南",
+                    title = stringResource(R.string.hub_guides),
                     icon = Icons.Outlined.Tune,
                     items = listOf(
-                        "游戏设置（PC）" to "游戏设置PC端",
-                        "新人入坑指南" to "新人入坑指南",
-                        "游戏Tips" to "游戏Tips",
-                        "Wiki 客户端" to "WIKI APP"
+                        stringResource(R.string.hub_pc_game_settings) to "游戏设置PC端",
+                        stringResource(R.string.ui_offline_guide) to "新人入坑指南",
+                        stringResource(R.string.hub_tips) to "游戏Tips",
+                        stringResource(R.string.hub_wiki_app) to "WIKI APP"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
-                        "游戏设置（PC）" to { onNavigateTo(WikiRoute.PcGameSettings) },
-                        "新人入坑指南" to { onNavigateTo(WikiRoute.BeginnerGuide) },
-                        "游戏Tips" to { onNavigateTo(WikiRoute.GameTips) }
+                        stringResource(R.string.hub_pc_game_settings) to { onNavigateTo(WikiRoute.PcGameSettings) },
+                        stringResource(R.string.ui_offline_guide) to { onNavigateTo(WikiRoute.BeginnerGuide) },
+                        stringResource(R.string.hub_tips) to { onNavigateTo(WikiRoute.GameTips) }
                     ),
                     backdrop = pageBackdrop
                 )
             }
             item {
                 ContentBlockCard(
-                    title = "资料与世界观",
+                    title = stringResource(R.string.hub_lore_and_history),
                     icon = Icons.Outlined.MoreHoriz,
                     items = listOf(
-                        "剧情故事" to "剧情故事",
-                        "游戏历史" to "游戏历史",
-                        "四格漫画" to "官方四格漫画",
-                        "联动" to "联动",
-                        "梗百科" to "梗百科"
+                        stringResource(R.string.hub_story) to "剧情故事",
+                        stringResource(R.string.hub_history) to "游戏历史",
+                        stringResource(R.string.hub_comics) to "官方四格漫画",
+                        stringResource(R.string.quick_collaborations) to "联动",
+                        stringResource(R.string.quick_memes) to "梗百科"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
-                        "剧情故事" to { onNavigateTo(WikiRoute.Story) },
-                        "游戏历史" to { onNavigateTo(WikiRoute.GameHistory) },
-                        "四格漫画" to { onNavigateTo(WikiRoute.Comics) },
-                        "联动" to { onNavigateTo(WikiRoute.Collaborations) },
-                        "梗百科" to { onNavigateTo(WikiRoute.Memes) }
+                        stringResource(R.string.hub_story) to { onNavigateTo(WikiRoute.Story) },
+                        stringResource(R.string.hub_history) to { onNavigateTo(WikiRoute.GameHistory) },
+                        stringResource(R.string.hub_comics) to { onNavigateTo(WikiRoute.Comics) },
+                        stringResource(R.string.quick_collaborations) to { onNavigateTo(WikiRoute.Collaborations) },
+                        stringResource(R.string.quick_memes) to { onNavigateTo(WikiRoute.Memes) }
                     ),
                     backdrop = pageBackdrop
                 )
             }
             item {
                 ActionCard(
-                    title = "投稿作品",
-                    subtitle = "查看引航者投稿的视频、文章与游戏作品",
+                    title = stringResource(R.string.hub_submissions),
+                    subtitle = stringResource(R.string.hub_browse_community_videos_articles_and_games),
                     icon = Icons.Outlined.UploadFile,
                     onClick = { onNavigateTo(WikiRoute.Submissions) },
                     backdrop = pageBackdrop
@@ -308,8 +310,8 @@ internal fun WikiExtensionHubScreen(
             }
             item {
                 ActionCard(
-                    title = "壁纸",
-                    subtitle = "浏览官方壁纸与视觉图",
+                    title = stringResource(R.string.quick_wallpapers),
+                    subtitle = stringResource(R.string.hub_browse_official_wallpapers_and_artwork),
                     icon = Icons.Outlined.Wallpaper,
                     onClick = { onNavigateTo(WikiRoute.Wallpapers) },
                     backdrop = pageBackdrop
@@ -317,8 +319,8 @@ internal fun WikiExtensionHubScreen(
             }
             item {
                 ActionCard(
-                    title = "表情包",
-                    subtitle = "查看官方表情包资源",
+                    title = stringResource(R.string.hub_stickers),
+                    subtitle = stringResource(R.string.hub_browse_official_stickers),
                     icon = Icons.Outlined.EmojiEmotions,
                     onClick = { onNavigateTo(WikiRoute.Stickers) },
                     backdrop = pageBackdrop
@@ -326,8 +328,8 @@ internal fun WikiExtensionHubScreen(
             }
             item {
                 ActionCard(
-                    title = "喵言喵语",
-                    subtitle = "查看喵言喵语词条内容",
+                    title = stringResource(R.string.hub_meow_language),
+                    subtitle = stringResource(R.string.hub_browse_the_cat_language_glossary),
                     icon = Icons.Outlined.Pets,
                     onClick = { onNavigateTo(WikiRoute.MeowLanguage) },
                     backdrop = pageBackdrop
@@ -335,8 +337,8 @@ internal fun WikiExtensionHubScreen(
             }
             item {
                 ActionCard(
-                    title = "BGM",
-                    subtitle = "浏览原声音乐、专辑与场景曲目",
+                    title = stringResource(R.string.quick_bgm),
+                    subtitle = stringResource(R.string.hub_browse_soundtracks_albums_and_scene_music),
                     icon = Icons.Outlined.MusicNote,
                     onClick = { onNavigateTo(WikiRoute.Bgm) },
                     backdrop = pageBackdrop
@@ -353,68 +355,68 @@ internal fun WikiDecorationHubScreen(
     onOpenWikiUrl: (String) -> Unit,
     backdrop: Backdrop
 ) {
-    AggregatePageScaffold(title = "玩家装饰", onBack = onBack, backdrop = backdrop) { innerPadding, pageBackdrop ->
+    AggregatePageScaffold(title = stringResource(R.string.home_profile), onBack = onBack, backdrop = backdrop) { innerPadding, pageBackdrop ->
         AggregateHubList(innerPadding) {
             item {
                 ContentBlockCard(
-                    title = "身份展示",
+                    title = stringResource(R.string.hub_profile),
                     icon = Icons.Outlined.MilitaryTech,
                     items = listOf(
-                        "基板" to "基板",
-                        "个性名片" to "个性名片",
-                        "封装" to "封装",
-                        "勋章（PC端）" to "勋章",
-                        "勋章（移动端）" to "勋章移动端",
-                        "头像框" to "头像框"
+                        stringResource(R.string.hub_baseplates) to "基板",
+                        stringResource(R.string.hub_personal_cards) to "个性名片",
+                        stringResource(R.string.hub_encasings) to "封装",
+                        stringResource(R.string.hub_medals) to "勋章",
+                        stringResource(R.string.hub_mobile_medals) to "勋章移动端",
+                        stringResource(R.string.hub_avatar_frames) to "头像框"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
-                        "基板" to { onNavigateTo(WikiRoute.Baseplates) },
-                        "个性名片" to { onNavigateTo(WikiRoute.PersonalCards) },
-                        "封装" to { onNavigateTo(WikiRoute.Encasings) },
-                        "勋章（PC端）" to { onNavigateTo(WikiRoute.Medals) },
-                        "勋章（移动端）" to { onNavigateTo(WikiRoute.MobileMedals) },
-                        "头像框" to { onNavigateTo(WikiRoute.AvatarFrames) }
+                        stringResource(R.string.hub_baseplates) to { onNavigateTo(WikiRoute.Baseplates) },
+                        stringResource(R.string.hub_personal_cards) to { onNavigateTo(WikiRoute.PersonalCards) },
+                        stringResource(R.string.hub_encasings) to { onNavigateTo(WikiRoute.Encasings) },
+                        stringResource(R.string.hub_medals) to { onNavigateTo(WikiRoute.Medals) },
+                        stringResource(R.string.hub_mobile_medals) to { onNavigateTo(WikiRoute.MobileMedals) },
+                        stringResource(R.string.hub_avatar_frames) to { onNavigateTo(WikiRoute.AvatarFrames) }
                     ),
                     backdrop = pageBackdrop
                 )
             }
             item {
                 ContentBlockCard(
-                    title = "局内与社交装饰",
+                    title = stringResource(R.string.hub_in_game_and_social_cosmetics),
                     icon = Icons.Outlined.Palette,
                     items = listOf(
-                        "喷漆" to "喷漆",
-                        "聊天气泡（PC端）" to "聊天气泡",
-                        "聊天气泡（移动端）" to "聊天气泡移动端",
-                        "头套" to "头套",
-                        "超弦体动作" to "超弦体动作"
+                        stringResource(R.string.hub_sprays) to "喷漆",
+                        stringResource(R.string.hub_chat_bubbles) to "聊天气泡",
+                        stringResource(R.string.hub_mobile_chat_bubbles) to "聊天气泡移动端",
+                        stringResource(R.string.hub_headgear) to "头套",
+                        stringResource(R.string.hub_stringer_actions) to "超弦体动作"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
-                        "喷漆" to { onNavigateTo(WikiRoute.Sprays) },
-                        "聊天气泡（PC端）" to { onNavigateTo(WikiRoute.ChatBubbles) },
-                        "聊天气泡（移动端）" to { onNavigateTo(WikiRoute.MobileChatBubbles) },
-                        "头套" to { onNavigateTo(WikiRoute.Headgear) },
-                        "超弦体动作" to { onNavigateTo(WikiRoute.StringerActions) }
+                        stringResource(R.string.hub_sprays) to { onNavigateTo(WikiRoute.Sprays) },
+                        stringResource(R.string.hub_chat_bubbles) to { onNavigateTo(WikiRoute.ChatBubbles) },
+                        stringResource(R.string.hub_mobile_chat_bubbles) to { onNavigateTo(WikiRoute.MobileChatBubbles) },
+                        stringResource(R.string.hub_headgear) to { onNavigateTo(WikiRoute.Headgear) },
+                        stringResource(R.string.hub_stringer_actions) to { onNavigateTo(WikiRoute.StringerActions) }
                     ),
                     backdrop = pageBackdrop
                 )
             }
             item {
                 ContentBlockCard(
-                    title = "外观扩展",
+                    title = stringResource(R.string.hub_more_cosmetics),
                     icon = Icons.Outlined.Extension,
                     items = listOf(
-                        "房间外观" to "房间外观",
-                        "休息室手办" to "休息室手办",
-                        "载具外观" to "极限推进模式载具外观"
+                        stringResource(R.string.hub_room_appearances) to "房间外观",
+                        stringResource(R.string.hub_lounge_figures) to "休息室手办",
+                        stringResource(R.string.hub_vehicle_skins) to "极限推进模式载具外观"
                     ),
                     onOpenWikiUrl = onOpenWikiUrl,
                     nativePages = mapOf(
-                        "房间外观" to { onNavigateTo(WikiRoute.RoomAppearances) },
-                        "休息室手办" to { onNavigateTo(WikiRoute.LoungeFigures) },
-                        "载具外观" to { onNavigateTo(WikiRoute.VehicleSkins) }
+                        stringResource(R.string.hub_room_appearances) to { onNavigateTo(WikiRoute.RoomAppearances) },
+                        stringResource(R.string.hub_lounge_figures) to { onNavigateTo(WikiRoute.LoungeFigures) },
+                        stringResource(R.string.hub_vehicle_skins) to { onNavigateTo(WikiRoute.VehicleSkins) }
                     ),
                     backdrop = pageBackdrop
                 )

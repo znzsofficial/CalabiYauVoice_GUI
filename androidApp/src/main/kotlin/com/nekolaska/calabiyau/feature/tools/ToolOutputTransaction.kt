@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.util.bestEffort
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -12,7 +14,7 @@ internal val toolTaskJob = ThreadLocal<Job?>()
 
 internal fun checkToolCancellation() {
     toolTaskJob.get()?.ensureActive()
-    if (Thread.currentThread().isInterrupted) throw CancellationException("工具任务已取消")
+    if (Thread.currentThread().isInterrupted) throw CancellationException("Tool task canceled")
 }
 
 /** Reserves a new name atomically; a failed export never truncates an existing user's file. */
@@ -34,7 +36,7 @@ internal class ToolOutputBatch(private val rename: (File, File) -> Unit = toolRe
         val temp = File.createTempFile(".tool-", ".tmp", requested.parentFile)
         try {
             write(temp)
-            check(temp.length() > 0) { "输出文件为空" }
+            mediaCheck(temp.length() > 0, R.string.media_output_file_is_empty)
             staged += requested to temp
         } catch (e: Throwable) { temp.delete(); throw e }
     }
@@ -42,7 +44,7 @@ internal class ToolOutputBatch(private val rename: (File, File) -> Unit = toolRe
     fun commit(): List<File> {
         val published = mutableListOf<File>()
         try {
-            for ((requested, temporary) in staged) {
+            for ([requested, temporary] in staged) {
                 checkToolCancellation()
                 published += publishStagedOutput(requested, temporary, rename)
             }
@@ -84,14 +86,14 @@ internal fun InputStream.copyToolBytes(out: OutputStream, limit: Long = Long.MAX
         if (count < 0) break
         checkToolCancellation()
         total += count
-        require(total <= limit) { "输入文件过大" }
+        mediaRequire(total <= limit, R.string.media_input_file_is_too_large)
         out.write(buf, 0, count)
     }
 }
 
 /** A temporary file cleanup failure must not replace the operation's result or cancellation. */
 internal fun File.deleteTempQuietly() {
-    val _ = runCatching { delete() }
+    bestEffort { delete() }
 }
 
 internal fun File.copyToolFile(target: File) = inputStream().use { input ->
@@ -100,7 +102,7 @@ internal fun File.copyToolFile(target: File) = inputStream().use { input ->
 
 internal fun publishEncodedImage(requested: File, rename: (File, File) -> Unit = toolRename,
     encode: (OutputStream) -> Boolean): File = publishToolOutput(requested, rename) { temporary ->
-    check(temporary.outputStream().use(encode)) { "图片写出失败：${requested.name}" }
+    mediaCheck(temporary.outputStream().use(encode), R.string.media_cannot_write_image, requested.name)
 }
 
 internal fun publishSanitizedCopy(privateDir: File, requested: File, copy: (File) -> Unit,
@@ -109,14 +111,12 @@ internal fun publishSanitizedCopy(privateDir: File, requested: File, copy: (File
     try {
         copy(scratch)
         checkToolCancellation()
-        check(clean(scratch)) { "隐私字段清理失败" }
+        mediaCheck(clean(scratch), R.string.media_cannot_remove_private_metadata)
         return publishToolOutput(requested, rename) { scratch.copyToolFile(it) }
     } finally { scratch.delete() }
 }
 
 internal fun requireImageBudget(width: Int, height: Int, bytesPerPixel: Int = 32) {
     val budget = (Runtime.getRuntime().maxMemory() / 3).coerceAtMost(128L * 1024 * 1024)
-    require(width > 0 && height > 0 && width.toLong() * height <= budget / bytesPerPixel) {
-        "图片尺寸过大，请缩小尺寸或减少输入图片"
-    }
+    mediaRequire(width > 0 && height > 0 && width.toLong() * height <= budget / bytesPerPixel, R.string.media_images_too_large_select_fewer_or_smaller)
 }

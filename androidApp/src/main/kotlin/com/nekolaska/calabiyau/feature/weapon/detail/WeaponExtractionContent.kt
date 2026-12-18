@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.weapon.detail
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,17 +73,18 @@ internal fun LazyListScope.weaponExtractionItems(profile: WeaponExtractionProfil
     }
     profile.previewUrl?.let { url ->
         item("extraction-preview") {
-            WeaponDetailAction(Icons.AutoMirrored.Outlined.OpenInNew, "打开改装预览") { onOpenWikiUrl(url) }
+            WeaponDetailAction(Icons.AutoMirrored.Outlined.OpenInNew, androidx.compose.ui.res.stringResource(R.string.combat_preview_modifications)) { onOpenWikiUrl(url) }
         }
     }
 }
 
 @Composable
 private fun ExtractionAttributes(attributes: List<WeaponDataValue>) {
+    val texts = LocalResources.current
     Card(shape = weaponCardShape(), colors = weaponCardColors(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
             Box(Modifier.semantics(mergeDescendants = true) { heading() }) {
-                SectionTitle(Icons.Outlined.Tune, "优秀档基础参数")
+                SectionTitle(Icons.Outlined.Tune, texts.getString(R.string.combat_base_stats_fine))
             }
             WeaponSpecGrid(attributes.map { field ->
                 val value = when (field.label) {
@@ -101,15 +104,16 @@ private val GradeMetricWeights = listOf(0.75f, 1.25f, 1.05f)
 
 @Composable
 private fun ExtractionGrades(grades: List<WeaponExtractionGrade>) {
+    val texts = LocalResources.current
     Card(shape = weaponCardShape(), colors = weaponCardColors(), modifier = Modifier.fillMaxWidth()) {
         val colors = MaterialTheme.colorScheme
         Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
                 Box(Modifier.semantics(mergeDescendants = true) { heading() }) {
-                    SectionTitle(Icons.Outlined.BarChart, "品质伤害与价格")
+                    SectionTitle(Icons.Outlined.BarChart, texts.getString(R.string.combat_damage_and_price_by_rarity))
                 }
                 if (grades.any { it.referencePrice != null || it.systemPrice != null }) {
-                    Text("价格单位：联合币", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Text(texts.getString(R.string.combat_prices_in_union_coins), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -118,7 +122,7 @@ private fun ExtractionGrades(grades: List<WeaponExtractionGrade>) {
                 TacticalSpecTileFrame(Modifier.fillMaxWidth(), highlighted = false) {
                     if (useColumns) {
                         GradeMetricRow {
-                            Text("品质", Modifier.weight(0.95f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                            Text(texts.getString(R.string.combat_rarity), Modifier.weight(0.95f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             GradeMetrics.forEachIndexed { index, label ->
                                 Text(
                                     label, Modifier.weight(GradeMetricWeights[index]), style = MaterialTheme.typography.labelMedium,
@@ -144,7 +148,7 @@ private fun ExtractionGrades(grades: List<WeaponExtractionGrade>) {
                                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
                             ) {
                                 EquipmentQualityLabel(quality)
-                                GradeMetrics.zip(values).forEach { (label, value) ->
+                                GradeMetrics.zip(values).forEach { [label, value] ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                                         Text(label, Modifier.weight(1.4f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                                         GradeMetricValue(value, Modifier.weight(1f))
@@ -171,9 +175,10 @@ private fun GradeMetricRow(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 private fun GradeMetricValue(value: String?, modifier: Modifier) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Text(
-        value ?: "未公布", modifier, style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
+        value ?: texts.getString(R.string.combat_unpublished), modifier, style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
         color = if (value == null) colors.onSurfaceVariant else colors.onSurface,
         fontWeight = if (value == null) FontWeight.Normal else FontWeight.SemiBold,
         textAlign = TextAlign.End
@@ -182,6 +187,7 @@ private fun GradeMetricValue(value: String?, modifier: Modifier) {
 
 @Composable
 private fun ExtractionAttachments(count: String?, slots: List<WeaponExtractionSlot>) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Card(shape = weaponCardShape(), colors = weaponCardColors(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
@@ -191,11 +197,11 @@ private fun ExtractionAttachments(count: String?, slots: List<WeaponExtractionSl
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
                 Box(Modifier.align(Alignment.CenterVertically).semantics(mergeDescendants = true) { heading() }) {
-                    SectionTitle(Icons.Outlined.Construction, if (slots.isNotEmpty()) "可用配件" else "配件")
+                    SectionTitle(Icons.Outlined.Construction, if (slots.isNotEmpty()) texts.getString(R.string.combat_available_attachments) else texts.getString(R.string.combat_attachments))
                 }
                 if (count != null) {
                     Text(
-                        "共 $count\u00A0个槽位", modifier = Modifier.align(Alignment.CenterVertically),
+                        texts.getString(R.string.combat_slots, count), modifier = Modifier.align(Alignment.CenterVertically),
                         style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = colors.onSurfaceVariant
                     )
                 }
@@ -212,6 +218,7 @@ private fun ExtractionAttachments(count: String?, slots: List<WeaponExtractionSl
 
 @Composable
 private fun ExtractionSlot(slot: WeaponExtractionSlot) {
+    val texts = LocalResources.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -222,8 +229,8 @@ private fun ExtractionSlot(slot: WeaponExtractionSlot) {
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(AppShapes.chip)
-                .clickable(role = Role.Button, onClickLabel = if (expanded) "收起" else "展开") { expanded = !expanded }
-                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                .clickable(role = Role.Button, onClickLabel = if (expanded) texts.getString(R.string.page_collapse) else texts.getString(R.string.combat_expand)) { expanded = !expanded }
+                .semantics { stateDescription = if (expanded) texts.getString(R.string.page_expanded) else texts.getString(R.string.csv_collapsed) }
                 .padding(horizontal = AppSpacing.itemGap, vertical = AppSpacing.small),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
@@ -231,10 +238,10 @@ private fun ExtractionSlot(slot: WeaponExtractionSlot) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
                 Text(slot.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (slot.name == "枪械增幅器") {
-                    Text("仅精致及以上可用", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text(texts.getString(R.string.combat_refined_or_higher), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
-            Text("${slot.options.size}\u00A0件", style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = colors.onSurfaceVariant)
+            Text(texts.getString(R.string.combat_options, slot.options.size), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = colors.onSurfaceVariant)
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.rotate(chevronRotation), tint = colors.onSurfaceVariant)
         }
         AnimatedVisibility(

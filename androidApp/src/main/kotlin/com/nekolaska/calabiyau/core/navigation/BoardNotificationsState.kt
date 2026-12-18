@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.core.navigation
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,12 +16,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-internal enum class NotificationFailure(val title: String) {
-    SIGN_IN("登录 Wiki 后可查看回复通知"),
-    ACCOUNT_CHANGED("登录身份已变化"),
-    REFRESH("通知暂时无法刷新"),
-    MORE("暂时无法加载更多通知"),
-    MARK_READ("未能确认已读状态")
+internal enum class NotificationFailure(val title: Int) {
+    SIGN_IN(R.string.core_ui_signin),
+    ACCOUNT_CHANGED(R.string.core_ui_changed),
+    REFRESH(R.string.core_ui_notification_error),
+    MORE(R.string.core_ui_notification_more_error),
+    MARK_READ(R.string.core_ui_read_error)
 }
 
 internal data class NotificationIssue(val failure: NotificationFailure, val details: String = "")

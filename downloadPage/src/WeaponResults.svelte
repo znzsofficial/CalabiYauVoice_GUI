@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { metrics, weaponKey, deltaFrom, formatWeaponState, nearestDistance, type Metric, type Sample, type Weapon, type WeaponTable } from './weaponStats';
+  import { weaponNote, buildName, metricLabels } from './i18n/weapon';
+  import { t, gameName, english } from './i18n/locale';
+  import { metrics, weaponKey, deltaFrom, nearestDistance, type Metric, type Sample, type Weapon, type WeaponTable } from './weaponStats';
   import WeaponDetailPanel from './WeaponDetailPanel.svelte';
   import WeaponAvatar from './WeaponAvatar.svelte';
 
@@ -35,8 +37,8 @@
 
 {#snippet identity(row:Weapon)}
   <WeaponAvatar name={row.name}/>
-  <span class="wd-name">{row.name}{#if table.notes[row.name]}<span class="wd-info" title={table.notes[row.name]} aria-label="附有说明">ⓘ</span>{/if}
-    {#if !base || row.state!=='无'}<small>{formatWeaponState(row.state)}</small>{/if}
+  <span class="wd-name">{$gameName(row.name)}{#if table.notes[row.name]}<span class="wd-info" title={$weaponNote(table.notes[row.name])} aria-label={$t('note')}>ⓘ</span>{/if}
+    {#if !base || row.state!=='无'}<small>{$buildName(row.state)}</small>{/if}
   </span>
 {/snippet}
 
@@ -45,9 +47,9 @@
   {@const diff=deltaFrom(sample,baseline ? baseline.row[m][baseline.i] : best[m],m)}
   <span class="wd-value">{sample.row[m][sample.i]}{#if !dps || cards} <span>{dps?'DPS':'ms'}</span>{/if}</span>
   <small class="wd-gap" class:wd-better={dps ? diff>0 : diff<0}>
-    {#if diff===0}{!baseline?'榜首':baseline.row===sample.row?'当前基准':'持平'}
+    {#if diff===0}{!baseline?$t('first'):baseline.row===sample.row?$t('pinned'):$t('same')}
     {:else if dps}{diff>0?'+':''}{diff} DPS
-    {:else}{diff<0?'快':'慢'} {Math.abs(diff)} ms{/if}
+    {:else}{diff<0?$t('faster'):$t('slower')} {Math.abs(diff)} ms{/if}
   </small>
 {/snippet}
 
@@ -62,7 +64,7 @@
           {@render identity(row)}
           <span class="wd-score">{@render score(sample,metric)}</span>
           <span class="wd-stats">
-            <span>伤害 {row.damage[sample.i]}</span><span>{row.rpm} 发/分</span><span>载弹 {row.ammo}</span>
+            <span>{$t('damage')} {row.damage[sample.i]}</span><span>{row.rpm} {$english ? 'RPM' : '发/分'}</span><span>{$t('ammo')} {row.ammo}</span>
           </span>
         </button>
         {#if open}{@render detail(row)}{/if}
@@ -73,14 +75,14 @@
   <table class="wd-table">
     <thead>
       <tr>
-        <th scope="col">排名</th><th scope="col">角色与状态</th>
+        <th scope="col">{$t('rank')}</th><th scope="col">{$t('agentBuild')}</th>
         {#each columns as m}
           <th scope="col" class:wd-sorted={metric===m} aria-sort={metric!==m ? 'none' : m==='dps'?'descending':'ascending'}>
-            <button type="button" onclick={()=>onsort(m)}>{metrics[m]}{#if metric===m}{m==='dps'?' ↓':' ↑'}{/if}</button>
+            <button type="button" onclick={()=>onsort(m)}>{$metricLabels[m]}{#if metric===m}{m==='dps'?' ↓':' ↑'}{/if}</button>
           </th>
         {/each}
-        <th scope="col">伤害</th><th scope="col">射速<span class="wd-rpm">（发/分）</span></th><th scope="col" class="wd-ammo">载弹</th>
-        <th scope="col">基准</th>
+        <th scope="col">{$t('damage')}</th><th scope="col">{$t('rpm')}<span class="wd-rpm">{$t('rpmUnit')}</span></th><th scope="col" class="wd-ammo">{$t('ammo')}</th>
+        <th scope="col">{$t('reference')}</th>
       </tr>
     </thead>
     <tbody>
@@ -104,7 +106,7 @@
           <td>{row.damage[sample.i]}</td><td>{row.rpm}</td><td class="wd-ammo">{row.ammo}</td>
           <td>
             <button type="button" class="wd-icon" aria-pressed={pinned}
-              title={pinned ? '取消基准':'设为基准'} aria-label={row.name+' '+formatWeaponState(row.state)+(pinned?' 取消基准':' 设为基准')}
+              title={pinned ? $t('unpin'):$t('pin')} aria-label={$gameName(row.name)+' '+$buildName(row.state)+' '+$t(pinned?'unpin':'pin')}
               onclick={e=>{e.stopPropagation();onpin(row)}}>
               <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
             </button>

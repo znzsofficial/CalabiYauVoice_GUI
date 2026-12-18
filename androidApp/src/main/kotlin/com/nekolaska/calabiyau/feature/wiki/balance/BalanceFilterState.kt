@@ -144,7 +144,7 @@ internal data class BalanceFilterState(
                     if (start == null && end == null) null else {
                         val first = requireNotNull(start).toInt()
                         val last = requireNotNull(end).toInt()
-                        require(first > 0 && last >= first)
+                        require(first in 1..last)
                         first..last
                     }
                 } else null

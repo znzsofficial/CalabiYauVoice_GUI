@@ -34,13 +34,14 @@ class BalanceCsvTest {
         val hero = HeroBalanceData(7, "米雪儿", 47.0, 0.0, null, 100.0, 80.0)
         val season = FilterOption("18", "新")
         val earlier = FilterOption("17", "旧")
-        val ranking = scope.rankingExport(season, "胜率降序", listOf(hero), null, null)
-        val compared = scope.rankingExport(season, "胜率降序", listOf(hero), earlier,
+        val ranking = scope.rankingExport(season, BalanceMetric.WIN_RATE, BalanceSortOrder.DESC, listOf(hero), null, null)
+        val compared = scope.rankingExport(season, BalanceMetric.WIN_RATE, BalanceSortOrder.DESC, listOf(hero), earlier,
             CompareSideData(mapOf(hero.id to hero), emptyMap()))
         val trend = scope.trendExport(listOf(earlier, season), emptyMap(),
             listOf(BalanceTrendHero(hero.id, hero.heroName), BalanceTrendHero(8, "信")))
-        assertTrue("含对比 S17" in compared.summary)
-        assertTrue("S17–S18" in trend.summary)
+        assertEquals("17", (compared.selection as ExportSelection.Ranking).comparisonCode)
+        assertEquals("S17–S18", trend.seasons)
+        assertEquals(2, (trend.selection as ExportSelection.Trend).agentCount)
         assertEquals(4, trend.rows)
         for ((preview, columns) in listOf(ranking to 14, compared to 20, trend to 13)) {
             val allFields = preview.groups.flatMap { it.second }

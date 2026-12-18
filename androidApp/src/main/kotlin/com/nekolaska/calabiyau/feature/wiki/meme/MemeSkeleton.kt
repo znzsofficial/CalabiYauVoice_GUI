@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.meme
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
@@ -17,10 +19,11 @@ import com.nekolaska.calabiyau.core.ui.*
 
 @Composable
 internal fun MemeSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val strings = LocalResources.current
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
     LazyColumn(
-        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载梗百科" },
+        modifier = modifier.fillMaxSize().semantics { contentDescription = strings.getString(R.string.extras_load_memes) },
         userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.large)

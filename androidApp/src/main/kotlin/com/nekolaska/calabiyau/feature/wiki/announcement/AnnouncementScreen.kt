@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.announcement
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,7 +51,7 @@ fun AnnouncementScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text("公告资讯", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.catalog_ui_news), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     BackNavButton(onClick = onBack)
                 },
@@ -82,7 +84,7 @@ fun AnnouncementScreen(
                         }
                     )
                 }
-                if (announcements.isEmpty()) item { Text("暂无公告", modifier = Modifier.padding(16.dp)) }
+                if (announcements.isEmpty()) item { Text(stringResource(R.string.catalog_ui_no_news), modifier = Modifier.padding(16.dp)) }
                 item { Spacer(Modifier.height(16.dp)) }
             }
         }
@@ -152,7 +154,7 @@ private fun AnnouncementCard(
                         ) {
                             Icon(Icons.Outlined.PlayCircle, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("B站", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.catalog_ui_bili), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     if (announcement.officialUrl.isNotBlank()) {
@@ -164,7 +166,7 @@ private fun AnnouncementCard(
                         ) {
                             Icon(Icons.Outlined.Language, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("官网", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.catalog_ui_website), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

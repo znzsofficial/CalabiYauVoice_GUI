@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.meow
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
@@ -50,8 +52,9 @@ fun MeowLanguageScreen(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
-    val copyText = rememberPlainTextClipboardCopier { showSnack("已复制") }
+    val copyText = rememberPlainTextClipboardCopier { showSnack(strings.getString(R.string.extras_copied)) }
     val state = rememberLoadState(
         initial = emptyList<MeowLanguageSection>(),
         cachedFetch = { MeowLanguageApi.fetch(cacheOnly = true) },
@@ -62,7 +65,7 @@ fun MeowLanguageScreen(
     WikiReadingScaffold(
         topBar = {
             WikiPageTopBar(
-                title = "喵言喵语", onBack = onBack,
+                title = strings.getString(R.string.extras_meow), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = MEOW_LANGUAGE_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl,
                 colors = wikiReadingTopBarColors()
@@ -88,11 +91,11 @@ fun MeowLanguageScreen(
                     item(key = "random-meow-quote") {
                         val quote = randomQuote ?: return@item
                         RandomQuoteCard(
-                            title = "随机喵言喵语",
+                            title = strings.getString(R.string.extras_random_meow),
                             quote = quote,
-                            refreshLabel = "换一句",
+                            refreshLabel = strings.getString(R.string.extras_another),
                             onRefresh = { randomQuote = quotes.random() },
-                            onCopy = { copyText("喵言喵语", quote) }
+                            onCopy = { copyText(strings.getString(R.string.extras_meow), quote) }
                         )
                     }
                 }
@@ -109,7 +112,7 @@ fun MeowLanguageScreen(
                     section.groups.forEachIndexed { groupIndex, group ->
                         val groupKey = "group:$key:${groupKeys[index][groupIndex]}"
                         item(key = groupKey) { MeowGroupHeader(group.title) }
-                        quoteLines(groupKey, group.lines) { copyText("喵言喵语", it) }
+                        quoteLines(groupKey, group.lines) { copyText(strings.getString(R.string.extras_meow), it) }
                     }
                 }
             }

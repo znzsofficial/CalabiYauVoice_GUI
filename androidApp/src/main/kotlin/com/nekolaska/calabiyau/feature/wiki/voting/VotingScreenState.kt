@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.voting
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.*
 import com.nekolaska.calabiyau.feature.wiki.hub.hasWikiLoginCookie
 import com.nekolaska.calabiyau.feature.wiki.voting.api.VotingApi
@@ -83,7 +84,7 @@ internal class VotingScreenState(
     suspend fun submit(): String? {
         val before = votes ?: return null
         if (isSubmitting || isLoadingConfig || isLoadingData) return null
-        if (!loggedIn()) return "投票未提交，Wiki 登录已失效"
+        if (!loggedIn()) return voteText(R.string.extras_v_expired, "投票未提交，Wiki 登录已失效")
         val submitted = selectedNames.toSet()
         isSubmitting = true
         ++version // Any earlier read may no longer publish over this mutation.
@@ -100,14 +101,14 @@ internal class VotingScreenState(
             currentCoroutineContext().ensureActive()
             if (refreshed is ApiResult.Error) {
                 record(result.usageOutcome())
-                return if (result is ApiResult.Success) "投票已提交，暂时无法刷新票数" else "暂时无法确认投票结果"
+                return if (result is ApiResult.Success) voteText(R.string.extras_v_refresh, "投票已提交，暂时无法刷新票数") else voteText(R.string.extras_v_unconfirmed, "暂时无法确认投票结果")
             }
             val server = (refreshed as ApiResult.Success).value
             if (!loggedIn() || !before.sameBallot(server) || before.session?.let { it.request() == null } == true) {
                 record(Outcome.OTHER)
                 votes = null
                 selectedNames = emptySet()
-                errorMessage = "账号或投票已变更，暂时无法确认投票结果"
+                errorMessage = voteText(R.string.extras_v_changed, "账号或投票已变更，暂时无法确认投票结果")
                 return errorMessage
             }
             accept(server)
@@ -120,11 +121,11 @@ internal class VotingScreenState(
                 else -> Outcome.DATA
             })
             return when {
-                confirmed -> if (submitted.isEmpty()) "已取消投票" else "投票成功"
-                matched && submitted.isEmpty() -> "已取消投票，参与人数尚未同步"
-                matched -> "投票成功，参与人数尚未同步"
-                selectedNames == before.votedNames() -> "投票未生效"
-                else -> "部分选票未生效，已显示实际投票结果"
+                confirmed -> if (submitted.isEmpty()) voteText(R.string.extras_v_retract, "已取消投票") else voteText(R.string.extras_v_success, "投票成功")
+                matched && submitted.isEmpty() -> voteText(R.string.extras_v_retract_pending, "已取消投票，参与人数尚未同步")
+                matched -> voteText(R.string.extras_v_pending, "投票成功，参与人数尚未同步")
+                selectedNames == before.votedNames() -> voteText(R.string.extras_v_failed, "投票未生效")
+                else -> voteText(R.string.extras_v_partial, "部分选票未生效，已显示实际投票结果")
             }
         } finally {
             isLoadingData = false
@@ -137,3 +138,7 @@ internal class VotingScreenState(
         selectedNames = state.votedNames()
     }
 }
+
+
+internal fun voteText(id: Int, fallback: String): String =
+    com.nekolaska.calabiyau.CalabiYauApplication.instanceOrNull?.getString(id) ?: fallback

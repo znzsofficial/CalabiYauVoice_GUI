@@ -71,7 +71,7 @@ internal class BioTabLoader(
                 val official = (mapResult as? ApiResult.Success)?.value.orEmpty()
                 val pcResult = loadPc?.invoke(force) ?: load(BioCatalogTab.PC, force)
                 val pc = (pcResult as? ApiResult.Success)?.value?.pcCards.orEmpty()
-                val indexes = official.mapValues { (_, cards) -> cards.filter { it.cardId.isNotBlank() && it.index >= 0 }.associate { it.cardId to it.index } }
+                val indexes = official.mapValues { [_, cards] -> cards.filter { it.cardId.isNotBlank() && it.index >= 0 }.associate { it.cardId to it.index } }
                 val decks = BioCardParsers.parseDecks(raw.html, indexes)
                 if (decks.isEmpty()) return@ioApiCall ApiResult.Error("未找到卡组分享数据", kind = ErrorKind.PARSE)
                 val editorError = (mapResult as? ApiResult.Error)?.message ?: (pcResult as? ApiResult.Error)?.message

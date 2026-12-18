@@ -4,17 +4,17 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
-import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.RetryWikiReadOnReconnect
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
@@ -30,8 +30,9 @@ fun GameTipsScreen(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
-    val copyText = rememberPlainTextClipboardCopier { showSnack("已复制") }
+    val copyText = rememberPlainTextClipboardCopier { showSnack(strings.getString(R.string.extras_copied)) }
     val state = rememberLoadState(
         initial = emptyList<GameTipsSection>(),
         cachedFetch = { GameTipsApi.fetch(cacheOnly = true) },
@@ -42,7 +43,7 @@ fun GameTipsScreen(
     WikiReadingScaffold(
         topBar = {
             WikiPageTopBar(
-                title = "游戏 Tips", onBack = onBack,
+                title = strings.getString(R.string.ui_offline_tips), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = GAME_TIPS_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl,
                 colors = wikiReadingTopBarColors()
@@ -63,17 +64,17 @@ fun GameTipsScreen(
                     item(key = "random-game-tip") {
                         val tip = randomTip ?: return@item
                         RandomQuoteCard(
-                            title = "随机游戏Tips",
+                            title = strings.getString(R.string.extras_random_tip),
                             quote = tip,
                             onRefresh = { randomTip = tips.random() },
-                            onCopy = { copyText("游戏Tips", tip) }
+                            onCopy = { copyText(strings.getString(R.string.extras_tip), tip) }
                         )
                     }
                 }
                 sections.forEachIndexed { index, section ->
                     val key = sectionKeys[index]
                     item(key = key) { QuoteSectionHeader(section.title, section.tips.size, Icons.Outlined.Lightbulb) }
-                    quoteLines(key, section.tips) { copyText("游戏Tips", it) }
+                    quoteLines(key, section.tips) { copyText(strings.getString(R.string.extras_tip), it) }
                 }
             }
         }

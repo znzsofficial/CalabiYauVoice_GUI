@@ -157,3 +157,16 @@ test('late media callbacks cannot change a newer preview or close another owner'
   assert.deepEqual([players[1].src, voiceUpdates.at(-1).url, voiceUpdates.at(-1).playing], ['', '', false]);
   assert.equal(images.mock.callCount(), 1);
 });
+
+test('English tour keeps every interaction and target from the Chinese tour', () => {
+  for (const profile of ['voiceSubtitle', 'images', 'exactFiles', 'categoryDownload', 'default']) {
+    const zh = searchTourSteps(profile);
+    const en = searchTourSteps(profile, true);
+    const targets = steps => steps.map(({title, description, ...target}) => target);
+    assert.deepEqual(targets(en), targets(zh));
+    en.forEach((step, i) => {
+      assert.notEqual(step.title, zh[i].title);
+      assert.notEqual(step.description, zh[i].description);
+    });
+  }
+});

@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,17 +17,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.PreviewImage
-import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberSectionSelection
@@ -78,7 +79,7 @@ internal fun AchievementPageLayout(
         contentColor = colors.onSurface,
         topBar = {
             WikiPageTopBar(
-                title = state.data.title, onBack = onBack,
+                title = stringResource(R.string.catalog_ui_achievements), onBack = onBack,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
                     scrolledContainerColor = Color.Transparent
@@ -185,7 +186,7 @@ private fun AchievementResults(
     ) { compact ->
         if (matchingGroups.isEmpty()) item("empty") {
             CatalogEmptyResults(
-                message = "没有匹配的成就",
+                message = stringResource(R.string.catalog_ui_no_achievements),
                 onClear = if (keyword.isNotEmpty() || hasSavedFilters) ::resetSearchAndFilters else null
             )
         }
@@ -251,9 +252,10 @@ private fun AchievementItem.matchesKeyword(keyword: String): Boolean =
 
 @Composable
 private fun AchievementSkeleton(modifier: Modifier) = ShimmerGroup {
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_achievements)
     AchievementList(
         modifier = modifier.clearAndSetSemantics {
-            contentDescription = "正在加载成就"
+            contentDescription = loadingLabel
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         },
         userScrollEnabled = false,

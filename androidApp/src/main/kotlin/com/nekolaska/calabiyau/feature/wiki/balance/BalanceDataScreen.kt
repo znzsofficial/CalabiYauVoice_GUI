@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.R
 import androidx.compose.material.icons.outlined.Download
 
 import androidx.compose.foundation.background
@@ -150,6 +153,7 @@ fun BalanceDataScreen(
     initialTrend: Boolean = initialTrendCharacter != null,
     isActive: () -> Boolean = { true }
 ) {
+    val strings = LocalResources.current
 
     val requests = remember { BalanceScreenState() }
     val settings = requests.settings
@@ -403,10 +407,10 @@ fun BalanceDataScreen(
                         }
                         if (!showTrend) {
                             FilterSummaryBar(
-                                mode = selectedMode?.name,
+                                mode = selectedMode?.let { gameName(it.name) },
                                 season = selectedSeason?.name,
-                                map = selectedMap?.name,
-                                rankNames = selectedRanks.map { it.name },
+                                map = selectedMap?.let { gameName(it.name) },
+                                rankNames = selectedRanks.map { gameName(it.name) },
                                 compareSeason = compareLabel,
                                 onOpen = openFilters
                             )
@@ -426,10 +430,11 @@ fun BalanceDataScreen(
 
                         if (chart != null) {
                             val trendSummary = balanceFilterSummary(
-                                mode = selectedMode?.name,
+                                labels = ScopeLabels(strings),
+                                mode = selectedMode?.let { gameName(it.name) },
                                 season = null,
-                                map = selectedMap?.name,
-                                rankNames = selectedRanks.map { it.name },
+                                map = selectedMap?.let { gameName(it.name) },
+                                rankNames = selectedRanks.map { gameName(it.name) },
                                 compareSeason = null
                             )
                             tabState.SaveableStateProvider("trend") {
@@ -519,13 +524,14 @@ internal fun BalanceDataTopBar(
     onExport: () -> Unit = {},
     exportEnabled: Boolean = false
 ) {
+    val strings = LocalResources.current
     val background = MaterialTheme.colorScheme.background
     TopAppBar(
-        title = { Text("平衡数据", fontWeight = FontWeight.Bold) },
+        title = { Text(strings.getString(R.string.page_balance), fontWeight = FontWeight.Bold) },
         navigationIcon = { BackNavButton(onClick = onBack) },
         actions = {
             IconButton(onClick = onExport, enabled = exportEnabled) {
-                Icon(Icons.Outlined.Download, contentDescription = "导出 CSV")
+                Icon(Icons.Outlined.Download, contentDescription = strings.getString(R.string.export_csv))
             }
             RefreshActionButton(onClick = onRefresh, enabled = refreshEnabled)
         },
@@ -535,6 +541,7 @@ internal fun BalanceDataTopBar(
 
 @Composable
 internal fun BalanceDataTabs(showTrend: Boolean, onShowTrend: (Boolean) -> Unit) {
+    val strings = LocalResources.current
     val selectedIndex = if (showTrend) 1 else 0
     val colors = MaterialTheme.colorScheme
     PrimaryTabRow(
@@ -550,9 +557,9 @@ internal fun BalanceDataTabs(showTrend: Boolean, onShowTrend: (Boolean) -> Unit)
         },
         divider = { HorizontalDivider(color = TacticalStyle.dividerColor()) }
     ) {
-        Tab(selected = !showTrend, onClick = { onShowTrend(false) }, text = { Text("排名") },
+        Tab(selected = !showTrend, onClick = { onShowTrend(false) }, text = { Text(strings.getString(R.string.page_ranking)) },
             selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant)
-        Tab(selected = showTrend, onClick = { onShowTrend(true) }, text = { Text("趋势") },
+        Tab(selected = showTrend, onClick = { onShowTrend(true) }, text = { Text(strings.getString(R.string.page_trend)) },
             selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant)
     }
 }
@@ -570,7 +577,8 @@ internal fun FilterSummaryBar(
     compareSeason: String?,
     onOpen: (() -> Unit)?
 ) {
-    val summary = balanceFilterSummary(mode, season, map, rankNames, compareSeason)
+    val strings = LocalResources.current
+    val summary = balanceFilterSummary(mode, season, map, rankNames, compareSeason, ScopeLabels(strings))
     BalanceScopePanel(
         summary = summary.scopeLabels,
         onOpen = onOpen,
@@ -586,11 +594,12 @@ internal fun BalanceScopePanel(
     modifier: Modifier = Modifier,
     compareLabel: String? = null
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val scopeSemantics = if (onOpen == null) {
         Modifier.clearAndSetSemantics {
-            contentDescription = "正在加载统计范围"
+            contentDescription = strings.getString(R.string.page_loading_scope)
             liveRegion = LiveRegionMode.Polite
         }
     } else Modifier.semantics { role = Role.Button }
@@ -616,7 +625,7 @@ internal fun BalanceScopePanel(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            "统计范围",
+                            strings.getString(R.string.page_scope),
                             modifier = Modifier.align(Alignment.CenterVertically),
                             style = type.titleSmall,
                             fontWeight = FontWeight.SemiBold
@@ -667,6 +676,7 @@ private fun BalanceFilterSheet(
     onApply: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalResources.current
     val selectedMode = settings.modes.find { it.code == draft.mode }
     val selectedSeason = settings.seasons.find { it.code == draft.season }
     val selectedSeason2 = settings.seasons.find { it.code == draft.compareSeason }
@@ -682,34 +692,34 @@ private fun BalanceFilterSheet(
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "筛选条件",
+                        strings.getString(R.string.page_filters),
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = "取消筛选") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = strings.getString(R.string.page_cancel_filters)) }
                 }
-                BalanceFilterGroup(label = if (showSeasonFilters) "对局与赛季" else "对局范围") {
+                BalanceFilterGroup(label = if (showSeasonFilters) strings.getString(R.string.page_matches) else strings.getString(R.string.page_match_scope)) {
                     FilterDropdown(
-                        label = "模式",
+                        label = strings.getString(R.string.page_mode),
                         options = settings.modes,
                         selected = selectedMode,
                         onSelect = { onDraftChange(draft.copy(mode = it.code)) }
                     )
                     if (showSeasonFilters) {
                         FilterDropdown(
-                            label = "赛季",
+                            label = strings.getString(R.string.page_season),
                             options = settings.seasons,
                             selected = selectedSeason,
                             onSelect = { onDraftChange(draft.copy(season = it.code)) }
                         )
                         FilterDropdown(
-                            label = "对比赛季",
+                            label = strings.getString(R.string.page_vs_season),
                             options = settings.seasons.filter { it.code != selectedSeason?.code },
                             selected = selectedSeason2,
                             onSelect = { onDraftChange(draft.copy(compareSeason = it.code)) },
                             onClearSelection = { onDraftChange(draft.copy(compareSeason = null)) },
-                            clearLabel = "不对比"
+                            clearLabel = strings.getString(R.string.page_no_vs)
                         )
                     }
                 }
@@ -719,7 +729,7 @@ private fun BalanceFilterSheet(
                     }
                 }
                 FilterChipGroup(
-                    label = "地图",
+                    label = strings.getString(R.string.page_map),
                     options = settings.maps,
                     isSelected = { draft.map == it.code },
                     onClick = { onDraftChange(draft.copy(map = if (draft.map == it.code) null else it.code)) },
@@ -727,8 +737,8 @@ private fun BalanceFilterSheet(
                     onSelectAll = { onDraftChange(draft.copy(map = null)) }
                 )
                 FilterChipGroup(
-                    label = "段位",
-                    hint = "可多选",
+                    label = strings.getString(R.string.page_rank),
+                    hint = strings.getString(R.string.page_multiple),
                     options = settings.ranks,
                     isSelected = { it.code in draft.ranks },
                     onClick = { rank ->
@@ -751,13 +761,13 @@ private fun BalanceFilterSheet(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     shape = TacticalStyle.tileShape,
                     border = TacticalStyle.tileBorder()
-                ) { Text("重置筛选") }
+                ) { Text(strings.getString(R.string.page_reset)) }
                 FilledTonalButton(
                     onClick = onApply,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     enabled = draft.mode != null && draft.season != null,
                     shape = TacticalStyle.tileShape
-                ) { Text("应用筛选") }
+                ) { Text(strings.getString(R.string.page_apply)) }
             }
         }
     }
@@ -769,22 +779,23 @@ private fun TrendSeasonRangeFields(
     range: IntRange?,
     onRangeChange: (IntRange?) -> Unit
 ) {
+    val strings = LocalResources.current
     val seasons = selectTrendSeasons(options, range)
     val first = seasons.firstOrNull()
     val last = seasons.lastOrNull()
     BalanceFilterGroup(
-        label = "赛季区间",
+        label = strings.getString(R.string.page_period),
         action = {
             TextButton(
                 onClick = { onRangeChange(null) },
                 enabled = range != null,
                 modifier = Modifier.heightIn(min = 48.dp),
                 shape = TacticalStyle.tileShape
-            ) { Text("最近六季") }
+            ) { Text(strings.getString(R.string.page_recent)) }
         }
     ) {
         FilterDropdown(
-            label = "起始赛季",
+            label = strings.getString(R.string.page_from),
             options = options,
             selected = first,
             optionLabel = FilterOption::trendSeasonLabel,
@@ -795,7 +806,7 @@ private fun TrendSeasonRangeFields(
             }
         )
         FilterDropdown(
-            label = "结束赛季",
+            label = strings.getString(R.string.page_to),
             options = options,
             selected = last,
             optionLabel = FilterOption::trendSeasonLabel,
@@ -818,15 +829,16 @@ private fun FilterChipGroup(
     onSelectAll: () -> Unit,
     hint: String? = null
 ) {
+    val strings = LocalResources.current
     BalanceFilterGroup(label, hint) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            TacticalFilterChip(label = "全部", selected = allSelected, onClick = onSelectAll)
+            TacticalFilterChip(label = strings.getString(R.string.page_all), selected = allSelected, onClick = onSelectAll)
             options.forEach { option ->
                 TacticalFilterChip(
-                    label = option.name,
+                    label = gameName(option.name),
                     selected = isSelected(option),
                     onClick = { onClick(option) }
                 )
@@ -885,7 +897,6 @@ private fun BalanceFilterGroup(
 // ────────────────────────────────────────────
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun FilterDropdown(
     label: String,
     options: List<FilterOption>,
@@ -904,7 +915,7 @@ private fun FilterDropdown(
         modifier = Modifier.fillMaxWidth()
     ) {
         OutlinedTextField(
-            value = selected?.let(optionLabel) ?: clearLabel.orEmpty(),
+            value = selected?.let { gameName(optionLabel(it)) } ?: clearLabel.orEmpty(),
             onValueChange = {},
             readOnly = true,
             label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -938,7 +949,7 @@ private fun FilterDropdown(
             options.forEach { option ->
                 SelectableDropdownMenuItem(
                     selected = option.code == selected?.code,
-                    text = { Text(optionLabel(option), style = valueStyle) },
+                    text = { Text(gameName(optionLabel(option)), style = valueStyle) },
                     shapes = MenuDefaults.itemShapes(),
                     onClick = {
                         onSelect(option)
@@ -988,6 +999,7 @@ internal fun BalanceSideToggle(
 
 @Composable
 private fun SideOption(attack: Boolean, selected: Boolean, enabled: Boolean, modifier: Modifier, onSelect: () -> Unit) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val active = enabled && selected
     val contentColor = when {
@@ -1012,7 +1024,7 @@ private fun SideOption(attack: Boolean, selected: Boolean, enabled: Boolean, mod
             tint = contentColor
         )
         Text(
-            if (attack) "进攻方" else "防守方",
+            if (attack) strings.getString(R.string.page_attack) else strings.getString(R.string.page_defense),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = contentColor
@@ -1030,6 +1042,7 @@ internal fun SideAndSortBar(
     onSortChange: (SortField) -> Unit,
     enabled: Boolean = true
 ) {
+    val strings = LocalResources.current
     var sortMenuOpen by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().padding(start = BalancePageGutter, end = BalancePageGutter, top = 8.dp),
@@ -1047,7 +1060,7 @@ internal fun SideAndSortBar(
                     enabled = enabled, shape = TacticalStyle.tileShape,
                     border = TacticalStyle.tileBorder(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Text("排序：${sortField.label}", modifier = Modifier.padding(end = 4.dp))
+                    Text(strings.getString(R.string.page_sort, sortField.displayName(strings)), modifier = Modifier.padding(end = 4.dp))
                     Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 DropdownMenu(
@@ -1061,7 +1074,7 @@ internal fun SideAndSortBar(
                         SelectableDropdownMenuItem(
                             selected = field == sortField,
                             enabled = field != SortField.SCORE || scoreAvailable,
-                            text = { Text(field.label) },
+                            text = { Text(field.displayName(strings)) },
                             shapes = MenuDefaults.itemShapes(),
                             onClick = {
                                 sortMenuOpen = false
@@ -1078,9 +1091,9 @@ internal fun SideAndSortBar(
             ) {
                 val descending = sortOrder == SortOrder.DESC
                 Text(
-                    if (descending) "降序 ↓" else "升序 ↑",
+                    if (descending) strings.getString(R.string.page_desc) else strings.getString(R.string.page_asc),
                     Modifier.clearAndSetSemantics {
-                        contentDescription = if (descending) "当前降序，切换升序" else "当前升序，切换降序"
+                        contentDescription = if (descending) strings.getString(R.string.page_toggle_asc) else strings.getString(R.string.page_toggle_desc)
                     }
                 )
             }
@@ -1112,6 +1125,7 @@ internal fun HeroBalanceList(
     isRefreshing: Boolean = false,
     onRetry: () -> Unit
 ) {
+    val strings = LocalResources.current
     val hasComparisonValues = remember(compareMap, compareSeasonCode, list) {
         compareSeasonCode != null && list.any { hero ->
             compareMap?.get(hero.id)?.let { baseline ->
@@ -1120,18 +1134,18 @@ internal fun HeroBalanceList(
         }
     }
     val comparisonLegend = when {
-        hasComparisonValues -> "pp 表示百分点"
-        compareSeasonCode != null && !comparisonMalformed -> "对比赛季暂无可比较的数据"
+        hasComparisonValues -> strings.getString(R.string.page_pp)
+        compareSeasonCode != null && !comparisonMalformed -> strings.getString(R.string.page_no_comparison)
         else -> null
     }
     val comparisonWarning = when {
         !comparisonMalformed -> null
-        hasComparisonValues -> "对比刷新失败，仍显示上次对比"
-        else -> "对比赛季暂时无法读取"
+        hasComparisonValues -> strings.getString(R.string.page_old_comparison)
+        else -> strings.getString(R.string.page_missing_compare)
     }
     val warnings = listOfNotNull(
-        settingsError?.let { "筛选设置刷新失败，仍使用上次设置" },
-        dataError?.let { "排名刷新失败，仍显示上次结果" },
+        settingsError?.let { strings.getString(R.string.page_old_settings) },
+        dataError?.let { strings.getString(R.string.page_old_ranking) },
         comparisonWarning
     )
     key(listKey) {
@@ -1145,24 +1159,26 @@ internal fun HeroBalanceList(
         ) {
             if (warnings.isNotEmpty()) item(key = "refresh-error") {
                 val warningTitle = when {
-                    warnings.size > 1 -> "部分数据未能更新"
-                    settingsError != null -> "筛选设置未能更新"
-                    dataError != null -> "排名数据未能更新"
-                    comparisonMalformed && hasComparisonValues -> "对比赛季未能更新"
-                    else -> "对比赛季暂时无法读取"
+                    warnings.size > 1 -> strings.getString(R.string.page_partial)
+                    settingsError != null -> strings.getString(R.string.page_failed_settings)
+                    dataError != null -> strings.getString(R.string.page_failed_rank)
+                    comparisonMalformed && hasComparisonValues -> strings.getString(R.string.page_failed_compare)
+                    else -> strings.getString(R.string.page_missing_compare)
                 }
                 val warningSupporting = when {
                     warnings.size > 1 -> warnings.joinToString("\n") { "$it。" }
-                    settingsError != null -> "仍使用上次加载的筛选设置。"
-                    dataError != null -> "仍显示上次加载的排名结果。"
-                    comparisonMalformed && hasComparisonValues -> "仍显示上次加载的对比结果。"
+                    settingsError != null -> strings.getString(R.string.page_keep_filters)
+                    dataError != null -> strings.getString(R.string.page_keep_rank)
+                    comparisonMalformed && hasComparisonValues -> strings.getString(R.string.page_keep_compare)
                     else -> null
                 }
                 WikiListGroupError(
                     message = listOfNotNull(
-                        settingsError?.let { "筛选设置：${it.message}" },
-                        dataError?.let { "排名：${it.message}" },
-                        "对比赛季：返回数据格式异常".takeIf { comparisonMalformed }
+                        settingsError?.let { strings.getString(R.string.page_settings_error,
+                            it.message
+                        ) },
+                        dataError?.let { strings.getString(R.string.page_ranking_error, it.message) },
+                        strings.getString(R.string.page_malformed).takeIf { comparisonMalformed }
                     ).joinToString("\n"),
                     loading = isRefreshing,
                     title = warningTitle,
@@ -1173,7 +1189,7 @@ internal fun HeroBalanceList(
                 )
             }
             if (list.isEmpty()) {
-                item(key = "empty") { TacticalEmptyResults(message = "当前条件暂无排名，可更改统计范围或切换攻防。") }
+                item(key = "empty") { TacticalEmptyResults(message = strings.getString(R.string.page_no_rank)) }
             }
             if (list.isNotEmpty() && comparisonLegend != null) {
                 item(key = "comparison-legend") {
@@ -1187,7 +1203,7 @@ internal fun HeroBalanceList(
             if (list.isNotEmpty() && showScoreNote) {
                 item(key = "score-availability") {
                     Text(
-                        "表现分从 S8 赛季开始提供。",
+                        strings.getString(R.string.page_score_help),
                         style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1217,9 +1233,10 @@ internal fun HeroBalanceList(
 
 @Composable
 internal fun BalanceHeroListSkeleton(hasComparison: Boolean, showScoreNote: Boolean, highlightField: SortField) = ShimmerGroup {
+    val strings = LocalResources.current
     LazyColumn(
         modifier = Modifier.fillMaxSize().clearAndSetSemantics {
-            contentDescription = "正在加载排名"
+            contentDescription = strings.getString(R.string.page_loading_rank)
             liveRegion = LiveRegionMode.Polite
         },
         userScrollEnabled = false,

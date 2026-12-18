@@ -1,9 +1,11 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
+import com.nekolaska.calabiyau.core.util.bestEffort
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,7 +80,7 @@ internal class AudioHistoryController(
 
     fun cleanup() {
         clear()
-        val _ = runCatching { historyDir.takeIf { it.isDirectory }?.deleteRecursively() }
+        bestEffort { historyDir.takeIf { it.isDirectory }?.deleteRecursively() }
     }
 
     private suspend fun loadStep(step: AudioHistoryStep): AudioPreviewState = withContext(Dispatchers.IO) {
@@ -87,7 +89,7 @@ internal class AudioHistoryController(
 
     private fun readStep(step: AudioHistoryStep): AudioPreviewState {
         val wav = loadWavAudioFileForPreview(step.wavFile, includeSpectrogram = false)?.copy(name = step.meta.name)
-            ?: error("历史节点音频不可用")
+            ?: mediaError(R.string.media_audio_unavailable_for_this_edit)
         return AudioPreviewState(
             asset = LoadedAudioAsset(
                 input = wav.input,

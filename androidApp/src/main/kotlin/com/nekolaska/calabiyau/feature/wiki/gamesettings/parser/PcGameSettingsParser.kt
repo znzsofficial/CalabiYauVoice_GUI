@@ -151,15 +151,15 @@ object PcGameSettingsParser {
             }
         }
         walk(root)
-        expectedTables.forEach { (section, tables) ->
-            tables.forEach { (subsection, minimumRows) ->
+        expectedTables.forEach { [section, tables] ->
+            tables.forEach { [subsection, minimumRows] ->
                 val counts = tableCounts[section to subsection].orEmpty()
                 if (counts.size != 1 || counts.singleOrNull()?.let { it < minimumRows } != false) {
                     issues += "$section/$subsection：预期一张完整表格（至少 $minimumRows 行），实际 $counts"
                 }
             }
         }
-        for ((title, minimumBlocks) in mapOf("启动模式" to 8, "DLSS / XeSS 科普" to 5)) {
+        for ([title, minimumBlocks] in mapOf("启动模式" to 8, "DLSS / XeSS 科普" to 5)) {
             val matching = sections.filter { if (title == "启动模式") it.title == title else isUpscalingSection(it.title) }
             if (matching.size != 1 || (matching.singleOrNull()?.blocks?.filterIsInstance<PcSettingsBlock.Text>()?.size ?: 0) < minimumBlocks) {
                 issues += "缺少完整科普章节：$title"
@@ -193,7 +193,7 @@ object PcGameSettingsParser {
         if (sourceRows.size > 600) return TableResult(emptyList(), false, emptySet(), listOf("表格行数异常"))
         sourceRows.forEachIndexed { rowIndex, tr ->
             val grid = mutableMapOf<Int, String>()
-            carry.toMap().forEach { (column, span) ->
+            carry.toMap().forEach { [column, span] ->
                 grid[column] = span.text
                 if (span.remaining <= 1) carry.remove(column) else carry[column] = span.copy(remaining = span.remaining - 1)
             }

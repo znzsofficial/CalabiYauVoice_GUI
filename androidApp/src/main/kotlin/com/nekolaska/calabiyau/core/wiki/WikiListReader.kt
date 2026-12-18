@@ -83,7 +83,7 @@ internal class WikiListReader<T>(private val decode: (String) -> List<T>?) {
 internal data class WikiListResult<T>(val items: List<T>, val source: CacheResult) {
     fun refreshError(force: Boolean, label: String): String? {
         if (!force || !source.isFallback) return null
-        return source.retryAfterSeconds?.let { "Wiki 暂时限制访问，已读取缓存，请在 ${it} 秒后重试" }
+        return source.retryAfterSeconds?.let { "Wiki 暂时限制访问，已读取缓存，请在 $it 秒后重试" }
             ?: "刷新 $label 时未取得有效名单，已读取缓存"
     }
 }

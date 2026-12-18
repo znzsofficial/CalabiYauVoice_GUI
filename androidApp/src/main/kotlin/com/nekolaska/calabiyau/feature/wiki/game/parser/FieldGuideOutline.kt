@@ -23,7 +23,7 @@ internal fun fieldGuideSourceSections(wikitext: String, level: Int): List<Pair<S
         val match = heading.matchEntire(line.trim()) ?: return@mapIndexedNotNull null
         if (match.groupValues[1].length == level) index to match.groupValues[2].trim() else null
     }
-    return headings.mapIndexed { index, (line, title) ->
+    return headings.mapIndexed { index, [line, title] ->
         val end = headings.getOrNull(index + 1)?.first ?: lines.size
         title to lines.subList(line + 1, end).joinToString("\n")
     }

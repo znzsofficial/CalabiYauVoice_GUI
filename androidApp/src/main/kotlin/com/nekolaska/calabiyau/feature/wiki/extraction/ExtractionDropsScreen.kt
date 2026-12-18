@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -113,15 +115,15 @@ import kotlinx.coroutines.withContext
 
 private const val dropReferenceTitle = "掉落池与首领阶段"
 
-private fun dropLoadMessage(subject: String, kind: ErrorKind) = when (kind) {
-    ErrorKind.PARSE -> "暂时无法显示完整的$subject"
-    ErrorKind.TIMEOUT -> "${subject}加载超时"
-    ErrorKind.CDN_BLOCKED -> "Wiki 暂时限制访问，无法加载$subject"
-    else -> "${subject}加载失败"
+private fun dropLoadMessage(texts: android.content.res.Resources, subject: String, kind: ErrorKind) = when (kind) {
+    ErrorKind.PARSE -> texts.getString(R.string.combat_incomplete_data_for, subject)
+    ErrorKind.TIMEOUT -> texts.getString(R.string.combat_timed_out_loading, subject)
+    ErrorKind.CDN_BLOCKED -> texts.getString(R.string.combat_wiki_access_restricted_could_not_load, subject)
+    else -> texts.getString(R.string.combat_failed_to_load, subject)
 }
 
-private fun dropSourceDiagnostics(container: ApiResult.Error?, catalog: ApiResult.Error?) = listOfNotNull(
-    container?.let { "容器掉落表：${it.message}" }, catalog?.let { "来源说明：${it.message}" }
+private fun dropSourceDiagnostics(texts: android.content.res.Resources, container: ApiResult.Error?, catalog: ApiResult.Error?) = listOfNotNull(
+    container?.let { texts.getString(R.string.combat_container_drops_alt, it.message) }, catalog?.let { texts.getString(R.string.combat_source_notes_alt, it.message) }
 ).joinToString("\n")
 
 @Composable
@@ -132,16 +134,17 @@ private fun DropLoadIssue(
     hasPreviousContent: Boolean = false,
     onRetry: () -> Unit
 ) {
+    val texts = LocalResources.current
     if (difficulty.isLegacy) {
-        Text("本机没有可用的${subject}缓存", style = MaterialTheme.typography.bodySmall)
+        Text(texts.getString(R.string.combat_no_cached_data_for, subject), style = MaterialTheme.typography.bodySmall)
     } else {
         WikiListGroupError(
             message = error.message,
             loading = false,
             title = if (hasPreviousContent) "$subject：${retainedWikiPageError(error)}"
-                else dropLoadMessage(subject, error.kind),
+                else dropLoadMessage(texts, subject, error.kind),
             modifier = Modifier,
-            retryLabel = "重试$subject",
+            retryLabel = texts.getString(R.string.combat_retry, subject),
             onRetry = onRetry
         )
     }
@@ -197,6 +200,7 @@ private fun DropDifficultyScreen(
     onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit, isActive: () -> Boolean,
     onDifficultyChange: (DropDifficulty, DropTask) -> Unit
 ) {
+    val texts = LocalResources.current
     val initial = remember(initialTask) { DropNavigation(initialTask) }
     var navigation by rememberSaveable(initialTask, stateSaver = remember(initial) { dropNavigationSaver(initial) }) {
         mutableStateOf(initial)
@@ -305,7 +309,7 @@ private fun DropDifficultyScreen(
     val background = MaterialTheme.colorScheme.background
     Scaffold(containerColor = background, topBar = {
         TopAppBar(
-            title = { Text(if (location.reference != null) dropReferenceTitle else "掉落查询",
+            title = { Text(if (location.reference != null) texts.getString(R.string.combat_drop_pools_and_boss_stages) else texts.getString(R.string.combat_drop_lookup),
                 Modifier.semantics { heading() }, fontWeight = FontWeight.Bold) },
             navigationIcon = { BackNavButton(onClick = ::goBack) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
@@ -316,16 +320,16 @@ private fun DropDifficultyScreen(
                 )
                 if (!difficulty.isLegacy || location.reference == null) Box {
                     IconButton(onClick = { moreActions = true }, enabled = pageActive && !location.hasDetail) {
-                        Icon(Icons.Outlined.MoreVert, "更多操作")
+                        Icon(Icons.Outlined.MoreVert, texts.getString(R.string.ui_more_actions))
                     }
                     DropdownMenu(expanded = moreActions && pageActive, onDismissRequest = { moreActions = false }) {
                         if (location.reference == null) DropdownMenuItem(
-                            text = { Text(dropReferenceTitle) },
+                            text = { Text(texts.getString(R.string.combat_drop_pools_and_boss_stages)) },
                             leadingIcon = { Icon(Icons.Outlined.Info, null) },
                             onClick = { moreActions = false; navigate { it.openReference() } }
                         )
                         if (!difficulty.isLegacy) DropdownMenuItem(
-                            text = { Text("Wiki 原文") },
+                            text = { Text(texts.getString(R.string.combat_chinese_wiki)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                             onClick = {
                                 moreActions = false
@@ -356,7 +360,7 @@ private fun DropDifficultyScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(ExtractionDropView.POOLS to "掉落池", ExtractionDropView.STAGES to "首领阶段对照").forEach { (view, label) ->
+                    listOf(ExtractionDropView.POOLS to texts.getString(R.string.combat_drop_pools), ExtractionDropView.STAGES to texts.getString(R.string.combat_boss_stages)).forEach { [view, label] ->
                         TacticalFilterChip(label, selected = reference == view,
                             onClick = { if (reference != view) navigate { it.selectReference(view) } },
                             enabled = pageActive && !location.hasDetail,
@@ -387,7 +391,7 @@ private fun DropDifficultyScreen(
                         val status: @Composable () -> Unit = {
                             if (active.isOffline && !active.isShowingCachedPrefetch) OfflineBanner(ageMs = active.cacheAgeMs)
                             activeError?.let { error ->
-                                val subject = if (reference != null) "掉落图鉴" else "容器掉落表"
+                                val subject = if (reference != null) texts.getString(R.string.combat_drop_catalog) else texts.getString(R.string.combat_container_drops)
                                 DropLoadIssue(difficulty, subject, error, active.data.isNotEmpty()) {
                                     if (active.error === error) refreshResource(active)
                                 }
@@ -408,34 +412,34 @@ private fun DropDifficultyScreen(
                                         {
                                             val kind = if (containerError != null && catalogError != null &&
                                                 containerError.kind != catalogError.kind) ErrorKind.UNKNOWN else error.kind
-                                            ErrorState(message = dropSourceDiagnostics(containerError, catalogError),
+                                            ErrorState(message = dropSourceDiagnostics(texts, containerError, catalogError),
                                                 kind = kind, onRetry = ::retrySourceErrors)
                                         }
                                     } else null,
                                     status = {
                                         if (containers.isOffline && !containers.isShowingCachedPrefetch) {
-                                            Text("容器掉落表", style = MaterialTheme.typography.labelMedium)
+                                            Text(texts.getString(R.string.combat_container_drops), style = MaterialTheme.typography.labelMedium)
                                             OfflineBanner(ageMs = containers.cacheAgeMs)
                                         }
                                         if (catalog.isOffline && !catalog.isShowingCachedPrefetch) {
-                                            Text("来源说明", style = MaterialTheme.typography.labelMedium)
+                                            Text(texts.getString(R.string.combat_source_notes), style = MaterialTheme.typography.labelMedium)
                                             OfflineBanner(ageMs = catalog.cacheAgeMs)
                                         }
                                         if (sourceRecords.isNotEmpty() || !pending) when {
                                             containerError != null && catalogError != null -> {
                                                 if (difficulty.isLegacy) {
-                                                    Text("本机没有可用的掉落来源缓存", style = MaterialTheme.typography.bodySmall)
+                                                    Text(texts.getString(R.string.combat_no_cached_drop_sources), style = MaterialTheme.typography.bodySmall)
                                                 } else WikiListGroupError(
-                                                    message = dropSourceDiagnostics(containerError, catalogError),
+                                                    message = dropSourceDiagnostics(texts, containerError, catalogError),
                                                     loading = false,
-                                                    title = "掉落来源未能更新，正在显示上次内容",
-                                                    retryLabel = "重试掉落来源",
+                                                    title = texts.getString(R.string.combat_could_not_refresh_sources_showing_previous_data),
+                                                    retryLabel = texts.getString(R.string.combat_retry_drop_sources),
                                                     onRetry = ::retrySourceErrors
                                                 )
                                             }
-                                            containerError != null -> DropLoadIssue(difficulty, "容器掉落表", containerError,
+                                            containerError != null -> DropLoadIssue(difficulty, texts.getString(R.string.combat_container_drops), containerError,
                                                 containers.data.isNotEmpty(), onRetry = ::retrySourceErrors)
-                                            catalogError != null -> DropLoadIssue(difficulty, "来源说明", catalogError,
+                                            catalogError != null -> DropLoadIssue(difficulty, texts.getString(R.string.combat_source_notes), catalogError,
                                                 catalog.data.isNotEmpty(), onRetry = ::retrySourceErrors)
                                             else -> Unit
                                         }
@@ -469,7 +473,7 @@ private fun DropDifficultyScreen(
                                 loading = containersPending, loadFailed = containerError != null, status = status,
                                 blockingError = blockingError,
                                 filtersAuthoritative = !containersPending && containerError == null,
-                                backLabel = if (navigation.history.dropLast(1).lastOrNull()?.hasDetail == true) "返回来源详情" else "返回物品列表"
+                                backLabel = if (navigation.history.dropLast(1).lastOrNull()?.hasDetail == true) texts.getString(R.string.combat_back_to_source_details) else texts.getString(R.string.combat_back_to_items)
                             )
                         }
                     }
@@ -490,28 +494,28 @@ private fun DropDifficultyScreen(
         when {
             location.linkedPool && container == null && sharedPool == null -> ExtractionFixedSheet(
                 onDismiss = ::goBack,
-                footer = { ExtractionSheetFooter("返回来源说明", ::goBack) }
+                footer = { ExtractionSheetFooter(texts.getString(R.string.combat_back_to_source_notes), ::goBack) }
             ) {
                 item("title") {
-                    Text(source?.name ?: "候选物品", Modifier.semantics { heading() },
+                    Text(source?.name ?: texts.getString(R.string.combat_possible_items), Modifier.semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
                 when {
                     (source?.containerId != null && containersPending) || catalogPending -> item("loading") {
-                        DropLoadingRows("正在加载候选物品", count = 2) { DropLookupRowSkeleton() }
+                        DropLoadingRows(texts.getString(R.string.combat_loading_possible_items), count = 2) { DropLookupRowSkeleton() }
                     }
                     source?.containerId != null && containerError != null -> item("error") {
-                        DropLoadIssue(difficulty, "容器掉落表", containerError) {
+                        DropLoadIssue(difficulty, texts.getString(R.string.combat_container_drops), containerError) {
                             if (containers.error === containerError) refreshResource(containers)
                         }
                     }
                     catalogError != null -> item("error") {
-                        DropLoadIssue(difficulty, "来源说明", catalogError) {
+                        DropLoadIssue(difficulty, texts.getString(R.string.combat_source_notes), catalogError) {
                             if (catalog.error === catalogError) refreshResource(catalog)
                         }
                     }
                     else -> item("unlinked") {
-                        TacticalEmptyResults("暂无对应的掉落池")
+                        TacticalEmptyResults(texts.getString(R.string.combat_no_matching_drop_pool))
                     }
                 }
             }
@@ -520,7 +524,7 @@ private fun DropDifficultyScreen(
                     sourcePoolDetail(source!!, sharedPool), location.query, resource = catalog, sharedSourceList = true,
                     artwork = artwork, onFindItem = { item -> navigate { it.openItem(item) } }, difficulty = difficulty,
                     onRefresh = { refreshResource(catalog) },
-                    dismissLabel = "返回来源说明", onDismiss = ::goBack
+                    dismissLabel = texts.getString(R.string.combat_back_to_source_notes), onDismiss = ::goBack
                 )
             }
             container != null -> detailState.SaveableStateProvider(detailKey) {
@@ -532,7 +536,7 @@ private fun DropDifficultyScreen(
                     artwork = artwork, difficulty = difficulty,
                     onViewSourceNotes = notes?.let { note -> { navigate { it.openSource(note.id) } } },
                     onRefresh = { refreshResource(containers) },
-                    dismissLabel = "返回上一页", onDismiss = ::goBack
+                    dismissLabel = texts.getString(R.string.combat_previous_page), onDismiss = ::goBack
                 )
             }
             source != null -> detailState.SaveableStateProvider(detailKey) {
@@ -547,23 +551,23 @@ private fun DropDifficultyScreen(
                     onViewTableOriginal = if (!difficulty.isLegacy && source.type == ExtractionEntryType.DROP_SOURCE &&
                         source.containerId == null && sourcePool == null) ({ openWikiArticle(difficulty.containersPage) }) else null,
                     onRefresh = { refreshResource(catalog) },
-                    dismissLabel = "返回上一页", onDismiss = ::goBack
+                    dismissLabel = texts.getString(R.string.combat_previous_page), onDismiss = ::goBack
                 )
             }
             location.hasDetail -> ExtractionFixedSheet(
                 onDismiss = ::goBack,
-                footer = { ExtractionSheetFooter("返回上一页", ::goBack) }
+                footer = { ExtractionSheetFooter(texts.getString(R.string.combat_previous_page), ::goBack) }
             ) {
                 item("missing") {
                     val pending = if (location.sourceId != null) catalogPending else containersPending
                     val resource = if (location.sourceId != null) catalog else containers
                     val error = resource.error
                     when {
-                        pending -> DropLoadingRows("正在加载来源详情", count = 1) { DropSourceCardSkeleton(withCandidateArt = false) }
-                        error != null -> DropLoadIssue(difficulty, "来源详情", error) {
+                        pending -> DropLoadingRows(texts.getString(R.string.combat_loading_source_details), count = 1) { DropSourceCardSkeleton(withCandidateArt = false) }
+                        error != null -> DropLoadIssue(difficulty, texts.getString(R.string.combat_source_details), error) {
                             if (resource.error === error) refreshResource(resource)
                         }
-                        else -> TacticalEmptyResults("暂未找到此来源")
+                        else -> TacticalEmptyResults(texts.getString(R.string.combat_source_not_found))
                     }
                 }
             }
@@ -592,6 +596,7 @@ internal fun DropScopeControls(
 
 @Composable
 private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean, enabled: Boolean, onSelect: (DropDifficulty) -> Unit) {
+    val texts = LocalResources.current
     var expanded by remember(enabled) { mutableStateOf(false) }
     Box {
         OutlinedButton(
@@ -609,7 +614,7 @@ private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean
             Text(
                 difficulty.label,
                 Modifier.clearAndSetSemantics {
-                    contentDescription = if (difficulty.isLegacy) difficulty.label else "难度：${difficulty.label}"
+                    contentDescription = if (difficulty.isLegacy) difficulty.label else texts.getString(R.string.combat_difficulty, difficulty.label)
                 },
                 style = MaterialTheme.typography.labelMedium
             )
@@ -660,7 +665,7 @@ private fun DropTaskSwitcher(selectedTask: DropTask, enabled: Boolean, onSelect:
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(task.title, style = MaterialTheme.typography.labelMedium,
+                    Text(androidx.compose.ui.res.stringResource(if (task == DropTask.ITEMS) R.string.combat_by_items else R.string.combat_by_sources), style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = textColor)
                 }
@@ -687,14 +692,15 @@ internal fun ExtractionDropBrowser(
     status: @Composable () -> Unit = {}, blockingError: (@Composable () -> Unit)? = null,
     onSelect: (DropSourceRecord, String) -> Unit
 ) {
+    val texts = LocalResources.current
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var filters by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val subject = when (view) {
-        ExtractionDropView.SOURCES -> "来源"
-        ExtractionDropView.POOLS -> "掉落池"
-        ExtractionDropView.STAGES -> "首领阶段"
+        ExtractionDropView.SOURCES -> texts.getString(R.string.csv_source)
+        ExtractionDropView.POOLS -> texts.getString(R.string.combat_drop_pools)
+        ExtractionDropView.STAGES -> texts.getString(R.string.combat_boss_stages_alt)
     }
     val categories = remember(records) { records.map { it.entry.filterCategory }.distinct() }
     val duplicateNames = remember(records) { duplicateDropSourceNames(records.filter { it.isContainer }.map { it.entry }) }
@@ -704,8 +710,8 @@ internal fun ExtractionDropBrowser(
     val countSummary = if (view == ExtractionDropView.SOURCES && filtered.isNotEmpty()) {
         val pools = filtered.count { it.isContainer }
         val notes = filtered.size - pools
-        listOfNotNull("$pools 个容器".takeIf { pools > 0 }, "$notes 条来源说明".takeIf { notes > 0 }).joinToString("，")
-    } else "${filtered.size} 个$subject"
+        listOfNotNull(texts.getString(R.string.combat_containers, pools).takeIf { pools > 0 }, texts.getString(R.string.combat_source_notes_alt_alt, notes).takeIf { notes > 0 }).joinToString("，")
+    } else texts.getString(R.string.combat_drop_total, filtered.size, subject)
     val listState = rememberLazyListState()
     // A short skeleton or partial list can clamp a restored index before both sources are ready.
     val placeholderState = remember { LazyListState() }
@@ -717,9 +723,9 @@ internal fun ExtractionDropBrowser(
         return
     }
     val searchHint = when (view) {
-        ExtractionDropView.SOURCES -> "搜索来源或物品"
-        ExtractionDropView.POOLS -> "搜索掉落池或物品"
-        ExtractionDropView.STAGES -> "搜索阶段或掉落内容"
+        ExtractionDropView.SOURCES -> texts.getString(R.string.combat_search_sources_or_items)
+        ExtractionDropView.POOLS -> texts.getString(R.string.combat_search_pools_or_items)
+        ExtractionDropView.STAGES -> texts.getString(R.string.combat_search_stages_or_drops)
     }
     val showSkeleton = loading && records.isEmpty()
     LazyColumn(
@@ -741,8 +747,8 @@ internal fun ExtractionDropBrowser(
                 )
                 DropFilterBar(
                     summary = if (records.isEmpty() && (loading || loadFailed)) subject
-                    else if (partialSources) "$countSummary（已加载）" else countSummary,
-                    label = "筛选分类",
+                    else if (partialSources) texts.getString(R.string.combat_loaded, countSummary) else countSummary,
+                    label = texts.getString(R.string.combat_filter_categories),
                     onClick = { focus.clearFocus(); filters = true },
                     enabled = records.isNotEmpty(),
                     conditions = listOfNotNull(category?.let { ExtractionFilterCondition(it) { category = null } })
@@ -752,15 +758,15 @@ internal fun ExtractionDropBrowser(
         }
         if (filtered.isEmpty()) {
             if (showSkeleton) item("source-skeleton") {
-                DropLoadingRows("正在加载$subject") {
+                DropLoadingRows(texts.getString(R.string.combat_loading, subject)) {
                     DropSourceCardSkeleton(withCandidateArt = view != ExtractionDropView.STAGES)
                 }
             }
             else if (!(loadFailed && records.isEmpty())) item("empty") {
                 TacticalEmptyResults(
-                    message = if (partialSources) "已加载的来源中没有匹配项"
-                    else if (query.isNotBlank() || category != null) "没有符合条件的$subject" else "暂无$subject",
-                    actionLabel = if (query.isNotEmpty()) "清除搜索" else "清除筛选",
+                    message = if (partialSources) texts.getString(R.string.combat_no_matches_in_loaded_sources)
+                    else if (query.isNotBlank() || category != null) texts.getString(R.string.combat_no_matches_for, subject) else texts.getString(R.string.combat_no_data_for, subject),
+                    actionLabel = if (query.isNotEmpty()) texts.getString(R.string.ui_clear_search) else texts.getString(R.string.combat_clear_filters),
                     onClear = when {
                         query.isNotEmpty() -> ({ query = "" })
                         category != null -> ({ category = null })
@@ -778,7 +784,7 @@ internal fun ExtractionDropBrowser(
                 isContainer = record.isContainer,
                 sharedPool = sharedPool,
                 artwork = artwork,
-                supportingLabel = "来源说明".takeIf { view == ExtractionDropView.SOURCES && !record.isContainer },
+                supportingLabel = texts.getString(R.string.combat_source_notes).takeIf { view == ExtractionDropView.SOURCES && !record.isContainer },
                 identityLabel = dropSourceIdentity(record.entry, duplicateNames),
                 onClick = { onSelect(record, query) }
             )
@@ -788,7 +794,7 @@ internal fun ExtractionDropBrowser(
         val active = rememberActiveExtractionCallbacks { isActive }
         val dismiss = { if (active() && filters) filters = false }
         WikiSheetFrame(onDismiss = dismiss) {
-            DropFilterSheetBody(title = "${subject}分类", allLabel = "全部分类", options = categories,
+            DropFilterSheetBody(title = texts.getString(R.string.combat_categories, subject), allLabel = texts.getString(R.string.combat_all_categories), options = categories,
                 selected = category, onSelect = { if (active() && filters) category = it }, onDismiss = dismiss)
         }
     }

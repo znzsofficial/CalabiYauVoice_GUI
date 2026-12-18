@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekolaska.calabiyau.R
 
 private val CatalogGridCardRadius = 18.dp
 private val CatalogDetailStageRadius = 22.dp
@@ -157,7 +158,7 @@ fun CatalogGridSkeleton(
     modifier: Modifier = Modifier,
     minCellSize: Dp = 110.dp,
     selectorLabel: String,
-    qualityLabel: String = "按品质筛选",
+    qualityLabel: String = stringResource(R.string.core_ui_filter_quality),
     chipLabels: List<String>,
     weaponSelector: Boolean = false,
     beforeSearch: @Composable () -> Unit = {}
@@ -207,8 +208,8 @@ fun CatalogGridSkeleton(
                             Spacer(Modifier.width(12.dp))
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CatalogSkeletonText(selectorLabel.ifBlank { "分类" }, MaterialTheme.typography.labelMedium)
-                            CatalogSkeletonText(qualityLabel.ifBlank { "全部" }, MaterialTheme.typography.bodyLarge)
+                            CatalogSkeletonText(selectorLabel.ifBlank { stringResource(R.string.core_ui_category) }, MaterialTheme.typography.labelMedium)
+                            CatalogSkeletonText(qualityLabel.ifBlank { stringResource(R.string.core_ui_all) }, MaterialTheme.typography.bodyLarge)
                         }
                         Spacer(Modifier.width(12.dp))
                         ShimmerBox(Modifier.size(24.dp))
@@ -488,7 +489,7 @@ fun CatalogDetailRow(
     fallbackImageUrl: String? = null,
     valueColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    val displayValue = value.ifBlank { "未知" }
+    val displayValue = value.ifBlank { stringResource(R.string.core_ui_unknown) }
     val isAccentValue = valueColor != MaterialTheme.colorScheme.onSurface && valueColor != Color.Unspecified
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -628,7 +629,7 @@ fun ExpandableCatalogDescription(
             )
             if (showToggle) {
                 Text(
-                    if (expanded) "收起" else "展开",
+                    if (expanded) stringResource(R.string.core_ui_collapse) else stringResource(R.string.core_ui_expand),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,

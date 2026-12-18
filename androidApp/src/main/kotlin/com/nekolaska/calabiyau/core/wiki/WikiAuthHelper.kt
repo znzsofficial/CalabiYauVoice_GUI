@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.core.wiki
 
 import android.webkit.CookieManager
+import com.nekolaska.calabiyau.core.util.bestEffort
 import data.SharedJson
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -26,7 +27,7 @@ internal object WikiAuthHelper {
     fun getWikiCookies(): String? = synchronized(cookieLock) {
         if (clearingCookies) return@synchronized null
         val now = android.os.SystemClock.elapsedRealtime()
-        cookieMemo?.let { (ts, value) -> if (now - ts < 500) return@synchronized value }
+        cookieMemo?.let { [ts, value] -> if (now - ts < 500) return@synchronized value }
         readWikiCookies().also { cookieMemo = now to it }
     }
 
@@ -91,7 +92,7 @@ internal object WikiAuthHelper {
         if (!isCurrentRequest(ticket)) return null
         val now = android.os.SystemClock.elapsedRealtime()
         val cacheKey = csrfSessionCacheKey(apiUrl, cookies)
-        csrfCache[cacheKey]?.let { (ts, token) -> if (now - ts < 30 * 60 * 1000L) return token }
+        csrfCache[cacheKey]?.let { [ts, token] -> if (now - ts < 30 * 60 * 1000L) return token }
         val url = buildWikiUrl(
             apiUrl,
             "action" to "query",
@@ -153,7 +154,7 @@ internal object WikiAuthHelper {
     fun syncResponseCookies(setCookieHeaders: List<String>, ticket: CookieSessionGuard.Ticket) = synchronized(cookieLock) {
         if (setCookieHeaders.isEmpty()) return@synchronized
         if (clearingCookies) return@synchronized
-        val _ = runCatching {
+        bestEffort {
             sessionGuard.applyIfCurrent(ticket, ::readWikiCookies) {
                 val cm = CookieManager.getInstance()
                 setCookieHeaders.forEach { setCookie ->

@@ -188,7 +188,7 @@ object WeaponSkinFilterApi {
         val legacyRows = SkinCatalogMarkup.legacyRows(html).toList()
         if (legacyRows.size != legacyRowStart.findAll(html).count()) return emptyList()
         val usedKeys = mutableSetOf<String>()
-        return legacyRows.map { (fields, body) ->
+        return legacyRows.map { [fields, body] ->
             val weapon = fields.owner
             val info = parseWeaponSkinDetail(body, weapon)
             if (weapon.isBlank() || info.name == "$weapon：未知") return emptyList()

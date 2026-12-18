@@ -1,7 +1,6 @@
 package com.nekolaska.calabiyau.feature.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,8 +54,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
@@ -81,6 +82,7 @@ import kotlinx.coroutines.launch
 /** Hosts must disable their pop handler here and deactivate outgoing editor instances. */
 @Composable
 internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit) {
+    val strings = LocalResources.current
     val active = isActive()
     val original = rememberSaveable(saver = QuickEntryDraft.Saver) {
         QuickEntryDraft.fromHome(AppPrefs.homeQuickEntryIds, AppPrefs.homeQuickEntryLayout)
@@ -113,19 +115,19 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
         focus.clearFocus()
         scope.launch { listState.animateScrollToItem(0) }
     }
-    val candidates = remember(query) { quickEntryCandidates(query) }
+    val candidates = remember(query, strings) { quickEntryCandidates(query) { strings.getString(it.labelRes) } }
     val colors = MaterialTheme.colorScheme
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text("首页快捷入口", style = AppTextStyles.topBarTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(strings.getString(R.string.settings_shortcuts), style = AppTextStyles.topBarTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = { BackNavButton(onClick = requestBack, enabled = active) },
                 actions = {
                     TextButton(enabled = active, onClick = { save(false) }) {
-                        Text("保存", fontWeight = FontWeight.SemiBold)
+                        Text(strings.getString(R.string.ui_save), fontWeight = FontWeight.SemiBold)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
@@ -178,7 +180,7 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "首页预览",
+                                        text = strings.getString(R.string.ui_home_preview),
                                         modifier = Modifier
                                             .weight(1f)
                                             .semantics { heading() },
@@ -192,15 +194,15 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
                                         enabled = draft != QuickEntryDraft.default,
                                         onClick = { draft = QuickEntryDraft.default }
                                     ) {
-                                        Text("恢复默认")
+                                        Text(strings.getString(R.string.ui_restore_defaults))
                                     }
                                 }
 
                                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                                     listOf(
-                                        AppPrefs.HOME_QUICK_LAYOUT_GRID to "网格",
-                                        AppPrefs.HOME_QUICK_LAYOUT_BUTTONS to "六按钮"
-                                    ).forEachIndexed { index, (layout, label) ->
+                                        AppPrefs.HOME_QUICK_LAYOUT_GRID to strings.getString(R.string.layout_grid),
+                                        AppPrefs.HOME_QUICK_LAYOUT_BUTTONS to strings.getString(R.string.layout_six)
+                                    ).forEachIndexed { index, [layout, label] ->
                                         SegmentedButton(
                                             selected = draft.layout == layout,
                                             onClick = { draft = draft.copy(layout = layout) },
@@ -212,7 +214,7 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
                                 QuickEntryPreview(draft, slot, onSelect = { slot = it })
 
                                 Text(
-                                    text = "点选位置，再从列表选择入口。",
+                                    text = strings.getString(R.string.ui_choose_a_slot_then_select_a_shortcut),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant
                                 )
@@ -243,7 +245,7 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
                             onKeywordChange = { query = it },
                             onClear = { query = "" },
                             isSearching = false,
-                            placeholder = "搜索名称或别名"
+                            placeholder = strings.getString(R.string.ui_search_by_name_or_alias)
                         )
                     }
                 }
@@ -258,7 +260,7 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
                         border = settingsCardBorder()
                     ) {
                         Text(
-                            text = "没有匹配的入口",
+                            text = strings.getString(R.string.ui_no_matching_shortcuts),
                             modifier = Modifier.padding(AppSpacing.screen),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant
@@ -266,10 +268,10 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
                     }
                 }
 
-                candidates.forEach { (group, entries) ->
+                candidates.forEach { [group, entries] ->
                     item(key = "category:$group", contentType = "heading") {
                         Text(
-                            text = group,
+                            text = strings.getString(group),
                             modifier = Modifier
                                 .padding(top = AppSpacing.xLarge, bottom = AppSpacing.medium)
                                 .semantics { heading() },
@@ -298,11 +300,11 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
     if (active && confirmDiscard) {
         SettingsDialog(
             onDismissRequest = { confirmDiscard = false },
-            title = { Text("放弃更改？") },
-            text = { Text("首页快捷入口有尚未保存的更改。") },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("继续编辑") } },
+            title = { Text(strings.getString(R.string.ui_discard_changes)) },
+            text = { Text(strings.getString(R.string.ui_your_shortcuts_have_unsaved_changes)) },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text(strings.getString(R.string.ui_keep_editing)) } },
             confirmButton = {
-                TextButton(onClick = { if (isActive()) { confirmDiscard = false; onBack() } }) { Text("放弃更改") }
+                TextButton(onClick = { if (isActive()) { confirmDiscard = false; onBack() } }) { Text(strings.getString(R.string.ui_discard)) }
             }
         )
     }
@@ -310,16 +312,17 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
     if (active && confirmOverwrite) {
         SettingsDialog(
             onDismissRequest = { confirmOverwrite = false },
-            title = { Text("替换已保存的快捷入口？") },
-            text = { Text("快捷入口已在另一处更改。要用当前编辑的入口和顺序替换吗？") },
-            dismissButton = { TextButton(onClick = { confirmOverwrite = false }) { Text("继续编辑") } },
-            confirmButton = { TextButton(onClick = { save(true) }) { Text("替换并保存") } }
+            title = { Text(strings.getString(R.string.ui_replace_saved_shortcuts)) },
+            text = { Text(strings.getString(R.string.ui_shortcuts_changed_elsewhere_replace_them_with_this)) },
+            dismissButton = { TextButton(onClick = { confirmOverwrite = false }) { Text(strings.getString(R.string.ui_keep_editing)) } },
+            confirmButton = { TextButton(onClick = { save(true) }) { Text(strings.getString(R.string.ui_replace_and_save)) } }
         )
     }
 }
 
 @Composable
 private fun QuickEntryPreview(draft: QuickEntryDraft, selected: Int, onSelect: (Int) -> Unit) {
+    val strings = LocalResources.current
     val grid = draft.layout == AppPrefs.HOME_QUICK_LAYOUT_GRID
     val colors = MaterialTheme.colorScheme
     val gridContainerShape = smoothCornerShape(12.dp)
@@ -375,7 +378,7 @@ private fun QuickEntryPreview(draft: QuickEntryDraft, selected: Int, onSelect: (
                                 role = Role.RadioButton,
                                 onClick = { onSelect(position) }
                             )
-                            .semantics { contentDescription = "位置 ${position + 1}，${entry.label}" }
+                            .semantics { contentDescription = strings.getString(R.string.ui_slot_label, position + 1, strings.getString(entry.labelRes)) }
                             .heightIn(min = if (grid) 64.dp else 66.dp)
 
                         Box(cellModifier) {
@@ -409,7 +412,7 @@ private fun QuickEntryPreview(draft: QuickEntryDraft, selected: Int, onSelect: (
                                 )
                                 Spacer(Modifier.height(AppSpacing.xSmall))
                                 Text(
-                                    text = entry.label,
+                                    text = strings.getString(entry.labelRes),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
@@ -446,6 +449,7 @@ private fun SlotControls(
     onSelect: (Int) -> Unit,
     onMove: (Int) -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
@@ -470,7 +474,7 @@ private fun SlotControls(
                     var expanded by remember(active) { mutableStateOf(false) }
                     TextButton(enabled = active, onClick = { expanded = true }) {
                         Text(
-                            text = ids.getOrNull(slot)?.let { "位置 ${slot + 1}：${quickEntryById.getValue(it).label}" } ?: "选择位置",
+                            text = ids.getOrNull(slot)?.let { strings.getString(R.string.ui_slot_value, slot + 1, strings.getString(quickEntryById.getValue(it).labelRes)) } ?: strings.getString(R.string.ui_choose_slot),
                             style = MaterialTheme.typography.labelLarge.tacticalTabular(),
                             modifier = Modifier.weight(1f, fill = false)
                         )
@@ -490,7 +494,7 @@ private fun SlotControls(
                 Box {
                     var expanded by remember(active) { mutableStateOf(false) }
                     TextButton(enabled = active && slot >= 0, onClick = { expanded = true }) {
-                        Text("移动到…")
+                        Text(strings.getString(R.string.ui_move_to))
                     }
                     SlotMenu(
                         ids = ids,
@@ -516,12 +520,13 @@ private fun SlotMenu(
     onDismiss: () -> Unit,
     onChoose: (Int) -> Unit
 ) {
+    val strings = LocalResources.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         ids.forEachIndexed { index, id ->
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "位置 ${index + 1}：${quickEntryById.getValue(id).label}",
+                        text = strings.getString(R.string.ui_slot_value, index + 1, strings.getString(quickEntryById.getValue(id).labelRes)),
                         style = MaterialTheme.typography.bodyMedium.tacticalTabular()
                     )
                 },
@@ -539,13 +544,14 @@ private fun CandidateRow(
     slot: Int,
     onChoose: () -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val isCurrentSlot = usedSlot >= 0 && usedSlot == slot
     val status = when {
         usedSlot < 0 -> null
-        slot < 0 -> "位置 ${usedSlot + 1}"
-        usedSlot == slot -> "当前位置 ${slot + 1}"
-        else -> "位置 ${usedSlot + 1}，与位置 ${slot + 1} 交换"
+        slot < 0 -> strings.getString(R.string.ui_slot, usedSlot + 1)
+        usedSlot == slot -> strings.getString(R.string.ui_current_slot, slot + 1)
+        else -> strings.getString(R.string.ui_swap_slots, usedSlot + 1, slot + 1)
     }
 
     Surface(
@@ -562,7 +568,7 @@ private fun CandidateRow(
                 .clickable(
                     enabled = slot >= 0 && usedSlot != slot,
                     role = Role.Button,
-                    onClickLabel = if (usedSlot >= 0) "交换入口" else "替换入口",
+                    onClickLabel = if (usedSlot >= 0) strings.getString(R.string.ui_swap_shortcuts) else strings.getString(R.string.ui_replace_shortcut),
                     onClick = onChoose
                 )
                 .heightIn(min = 56.dp)
@@ -585,7 +591,7 @@ private fun CandidateRow(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
             ) {
                 Text(
-                    text = candidate.title,
+                    text = if (LocalConfiguration.current.locales[0].language == "en") strings.getString(candidate.entry.labelRes) else candidate.title,
                     style = AppTextStyles.settingsItemTitle,
                     color = colors.onSurface
                 )
@@ -600,7 +606,7 @@ private fun CandidateRow(
             if (usedSlot >= 0) {
                 Spacer(Modifier.width(AppSpacing.medium))
                 SettingsValueBadge(
-                    text = "位置 ${usedSlot + 1}",
+                    text = strings.getString(R.string.ui_slot, usedSlot + 1),
                     highlighted = isCurrentSlot,
                     tabular = true
                 )

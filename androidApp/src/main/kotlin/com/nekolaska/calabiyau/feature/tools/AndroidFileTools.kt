@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
@@ -72,7 +73,7 @@ fun openFile(context: Context, file: File, onError: (String) -> Unit) {
         }
         context.startActivity(intent)
     } catch (_: Exception) {
-        onError("无法打开该文件")
+        onError(context.getString(R.string.media_cannot_open_file))
     }
 }
 
@@ -86,7 +87,7 @@ fun openDirectory(context: Context, directory: File, onError: (String) -> Unit) 
         }
         context.startActivity(intent)
     } catch (_: Exception) {
-        onError("无法打开目录")
+        onError(context.getString(R.string.media_cannot_open_folder))
     }
 }
 
@@ -103,7 +104,7 @@ fun shareFile(context: Context, file: File, onError: (String) -> Unit) {
         )
         context.startActivity(intent)
     } catch (_: Exception) {
-        onError("分享失败")
+        onError(context.getString(R.string.media_sharing_failed))
     }
 }
 
@@ -128,7 +129,7 @@ fun shareFiles(context: Context, fileList: List<File>, onError: (String) -> Unit
         )
         context.startActivity(intent)
     } catch (_: Exception) {
-        onError("分享失败")
+        onError(context.getString(R.string.media_sharing_failed))
     }
 }
 

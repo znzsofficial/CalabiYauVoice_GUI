@@ -33,8 +33,8 @@ internal fun parseMobileGameModes(wikitext: String, html: String): MobileGameMod
 
     val sourceChapters = fieldGuideSourceSections(source, level = 2)
     if (sourceChapters.map { it.first } != chapters.map { it.title }) return null
-    if (sourceChapters.sumOf { (_, body) -> body.wikiTemplates(MODE_BUTTONS).size } != source.wikiTemplates(MODE_BUTTONS).size) return null
-    if (chapters.zip(sourceChapters).any { (chapter, section) -> !chapter.hasDeclaredModeButtons(section.second) }) return null
+    if (sourceChapters.sumOf { [_, body] -> body.wikiTemplates(MODE_BUTTONS).size } != source.wikiTemplates(MODE_BUTTONS).size) return null
+    if (chapters.zip(sourceChapters).any { [chapter, section] -> !chapter.hasDeclaredModeButtons(section.second) }) return null
 
     // A complete HTML outline alone can still contain no dates or no usable reward table links.
     for (title in rankChapters) {
@@ -54,8 +54,8 @@ private fun FieldGuideChapter.hasDeclaredModeButtons(source: String): Boolean {
     if (declaredModes.isEmpty()) return false
 
     val links = blocks.withIndex().filter { it.value.isModeButton }
-    return links.size == declaredModes.size && links.zip(declaredModes).all { (indexed, name) ->
-        val (index, block) = indexed
+    return links.size == declaredModes.size && links.zip(declaredModes).all { [indexed, name] ->
+        val [index, block] = indexed
         val link = block.content.spans.single()
         // 游戏模式按钮's positional names render as exact 战斗模式/<name> articles (121610).
         val target = link.url?.let { URI.create(it) } ?: return@all false

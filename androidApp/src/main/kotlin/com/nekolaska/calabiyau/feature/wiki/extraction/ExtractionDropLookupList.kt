@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -33,7 +36,7 @@ internal fun ExtractionDropLookupList(
     onChooseItem: (ExtractionDropItem?) -> Unit, onSource: (ExtractionEntry) -> Unit,
     artwork: DropArtworkIndex = DropArtworkIndex.Empty,
     filtersAuthoritative: Boolean = true, isActive: Boolean = true,
-    backLabel: String = "返回物品列表",
+    backLabel: String = stringResource(R.string.combat_back_to_items),
     loading: Boolean = false,
     loadFailed: Boolean = false,
     rates: LoadState<List<DropRate>>?, onShowRates: (Boolean) -> Unit,
@@ -41,6 +44,7 @@ internal fun ExtractionDropLookupList(
     blockingError: (@Composable () -> Unit)? = null,
     status: @Composable () -> Unit = {}
 ) {
+    val texts = LocalResources.current
     var query by rememberSaveable { mutableStateOf("") }
     var quality by rememberSaveable { mutableStateOf<String?>(null) }
     var includeZero by rememberSaveable { mutableStateOf(false) }
@@ -66,7 +70,7 @@ internal fun ExtractionDropLookupList(
     }
     val ratesListState = rememberLazyListState()
     val qualityCodes = remember(lookup) {
-        lookup.keys.groupBy { it.qualityLabel }.mapValues { (_, items) -> items.map { it.qualityCode }.distinct().singleOrNull() }
+        lookup.keys.groupBy { it.qualityLabel }.mapValues { [_, items] -> items.map { it.qualityCode }.distinct().singleOrNull() }
     }
     val currentQuality = resolveDropQualityLabel(quality, qualityCodes.keys)
     val results = remember(lookup, query, currentQuality) {
@@ -137,9 +141,9 @@ internal fun ExtractionDropLookupList(
                         Modifier.fillMaxWidth().selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TacticalFilterChip("单件抽中率", selected = rates != null,
+                        TacticalFilterChip(texts.getString(R.string.combat_chance_per_draw), selected = rates != null,
                             onClick = { if (rates == null) onShowRates(true) }, modifier = Modifier.semantics { role = Role.Tab })
-                        TacticalFilterChip("候选容器", selected = rates == null,
+                        TacticalFilterChip(texts.getString(R.string.combat_possible_containers), selected = rates == null,
                             onClick = { if (rates != null) onShowRates(false) }, modifier = Modifier.semantics { role = Role.Tab })
                     }
                 }
@@ -149,47 +153,47 @@ internal fun ExtractionDropLookupList(
             Column(verticalArrangement = Arrangement.spacedBy(dropResultGap)) {
                 if (selectedName != null) {
                     DropFilterBar(
-                        summary = if (selected == null) "候选来源" else "${shownHits.size} 个候选来源",
-                        label = "筛选来源",
+                        summary = if (selected == null) texts.getString(R.string.combat_possible_sources_alt) else texts.getString(R.string.combat_possible_sources, shownHits.size),
+                        label = texts.getString(R.string.combat_filter_sources),
                         onClick = { showFilters = true },
                         enabled = selected != null,
                         conditions = listOfNotNull(
                             sourceCategory?.let { ExtractionFilterCondition(it) { sourceCategory = null } },
-                            ExtractionFilterCondition("含零掉落来源") { includeZero = false }.takeIf { includeZero }
+                            ExtractionFilterCondition(texts.getString(R.string.combat_including_zero_drop_sources)) { includeZero = false }.takeIf { includeZero }
                         )
                     )
                     if (shownHits.isNotEmpty()) {
                         Text(
-                            if (!includeZero && zeroCount > 0) "件数概率不代表物品掉率。已隐藏 $zeroCount 个零掉落来源。"
-                            else "件数概率不代表物品掉率。",
+                            if (!includeZero && zeroCount > 0) texts.getString(R.string.combat_count_probabilities_differ_from_item_drop_rates, zeroCount)
+                            else texts.getString(R.string.combat_count_probabilities_differ_from_item_drop_rates_alt),
                             style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                             color = colors.onSurfaceVariant
                         )
                     }
                     if (selected == null && !loading && !loadFailed) {
-                        TacticalEmptyResults("暂未找到该品质物品的掉落来源", actionLabel = backLabel,
+                        TacticalEmptyResults(texts.getString(R.string.combat_no_sources_found_for_this_rarity), actionLabel = backLabel,
                             onClear = { onChooseItem(null) })
                     }
                 } else {
                     SearchBar(
-                        modifier = Modifier.semantics { contentDescription = "搜索物品名称" },
+                        modifier = Modifier.semantics { contentDescription = texts.getString(R.string.combat_search_item_names) },
                         keyword = query,
                         onKeywordChange = { query = it },
                         onClear = { query = "" },
                         isSearching = false,
-                        placeholder = "搜索物品名称"
+                        placeholder = texts.getString(R.string.combat_search_item_names)
                     )
                     DropFilterBar(
                         summary = when {
-                            lookup.isEmpty() && (loading || loadFailed) -> "候选物品"
-                            distinctNames == results.size -> "$distinctNames 种物品"
-                            else -> "$distinctNames 种物品，${results.size} 条记录"
+                            lookup.isEmpty() && (loading || loadFailed) -> texts.getString(R.string.combat_possible_items)
+                            distinctNames == results.size -> texts.getString(R.string.combat_items_alt_alt, distinctNames)
+                            else -> texts.getString(R.string.combat_items_records, distinctNames, results.size)
                         },
-                        label = "筛选品质",
+                        label = texts.getString(R.string.combat_filter_by_rarity),
                         onClick = { focus.clearFocus(); showFilters = true },
                         enabled = lookup.isNotEmpty(),
                         conditions = listOfNotNull(currentQuality?.let {
-                            ExtractionFilterCondition(it.ifBlank { "品质未标注" }) { quality = null }
+                            ExtractionFilterCondition(it.ifBlank { texts.getString(R.string.combat_unknown_rarity) }) { quality = null }
                         })
                     )
                 }
@@ -202,7 +206,7 @@ internal fun ExtractionDropLookupList(
                 onShowAll = { showLowRates = it })
         } else if (loadingLookup) {
             item("lookup-skeleton") {
-                DropLoadingRows(if (selectedName == null) "正在加载物品" else "正在加载候选来源") {
+                DropLoadingRows(if (selectedName == null) texts.getString(R.string.combat_loading_items) else texts.getString(R.string.combat_loading_possible_sources)) {
                     DropLookupRowSkeleton(source = selectedName != null)
                 }
             }
@@ -210,8 +214,8 @@ internal fun ExtractionDropLookupList(
             if (shownHits.isEmpty()) item("no-source") {
                 val onlyZero = !includeZero && zeroCount > 0
                 TacticalEmptyResults(
-                    message = if (onlyZero) "仅有 $zeroCount 个零掉落来源" else "没有符合条件的来源",
-                    actionLabel = if (onlyZero) "显示零掉落来源" else "清除筛选",
+                    message = if (onlyZero) texts.getString(R.string.combat_only_zero_drop_sources_found, zeroCount) else texts.getString(R.string.combat_no_matching_sources),
+                    actionLabel = if (onlyZero) texts.getString(R.string.combat_show_zero_drop_sources) else texts.getString(R.string.combat_clear_filters),
                     onClear = when {
                         onlyZero -> ({ includeZero = true })
                         sourceCategory != null -> ({ sourceCategory = null })
@@ -225,7 +229,7 @@ internal fun ExtractionDropLookupList(
                     onClick = { onSource(hit.source) },
                     modifier = Modifier.dropItemMotion(this).semantics {
                         role = Role.Button
-                        onClick(label = "查看来源详情", action = null)
+                        onClick(label = texts.getString(R.string.combat_view_source_details), action = null)
                     },
                     compact = true,
                     highlighted = isZero,
@@ -264,8 +268,8 @@ internal fun ExtractionDropLookupList(
         } else if (selectedName == null) {
             if (results.isEmpty() && !(loadFailed && lookup.isEmpty())) item("empty") {
                 TacticalEmptyResults(
-                    message = if (lookup.isEmpty()) "暂无候选物品" else "没有符合条件的物品",
-                    actionLabel = if (query.isNotEmpty()) "清除搜索" else "清除筛选",
+                    message = if (lookup.isEmpty()) texts.getString(R.string.combat_no_possible_items_available) else texts.getString(R.string.combat_no_matching_items),
+                    actionLabel = if (query.isNotEmpty()) texts.getString(R.string.ui_clear_search) else texts.getString(R.string.combat_clear_filters),
                     onClear = when {
                         query.isNotEmpty() -> ({ query = "" })
                         currentQuality != null -> ({ quality = null })
@@ -278,7 +282,7 @@ internal fun ExtractionDropLookupList(
                     onClick = { onChooseItem(item) },
                     modifier = Modifier.dropItemMotion(this).semantics {
                         role = Role.Button
-                        onClick(label = "查看物品来源", action = null)
+                        onClick(label = texts.getString(R.string.combat_view_item_sources), action = null)
                     },
                     compact = true
                 ) {
@@ -309,9 +313,9 @@ internal fun ExtractionDropLookupList(
                                 val count = lookup.getValue(item).count { it.source.dropCountState != DropCountState.ZERO }
                                 Text(
                                     when {
-                                        count == 0 -> "$total 个来源均为零掉落"
-                                        count < total -> "$count 个候选来源（另有 ${total - count} 个零掉落来源）"
-                                        else -> "$count 个候选来源"
+                                        count == 0 -> texts.getString(R.string.combat_all_sources_drop_nothing, total)
+                                        count < total -> texts.getString(R.string.combat_possible_sources_plus_with_zero_drops, count, total - count)
+                                        else -> texts.getString(R.string.combat_possible_sources, count)
                                     },
                                     modifier = Modifier.align(Alignment.CenterVertically),
                                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
@@ -336,7 +340,7 @@ internal fun ExtractionDropLookupList(
         WikiSheetFrame(onDismiss = dismiss) {
             if (selectedName == null) {
                 DropFilterSheetBody(
-                    title = "物品品质", allLabel = "全部品质", options = qualityCodes.keys.toList(),
+                    title = texts.getString(R.string.combat_item_rarity), allLabel = texts.getString(R.string.ui_rarity), options = qualityCodes.keys.toList(),
                     selected = currentQuality, onSelect = { if (active() && showFilters) quality = it }, onDismiss = dismiss,
                     qualityDot = { label, isSelected ->
                         catalogQualityMark(
@@ -348,7 +352,7 @@ internal fun ExtractionDropLookupList(
                 )
             } else {
                 DropFilterSheetBody(
-                    title = "筛选来源", allLabel = "全部来源类别", options = categories,
+                    title = texts.getString(R.string.combat_filter_sources), allLabel = texts.getString(R.string.combat_all_source_types), options = categories,
                     selected = sourceCategory, onSelect = { if (active() && showFilters) sourceCategory = it }, onDismiss = dismiss,
                     includeZero = includeZero, onIncludeZero = { if (active() && showFilters) includeZero = it }
                 )

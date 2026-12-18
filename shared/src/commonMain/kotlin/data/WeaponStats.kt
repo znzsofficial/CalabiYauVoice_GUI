@@ -42,10 +42,11 @@ data class WeaponStats(
         return WeaponFilter(nearest, keepBase).takeUnless { nearest == distance && keepBase == baseOnly }
     }
 
-    fun distanceNotice(distance: Int, baseOnly: Boolean): String? = when (distance) {
-        15, 25 -> "$distance 米仅收录霰弹枪腰射数据，其余主武器按每 10 米统计。"
-        40, 50 -> if (baseOnly) "$distance 米没有霰弹枪腰射数据。切换到「含强化与技能」可查看开镜收束和独头弹。"
-            else "$distance 米的霰弹枪只收录开镜收束和独头弹。"
+    enum class RangeNotice { HIP_FIRE_ONLY, NO_HIP_FIRE, ADS_AND_SLUGS }
+
+    fun distanceNotice(distance: Int, baseOnly: Boolean): RangeNotice? = when (distance) {
+        15, 25 -> RangeNotice.HIP_FIRE_ONLY
+        40, 50 -> if (baseOnly) RangeNotice.NO_HIP_FIRE else RangeNotice.ADS_AND_SLUGS
         else -> null
     }
 

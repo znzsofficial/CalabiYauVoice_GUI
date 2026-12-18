@@ -43,10 +43,10 @@ internal object WeaponSupplementaryDataParser {
         var renderedTableCount = 0
         for (heading in article.dataHeadings(detailHeadings)) {
             val elements = article.content(heading, includeSubsections = true).toList()
-            val notice = elements.asSequence().flatMap { it.select(".alert, .klbq-detail-empty, p, small, div").asSequence() }
+            val notice = elements.asSequence()
+                .flatMap { it.select(".alert, .klbq-detail-empty, p, small, div").asSequence() }
                 .filter { isSourceNotice(it.ownText()) || it.hasClass("alert") || it.hasClass("klbq-detail-empty") }
-                .map(::clean).filter(::isSourceNotice)
-                .firstOrNull().orEmpty()
+                .map(::clean).firstOrNull(::isSourceNotice).orEmpty()
             if (notice.isNotBlank()) sourceNotice = notice
             if (WeaponArticleSections.headingTitle(heading) == DETAIL_SECTION) {
                 wholeSectionWithheld = wholeSectionWithheld || elements.any { isSectionUnavailable(it.text()) }
@@ -208,7 +208,7 @@ internal object WeaponSupplementaryDataParser {
                 }
             }
         }
-        return groups.map { (title, values) -> WeaponDataSection(title, values.distinct()) }
+        return groups.map { [title, values] -> WeaponDataSection(title, values.distinct()) }
     }
 
     private fun labelledValue(text: String): WeaponDataValue? {

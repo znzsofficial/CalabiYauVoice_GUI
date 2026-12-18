@@ -570,8 +570,7 @@ object WikiEngineCore {
     private fun readDownloadManifest(file: File): LinkedHashMap<String, DownloadManifestEntry> {
         val result = LinkedHashMap<String, DownloadManifestEntry>()
         if (!file.isFile || !file.isDirectDownloadPath()) return result
-        // Keep entries already parsed if reading the rest of the manifest fails.
-        val _ = runCatching {
+        try {
             file.forEachLine { line ->
                 val parts = line.split('\t')
                 if (parts.size < 2) return@forEachLine
@@ -583,6 +582,10 @@ object WikiEngineCore {
                     result[recordKey] = DownloadManifestEntry(targetName, parts.getOrNull(2)?.toLongOrNull(), sha, requestedKey)
                 }
             }
+        } catch (_: IOException) {
+            // Keep entries already parsed if reading the rest of the manifest fails.
+        } catch (_: SecurityException) {
+            // Storage access may have been revoked after the file check.
         }
         return result
     }

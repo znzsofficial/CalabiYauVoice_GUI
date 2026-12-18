@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.core.i18n.gameName
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -157,7 +160,7 @@ internal fun HubSearchPanel(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         Icons.Default.Close,
-                                        contentDescription = "清空",
+                                        contentDescription = stringResource(R.string.clear),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -186,7 +189,7 @@ internal fun HubSearchPanel(
             )
 
             AnimatedVisibility(
-                visible = searchActive,
+                visible = searchActive && (normalizedQuery.isNotBlank() || history.terms.isNotEmpty()),
                 enter = expandVertically(
                     expandFrom = Alignment.Top,
                     animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
@@ -211,7 +214,7 @@ internal fun HubSearchPanel(
                             normalizedQuery, factions, session.weaponCategories, gameModes, supplementalMapNames
                         )
                         when {
-                            groupedResults == null && history.terms.isNotEmpty() -> {
+                            groupedResults == null -> {
                                 HubSearchHistoryRows(history) { term ->
                                     if (searchActive && isPageActive && textFieldState.text.isBlank()) {
                                         textFieldState.edit { replace(0, length, term) }
@@ -219,18 +222,9 @@ internal fun HubSearchPanel(
                                 }
                             }
 
-                            groupedResults == null -> {
-                                Text(
-                                    "已读资料：技能、活动、玩家装饰、弦溯物资",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                                )
-                            }
-
                             (isIndexLoading || session.loading) && groupedResults.isEmpty && localMatches.isEmpty() -> {
                                 Text(
-                                    "正在搜索…",
+                                    stringResource(R.string.searching),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
@@ -239,7 +233,7 @@ internal fun HubSearchPanel(
 
                             groupedResults.isEmpty && localMatches.isEmpty() -> {
                                 Text(
-                                    "未找到相关结果",
+                                    stringResource(R.string.none_found),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
@@ -248,20 +242,20 @@ internal fun HubSearchPanel(
 
                             else -> {
                                 SearchResultSection(
-                                    "角色",
+                                    stringResource(R.string.characters),
                                     groupedResults.characters,
                                     ::selectResult
                                 )
                                 SearchResultSection(
-                                    "相关武器",
+                                    stringResource(R.string.related_weapons),
                                     groupedResults.relatedWeapons,
                                     ::selectResult
                                 )
-                                SearchResultSection("已读资料", localMatches, ::selectResult)
+                                SearchResultSection(stringResource(R.string.visited), localMatches, ::selectResult)
                                 val entryBeforeMaps = groupedResults.entryBeforeMaps(normalizedQuery)
-                                if (!entryBeforeMaps) SearchResultSection("地图", groupedResults.maps, ::selectResult)
-                                SearchResultSection("入口", groupedResults.entries, ::selectResult)
-                                if (entryBeforeMaps) SearchResultSection("地图", groupedResults.maps, ::selectResult)
+                                if (!entryBeforeMaps) SearchResultSection(stringResource(R.string.maps), groupedResults.maps, ::selectResult)
+                                SearchResultSection(stringResource(R.string.tools), groupedResults.entries, ::selectResult)
+                                if (entryBeforeMaps) SearchResultSection(stringResource(R.string.maps), groupedResults.maps, ::selectResult)
                             }
                         }
                     }
@@ -322,7 +316,7 @@ private fun HubSearchResultRow(
     } else {
         colors.surface.copy(alpha = 0.74f)
     }
-    val (badgeContainer, badgeContent) = when (entry.kind) {
+    val [badgeContainer, badgeContent] = when (entry.kind) {
         SearchEntryKind.Character -> colors.primaryContainer.copy(alpha = 0.78f) to colors.onPrimaryContainer
         SearchEntryKind.Weapon -> colors.secondaryContainer.copy(alpha = 0.82f) to colors.onSecondaryContainer
         SearchEntryKind.Map, SearchEntryKind.MapMode -> colors.tertiaryContainer.copy(alpha = 0.82f) to colors.onTertiaryContainer
@@ -354,14 +348,14 @@ private fun HubSearchResultRow(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    entry.title,
+                    entry.titleRes?.let { stringResource(it) } ?: gameName(entry.title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    entry.subtitle,
+                    entry.subtitleRes?.let { stringResource(it) } ?: entry.subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,

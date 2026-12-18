@@ -25,7 +25,7 @@ internal object ExtractionDropRateParser {
         val count = root["n"].integer() ?: return null
         val index = root["index"] as? JsonObject ?: return null
         if (index.isEmpty() || index.keys.any { it.isBlank() }) return null
-        val assignments = index.mapValues { (_, value) -> value.integer()?.takeIf { it in 0 until count } ?: return null }
+        val assignments = index.mapValues { [_, value] -> value.integer()?.takeIf { it in 0 until count } ?: return null }
         // q is optional Widget dropdown metadata (a code or [min,max]), never evidence for a rate
         // or for the existence of each intermediate quality. Reject orphaned index metadata.
         if ("q" in root) {
@@ -39,14 +39,14 @@ internal object ExtractionDropRateParser {
                 if (lo !in 0..hi) return null
             }
         }
-        val shards = assignments.keys.groupBy(assignments::getValue).mapValues { (id, names) -> DropRateShard(id, names.toSet()) }
+        val shards = assignments.keys.groupBy(assignments::getValue).mapValues { [id, names] -> DropRateShard(id, names.toSet()) }
         return assignments.mapValues { shards.getValue(it.value) }
     }
 
     fun shard(text: String, expected: DropRateShard, difficulty: DropDifficulty): Map<String, List<DropRate>>? {
         val root = obj(text) ?: return null
         if (root.isEmpty() || root.keys != expected.names) return null
-        return root.mapValues { (_, value) ->
+        return root.mapValues { [_, value] ->
             val rows = value as? JsonArray ?: return null
             if (rows.isEmpty()) return null
             rows.map { element ->

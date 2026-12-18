@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,7 @@ internal fun BioFilterStatusRow(
     onReset: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val texts = LocalResources.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -60,7 +63,7 @@ internal fun BioFilterStatusRow(
         }
         if (hasActiveFilter) {
             TextButton(onClick = onReset) {
-                Text("重置")
+                Text(texts.getString(R.string.combat_reset))
             }
         }
     }
@@ -79,15 +82,16 @@ internal fun BioCardFilterSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     val hasFilter = selectedFaction != "全部阵营" || selectedCategory != "全部分类" || selectedRarity != 0
     BioFilterSheetScaffold(
-        title = "筛选卡牌",
+        title = texts.getString(R.string.combat_filter_cards),
         hasFilter = hasFilter,
         onReset = onReset,
         onDismiss = onDismiss
     ) {
         if (factions.size > 1) {
-            FilterSection(title = "阵营") {
+            FilterSection(title = texts.getString(R.string.combat_faction)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
@@ -105,7 +109,7 @@ internal fun BioCardFilterSheet(
         }
 
         if (categories.size > 1) {
-            FilterSection(title = "分类") {
+            FilterSection(title = texts.getString(R.string.ui_category_tab)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
@@ -121,12 +125,12 @@ internal fun BioCardFilterSheet(
             }
         }
 
-        FilterSection(title = "品质") {
+        FilterSection(title = texts.getString(R.string.combat_rarity)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
             ) {
-                listOf(0 to "全部品质", 2 to "精致", 3 to "卓越", 4 to "完美").forEach { (level, label) ->
+                listOf(0 to texts.getString(R.string.ui_rarity), 2 to "精致", 3 to "卓越", 4 to "完美").forEach { [level, label] ->
                     TacticalFilterChip(
                         label = label,
                         selected = selectedRarity == level,
@@ -147,14 +151,15 @@ internal fun BioDeckFilterSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     val hasFilter = selectedFaction != "全部卡组"
     BioFilterSheetScaffold(
-        title = "筛选卡组",
+        title = texts.getString(R.string.combat_filter_decks),
         hasFilter = hasFilter,
         onReset = onReset,
         onDismiss = onDismiss
     ) {
-        FilterSection(title = "阵营") {
+        FilterSection(title = texts.getString(R.string.combat_faction)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
@@ -180,6 +185,7 @@ private fun BioFilterSheetScaffold(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val texts = LocalResources.current
     WikiSheetFrame(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
             Column(
@@ -212,12 +218,12 @@ private fun BioFilterSheetScaffold(
                     enabled = hasFilter,
                     modifier = Modifier.heightIn(min = 48.dp),
                     shape = TacticalStyle.tileShape
-                ) { Text("重置") }
+                ) { Text(texts.getString(R.string.combat_reset)) }
                 FilledTonalButton(
                     onClick = onDismiss,
                     modifier = Modifier.heightIn(min = 48.dp),
                     shape = TacticalStyle.tileShape
-                ) { Text("完成") }
+                ) { Text(texts.getString(R.string.page_done)) }
             }
         }
     }

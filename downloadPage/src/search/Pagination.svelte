@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/locale';
   let {
     pages = [] as Array<number | '...'>,
     currentPage = 1,
@@ -13,8 +14,8 @@
   } = $props();
 </script>
 
-<nav class="pagination" aria-label="分页">
-  <button type="button" class="page-btn" disabled={currentPage <= 1} aria-label="上一页" onclick={() => onGoPage(currentPage - 1)}>‹</button>
+<nav class="pagination" aria-label={$t('assetPagination')}>
+  <button type="button" class="page-btn" disabled={currentPage <= 1} aria-label={$t('assetPreviousPage')} onclick={() => onGoPage(currentPage - 1)}>‹</button>
   {#each pages as page, i (i)}
     {#if page === '...'}
       <span class="page-ellipsis" aria-hidden="true">…</span>
@@ -29,5 +30,5 @@
       >{page}</button>
     {/if}
   {/each}
-  <button type="button" class="page-btn" disabled={currentPage >= totalPages} aria-label="下一页" onclick={() => onGoPage(currentPage + 1)}>›</button>
+  <button type="button" class="page-btn" disabled={currentPage >= totalPages} aria-label={$t('assetNextPage')} onclick={() => onGoPage(currentPage + 1)}>›</button>
 </nav>

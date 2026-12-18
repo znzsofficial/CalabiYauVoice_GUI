@@ -29,13 +29,13 @@ object AnnouncementParsers {
             is JsonArray -> return emptyList()
             else -> return emptyList()
         }
-        return entries.map { (title, value) ->
+        return entries.map { [title, value] ->
             val obj = value.jsonObject
             val printouts = obj["printouts"]?.jsonObject
             val fullUrl = obj["fullurl"]?.jsonPrimitive?.content
                 ?: "$WIKI_BASE${title.wikiPathEncode()}"
 
-            val (date, sortTimestamp) = printouts.firstDate(DATE_KEYS)
+            val [date, sortTimestamp] = printouts.firstDate(DATE_KEYS)
 
             Announcement(
                 title = title,

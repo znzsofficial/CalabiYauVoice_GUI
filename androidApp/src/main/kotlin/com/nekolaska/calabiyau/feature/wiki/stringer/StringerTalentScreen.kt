@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.stringer
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +68,7 @@ fun StringerTalentScreen(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val state = rememberLoadState(
         initial = TalentPage(
             title = "超弦体天赋",
@@ -80,10 +83,10 @@ fun StringerTalentScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = "超弦体天赋", onBack = onBack,
+                title = strings.getString(R.string.extras_talents), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = state.data.wikiUrl, onOpenWikiUrl = onOpenWikiUrl,
-                originalDescription = "在浏览器中打开"
+                originalDescription = strings.getString(R.string.page_browser)
             )
         }
     ) { innerPadding ->
@@ -154,6 +157,7 @@ private fun TalentSectionHeader(
     modifier: Modifier = Modifier,
     onToggle: () -> Unit
 ) {
+    val strings = LocalResources.current
     Surface(
         onClick = onToggle,
         modifier = modifier.fillMaxWidth(),
@@ -175,13 +179,13 @@ private fun TalentSectionHeader(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "$count 个天赋",
+                    strings.getString(R.string.extras_talent_count, count),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Text(
-                if (expanded) "收起" else "展开",
+                if (expanded) strings.getString(R.string.page_collapse) else strings.getString(R.string.extras_expand),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 6.dp)
@@ -197,6 +201,7 @@ private fun TalentSectionHeader(
 
 @Composable
 private fun TalentItemCard(item: TalentItem) {
+    val strings = LocalResources.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = smoothCornerShape(18.dp),
@@ -252,8 +257,8 @@ private fun TalentItemCard(item: TalentItem) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (item.unlockLevel.isNotBlank()) TalentLevelPill("解锁 ${item.unlockLevel}")
-                        if (item.maxLevel.isNotBlank()) TalentLevelPill("满级 ${item.maxLevel}")
+                        if (item.unlockLevel.isNotBlank()) TalentLevelPill(strings.getString(R.string.extras_unlock, item.unlockLevel))
+                        if (item.maxLevel.isNotBlank()) TalentLevelPill(strings.getString(R.string.extras_max, item.maxLevel))
                     }
                 }
             }
@@ -307,6 +312,7 @@ private fun TalentDetailRow(detail: String) {
 
 @Composable
 private fun StringerTalentSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val strings = LocalResources.current
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
     val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
@@ -315,7 +321,7 @@ private fun StringerTalentSkeleton(modifier: Modifier = Modifier) = ShimmerGroup
     val pillHeight = with(density) { typography.labelSmall.lineHeight.toDp() } + 8.dp
     LazyColumn(
         modifier = modifier.fillMaxSize().clearAndSetSemantics {
-            contentDescription = "正在加载超弦体天赋"
+            contentDescription = strings.getString(R.string.extras_load_talents)
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         },
         userScrollEnabled = false,

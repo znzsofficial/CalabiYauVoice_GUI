@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { formatWeaponState, statesForCharacter, sampleAt, deltaFrom, isBaseState, type Metric, type Weapon, type WeaponTable } from './weaponStats';
-  import { resultText, specs } from './weapon-panel';
+  import { weaponNote, buildName } from './i18n/weapon';
+  import { t, gameName } from './i18n/locale';
+  import { statesForCharacter, sampleAt, deltaFrom, isBaseState, type Metric, type Weapon, type WeaponTable } from './weaponStats';
+  import { weaponText, specs } from './weapon-panel';
   import WeaponHits from './WeaponHits.svelte';
   import WeaponMetricSwitch from './WeaponMetricSwitch.svelte';
 
@@ -17,50 +19,50 @@
   const columns: Metric[] = ['dps', 'ttk210', 'ttk230'];
 </script>
 
-<section aria-label={row.name + '武器详情'} class="detail">
+<section aria-label={$weaponText.details($gameName(row.name))} class="detail">
   <div class="actions">
-    <strong>{row.name}　{formatWeaponState(row.state)}</strong>
-    <button type="button" aria-pressed={pinned} onclick={onpin}>{pinned ? '取消基准' : '设为基准'}</button>
-    <button class="compare" type="button" onclick={oncompare}>对比另一把武器</button>
+    <strong>{$gameName(row.name)}　{$buildName(row.state)}</strong>
+    <button type="button" aria-pressed={pinned} onclick={onpin}>{pinned ? $t('unpin') : $t('pin')}</button>
+    <button class="compare" type="button" onclick={oncompare}>{$t('compareOther')}</button>
   </div>
   <dl>
     {#each specs as spec}
       <div>
-        <dt>{spec.label}</dt>
-        <dd>{spec.read(row).toFixed(spec.decimals)} <small>{spec.unit}</small></dd>
+        <dt>{$t(spec.label)}</dt>
+        <dd>{spec.read(row).toFixed(spec.decimals)} <small>{$t(spec.unit)}</small></dd>
       </div>
     {/each}
   </dl>
   <div class="columns">
     <div>
-      <h3>各距离表现</h3>
+      <h3>{$t('ranges')}</h3>
       <WeaponMetricSwitch metric={selected} onchange={(value) => selected = value} />
-      <p>{selected === 'dps' ? '条越长，平均秒伤越高。' : '首发命中时为 0 ms，耗时越短越快。'}</p>
+      <p>{selected === 'dps' ? $t('dpsBars') : $t('ttkBars')}</p>
       {#each row.meters as meters, i}
         <button class="measure" type="button" aria-pressed={meters === distance}
-          aria-label={`查看 ${meters} 米排行，伤害 ${row.damage[i]}，${resultText(row[selected][i], selected)}`}
+          aria-label={$weaponText.atRange(meters, row.damage[i], $weaponText.result(row[selected][i], selected))}
           onclick={() => ondistance(meters)}>
-          <span>{meters} 米</span>
-          <small>伤害 {row.damage[i]}</small>
+          <span>{$weaponText.range(meters)}</span>
+          <small>{$t('damage')} {row.damage[i]}</small>
           <span class="track" aria-hidden="true"><span style:width={100 * row[selected][i] / maximum + '%'}></span></span>
-          <b>{resultText(row[selected][i], selected)}</b>
+          <b>{$weaponText.result(row[selected][i], selected)}</b>
         </button>
       {/each}
     </div>
     <div>
-      <h3>10 米伤害与击杀弹数</h3>
+      <h3>{$t('hitStats')}</h3>
       <WeaponHits {row}/>
-      {#if table.notes[row.name]}<p class="note">{table.notes[row.name]}</p>{/if}
+      {#if table.notes[row.name]}<p class="note">{$weaponNote(table.notes[row.name])}</p>{/if}
     </div>
     <div>
-      <h3>状态对照（{distance} 米）</h3>
-      <p>{reference ? '括号内为相对基础状态的变化，TTK 单位 ms。' : '该距离无基础状态数据，TTK 单位 ms。'}</p>
-      <div class="variant labels"><span>状态</span><span>DPS</span><span>210 血</span><span>230 血</span></div>
+      <h3>{$weaponText.builds(distance)}</h3>
+      <p>{reference ? $t('baseGap') : $t('noBase')}</p>
+      <div class="variant labels"><span>{$t('state')}</span><span>DPS</span><span>{$t('hp210')}</span><span>{$t('hp230')}</span></div>
       {#each variants as variant}
         {@const sample = sampleAt(variant, distance)}
         <button type="button" class="variant" aria-pressed={variant === row}
           onclick={() => onstate(variant)}>
-          <span>{formatWeaponState(variant.state)}</span>
+          <span>{$buildName(variant.state)}</span>
           {#each columns as key}
             <span>
               {sample ? variant[key][sample.i] : '—'}
@@ -73,7 +75,7 @@
         </button>
       {/each}
       {#if variants.some(v => !v.meters.includes(distance))}
-        <p>选择缺少该距离数据的状态时，将切换到最近的已收录距离。</p>
+        <p>{$t('switchRange')}</p>
       {/if}
     </div>
   </div>

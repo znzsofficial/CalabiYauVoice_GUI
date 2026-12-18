@@ -1,16 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.stringer
 
-import com.nekolaska.calabiyau.core.usage.CardVisit
-
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.runtime.saveable.rememberSaveable
-import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
-import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
-import com.nekolaska.calabiyau.core.ui.catalogKeys
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +15,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,19 +28,19 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,21 +48,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
-import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
@@ -81,9 +74,14 @@ import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
 import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
 import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
-import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
+import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
+import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.usage.CardVisit
 import com.nekolaska.calabiyau.feature.character.components.CharacterSelector
 import com.nekolaska.calabiyau.feature.character.components.rememberCharacterSelectorOptions
 import com.nekolaska.calabiyau.feature.wiki.stringer.api.StringerPushCardApi
@@ -91,11 +89,12 @@ import com.nekolaska.calabiyau.feature.wiki.stringer.model.CardPage
 import com.nekolaska.calabiyau.feature.wiki.stringer.model.ModeCard
 import java.text.Collator
 import java.util.Locale
+import androidx.compose.foundation.lazy.grid.items as gridItems
 
-private enum class PushCardSortOption(val label: String) {
-    RARITY_DESC("品质优先"),
-    RARITY_ASC("品质升序"),
-    NAME_ASC("名称 A-Z")
+private enum class PushCardSortOption(val label: Int) {
+    RARITY_DESC(R.string.extras_high),
+    RARITY_ASC(R.string.extras_low),
+    NAME_ASC(R.string.extras_name)
 }
 
 private val zhNameCollator: Collator = Collator.getInstance(Locale.CHINA)
@@ -105,6 +104,7 @@ fun StringerPushCardScreen(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val visit = remember { CardVisit() }
     val state = rememberLoadState(
         initial = CardPage(
@@ -157,7 +157,7 @@ fun StringerPushCardScreen(
 
     val conditions = listOfNotNull(
         category.takeUnless { it == "全部分类" }, role.takeUnless { it == "全部角色" },
-        rarityLabel(rarity).takeIf { rarity != 0 }, sortOption.label.takeUnless { sortOption == PushCardSortOption.RARITY_DESC }
+        rarityLabel(strings, rarity).takeIf { rarity != 0 }, strings.getString(sortOption.label).takeUnless { sortOption == PushCardSortOption.RARITY_DESC }
     )
     fun resetFilters() {
         category = "全部分类"
@@ -169,7 +169,7 @@ fun StringerPushCardScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = "超弦推进卡牌", onBack = onBack,
+                title = strings.getString(R.string.extras_cards), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl
             )
@@ -207,13 +207,13 @@ fun StringerPushCardScreen(
                         SearchBar(
                             modifier = Modifier.weight(1f), keyword = keyword,
                             onKeywordChange = { keyword = it }, onClear = { keyword = "" },
-                            isSearching = false, placeholder = "搜索卡牌、效果或角色"
+                            isSearching = false, placeholder = strings.getString(R.string.extras_search_cards)
                         )
                         FilledTonalIconButton(
                             onClick = { showFilters = true }, modifier = Modifier.size(48.dp), shape = TacticalStyle.iconFrameShape
                         ) {
                             BadgedBox(badge = { if (conditions.isNotEmpty()) Badge() }) {
-                                Icon(Icons.Outlined.FilterAlt, contentDescription = "筛选与排序")
+                                Icon(Icons.Outlined.FilterAlt, contentDescription = strings.getString(R.string.extras_filters))
                             }
                         }
                     }
@@ -226,8 +226,8 @@ fun StringerPushCardScreen(
                 if (filteredCards.isEmpty()) {
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                         TacticalEmptyResults(
-                            message = "没有匹配的卡牌",
-                            actionLabel = "清除搜索与筛选",
+                            message = strings.getString(R.string.extras_no_cards),
+                            actionLabel = strings.getString(R.string.extras_clear),
                             onClear = if (keyword.isNotEmpty() || conditions.isNotEmpty()) {
                                 {
                                     keyword = ""
@@ -257,15 +257,17 @@ fun StringerPushCardScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                TacticalSectionHeader("筛选与排序")
-                SimpleDropdownSelector(label = "分类", options = categories, selected = category, onSelected = { category = it })
+                TacticalSectionHeader(strings.getString(R.string.extras_filters))
+                SimpleDropdownSelector(label = strings.getString(R.string.ui_category_tab), options = categories.map { if (it == "全部分类") strings.getString(R.string.extras_all_categories) else it },
+                    selected = if (category == "全部分类") strings.getString(R.string.extras_all_categories) else category,
+                    onSelected = { category = if (it == strings.getString(R.string.extras_all_categories)) "全部分类" else it })
                 CharacterSelector(
-                    label = "适用角色", options = roleOptions,
+                    label = strings.getString(R.string.extras_eligible), options = roleOptions,
                     selectedName = role.takeUnless { it == "全部角色" },
-                    onSelectedNameChange = { role = it ?: "全部角色" }, allLabel = "全部角色"
+                    onSelectedNameChange = { role = it ?: "全部角色" }, allLabel = strings.getString(R.string.all_agents)
                 )
                 RarityChips(selectedRarity = rarity, onRarityChange = { rarity = it })
-                EnumDropdownSelector("排序", PushCardSortOption.entries, sortOption) { sortOption = it }
+                EnumDropdownSelector(strings.getString(R.string.extras_sort), PushCardSortOption.entries, sortOption) { sortOption = it }
             }
             HorizontalDivider(color = TacticalStyle.dividerColor())
             FlowRow(
@@ -279,12 +281,12 @@ fun StringerPushCardScreen(
                     enabled = conditions.isNotEmpty(),
                     modifier = Modifier.heightIn(min = 48.dp),
                     shape = TacticalStyle.tileShape
-                ) { Text("重置筛选") }
+                ) { Text(strings.getString(R.string.page_reset)) }
                 FilledTonalButton(
                     onClick = { showFilters = false },
                     modifier = Modifier.heightIn(min = 48.dp),
                     shape = TacticalStyle.tileShape
-                ) { Text("完成") }
+                ) { Text(strings.getString(R.string.page_done)) }
             }
         }
     }
@@ -307,7 +309,7 @@ fun StringerPushCardScreen(
                 }
                 if (card.roles.isNotEmpty()) {
                     HorizontalDivider(color = TacticalStyle.dividerColor())
-                    Text("适用角色", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(strings.getString(R.string.extras_eligible), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(card.roles.joinToString("、"), style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(12.dp))
@@ -318,21 +320,23 @@ fun StringerPushCardScreen(
 
 @Composable
 internal fun PushCardFilterSummary(count: Int, conditions: List<String>, onReset: () -> Unit) {
+    val strings = LocalResources.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TacticalBadge("$count 张卡牌", tabular = true)
+            TacticalBadge(strings.getString(R.string.extras_card_count, count), tabular = true)
             conditions.forEach { TacticalBadge(it) }
         }
-        if (conditions.isNotEmpty()) TextButton(onClick = onReset) { Text("重置") }
+        if (conditions.isNotEmpty()) TextButton(onClick = onReset) { Text(strings.getString(R.string.extras_reset)) }
     }
 }
 
 @Composable
 private fun StringerPushCardSkeleton(minimumCardWidth: Dp, modifier: Modifier = Modifier) = ShimmerGroup {
+    val strings = LocalResources.current
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minimumCardWidth),
         modifier = modifier.fillMaxSize().clearAndSetSemantics {
-            contentDescription = "正在加载超弦推进卡牌"
+            contentDescription = strings.getString(R.string.extras_load_cards)
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         },
         userScrollEnabled = false,
@@ -474,9 +478,10 @@ internal fun ModeCardGridItem(
 
 @Composable
 private fun PushCardRarityBadge(rarity: Int) {
+    val strings = LocalResources.current
     val color = rarityColor(rarity)
     TacticalBadge(
-        text = rarityLabel(rarity),
+        text = rarityLabel(strings, rarity),
         dotColor = color,
         containerColor = color.copy(alpha = 0.14f),
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -491,26 +496,28 @@ private fun EnumDropdownSelector(
     selected: PushCardSortOption,
     onSelected: (PushCardSortOption) -> Unit
 ) {
+    val strings = LocalResources.current
     SimpleDropdownSelector(
         label = label,
-        options = options.map { it.label },
-        selected = selected.label,
+        options = options.map { strings.getString(it.label) },
+        selected = strings.getString(selected.label),
         onSelected = { value ->
-            options.firstOrNull { it.label == value }?.let(onSelected)
+            options.firstOrNull { strings.getString(it.label) == value }?.let(onSelected)
         }
     )
 }
 
 @Composable
 private fun RarityChips(selectedRarity: Int, onRarityChange: (Int) -> Unit) {
-    val levels = listOf(0 to "全部品质", 2 to "精致", 3 to "卓越", 4 to "完美")
+    val strings = LocalResources.current
+    val levels = listOf(0 to strings.getString(R.string.ui_rarity), 2 to strings.getString(R.string.extras_rare), 3 to strings.getString(R.string.extras_epic), 4 to strings.getString(R.string.extras_perfect))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("品质", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(strings.getString(R.string.extras_rarity), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            levels.forEach { (level, label) ->
+            levels.forEach { [level, label] ->
                 TacticalFilterChip(
                     label = label,
                     selected = selectedRarity == level,
@@ -522,11 +529,11 @@ private fun RarityChips(selectedRarity: Int, onRarityChange: (Int) -> Unit) {
     }
 }
 
-private fun rarityLabel(rarity: Int): String = when (rarity) {
-    2 -> "精致"
-    3 -> "卓越"
-    4 -> "完美"
-    else -> "未知"
+private fun rarityLabel(strings: android.content.res.Resources, rarity: Int): String = when (rarity) {
+    2 -> strings.getString(R.string.extras_rare)
+    3 -> strings.getString(R.string.extras_epic)
+    4 -> strings.getString(R.string.extras_perfect)
+    else -> strings.getString(R.string.extras_unknown)
 }
 
 @Composable

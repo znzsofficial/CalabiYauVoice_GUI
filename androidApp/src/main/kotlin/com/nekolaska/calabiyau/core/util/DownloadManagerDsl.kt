@@ -31,7 +31,7 @@ fun Context.enqueueDownload(
         setDescription(description)
         setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         setDestinationUri(Uri.fromFile(File(dir, fileName)))
-        headers.forEach { (k, v) -> addRequestHeader(k, v) }
+        headers.forEach { [k, v] -> addRequestHeader(k, v) }
         if (mimeType != null) setMimeType(mimeType)
     }
     val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager

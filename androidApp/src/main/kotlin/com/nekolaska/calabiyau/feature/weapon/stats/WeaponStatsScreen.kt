@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.weapon.stats
 
+import com.nekolaska.calabiyau.core.i18n.gameTerms
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
@@ -35,7 +38,6 @@ import data.WeaponStats
 import data.isUnlistedWeapon
 import kotlinx.coroutines.CancellationException
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WeaponStatsScreen(onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -70,11 +72,11 @@ internal fun WeaponStatsScreen(onBack: () -> Unit) {
                     if (searching) {
                         val focus = remember { FocusRequester() }
                         SearchBar(Modifier.focusRequester(focus), query, { query = it }, onClear = { query = "" },
-                            isSearching = false, placeholder = "搜索角色或状态")
+                            isSearching = false, placeholder = stringResource(R.string.weapon_search))
                         LaunchedEffect(Unit) { focus.requestFocus() }
                     } else {
                         val largeText = LocalDensity.current.fontScale > 1.15f
-                        Text(if (largeText) "武器理论排行" else "主武器理论排行", fontWeight = FontWeight.Bold,
+                        Text(if (largeText) stringResource(R.string.weapon_title_short) else stringResource(R.string.weapon_title), fontWeight = FontWeight.Bold,
                             style = if (largeText) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge)
                     }
                 },
@@ -82,11 +84,11 @@ internal fun WeaponStatsScreen(onBack: () -> Unit) {
                 actions = {
                     IconButton(enabled = table != null || searching,
                         onClick = { if (searching) stopSearch() else searching = true }) {
-                        if (searching) Icon(Icons.Outlined.Close, "结束搜索")
-                        else Icon(Icons.Outlined.Search, "搜索角色或状态")
+                        if (searching) Icon(Icons.Outlined.Close, stringResource(R.string.stop_search))
+                        else Icon(Icons.Outlined.Search, stringResource(R.string.weapon_search))
                     }
                     IconButton(enabled = table != null, onClick = { exporting = true }) {
-                        Icon(Icons.Outlined.Download, "导出 CSV")
+                        Icon(Icons.Outlined.Download, stringResource(R.string.export_csv))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background)
@@ -97,8 +99,8 @@ internal fun WeaponStatsScreen(onBack: () -> Unit) {
             contentAlignment = Alignment.TopCenter) {
             val current = table
             when {
-                current != null -> WeaponTable(current, exporter, query, { query = "" }, exporting) { exporting = false }
-                failed -> ErrorState(Modifier.fillMaxSize(), "暂时无法读取主武器理论数据", onRetry = { attempt++ })
+                current != null -> WeaponTable(current, exporter, gameTerms.rankingQuery(query), { query = "" }, exporting) { exporting = false }
+                failed -> ErrorState(Modifier.fillMaxSize(), stringResource(R.string.weapon_load_error), onRetry = { attempt++ })
                 else -> ShimmerGroup {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         repeat(6) { ShimmerBox(Modifier.fillMaxWidth().height(64.dp), TacticalStyle.cardShape) }
@@ -109,7 +111,6 @@ internal fun WeaponStatsScreen(onBack: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String, clearQuery: () -> Unit,
                         exporting: Boolean, closeExport: () -> Unit) {
@@ -154,7 +155,12 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
                 if (scrollFilters) item("controls") { Column { controls() } }
                 table.distanceNotice(distance, base)?.let { notice ->
                     item("notice") {
-                        Text(notice, Modifier.padding(vertical = 4.dp),
+                        val message = when (notice) {
+                            WeaponStats.RangeNotice.HIP_FIRE_ONLY -> R.string.range_hip
+                            WeaponStats.RangeNotice.NO_HIP_FIRE -> R.string.range_no_hip
+                            WeaponStats.RangeNotice.ADS_AND_SLUGS -> R.string.range_ads
+                        }
+                        Text(stringResource(message, distance), Modifier.padding(vertical = 4.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall.tacticalTabular())
                     }
@@ -165,14 +171,14 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
                         val changeScope = base && !next.baseOnly
                         val changeDistance = distance != next.distance
                         val message = when {
-                            !changeDistance -> "匹配的状态不在基础排行中"
-                            changeScope -> "匹配的强化或技能在 $distance 米处没有数据"
-                            else -> "匹配的武器没有 $distance 米数据"
+                            !changeDistance -> stringResource(R.string.weapon_no_base)
+                            changeScope -> stringResource(R.string.weapon_build_missing, distance)
+                            else -> stringResource(R.string.weapon_range_missing, distance)
                         }
                         val action = when {
-                            !changeDistance -> "含强化与技能"
-                            changeScope -> "查看 ${next.distance} 米全部状态"
-                            else -> "查看 ${next.distance} 米"
+                            !changeDistance -> stringResource(R.string.all_builds)
+                            changeScope -> stringResource(R.string.weapon_show_all, next.distance)
+                            else -> stringResource(R.string.weapon_show_range, next.distance)
                         }
                         TacticalEmptyResults(message, actionLabel = action) {
                             base = next.baseOnly
@@ -180,8 +186,8 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
                         }
                     } else {
                         TacticalEmptyResults(
-                            if (isUnlistedWeapon(query)) "原表未收录这把主武器" else "未找到匹配的角色或状态",
-                            actionLabel = "清空搜索", onClear = clearQuery)
+                            if (isUnlistedWeapon(query)) stringResource(R.string.weapon_absent) else stringResource(R.string.no_match),
+                            actionLabel = stringResource(R.string.clear_search), onClear = clearQuery)
                     }
                 }
                 items(ranking, key = { it.row.key }) { sample ->
@@ -212,23 +218,24 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
 @Composable
 private fun WeaponExportSheet(table: WeaponStats, exporter: CsvExporter, ranking: List<WeaponSample>, metric: WeaponMetric,
                               distance: Int, base: Boolean, query: String, close: () -> Unit) {
-    val scope = if (base) "仅基础状态" else "含强化与技能"
-    val summary = listOfNotNull("$distance 米", scope, "按 ${metric.label} 排序",
-        query.trim().takeIf { it.isNotEmpty() }?.let { "搜索「$it」" })
+    val fileScope = if (base) "仅基础状态" else "含强化与技能"
+    val scope = if (base) stringResource(R.string.csv_base) else stringResource(R.string.all_builds)
+    val summary = listOfNotNull(stringResource(R.string.range_meters, distance), scope, stringResource(R.string.csv_sort, metric.displayLabel()),
+        query.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.csv_query, it) })
     CsvExportSheet(
         exporter = exporter,
-        title = "导出表格（CSV）",
+        title = stringResource(R.string.csv_title),
         options = listOf(
-            CsvExportOption("当前筛选排行", ranking.size, 30, summary, "主武器-${metric.label}-$distance-$scope",
-                "保存当前排行 CSV") { table.exportCsv(ranking, metric) },
-            CsvExportOption("完整理论数据表", table.rows.sumOf { it.meters.size }, 30,
-                listOf("全部角色和状态", "所有已收录距离"), "主武器-${table.version}", "保存完整表格 CSV") { table.exportCsv() }
+            CsvExportOption(stringResource(R.string.csv_filtered), ranking.size, 30, summary, "主武器-${metric.label}-$distance-$fileScope",
+                stringResource(R.string.csv_save)) { table.exportCsv(ranking, metric) },
+            CsvExportOption(stringResource(R.string.csv_all), table.rows.sumOf { it.meters.size }, 30,
+                listOf(stringResource(R.string.csv_agents), stringResource(R.string.csv_ranges)), "主武器-${table.version}", stringResource(R.string.csv_save_all)) { table.exportCsv() }
         ),
         fieldGroups = listOf(
-            "排行与版本" to "版本、赛季、排行指标、排名、名称、状态、距离。完整表的指标和排名留空。",
-            "武器与身体伤害" to "伤害、载弹、射速、DPS、210 血与 230 血身体 TTK、射击间隔、清空时间。",
-            "10 米爆头与击杀弹数" to "爆头和头伤强化伤害、两种血量的爆头与头伤强化 TTK、身体与两种爆头的 BTK。未收录的数值留空。",
-            "来源" to "备注、整理者、来源链接。"
+            stringResource(R.string.csv_version) to stringResource(R.string.csv_version_help),
+            stringResource(R.string.csv_body) to stringResource(R.string.csv_body_help),
+            stringResource(R.string.csv_hits) to stringResource(R.string.csv_hits_help),
+            stringResource(R.string.csv_source) to stringResource(R.string.csv_source_help)
         ),
         onDismiss = close,
         source = { WeaponAttribution(table) },
@@ -245,7 +252,7 @@ private fun OriginalTableButton() {
         border = TacticalStyle.tileBorder(),
         modifier = Modifier.heightIn(min = 40.dp),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-    ) { Text("Wiki 原表 ↗", style = MaterialTheme.typography.labelMedium) }
+    ) { Text(stringResource(R.string.source_table), style = MaterialTheme.typography.labelMedium) }
 }
 
 @Composable
@@ -253,10 +260,10 @@ private fun WeaponAttribution(table: WeaponStats) {
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("数据由${table.author}整理", style = type.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.weapon_author, table.author), style = type.titleSmall, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("适用 ${table.seasons}", style = type.labelMedium.tacticalTabular(), color = colors.onSurfaceVariant)
-            Text("更新 ${table.version}", style = type.labelMedium.tacticalTabular(), color = colors.onSurfaceVariant)
+            Text(stringResource(R.string.weapon_season, table.seasons), style = type.labelMedium.tacticalTabular(), color = colors.onSurfaceVariant)
+            Text(stringResource(R.string.weapon_updated, table.version), style = type.labelMedium.tacticalTabular(), color = colors.onSurfaceVariant)
         }
     }
 }
@@ -275,7 +282,7 @@ private fun WeaponCredit(table: WeaponStats) {
                 OriginalTableButton()
             }
             Text(
-                "DPS 按打空弹匣计算，不含换弹；TTK 从首发命中身体开始计时。",
+                stringResource(R.string.weapon_calculation),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

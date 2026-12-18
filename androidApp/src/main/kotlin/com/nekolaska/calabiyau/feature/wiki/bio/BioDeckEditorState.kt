@@ -46,7 +46,7 @@ internal class BioDeckEditorState {
         require(selectedFaction.isNotBlank()) { "尚未选择阵营" }
         BioDeckShareParsers.validateCardOptions(cards)
         val name = BioDeckShareCodecs.extractDeckNameFromShareInput(shareCodeInput)
-        val (ids, _) = BioDeckShareCodecs.decodeShareCode(shareCodeInput, selectedFaction,
+        val [ids, _] = BioDeckShareCodecs.decodeShareCode(shareCodeInput, selectedFaction,
             cards.filter { it.index >= 0 }.associate { it.index to it.cardId })
         val byId = cards.associateBy { it.cardId }
         selectableIds.clear()

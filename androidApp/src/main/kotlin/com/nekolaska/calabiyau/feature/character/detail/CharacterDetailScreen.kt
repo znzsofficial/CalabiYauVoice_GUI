@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.character.detail
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -102,6 +105,7 @@ fun CharacterDetailScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onOpenBalanceTrend: ((String) -> Unit)? = null
 ) {
+    val strings = LocalResources.current
     // 根据来源选择 sharedElement key
     val sharedElementKey = remember(source, characterName) {
         if (source == "home") "home-char-image-$characterName" else "list-char-image-$characterName"
@@ -120,8 +124,8 @@ fun CharacterDetailScreen(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         topBar = {
             WikiPageTopBar(
-                title = characterName,
-                originalDescription = "在浏览器中打开",
+                title = gameName(characterName),
+                originalDescription = strings.getString(R.string.page_browser),
                 onBack = onBack,
                 onRefresh = refresh,
                 refreshEnabled = !state.isLoading,
@@ -198,6 +202,7 @@ private fun CharacterDetailContent(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onOpenBalanceTrend: ((String) -> Unit)? = null
 ) {
+    val strings = LocalResources.current
     val hasPortrait = base.portraitUrl != null || portraitUrl != null
     var needIcons by remember { mutableStateOf(false) }
     var needStories by remember { mutableStateOf(false) }
@@ -208,7 +213,9 @@ private fun CharacterDetailContent(
     // Header, optional quote, then the skill section title precede the individual cards.
     val firstItem = if (skillIndex < 0) 0 else skillIndex + if (detail.quote.isBlank()) 2 else 3
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = firstItem)
-    var expandedSkill by rememberSaveable(detail.name) { mutableStateOf(initialSkill.takeIf { skillIndex >= 0 }) }
+    var expandedSkills by rememberSaveable(detail.name) {
+        mutableStateOf(listOfNotNull(initialSkill.takeIf { skillIndex >= 0 }))
+    }
     var previewImage by remember { mutableStateOf<PreviewImage?>(null) }
     val showSnack = rememberSnackbarLauncher()
     LazyColumn(
@@ -241,7 +248,7 @@ private fun CharacterDetailContent(
         if (detail.skills.isNotEmpty()) {
             item(key = "skills_heading", contentType = "section-heading") {
                 Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                    SectionTitle(icon = Icons.Outlined.AutoAwesome, title = "角色技能")
+                    SectionTitle(icon = Icons.Outlined.AutoAwesome, title = strings.getString(R.string.page_skills))
                 }
             }
             items(count = detail.skills.size, key = { "skill:$it" }, contentType = { "skill" }) { index ->
@@ -256,9 +263,15 @@ private fun CharacterDetailContent(
                     Box(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
                         SkillItem(
                             skill = skill,
-                            expanded = expandedSkill == skillKey,
-                            onToggle = { expandedSkill = if (expandedSkill == skillKey) null else skillKey },
-                            onOpenVideoError = { showSnack("无法打开视频链接") }
+                            expanded = skillKey in expandedSkills,
+                            onToggle = {
+                                expandedSkills = if (skillKey in expandedSkills) {
+                                    expandedSkills - skillKey
+                                } else {
+                                    expandedSkills + skillKey
+                                }
+                            },
+                            onOpenVideoError = { showSnack(strings.getString(R.string.page_video_error)) }
                         )
                     }
                 }
@@ -314,7 +327,7 @@ private fun CharacterDetailContent(
                 WikiListGroupError(
                     message = message,
                     loading = isRefreshing,
-                    title = if (hasSettings) "设定补充未能更新，仍显示上次内容" else "设定补充加载失败",
+                    title = if (hasSettings) strings.getString(R.string.page_lore_stale) else strings.getString(R.string.page_lore_error),
                     modifier = Modifier.padding(horizontal = 16.dp),
                     onRetry = onRefresh
                 )
@@ -366,7 +379,7 @@ private fun CharacterDetailContent(
                         ) {
                             Icon(Icons.Outlined.Checkroom, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("角色时装", fontWeight = FontWeight.SemiBold)
+                            Text(strings.getString(R.string.page_outfits), fontWeight = FontWeight.SemiBold)
                         }
                     }
                     val weaponSkinButton: @Composable (Modifier) -> Unit = { buttonModifier ->
@@ -382,7 +395,7 @@ private fun CharacterDetailContent(
                         ) {
                             Icon(Icons.Outlined.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("武器外观", fontWeight = FontWeight.SemiBold)
+                            Text(strings.getString(R.string.page_skins), fontWeight = FontWeight.SemiBold)
                         }
                     }
                     if (stackButtons) {
@@ -408,10 +421,10 @@ private fun CharacterDetailContent(
 
         // ── 角色特性 / 兴趣爱好 / 饮食习惯 ──
         val personalItems = buildList {
-            val traitLabel = if (detail.crystalDossier != null) "晶源体特性" else "超弦体特性"
+            val traitLabel = if (detail.crystalDossier != null) strings.getString(R.string.page_crystal_traits) else strings.getString(R.string.page_traits)
             if (detail.traits.isNotBlank()) add(traitLabel to detail.traits)
-            if (detail.hobbies.isNotBlank()) add("兴趣爱好" to detail.hobbies)
-            if (detail.diet.isNotBlank()) add("饮食习惯" to detail.diet)
+            if (detail.hobbies.isNotBlank()) add(strings.getString(R.string.page_hobbies) to detail.hobbies)
+            if (detail.diet.isNotBlank()) add(strings.getString(R.string.page_diet) to detail.diet)
         }
         if (personalItems.isNotEmpty()) {
             item(key = "personal") {
@@ -505,6 +518,7 @@ private fun CharacterPortraitStage(
     loading: Boolean = false,
     onPreviewImage: ((PreviewImage) -> Unit)? = null
 ) {
+    val strings = LocalResources.current
     val context = LocalContext.current
     val portrait = rememberCharacterPortrait(preferredUrl, alternateUrl, refreshId)
     val imageUrl = portrait.current
@@ -516,7 +530,7 @@ private fun CharacterPortraitStage(
                 .fillMaxWidth()
                 .height(if (hasPortrait) CharacterHeaderPortraitHeight else CharacterHeaderAvatarHeight)
                 .let { mod ->
-                    if (canPreview) mod.clickable(onClickLabel = "查看大图") { onPreviewImage.invoke(PreviewImage(imageUrl, name)) }
+                    if (canPreview) mod.clickable(onClickLabel = strings.getString(R.string.page_view)) { onPreviewImage.invoke(PreviewImage(imageUrl, name)) }
                     else mod
                 }
         ) {
@@ -549,7 +563,7 @@ private fun CharacterPortraitStage(
                     contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Person, contentDescription = "暂无角色图片", modifier = Modifier.size(40.dp))
+                        Icon(Icons.Outlined.Person, contentDescription = strings.getString(R.string.page_no_image), modifier = Modifier.size(40.dp))
                     }
                 }
             }
@@ -577,7 +591,7 @@ private fun CharacterPortraitStage(
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "查看大图",
+                            strings.getString(R.string.page_view),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -621,16 +635,18 @@ private fun HeaderSection(
             )
         ) {
             // 角色名
+            val displayName = gameName(detail.name)
             Text(
-                detail.name,
+                displayName,
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Black
             )
 
             // 英文名 / 日文名
-            if (detail.englishName.isNotBlank() || detail.japaneseName.isNotBlank()) {
+            val alternate = if (displayName != detail.name) detail.name else detail.englishName
+            if (alternate.isNotBlank() || detail.japaneseName.isNotBlank()) {
                 val subName = buildString {
-                    if (detail.englishName.isNotBlank()) append(detail.englishName)
+                    if (alternate.isNotBlank()) append(alternate)
                     if (detail.japaneseName.isNotBlank()) {
                         if (isNotEmpty()) append(" / ")
                         append(detail.japaneseName)
@@ -661,14 +677,14 @@ private fun HeaderSection(
                 }
                 if (detail.positionName.isNotBlank()) {
                     InfoChip(
-                        label = detail.positionName,
+                        label = gameName(detail.positionName),
                         icon = Icons.Outlined.WorkOutline,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 } else if (detail.role.isNotBlank()) {
                     InfoChip(
-                        label = detail.role,
+                        label = gameName(detail.role),
                         icon = Icons.Outlined.WorkOutline,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -700,6 +716,7 @@ private fun PositionInfoCard(
     positionName: String,
     positionDuty: String
 ) {
+    val strings = LocalResources.current
     Card(
         shape = characterCardShape(),
         colors = characterCardColors(),
@@ -708,7 +725,7 @@ private fun PositionInfoCard(
         Column(Modifier.padding(20.dp)) {
             SectionTitle(
                 icon = Icons.Outlined.Explore,
-                title = "定位说明"
+                title = strings.getString(R.string.page_role)
             )
             Spacer(Modifier.height(12.dp))
 
@@ -780,13 +797,14 @@ private fun DescriptionCard(
     summary: String,
     description: String
 ) {
+    val strings = LocalResources.current
     Card(
         shape = characterCardShape(),
         colors = characterCardColors(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(20.dp)) {
-            SectionTitle(icon = Icons.Outlined.Person, title = "角色简介")
+            SectionTitle(icon = Icons.Outlined.Person, title = strings.getString(R.string.page_bio))
             Spacer(Modifier.height(12.dp))
 
             // 头像 + 简介文本
@@ -833,21 +851,22 @@ private data class AttributeField(val label: String, val value: String, val arti
 
 @Composable
 private fun AttributesCard(detail: CharacterDetail, onOpenWikiUrl: (String) -> Unit) {
+    val strings = LocalResources.current
     val dossier = detail.crystalDossier
     val attributes = buildList<AttributeField> {
         fun field(label: String, value: String?, articleUrl: String? = null) {
             if (!value.isNullOrBlank()) add(AttributeField(label, value, articleUrl))
         }
-        field("编号", dossier?.id?.let { "#$it" })
-        field("性别", detail.gender)
-        field("年龄", detail.age)
-        field("身高", detail.height)
-        field("体重", detail.weight)
-        field("生日", detail.birthday)
-        field("星座", dossier?.zodiac)
-        field("活动区域", detail.activeArea)
-        field("中文声优", detail.cnVoiceActor, dossier?.cnVoiceActorUrl)
-        field("日文声优", detail.jpVoiceActor, dossier?.jpVoiceActorUrl)
+        field(strings.getString(R.string.page_id), dossier?.id?.let { "#$it" })
+        field(strings.getString(R.string.page_gender), detail.gender)
+        field(strings.getString(R.string.page_age), detail.age)
+        field(strings.getString(R.string.page_height), detail.height)
+        field(strings.getString(R.string.page_weight), detail.weight)
+        field(strings.getString(R.string.page_birthday), detail.birthday)
+        field(strings.getString(R.string.page_zodiac), dossier?.zodiac)
+        field(strings.getString(R.string.page_region), detail.activeArea)
+        field(strings.getString(R.string.page_cn_voice), detail.cnVoiceActor, dossier?.cnVoiceActorUrl)
+        field(strings.getString(R.string.page_jp_voice), detail.jpVoiceActor, dossier?.jpVoiceActorUrl)
     }
     if (attributes.isEmpty()) return
 
@@ -857,7 +876,7 @@ private fun AttributesCard(detail: CharacterDetail, onOpenWikiUrl: (String) -> U
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(20.dp)) {
-            SectionTitle(icon = Icons.Outlined.Info, title = "基本信息")
+            SectionTitle(icon = Icons.Outlined.Info, title = strings.getString(R.string.page_info))
             Spacer(Modifier.height(14.dp))
             CharacterAttributeRows(attributes, onOpenWikiUrl)
         }
@@ -866,6 +885,7 @@ private fun AttributesCard(detail: CharacterDetail, onOpenWikiUrl: (String) -> U
 
 @Composable
 private fun CharacterAttributeRows(fields: List<AttributeField>, onOpenWikiUrl: (String) -> Unit) {
+    val strings = LocalResources.current
     val valueStyle = MaterialTheme.typography.bodyMedium.tacticalTabular().copy(fontWeight = FontWeight.Medium)
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -901,7 +921,7 @@ private fun CharacterAttributeRows(fields: List<AttributeField>, onOpenWikiUrl: 
                                     .clip(smoothCornerShape(10.dp))
                                     .clickable(
                                         role = Role.Button,
-                                        onClickLabel = "打开 $value 的 Wiki 页面"
+                                        onClickLabel = strings.getString(R.string.page_open_article, value)
                                     ) { onOpenWikiUrl(articleUrl) }
                                     .heightIn(min = 48.dp)
                                     .padding(vertical = 4.dp),
@@ -942,7 +962,8 @@ private fun CharacterAttributeRows(fields: List<AttributeField>, onOpenWikiUrl: 
 
 @Composable
 private fun CrystalStatsCard(values: List<CharacterDetailApi.InfoPair>) {
-    val (rules, stats) = values.partition { it.label == "每提升1级" }
+    val strings = LocalResources.current
+    val [rules, stats] = values.partition { it.label == "每提升1级" }
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Card(
         shape = characterCardShape(),
@@ -953,7 +974,7 @@ private fun CrystalStatsCard(values: List<CharacterDetailApi.InfoPair>) {
             Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)
         ) {
-            SectionTitle(icon = Icons.Outlined.BarChart, title = "晶源体数值")
+            SectionTitle(icon = Icons.Outlined.BarChart, title = strings.getString(R.string.page_crystal_stats))
             if (stats.isNotEmpty()) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val columns = if (maxWidth / fontScale >= 240.dp) 2 else 1
@@ -1023,6 +1044,7 @@ private fun WeaponInfoCard(
     onPreviewImage: ((PreviewImage) -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
+    val strings = LocalResources.current
     // 主武器立绘：文件名规律 "<武器名>-weapon.png"，旧页面可能用 "<角色名>-weapon.png"。
     // 一次批量 imageinfo 查两个候选，加载失败时回退到占位图标，不阻塞卡片其余内容。
     val primaryWeaponFile = "${detail.weaponName}-weapon.png"
@@ -1055,12 +1077,12 @@ private fun WeaponInfoCard(
                 Box(Modifier.weight(1f)) {
                     SectionTitle(
                         icon = Icons.Outlined.GpsFixed,
-                        title = "专属武器"
+                        title = strings.getString(R.string.page_weapon)
                     )
                 }
                 if (onClick != null) {
                     Text(
-                        text = "查看详情",
+                        text = strings.getString(R.string.page_details),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
@@ -1079,7 +1101,7 @@ private fun WeaponInfoCard(
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .let { mod ->
                             if (thumbUrl != null && onPreviewImage != null) {
-                                mod.clickable(onClickLabel = "查看大图") {
+                                mod.clickable(onClickLabel = strings.getString(R.string.page_view)) {
                                     onPreviewImage(PreviewImage(thumbUrl, detail.weaponName))
                                 }
                             } else mod
@@ -1089,7 +1111,7 @@ private fun WeaponInfoCard(
                     if (thumbUrl != null) {
                         AsyncImage(
                             model = thumbUrl,
-                            contentDescription = detail.weaponName,
+                            contentDescription = gameName(detail.weaponName),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().padding(6.dp),
                             onError = { imageFailed = true }
@@ -1133,7 +1155,7 @@ private fun WeaponInfoCard(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        detail.weaponName,
+                        gameName(detail.weaponName),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1192,6 +1214,7 @@ private fun WeaponInfoCard(
 
 @Composable
 private fun PersonalInfoCard(items: List<Pair<String, String>>) {
+    val strings = LocalResources.current
     Card(
         shape = characterCardShape(),
         colors = characterCardColors(),
@@ -1200,11 +1223,11 @@ private fun PersonalInfoCard(items: List<Pair<String, String>>) {
         Column(Modifier.padding(20.dp)) {
             SectionTitle(
                 icon = Icons.Outlined.FavoriteBorder,
-                title = "个人特质"
+                title = strings.getString(R.string.page_personal)
             )
             Spacer(Modifier.height(14.dp))
 
-            items.forEachIndexed { index, (label, value) ->
+            items.forEachIndexed { index, [label, value] ->
                 if (index > 0) {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 10.dp),
@@ -1230,6 +1253,7 @@ private fun PersonalInfoCard(items: List<Pair<String, String>>) {
 
 @Composable
 private fun SettingExtraCard(detail: CharacterDetail) {
+    val strings = LocalResources.current
     Card(
         shape = characterCardShape(),
         colors = characterCardColors(),
@@ -1238,16 +1262,16 @@ private fun SettingExtraCard(detail: CharacterDetail) {
         Column(Modifier.padding(20.dp)) {
             SectionTitle(
                 icon = Icons.AutoMirrored.Outlined.Article,
-                title = "设定补充"
+                title = strings.getString(R.string.page_lore)
             )
             Spacer(Modifier.height(8.dp))
-            Text("来源：Wiki「超弦体设定」", style = MaterialTheme.typography.bodySmall,
+            Text(strings.getString(R.string.page_lore_source), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             if (detail.settingSummary.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "设定页简介",
+                    strings.getString(R.string.page_lore_intro),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
@@ -1263,7 +1287,7 @@ private fun SettingExtraCard(detail: CharacterDetail) {
             if (detail.settingObserverQuote.isNotBlank()) {
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "设定页观测语录",
+                    strings.getString(R.string.page_lore_quotes),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
@@ -1282,7 +1306,7 @@ private fun SettingExtraCard(detail: CharacterDetail) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 Spacer(Modifier.height(16.dp))
                 KeyValueSection(
-                    title = "关系信息",
+                    title = strings.getString(R.string.page_relationships),
                     icon = Icons.Outlined.PeopleAlt,
                     items = detail.relations
                 )
@@ -1293,7 +1317,7 @@ private fun SettingExtraCard(detail: CharacterDetail) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 Spacer(Modifier.height(16.dp))
                 KeyValueSection(
-                    title = "生活信息",
+                    title = strings.getString(R.string.page_life),
                     icon = Icons.Outlined.Coffee,
                     items = detail.lifeInfo
                 )
@@ -1352,6 +1376,7 @@ private fun KeyValueSection(
 
 @Composable
 private fun ObserverQuoteCard(quote: String) {
+    val strings = LocalResources.current
     Card(
         shape = characterCardShape(),
         modifier = Modifier.fillMaxWidth(),
@@ -1369,7 +1394,7 @@ private fun ObserverQuoteCard(quote: String) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "观测语录",
+                    strings.getString(R.string.page_quote),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.tertiary
@@ -1395,6 +1420,7 @@ private fun SubPagesCard(
     subPages: List<CharacterDetailApi.SubPage>,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     Card(
         shape = characterCardShape(),
         colors = characterCardColors(),
@@ -1403,7 +1429,7 @@ private fun SubPagesCard(
         Column(Modifier.padding(20.dp)) {
             SectionTitle(
                 icon = Icons.AutoMirrored.Outlined.Article,
-                title = "更多内容"
+                title = strings.getString(R.string.page_more)
             )
             Spacer(Modifier.height(8.dp))
 
@@ -1475,6 +1501,7 @@ private fun SkillItem(
     onToggle: () -> Unit,
     onOpenVideoError: () -> Unit
 ) {
+    val strings = LocalResources.current
     val uriHandler = LocalUriHandler.current
 
     Column {
@@ -1484,7 +1511,7 @@ private fun SkillItem(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .clip(smoothCornerShape(12.dp))
-                .semantics { stateDescription = if (expanded) "已展开" else "已折叠" }
+                .semantics { stateDescription = if (expanded) strings.getString(R.string.page_expanded) else strings.getString(R.string.page_collapsed) }
                 .clickable(onClick = onToggle)
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1528,13 +1555,13 @@ private fun SkillItem(
                         modifier = Modifier.align(Alignment.CenterVertically)
                     )
                     if (!expanded && skill.valueGroups.isNotEmpty()) {
-                        SkillHintTag("含数值")
+                        SkillHintTag(strings.getString(R.string.page_has_stats))
                     }
                     if (!expanded && skill.videoUrl != null) {
-                        SkillHintTag("含视频")
+                        SkillHintTag(strings.getString(R.string.page_has_video))
                     }
                 }
-                Text(skill.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(gameName(skill.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
             Icon(
                 if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -1569,7 +1596,7 @@ private fun SkillItem(
                     ) {
                         Icon(Icons.Outlined.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("技能视频")
+                        Text(strings.getString(R.string.page_video))
                     }
                 }
                 if (skill.valueGroups.isNotEmpty()) {
@@ -1609,9 +1636,10 @@ private fun SkillHintTag(label: String) {
 
 @Composable
 private fun SkillValuesSection(groups: List<CharacterDetailApi.SkillValueGroup>) {
+    val strings = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "技能数值",
+            strings.getString(R.string.page_skill_stats),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -1683,6 +1711,7 @@ private fun SkillValuesSection(groups: List<CharacterDetailApi.SkillValueGroup>)
 
 @Composable
 private fun AugmentationNetworkCard(modes: List<CharacterDetailApi.AugmentationMode>) {
+    val strings = LocalResources.current
     var selectedMode by remember(modes) { mutableStateOf(modes.firstOrNull()?.mode.orEmpty()) }
     val selected = modes.firstOrNull { it.mode == selectedMode } ?: modes.first()
     val groupedEntries = selected.entries.groupBy { it.group }
@@ -1699,7 +1728,7 @@ private fun AugmentationNetworkCard(modes: List<CharacterDetailApi.AugmentationM
         ) {
             SectionTitle(
                 icon = Icons.Outlined.Tune,
-                title = "弦能增幅网络"
+                title = strings.getString(R.string.page_network)
             )
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1713,7 +1742,7 @@ private fun AugmentationNetworkCard(modes: List<CharacterDetailApi.AugmentationM
                 }
             }
 
-            groupedEntries.forEach { (group, entries) ->
+            groupedEntries.forEach { [group, entries] ->
                 AugmentationGroup(
                     group = group,
                     entries = entries,
@@ -1820,6 +1849,7 @@ private fun StoriesCard(
     stories: List<CharacterDetailApi.StoryEntry>,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val characterStories = stories.filter { it.section == "角色故事" }
     val relatedStories = stories.filter { it.section == "相关剧情" }
 
@@ -1832,7 +1862,7 @@ private fun StoriesCard(
             if (characterStories.isNotEmpty()) {
                 SectionTitle(
                     icon = Icons.AutoMirrored.Outlined.MenuBook,
-                    title = "角色故事"
+                    title = strings.getString(R.string.page_story)
                 )
                 Spacer(Modifier.height(10.dp))
                 StoryRow(stories = characterStories, onOpenWikiUrl = onOpenWikiUrl)
@@ -1844,7 +1874,7 @@ private fun StoriesCard(
                 }
                 SectionTitle(
                     icon = Icons.Outlined.AutoStories,
-                    title = "相关剧情"
+                    title = strings.getString(R.string.page_related)
                 )
                 Spacer(Modifier.height(10.dp))
                 StoryRow(stories = relatedStories, onOpenWikiUrl = onOpenWikiUrl)
@@ -1923,6 +1953,7 @@ private fun StoryCard(
 
 @Composable
 internal fun BalanceTrendEntry(onClick: () -> Unit) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Card(
         onClick = onClick,
@@ -1945,8 +1976,8 @@ internal fun BalanceTrendEntry(onClick: () -> Unit) {
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("平衡数据趋势", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("查看最近六季表现", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(strings.getString(R.string.page_agent_trend), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(strings.getString(R.string.page_six_seasons), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.onSurfaceVariant)
         }
@@ -1959,6 +1990,7 @@ internal fun BalanceTrendEntry(onClick: () -> Unit) {
 
 @Composable
 private fun UpdateHistoryCard(history: List<CharacterDetailApi.UpdateEntry>) {
+    val strings = LocalResources.current
     var expanded by remember { mutableStateOf(false) }
     // 默认只显示前 3 条
     val visibleHistory = if (expanded) history else history.take(3)
@@ -1974,7 +2006,7 @@ private fun UpdateHistoryCard(history: List<CharacterDetailApi.UpdateEntry>) {
         Column(Modifier.padding(20.dp)) {
             SectionTitle(
                 icon = Icons.Outlined.History,
-                title = "更新改动历史"
+                title = strings.getString(R.string.page_history)
             )
             Spacer(Modifier.height(12.dp))
 
@@ -2026,7 +2058,7 @@ private fun UpdateHistoryCard(history: List<CharacterDetailApi.UpdateEntry>) {
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
                     Text(
-                        if (expanded) "收起" else "查看全部 ${history.size} 条更新",
+                        if (expanded) strings.getString(R.string.page_collapse) else strings.getString(R.string.page_updates, history.size),
                         style = MaterialTheme.typography.labelLarge.tacticalTabular()
                     )
                 }
@@ -2044,6 +2076,7 @@ private fun CharacterDetailSkeleton(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) = ShimmerGroup {
+    val strings = LocalResources.current
     val skeletonListState = rememberLazyListState()
     val cardShape = characterCardShape()
     val cardColors = characterCardColors()
@@ -2051,7 +2084,7 @@ private fun CharacterDetailSkeleton(
         state = skeletonListState,
         modifier = modifier
             .fillMaxSize()
-            .clearAndSetSemantics { contentDescription = "正在加载角色详情" },
+            .clearAndSetSemantics { contentDescription = strings.getString(R.string.page_loading_agent) },
         userScrollEnabled = false,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

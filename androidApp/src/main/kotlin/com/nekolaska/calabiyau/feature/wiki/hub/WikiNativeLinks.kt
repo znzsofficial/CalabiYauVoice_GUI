@@ -23,7 +23,7 @@ private val mobileBattleDetails: Map<WikiRoute, ModeEntry> = mapOf(
     WikiRoute.SoloBattle to MobileGameModes.SOLO,
     WikiRoute.QiuqiuBattle to MobileGameModes.QIUQIU,
 )
-private val mobileBattleRoutes = mobileBattleDetails.entries.associate { (route, mode) -> mode.pageName to route } +
+private val mobileBattleRoutes = mobileBattleDetails.entries.associate { [route, mode] -> mode.pageName to route } +
     (MobileGameModes.PAGE_NAME to WikiRoute.MobileGameModes)
 
 internal fun mobileBattleMode(route: WikiRoute): ModeEntry? = mobileBattleDetails[route]

@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.weapon.components
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,8 +88,8 @@ fun WeaponCategorySelector(
     selectedCategory: String?,
     onSelectedCategoryChange: (String?) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "武器大类",
-    allLabel: String = "全部大类",
+    label: String = stringResource(R.string.combat_weapon_class),
+    allLabel: String = stringResource(R.string.combat_all_classes),
     showSubTypes: Boolean = true
 ) {
     var showSheet by remember { mutableStateOf(false) }
@@ -165,12 +168,13 @@ private fun WeaponFilterTrigger(
     modifier: Modifier,
     onClick: () -> Unit
 ) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         modifier = modifier.semantics {
             role = Role.Button
-            contentDescription = "按${label}筛选：$selection"
+            contentDescription = texts.getString(R.string.combat_filter_by_selected, label, selection)
         },
         shape = AppShapes.capsule,
         color = if (hasFilter) colors.secondaryContainer else colors.surfaceContainerHigh,
@@ -226,7 +230,7 @@ private fun WeaponCategoryGridItem(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                val meta = weaponOptionMeta(option, showSubTypes, maxSubTypes = 2)
+                val meta = weaponOptionMeta(LocalResources.current, option, showSubTypes, maxSubTypes = 2)
                 if (meta.isNotBlank()) {
                     Text(
                         meta,
@@ -242,17 +246,17 @@ private fun WeaponCategoryGridItem(
     }
 }
 
-private fun weaponOptionMeta(
+private fun weaponOptionMeta(texts: android.content.res.Resources,
     option: WeaponCategorySelectorOption,
     showSubTypes: Boolean,
     maxSubTypes: Int = Int.MAX_VALUE
 ): String {
     return buildList {
-        if (option.skinCount > 0) add("${option.skinCount}\u00A0个外观")
+        if (option.skinCount > 0) add(texts.getString(R.string.combat_skins, option.skinCount))
         if (showSubTypes && option.subTypes.isNotEmpty()) {
-            add(option.subTypes.take(maxSubTypes).joinToString(" · "))
+            add(option.subTypes.take(maxSubTypes).joinToString(", "))
         }
-    }.joinToString(" · ")
+    }.joinToString(", ")
 }
 
 @Composable
@@ -282,7 +286,7 @@ fun buildWeaponCategorySelectorOptions(
     categoryStats: Map<String, Pair<Int, List<String>>>
 ): List<WeaponCategorySelectorOption> {
     return weaponCategoryOrder.mapNotNull { category ->
-        val (count, subTypes) = categoryStats[category] ?: return@mapNotNull null
+        val [count, subTypes] = categoryStats[category] ?: return@mapNotNull null
         WeaponCategorySelectorOption(
             category = category,
             skinCount = count,
@@ -298,8 +302,8 @@ fun WeaponSelector(
     selectedWeapon: String?,
     onSelected: (category: String?, weapon: String?) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "武器",
-    allLabel: String = "全部武器"
+    label: String = stringResource(R.string.quick_weapons),
+    allLabel: String = stringResource(R.string.combat_all_weapons)
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val categories = remember(weapons) {
@@ -367,7 +371,7 @@ fun WeaponSelector(
                         val grouped = currentWeapons
                             .groupBy { it.type.ifBlank { "其他" } }
                             .toSortedMap(compareBy { it })
-                        grouped.forEach { (type, typedWeapons) ->
+                        grouped.forEach { [type, typedWeapons] ->
                             item(key = "type-$type") {
                                 Text(
                                     type,
@@ -435,6 +439,7 @@ private fun WeaponOptionCard(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
@@ -462,7 +467,7 @@ private fun WeaponOptionCard(
             }
             if (option.skinCount > 0) {
                 Text(
-                    text = "${option.skinCount}\u00A0款",
+                    text = texts.getString(R.string.combat_skins_alt, option.skinCount),
                     style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                     color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
                 )
@@ -480,11 +485,12 @@ private fun weaponFilterChipColors() = FilterChipDefaults.filterChipColors(
     labelColor = MaterialTheme.colorScheme.onSurfaceVariant
 )
 
+@Composable
 private fun weaponCategoryShortName(category: String): String = when (category) {
-    WeaponListApi.WeaponCategory.PRIMARY.displayName -> "主武器"
-    WeaponListApi.WeaponCategory.SECONDARY.displayName -> "副武器"
-    WeaponListApi.WeaponCategory.MELEE.displayName -> "近战"
-    WeaponListApi.WeaponCategory.TACTICAL.displayName -> "道具"
+    WeaponListApi.WeaponCategory.PRIMARY.displayName -> stringResource(R.string.combat_primary)
+    WeaponListApi.WeaponCategory.SECONDARY.displayName -> stringResource(R.string.combat_secondary)
+    WeaponListApi.WeaponCategory.MELEE.displayName -> stringResource(R.string.combat_melee)
+    WeaponListApi.WeaponCategory.TACTICAL.displayName -> stringResource(R.string.combat_tactical)
     else -> category
 }
 
@@ -495,7 +501,7 @@ fun buildWeaponSelectorOptions(
         .filter { it.weapon.isNotBlank() }
         .groupBy { it.weapon }
 
-    return statsByWeapon.mapNotNull { (weapon, weaponSkins) ->
+    return statsByWeapon.mapNotNull { [weapon, weaponSkins] ->
         val first = weaponSkins.firstOrNull() ?: return@mapNotNull null
         WeaponSelectorOption(
             category = first.weaponCategory.ifBlank { "其他" },

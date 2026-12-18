@@ -1,13 +1,15 @@
 <script lang="ts">
+  import { t } from './i18n/locale';
+  import { metricLabels } from './i18n/weapon';
   import { metrics, type Metric } from './weaponStats';
   let { metric, onchange }: { metric: Metric; onchange: (metric: Metric) => void } = $props();
   const options = Object.keys(metrics) as Metric[];
 </script>
 
-<div role="group" aria-label="对照指标">
+<div role="group" aria-label={$t('metricChoice')}>
   {#each options as option}
     <button type="button" aria-pressed={metric === option} onclick={() => onchange(option)}>
-      {metrics[option]}
+      {$metricLabels[option]}
     </button>
   {/each}
 </div>

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.submission
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -61,6 +63,7 @@ fun SubmissionScreen(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val state = rememberLoadState(
         initial = SubmissionPage(entries = emptyList()),
         cachedPrefetchDelayMs = 300L,
@@ -89,7 +92,7 @@ fun SubmissionScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = "投稿作品", onBack = onBack,
+                title = strings.getString(R.string.extras_works), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = SUBMISSION_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl
             )
@@ -119,7 +122,7 @@ fun SubmissionScreen(
                         onKeywordChange = { keyword = it },
                         onClear = { keyword = "" },
                         isSearching = false,
-                        placeholder = "搜索作品、作者或题材"
+                        placeholder = strings.getString(R.string.extras_search_works)
                     )
                 }
                 if (topics.size > 1) {
@@ -127,7 +130,7 @@ fun SubmissionScreen(
                         HorizontalFilterChips(
                             items = topics,
                             selected = selectedTopic,
-                            label = { it },
+                            label = { if (it == FILTER_ALL) strings.getString(R.string.page_all) else it },
                             onSelected = { selectedTopic = it }
                         )
                     }
@@ -135,8 +138,8 @@ fun SubmissionScreen(
                 if (filteredEntries.isEmpty()) {
                     item {
                         CatalogEmptyResults(
-                            message = "没有匹配的投稿作品",
-                            actionLabel = if (topics.size > 1) "清除搜索与筛选" else "清除搜索",
+                            message = strings.getString(R.string.extras_no_works),
+                            actionLabel = if (topics.size > 1) strings.getString(R.string.extras_clear) else strings.getString(R.string.ui_clear_search),
                             onClear = {
                                 keyword = ""
                                 selectedTopic = FILTER_ALL
@@ -158,6 +161,7 @@ fun SubmissionScreen(
 
 @Composable
 private fun SubmissionIntroCard(count: Int, onSubmit: () -> Unit) {
+    val strings = LocalResources.current
     Card(
         shape = AppShapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -169,13 +173,13 @@ private fun SubmissionIntroCard(count: Int, onSubmit: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(28.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("引航者投稿作品", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("共 $count 件作品，可前往 Wiki 投稿", style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+                    Text(strings.getString(R.string.extras_fan), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(strings.getString(R.string.extras_works_count, count), style = MaterialTheme.typography.bodyMedium.tacticalTabular())
                 }
             }
             FilledTonalButton(onClick = onSubmit) {
                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("前往投稿页面", modifier = Modifier.padding(start = 8.dp))
+                Text(strings.getString(R.string.extras_open_submission), modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -183,6 +187,7 @@ private fun SubmissionIntroCard(count: Int, onSubmit: () -> Unit) {
 
 @Composable
 private fun SubmissionEntryCard(entry: SubmissionEntry, onOpenWikiUrl: (String) -> Unit) {
+    val strings = LocalResources.current
     Card(
         onClick = { onOpenWikiUrl(entry.wikiUrl) },
         shape = AppShapes.card,
@@ -213,9 +218,9 @@ private fun SubmissionEntryCard(entry: SubmissionEntry, onOpenWikiUrl: (String) 
                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoPill(Icons.Outlined.Person, entry.author.ifBlank { "未知作者" })
-                InfoPill(Icons.Outlined.Style, entry.topic.ifBlank { "未分类" })
-                InfoPill(entry.type.typeIcon(), entry.type.ifBlank { "作品" })
+                InfoPill(Icons.Outlined.Person, entry.author.ifBlank { strings.getString(R.string.extras_unknown_author) })
+                InfoPill(Icons.Outlined.Style, entry.topic.ifBlank { strings.getString(R.string.extras_uncategorized) })
+                InfoPill(entry.type.typeIcon(), entry.type.ifBlank { strings.getString(R.string.extras_work) })
             }
         }
     }

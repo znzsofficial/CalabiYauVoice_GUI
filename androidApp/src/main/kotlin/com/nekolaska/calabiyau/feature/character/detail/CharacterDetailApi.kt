@@ -414,7 +414,7 @@ object CharacterDetailApi {
         } else {
             val params = wikitext.wikiTemplates("角色技能").firstOrNull()?.namedParameters()
                 ?: return document?.let { parseRenderedSkillFallback(characterName, it) }.orEmpty()
-            skills = SKILL_SLOTS.mapNotNull { (num, slot, name) ->
+            skills = SKILL_SLOTS.mapNotNull { [num, slot, name] ->
                 val desc = clean(params["技能${num}解析"])
                 if (desc.isBlank()) return@mapNotNull null
                 SkillInfo(
@@ -443,7 +443,7 @@ object CharacterDetailApi {
 
     private fun parseRenderedSkillFallback(characterName: String, document: Document): List<SkillInfo> {
         val blocks = parseRenderedSkillBlocks(characterName, document)
-        return SKILL_SLOTS.mapNotNull { (_, slot, _) ->
+        return SKILL_SLOTS.mapNotNull { [_, slot, _] ->
             val block = blocks[slot] ?: return@mapNotNull null
             SkillInfo(
                 slot = slot,
@@ -471,7 +471,7 @@ object CharacterDetailApi {
         val chunks = mutableListOf<String>()
         collectRenderedSkillChunks(container, imageAltPattern, chunks)
 
-        return SKILL_SLOTS.mapNotNull { (num, slot, _) ->
+        return SKILL_SLOTS.mapNotNull { [num, slot, _] ->
             val marker = "__SKILL_IMAGE_${num}__"
             val start = chunks.indexOf(marker)
             if (start == -1) return@mapNotNull null
@@ -562,7 +562,7 @@ object CharacterDetailApi {
         val tabParams = wikitext.wikiTemplates("弦能增幅网络Tabs").firstOrNull()?.namedParameters() ?: return emptyList()
         val modeNames = tabParams.keys.map { clean(it) }
         val renderedLabels = document?.let { parseRenderedAugmentationLabels(it, modeNames) }.orEmpty()
-        val explicitModes = tabParams.mapNotNull { (modeName, modeContent) ->
+        val explicitModes = tabParams.mapNotNull { [modeName, modeContent] ->
             val cleanModeName = clean(modeName)
             val entries = (modeContent.wikiTemplates("弦能增幅网络3").firstOrNull()?.namedParameters() ?: return@mapNotNull null)
                 .filterKeys { it !in augmentationMetadataKeys }
@@ -681,7 +681,7 @@ object CharacterDetailApi {
         fun parseSection(text: String?, section: String) {
             if (text.isNullOrBlank()) return
             text.wikiTemplates("NavChara").forEach { template ->
-                val (imageFile, pagePath, title) = template.arguments.takeIf { it.size >= 3 } ?: return@forEach
+                val [imageFile, pagePath, title] = template.arguments.takeIf { it.size >= 3 } ?: return@forEach
                 if (imageFile.isBlank() || pagePath.isBlank() || title.isBlank()) return@forEach
                 val encoded = pagePath.wikiPathEncode()
                 entries.add(
@@ -714,7 +714,7 @@ object CharacterDetailApi {
      * 从 {{页顶导航|...}} 解析子页面列表。
      */
     private fun parseSubPages(parameters: Map<String, String>): List<SubPage> =
-        parameters.mapNotNull { (pageTitle, value) ->
+        parameters.mapNotNull { [pageTitle, value] ->
             val displayName = clean(value).takeIf { it.isNotBlank() } ?: return@mapNotNull null
             SubPage(pageTitle, displayName, "$WIKI_BASE/klbq/${pageTitle.wikiPathEncode()}")
         }

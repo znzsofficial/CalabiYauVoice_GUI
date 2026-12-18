@@ -73,7 +73,7 @@ internal fun checkGuideContent(
     if (!requirements.hasHeadings("PC 端", "移动端") || requirements.under("PC 端").paragraphs().isEmpty()) add("配置来源说明缺失")
     val downloads = blocks(DOWNLOAD_SECTION)
     val platforms = mapOf("PC国服" to (3 to 1), "PC国际服" to (5 to 2), "移动端" to (5 to 1))
-    if (!downloadPanes.coversOnce(platforms.keys) || platforms.any { (platform, minimum) ->
+    if (!downloadPanes.coversOnce(platforms.keys) || platforms.any { [platform, minimum] ->
             val paragraphs = downloads.under(platform).paragraphs()
             paragraphs.size < minimum.first || paragraphs.flatMap { it.content.spans }.mapNotNull { it.url }.distinct().size < minimum.second
         }) add("下载平台说明或链接不完整")
@@ -85,7 +85,7 @@ internal fun checkGuideContent(
     if (systems.under("").paragraphs().isEmpty() || !systems.hasHeadings("弦化", "超弦体", "武器装备")) add("核心系统说明不完整")
     if (systems.under("弦化").none { it is GuideBlock.Term }) add("弦化要点标题缺失")
     // Each system has an introduction, four or five list entries, follow-up prose and its own Wiki link.
-    listOf(Triple("弦化", 4, "弦化"), Triple("超弦体", 5, "角色筛选"), Triple("武器装备", 5, "武器筛选")).forEach { (heading, bullets, target) ->
+    listOf(Triple("弦化", 4, "弦化"), Triple("超弦体", 5, "角色筛选"), Triple("武器装备", 5, "武器筛选")).forEach { [heading, bullets, target] ->
         val paragraphs = systems.under(heading).paragraphs()
         if (paragraphs.count { it.marker != null } < bullets || paragraphs.count { it.marker == null } < 4 ||
             paragraphs.none { p -> p.content.spans.any { it.url != null && articleTitle(it.url) == target } }) add("$heading：正文或站内链接不完整")

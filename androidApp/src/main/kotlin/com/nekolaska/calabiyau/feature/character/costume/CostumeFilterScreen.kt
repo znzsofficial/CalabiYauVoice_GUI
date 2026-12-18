@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -45,10 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -92,6 +93,7 @@ fun CostumeFilterScreen(
     initialCharacter: String? = null,
     onBack: () -> Unit
 ) {
+    val texts = LocalResources.current
     val state = rememberLoadState(
         initial = emptyList<CostumeInfo>(),
         cachedPrefetchDelayMs = 300L,
@@ -135,7 +137,7 @@ fun CostumeFilterScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("角色时装", fontWeight = FontWeight.Bold) },
+                title = { Text(texts.getString(R.string.page_outfits), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     BackNavButton(onClick = onBack)
                 },
@@ -183,7 +185,7 @@ fun CostumeFilterScreen(
                 if (filteredCostumes.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         CatalogEmptyResults(
-                            message = "没有匹配的时装",
+                            message = texts.getString(R.string.combat_no_matching_outfits),
                             onClear = if (searchQuery.isNotBlank() || selectedCharacter != null || selectedQualityLevel != null) {
                                 {
                                     searchQuery = ""
@@ -238,13 +240,14 @@ private fun CostumeGrid(
 
 @Composable
 private fun CostumeFilterSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val texts = LocalResources.current
     val shape = smoothCornerShape(18.dp)
     val density = LocalDensity.current
     val typography = MaterialTheme.typography
     val searchHeight = with(density) { typography.bodyLarge.lineHeight.toDp() } + 32.dp
     val labelHeight = with(density) { typography.labelMedium.lineHeight.toDp() }
     CostumeGrid(
-        modifier.clearAndSetSemantics { contentDescription = "正在加载角色时装" },
+        modifier.clearAndSetSemantics { contentDescription = texts.getString(R.string.combat_loading_outfits) },
         userScrollEnabled = false
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -271,7 +274,7 @@ private fun CostumeFilterSkeleton(modifier: Modifier = Modifier) = ShimmerGroup 
                     Modifier.horizontalScroll(rememberScrollState(), enabled = false),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
                 ) {
-                    (listOf("全部品质") + costumeQualityLevels.map { it.second }).forEach { label ->
+                    (listOf(texts.getString(R.string.ui_rarity)) + costumeQualityLevels.map { it.second }).forEach { label ->
                         FilterChip(
                             selected = false, enabled = false, onClick = {}, shape = AppShapes.chip,
                             label = {
@@ -317,6 +320,7 @@ private fun CostumeFilterBar(
     selectedQuality: Quality?,
     onQualitySelected: (Quality?) -> Unit
 ) {
+    val texts = LocalResources.current
     Column(Modifier.padding(bottom = AppSpacing.xSmall), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stackControls = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < CostumeFilterInlineMinWidth
@@ -328,14 +332,14 @@ private fun CostumeFilterBar(
                         onKeywordChange = onSearchQueryChange,
                         onClear = { onSearchQueryChange("") },
                         isSearching = false,
-                        placeholder = "搜索时装名称或角色…"
+                        placeholder = texts.getString(R.string.combat_search_outfits_or_characters)
                     )
                     CharacterSelector(
                         options = characterOptions,
                         selectedName = selectedCharacter,
                         onSelectedNameChange = onCharacterSelected,
-                        label = "角色",
-                        allLabel = "全部角色",
+                        label = texts.getString(R.string.quick_characters),
+                        allLabel = texts.getString(R.string.all_agents),
                         compact = true
                     )
                 }
@@ -351,15 +355,15 @@ private fun CostumeFilterBar(
                         onKeywordChange = onSearchQueryChange,
                         onClear = { onSearchQueryChange("") },
                         isSearching = false,
-                        placeholder = "搜索时装名称或角色…"
+                        placeholder = texts.getString(R.string.combat_search_outfits_or_characters)
                     )
                     CharacterSelector(
                         options = characterOptions,
                         selectedName = selectedCharacter,
                         onSelectedNameChange = onCharacterSelected,
                         modifier = Modifier.widthIn(max = CostumeFilterMaxWidth),
-                        label = "角色",
-                        allLabel = "全部角色",
+                        label = texts.getString(R.string.quick_characters),
+                        allLabel = texts.getString(R.string.all_agents),
                         compact = true
                     )
                 }
@@ -403,18 +407,19 @@ private fun CostumeDetailSheet(
     costume: CostumeInfo,
     onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     val qColor = costume.quality?.let { catalogQualityColor(it.level) } ?: MaterialTheme.colorScheme.outline
     val quality = costume.quality?.takeIf { it != Quality.INITIAL }
     val screenshotBackground = MaterialTheme.colorScheme.surfaceContainerHighest
     val images = buildList {
         val portrait = costume.fullImageUrl ?: costume.thumbnailUrl
         if (!portrait.isNullOrBlank()) {
-            add(CatalogPreviewImage("立绘", portrait))
+            add(CatalogPreviewImage(texts.getString(R.string.ui_artwork), portrait))
         }
         if (!costume.screenshotUrl.isNullOrBlank()) {
             add(
                 CatalogPreviewImage(
-                    label = "游戏截图",
+                    label = texts.getString(R.string.combat_in_game_screenshot),
                     url = costume.screenshotUrl,
                     contentScale = ContentScale.Fit,
                     background = screenshotBackground
@@ -435,7 +440,7 @@ private fun CostumeDetailSheet(
         if (costume.sources.isNotEmpty()) {
             CatalogDetailRow(
                 icon = Icons.Outlined.ShoppingBag,
-                label = "获取方式",
+                label = texts.getString(R.string.combat_how_to_obtain_alt),
                 value = costume.sources.joinToString("、")
             )
             hasRow = true
@@ -450,7 +455,7 @@ private fun CostumeDetailSheet(
             CatalogDetailRow(
                 imageUrl = CRYSTAL_ICON_URL,
                 fallbackImageUrl = CRYSTAL_ICON_FALLBACK_URL,
-                label = "巴布洛晶核",
+                label = texts.getString(R.string.combat_bablos_crystals),
                 value = costume.crystalCost
             )
             hasRow = true
@@ -465,7 +470,7 @@ private fun CostumeDetailSheet(
             CatalogDetailRow(
                 imageUrl = BASE_ICON_URL,
                 fallbackImageUrl = BASE_ICON_FALLBACK_URL,
-                label = "基弦",
+                label = texts.getString(R.string.combat_base_strings),
                 value = costume.baseCost
             )
             hasRow = true
@@ -479,7 +484,7 @@ private fun CostumeDetailSheet(
             }
             CatalogDetailRow(
                 icon = Icons.Outlined.Star,
-                label = "品质",
+                label = texts.getString(R.string.combat_rarity),
                 value = quality.displayName,
                 valueColor = qColor
             )

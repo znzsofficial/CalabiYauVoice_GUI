@@ -24,7 +24,7 @@ internal object EquipmentParser {
     private fun matchesMoney(caption: String, raw: Long): Boolean {
         if (raw < 0) return false
         if (exactMoney.matches(caption)) return caption.replace(",", "").toLongOrNull() == raw
-        val (amount, unit) = compactMoney.matchEntire(caption)?.destructured ?: return false
+        val [amount, unit] = compactMoney.matchEntire(caption)?.destructured ?: return false
         val places = when {
             raw >= 100_000_000 && unit == "亿" -> 8
             raw in 10_000L until 100_000_000L && unit == "万" -> 4
@@ -74,7 +74,7 @@ internal object EquipmentParser {
             return values
         }
         val categories = options(1).keys
-        val qualities = options(2).map { (raw, label) -> EquipmentQuality(raw.toIntOrNull() ?: invalid("品质码异常"), label) }
+        val qualities = options(2).map { [raw, label] -> EquipmentQuality(raw.toIntOrNull() ?: invalid("品质码异常"), label) }
         val byCode = qualities.associateBy { it.code }
         ensure(byCode.size == qualities.size, "品质码重复")
         val ids = mutableSetOf<Int>()
@@ -92,7 +92,7 @@ internal object EquipmentParser {
             variants += item
         }
         val qualityOrder = qualities.map { it.code }
-        val series = groups.map { (group, cardsInGroup) ->
+        val series = groups.map { [group, cardsInGroup] ->
             // Length-prefix user-readable fields so even punctuation in names cannot collide.
             val key = "${group.gunSlot}:${group.category.length}:${group.category}:${group.name}"
             EquipmentSeries(key, group.name, group.category, cardsInGroup.sortedBy { qualityOrder.indexOf(it.quality.code) })

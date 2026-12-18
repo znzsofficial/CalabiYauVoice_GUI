@@ -96,7 +96,7 @@ internal fun WikiListGroupFeedback(
             message = issue.diagnostic,
             loading = false,
             title = issue.title,
-            supportingText = offlineAgeMs?.let(::offlineDataLabel),
+            supportingText = offlineAgeMs?.let { offlineDataLabel(it) },
             modifier = modifier,
             onRetry = onRetry
         )

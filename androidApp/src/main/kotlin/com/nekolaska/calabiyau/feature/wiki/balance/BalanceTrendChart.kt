@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -80,6 +82,7 @@ private class TrendPlotLayout(width: Dp, tickWidth: Dp, tickHalfHeight: Dp) {
 
 @Composable
 internal fun BalanceTrendChartSkeleton(metric: BalanceMetric, seasonCount: Int, palette: BalanceTrendPalette) {
+    val strings = LocalResources.current
     val axisStyle = MaterialTheme.typography.labelSmall
     val colors = MaterialTheme.colorScheme
     val shimmer = LocalShimmerPhase.current
@@ -93,7 +96,7 @@ internal fun BalanceTrendChartSkeleton(metric: BalanceMetric, seasonCount: Int, 
             val layout = TrendPlotLayout(maxWidth, tickWidth, tickHalfHeight)
             Canvas(Modifier.fillMaxWidth().height(layout.canvasHeight + axisHeight)
                 .clearAndSetSemantics {
-                    contentDescription = "正在加载赛季数据"
+                    contentDescription = strings.getString(R.string.page_loading_seasons)
                     liveRegion = LiveRegionMode.Polite
                 }) {
                 val left = layout.leftInset.roundToPx().toFloat()
@@ -167,10 +170,10 @@ internal fun BalanceTrendChart(
             value?.takeIf(Double::isFinite)?.let { index to it }
         }
         val active = values.firstOrNull { it.first == selected }
-        val minimum = values.minByOrNull { it.second }?.takeIf { (_, value) ->
+        val minimum = values.minByOrNull { it.second }?.takeIf { [_, value] ->
             value != active?.second && values.any { it.second > value }
         }
-        listOfNotNull(active, minimum).map { (index, value) ->
+        listOfNotNull(active, minimum).map { [index, value] ->
             index to measurer.measure(metric.format(value), valueStyle, maxLines = 1, softWrap = false)
         }
     }
@@ -196,7 +199,7 @@ internal fun BalanceTrendChart(
             fun y(value: Double) = plot.top + plot.height * scale.fraction(value)
             val referenceY = reference?.let(::y)
 
-            ticks.forEach { (tick, label) ->
+            ticks.forEach { [tick, label] ->
                 val lineY = y(tick)
                 if (referenceY == null || abs(lineY - referenceY) >= 0.5.dp.toPx()) {
                     drawLine(palette.grid, Offset(plot.left, lineY), Offset(plot.right, lineY), 1.dp.toPx())
@@ -268,7 +271,7 @@ internal fun BalanceTrendChart(
             val occupiedRects = mutableListOf<Rect>()
             val calloutBounds = Rect(plot.left, plot.top, size.width, size.height)
             val pillCorner = CornerRadius(TacticalStyle.pillRadius.toPx())
-            callouts.forEach { (index, label) ->
+            callouts.forEach { [index, label] ->
                 val point = points.getOrNull(primaryIndex)?.get(index) ?: return@forEach
                 val active = index == selected
                 val rect = trendCalloutRect(point, label, calloutBounds, occupiedRects, nodes, active) ?: return@forEach
@@ -331,6 +334,7 @@ private fun BalanceTrendSeasonAxis(
     canvasHeight: Dp,
     onSelect: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     if (seasons.isEmpty()) return
 
     val colors = MaterialTheme.colorScheme
@@ -411,8 +415,8 @@ private fun BalanceTrendSeasonAxis(
                     Modifier.weight(1f).fillMaxHeight()
                         .selectable(selected = index == selected, role = Role.Tab, onClick = { onSelect(season.code) })
                         .semantics {
-                            contentDescription = "第 ${season.code} 赛季，${season.name}"
-                            if (season.code in failedCodes) stateDescription = "未更新"
+                            contentDescription = strings.getString(R.string.page_season_name, season.code, season.name)
+                            if (season.code in failedCodes) stateDescription = strings.getString(R.string.page_not_updated)
                         }
                 )
             }
@@ -536,7 +540,7 @@ internal fun DrawScope.drawBalanceTrendMarker(
         drawCircle(color, radius, point, style = style)
         return
     }
-    val (x, y) = point
+    val [x, y] = point
     val shape = Path().apply {
         when (marker) {
             1 -> {

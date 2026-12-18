@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +52,7 @@ internal fun BioDeckCardSelectorSheet(
     onDismiss: () -> Unit,
     onToggle: (DeckCardOption) -> Unit
 ) {
+    val texts = LocalResources.current
     var query by rememberSaveable { mutableStateOf("") }
     val uniqueKeyedCards = remember(cards) {
         val keys = catalogKeys(cards) { "${it.cardId}#${it.index}#${it.name}" }
@@ -58,28 +61,28 @@ internal fun BioDeckCardSelectorSheet(
     val filteredCards = remember(uniqueKeyedCards, query) {
         val term = query.trim()
         if (term.isEmpty()) uniqueKeyedCards
-        else uniqueKeyedCards.filter { (card, _) ->
+        else uniqueKeyedCards.filter { [card, _] ->
             card.name.contains(term, ignoreCase = true) ||
                 normalizeDeckQuality(card.quality).contains(term, ignoreCase = true)
         }
     }
 
     WikiSelectionSheet(
-        title = "选择卡牌（已选 ${selectedIds.size}）",
+        title = texts.getString(R.string.combat_choose_cards_selected, selectedIds.size),
         onDismiss = onDismiss,
         query = query,
         onQueryChange = { query = it },
-        searchPlaceholder = "搜索卡牌名 / 品质…"
+        searchPlaceholder = texts.getString(R.string.combat_search_card_names_or_rarities)
     ) {
         item(key = "quality-summary") { BioDeckQualitySummary(rarityCounts, minimums) }
         if (filteredCards.isEmpty()) {
             item(key = "empty") {
                 TacticalEmptyResults(
-                    message = if (cards.isEmpty()) "当前阵营无可选卡牌" else "没有匹配的卡牌"
+                    message = if (cards.isEmpty()) texts.getString(R.string.combat_no_cards_available_for_this_faction) else texts.getString(R.string.combat_no_matching_cards)
                 )
             }
         }
-        items(filteredCards, key = { (_, uniqueKey) -> uniqueKey }, contentType = { "deck-card-option" }) { (card, _) ->
+        items(filteredCards, key = { [_, uniqueKey] -> uniqueKey }, contentType = { "deck-card-option" }) { [card, _] ->
             val quality = normalizeDeckQuality(card.quality)
             val rarityLevel = when (quality) {
                 "完美" -> 4
@@ -135,7 +138,7 @@ internal fun BioDeckCardSelectorSheet(
                         if (quality.isNotBlank()) BioColorBadge(quality, qualityColor)
                         if (card.index < 0) {
                             Text(
-                                text = "可加入卡组，暂不能生成分享码",
+                                text = texts.getString(R.string.combat_can_be_added_but_share_codes_are),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -22,6 +22,8 @@ internal data class HubSearchEntry(
     val aliases: List<String> = emptyList(),
     val weaponCategory: WeaponCategory? = null,
     val selection: HubSearchSelection? = null,
+    val titleRes: Int? = null,
+    val subtitleRes: Int? = null,
 ) {
     val searchAliases = HubSearchAliases.forTitle(kind, title)
     val localTitle = if (kind == SearchEntryKind.Local) normalizeSearchText(title) else ""
@@ -72,7 +74,7 @@ internal fun buildDynamicSearchEntries(
             HubSearchEntry(
                 id = "character_${character.name}",
                 title = character.name,
-                subtitle = "角色 · ${faction.faction}",
+                subtitle = "角色：${faction.faction}",
                 keywords = listOf(character.name, faction.faction, "角色", "超弦体", "晶源体"),
                 icon = Icons.Outlined.People,
                 targetRoute = WikiRoute.CharDetail(
@@ -95,7 +97,7 @@ internal fun buildDynamicSearchEntries(
                     weapon.type
                 )
                     .filter { it.isNotBlank() }
-                    .joinToString(" · "),
+                    .joinToString("、"),
                 keywords = listOf(
                     weapon.name,
                     weapon.type,
@@ -118,7 +120,7 @@ internal fun buildDynamicSearchEntries(
             val existing = mapsByName[map.name]
             val subtitle = existing?.subtitle
                 ?.plus("、${mode.displayName}")
-                ?: "地图 · ${mode.displayName}"
+                ?: "地图：${mode.displayName}"
             mapsByName[map.name] = HubSearchEntry(
                 id = "map_${map.name}",
                 title = map.name,
@@ -151,13 +153,13 @@ internal fun buildDynamicSearchEntries(
         HubSearchEntry(
             id = "map_mode_${mode.displayName}",
             title = mode.displayName,
-            subtitle = if (mode.maps.isEmpty()) "地图模式" else "地图模式 · ${mode.maps.size} 张地图",
+            subtitle = if (mode.maps.isEmpty()) "地图模式" else "地图模式，共 ${mode.maps.size} 张地图",
             keywords = listOf(mode.displayName, mode.templateName, "地图", "模式地图"),
             icon = Icons.Outlined.Map,
             targetRoute = WikiRoute.ModeMaps(mode.templateName),
             kind = SearchEntryKind.MapMode,
         )
-    } else MapListApi.GAME_MODES.map { (displayName, templateName) ->
+    } else MapListApi.GAME_MODES.map { [displayName, templateName] ->
         HubSearchEntry(
             id = "fallback_map_mode_$displayName",
             title = displayName,

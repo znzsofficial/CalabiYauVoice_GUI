@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.wiki
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -65,16 +67,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
-private enum class ProfileEditFailure(val title: String, val reopenEditor: Boolean = false) {
-    ACCOUNT_CHANGED("登录账号已变化，请重新打开资料编辑", reopenEditor = true),
-    SIGN_IN("请重新登录 Wiki", reopenEditor = true),
-    VERIFY_ACCOUNT("暂时无法确认登录身份"),
-    READ_IMAGE("无法读取所选图片"),
-    CROP_IMAGE("头像裁切失败，可重新选择图片"),
-    ENCODE_IMAGE("头像处理失败，可重新选择图片"),
-    IMAGE_TOO_LARGE("图片太大，请更换头像"),
-    UPLOAD_AVATAR("未能确认头像已上传"),
-    SAVE_PROFILE("未能确认资料已保存")
+private enum class ProfileEditFailure(val title: Int, val reopenEditor: Boolean = false) {
+    ACCOUNT_CHANGED(R.string.core_ui_reopen, reopenEditor = true),
+    SIGN_IN(R.string.core_ui_login, reopenEditor = true),
+    VERIFY_ACCOUNT(R.string.core_ui_verify),
+    READ_IMAGE(R.string.core_ui_read_image),
+    CROP_IMAGE(R.string.core_ui_crop_error),
+    ENCODE_IMAGE(R.string.core_ui_encode_error),
+    IMAGE_TOO_LARGE(R.string.core_ui_too_large),
+    UPLOAD_AVATAR(R.string.core_ui_upload_error),
+    SAVE_PROFILE(R.string.core_ui_save_error)
 }
 
 private data class ProfileEditIssue(val failure: ProfileEditFailure, val details: String = "")
@@ -94,6 +96,7 @@ internal fun CustomProfileEditDialog(
     onDismiss: () -> Unit,
     onSaved: (CustomUserProfile) -> Unit
 ) {
+    val strings = LocalResources.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -226,14 +229,14 @@ internal fun CustomProfileEditDialog(
     val editorUsable = issue?.failure?.reopenEditor != true
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
-        title = { Text("编辑自定义资料") },
+        title = { Text(strings.getString(R.string.ui_edit_custom_profile)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "绑定账号：$bid（WikiID $wikiUserId）",
+                    text = strings.getString(R.string.core_ui_linked, bid, wikiUserId),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -252,13 +255,13 @@ internal fun CustomProfileEditDialog(
                         when {
                             croppedPreview != null -> Image(
                                 bitmap = croppedPreview.asImageBitmap(),
-                                contentDescription = "头像预览",
+                                contentDescription = strings.getString(R.string.ui_avatar_preview),
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
                             !currentAvatar.isNullOrBlank() -> AsyncImage(
                                 model = currentAvatar,
-                                contentDescription = "当前头像",
+                                contentDescription = strings.getString(R.string.ui_current_avatar),
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
@@ -278,11 +281,11 @@ internal fun CustomProfileEditDialog(
                         ) {
                             Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (croppedAvatar != null) "重新选择" else "选择头像")
+                            Text(if (croppedAvatar != null) strings.getString(R.string.ui_choose_another) else strings.getString(R.string.ui_choose_avatar))
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "方形头像，可调整裁切范围",
+                            text = strings.getString(R.string.ui_adjust_the_square_crop),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -294,7 +297,7 @@ internal fun CustomProfileEditDialog(
                 OutlinedTextField(
                     value = customName,
                     onValueChange = { if (it.length <= 30) customName = it },
-                    label = { Text("自定义昵称（留空显示 BID）") },
+                    label = { Text(strings.getString(R.string.ui_nickname_leave_blank_for_bid)) },
                     supportingText = { Text("${customName.length}/30") },
                     singleLine = true,
                     enabled = !isBusy,
@@ -304,7 +307,7 @@ internal fun CustomProfileEditDialog(
                 OutlinedTextField(
                     value = badge,
                     onValueChange = { if (it.length <= 20) badge = it },
-                    label = { Text("徽章 / 头衔") },
+                    label = { Text(strings.getString(R.string.ui_badge_or_title)) },
                     supportingText = { Text("${badge.length}/20") },
                     singleLine = true,
                     enabled = !isBusy,
@@ -314,7 +317,7 @@ internal fun CustomProfileEditDialog(
                 OutlinedTextField(
                     value = bio,
                     onValueChange = { if (it.length <= 200) bio = it },
-                    label = { Text("个人签名") },
+                    label = { Text(strings.getString(R.string.ui_bio)) },
                     supportingText = { Text("${bio.length}/200") },
                     enabled = !isBusy,
                     minLines = 2,
@@ -330,11 +333,11 @@ internal fun CustomProfileEditDialog(
                     ) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(
-                                error.failure.title,
+                                strings.getString(error.failure.title),
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            ErrorStateActions(title = error.failure.title, message = error.details, onRetry = null)
+                            ErrorStateActions(title = strings.getString(error.failure.title), message = error.details, onRetry = null)
                         }
                     }
                 }
@@ -344,11 +347,11 @@ internal fun CustomProfileEditDialog(
             if (isBusy) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             } else {
-                TextButton(onClick = { submit() }, enabled = !readingImage && editorUsable) { Text("保存") }
+                TextButton(onClick = { submit() }, enabled = !readingImage && editorUsable) { Text(strings.getString(R.string.ui_save)) }
             }
         },
         dismissButton = {
-            TextButton(onClick = { if (!isBusy) onDismiss() }, enabled = !isBusy) { Text("取消") }
+            TextButton(onClick = { if (!isBusy) onDismiss() }, enabled = !isBusy) { Text(strings.getString(R.string.cancel)) }
         }
     )
 
@@ -386,6 +389,7 @@ fun CustomProfileAvatar(
     modifier: Modifier = Modifier,
     textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleSmall
 ) {
+    val strings = LocalResources.current
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primary,
@@ -395,7 +399,7 @@ fun CustomProfileAvatar(
         if (!avatarUrl.isNullOrBlank()) {
             AsyncImage(
                 model = avatarUrl,
-                contentDescription = "头像",
+                contentDescription = strings.getString(R.string.ui_avatar),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )

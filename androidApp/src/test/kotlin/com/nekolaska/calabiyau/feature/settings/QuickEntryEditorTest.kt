@@ -71,5 +71,7 @@ class QuickEntryEditorTest {
         assertEquals(listOf("weapon_skins"), matches("枪皮"))
         assertEquals(listOf("items"), matches("pc道具"))
         assertTrue(matches("没有这种入口").isEmpty())
+        val hits = quickEntryCandidates("weapon ranks") { if (it.id == "weapon_ranking") "Weapon ranks" else it.label }
+        assertEquals(listOf("weapon_ranking"), hits.values.flatten().map { it.entry.id })
     }
 }

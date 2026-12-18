@@ -1,10 +1,12 @@
 package com.nekolaska.calabiyau.core.navigation
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nekolaska.calabiyau.core.cache.OfflineCache
+import com.nekolaska.calabiyau.core.util.bestEffort
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import com.nekolaska.calabiyau.core.wiki.WikiUserApi
 import data.ApiResult
@@ -87,6 +89,7 @@ internal class MessageBoardState(
     },
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val deleteRemote: suspend (Long, String) -> ApiResult<Unit> = CustomUserApi::deleteComment,
+    private val textFor: (Int, String) -> String = { _, fallback -> fallback },
     private val invalidateListCache: suspend () -> Unit = { OfflineCache.invalidate(OfflineCache.Type.MESSAGE_BOARD, "public_list") }
 ) {
     var userInfo by mutableStateOf<WikiUserApi.UserInfo?>(null)
@@ -167,8 +170,8 @@ internal class MessageBoardState(
 
     fun togglePostingAsGuest() {
         if (posting || drafts.get(threadId).pending != null) {
-            error = if (posting) "留言正在发送，暂时无法切换身份。"
-                else "上次发送结果待确认，重试仍使用原身份。"
+            error = if (posting) textFor(R.string.core_ui_posting, "留言正在发送，暂时无法切换身份。")
+                else textFor(R.string.core_ui_pending, "上次发送结果待确认，重试仍使用原身份。")
             return
         }
         postingAsGuest = !postingAsGuest
@@ -228,7 +231,7 @@ internal class MessageBoardState(
                         return@launch
                     }
                 }
-                if (userInfo == null) { error = "请重新登录 Wiki"; return@launch }
+                if (userInfo == null) { error = textFor(R.string.core_ui_login, "请重新登录 Wiki"); return@launch }
                 }
                 if (token != authGeneration || cookies() != cookie) return@launch
                 identityCookie = cookie
@@ -355,7 +358,7 @@ internal class MessageBoardState(
         if (cursor == null && focusId == null && selected == null && comments.isEmpty()) {
             scope.launch {
                 readListCache()?.let { cached ->
-                    val _ = runCatching {
+                    bestEffort {
                         val data = SharedJson.decodeFromString<ProfileCommentsResponse>(cached)
                         if (token == generation && !networkSucceeded && comments.isEmpty() && data.comments.isNotEmpty()) {
                             comments = data.comments
@@ -419,7 +422,7 @@ internal class MessageBoardState(
         val cookie = if (postingAsGuest) null else cookies()
         if (!postingAsGuest && cookie != identityCookie) {
             refreshIdentity()
-            error = "登录身份已切换，本次未发送"
+            error = textFor(R.string.core_ui_changed_unsent, "登录身份已切换，本次未发送")
             return
         }
         val authorName = if (cookie.isNullOrBlank()) nickname.trim().ifBlank { null } else null
@@ -432,7 +435,7 @@ internal class MessageBoardState(
         scope.launch {
             try {
                 if (!withContext(Dispatchers.IO) { preferences.flushDrafts() }) {
-                    error = "待发送留言保存失败"
+                    error = textFor(R.string.core_ui_draft_error, "待发送留言保存失败")
                     return@launch
                 }
                 when (val result = post(pending.targetBid ?: targetBid, pending, cookie, guestId)) {
@@ -447,7 +450,7 @@ internal class MessageBoardState(
                         if (result.apiCode in setOf("IDEMPOTENT_RESULT_DELETED", "IDEMPOTENT_RESULT_HIDDEN")) {
                             drafts.acknowledge(selected, pending.requestId, actor)
                             draftVersion++
-                            error = "此前的留言已发送，但现在已被删除或隐藏。"
+                            error = textFor(R.string.core_ui_posted_removed, "此前的留言已发送，但现在已被删除或隐藏。")
                             return@launch
                         }
                         val sameIdentity = postingAsGuest || (identityLoaded && identityCookie == cookie)

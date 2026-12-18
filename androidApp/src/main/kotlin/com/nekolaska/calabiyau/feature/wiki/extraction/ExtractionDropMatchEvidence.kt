@@ -51,5 +51,5 @@ internal fun extractionDropMatchEvidence(entry: ExtractionEntry, query: String,
     val values = groups.map { "物品品质" to it.label } +
         entry.fields.map { it.label to it.value } + listOf("分类" to entry.category) +
         entry.tags.map { "标签" to it } + listOf("说明" to entry.description)
-    return values.firstNotNullOfOrNull { (label, value) -> excerpt(label, value) }
+    return values.firstNotNullOfOrNull { [label, value] -> excerpt(label, value) }
 }

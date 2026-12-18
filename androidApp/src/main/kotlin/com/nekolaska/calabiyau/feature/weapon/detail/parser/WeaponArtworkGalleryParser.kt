@@ -18,7 +18,7 @@ private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "avif")
 
 internal fun parseWeaponArtworkGallery(name: String, sections: WeaponArticleSections): WeaponArtworkGallery? {
     val headings = sections.legacyHeadings(setOf(WEAPON_ARTWORK_HEADING))
-    val heading = (if (headings.isEmpty()) sections.regularHeadings(setOf(WEAPON_ARTWORK_HEADING)).orEmpty() else headings)
+    val heading = (headings.ifEmpty { sections.regularHeadings(setOf(WEAPON_ARTWORK_HEADING)).orEmpty() })
         .singleOrNull() ?: return null
     if (heading.isHiddenArtwork()) return null
     val anchor = (heading.selectFirst(".mw-headline[id]") ?: heading).id().ifBlank { WEAPON_ARTWORK_HEADING }

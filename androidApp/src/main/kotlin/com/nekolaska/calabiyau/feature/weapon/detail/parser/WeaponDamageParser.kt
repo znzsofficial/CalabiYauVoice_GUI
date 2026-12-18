@@ -103,7 +103,7 @@ internal class WeaponDamageParser(
             "移动端" to "伤害（移动端）·3D状态的敌方角色",
             "移动端弦化" to "伤害（移动端）·弦化状态的敌方角色"
         )
-        for ((prefix, label) in damageGroups) {
+        for ([prefix, label] in damageGroups) {
             for (action in listOf("轻击", "冲刺攻击", "重击")) {
                 addValue(prefix + action, "$label·$action")
             }
@@ -114,7 +114,7 @@ internal class WeaponDamageParser(
             "冲刺判定" to "冲刺攻击触发判定范围",
             "部位倍率" to "部位伤害倍率"
         )
-        for ((key, label) in attributes) {
+        for ([key, label] in attributes) {
             addValue(key, label)
         }
     }

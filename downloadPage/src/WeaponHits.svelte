@@ -1,26 +1,28 @@
 <script lang="ts">
+  import { t, gameName } from './i18n/locale';
+  import { weaponText } from './weapon-panel';
   import type { Weapon } from './weaponStats';
 
   let { row }: { row: Weapon } = $props();
   const hits = $derived([
-    { label: '身体', damage: row.damage[0], t210: row.ttk210[0], t230: row.ttk230[0] },
-    { label: '爆头', damage: row.head, t210: row.head210[0], t230: row.head230[0] },
-    { label: '头伤强化', damage: row.bonus, t210: row.head210[1], t230: row.head230[1] }
+    { label: $t('body'), damage: row.damage[0], t210: row.ttk210[0], t230: row.ttk230[0] },
+    { label: $t('head'), damage: row.head, t210: row.head210[0], t230: row.head230[0] },
+    { label: $t('bonusHead'), damage: row.bonus, t210: row.head210[1], t230: row.head230[1] }
   ]);
 </script>
 
 {#snippet kill(time: number | null, shots: number | null)}
   <td>
     {#if time == null}—{:else}
-      {time === 0 ? '瞬杀' : time + ' ms'}
-      <small>{shots == null ? '—' : shots + ' 发'}</small>
+      {time === 0 ? $t('instant') : time + ' ms'}
+      <small>{shots == null ? '—' : $weaponText.shots(shots)}</small>
     {/if}
   </td>
 {/snippet}
 
-<table aria-label={row.name + ' 10 米命中伤害、击杀时间和所需弹数'}>
+<table aria-label={$weaponText.hits($gameName(row.name))}>
   <thead>
-    <tr><th scope="col">命中</th><th scope="col">伤害</th><th scope="col">210 血</th><th scope="col">230 血</th></tr>
+    <tr><th scope="col">{$t('hit')}</th><th scope="col">{$t('damage')}</th><th scope="col">{$t('hp210')}</th><th scope="col">{$t('hp230')}</th></tr>
   </thead>
   <tbody>
     {#each hits as hit, index}

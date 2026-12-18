@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -86,9 +88,11 @@ internal fun AudioToolsPage(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val scope = rememberCoroutineScope()
     val toolJobs = ToolJobCallbacks(
+        strings = strings,
         onBusyChange = onBusyChange,
         onResult = onResult,
         showSnack = showSnack
@@ -173,7 +177,7 @@ internal fun AudioToolsPage(
     }
 
     suspend fun pushAudioHistory(label: String, state: AudioPreviewState, replace: Boolean = false): AudioPreviewState {
-        val committed = audioHistory.push(label, state, replace) ?: error("音频不能解码为可编辑的 WAV")
+        val committed = audioHistory.push(label, state, replace) ?: error(strings.getString(R.string.media_cannot_decode_audio_to_editable_wav))
         AudioPlayerManager.stopOwned(playbackOwner)
         setPreview(committed)
         return committed
@@ -249,7 +253,7 @@ internal fun AudioToolsPage(
                     owned = null
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { showSnack("频谱生成失败：${e.message ?: "未知错误"}") }
+            catch (e: Exception) { showSnack(strings.getString(R.string.media_spectrogram_failed, e.mediaMessage(strings))) }
             finally { owned?.recycle() }
         }
     }
@@ -260,14 +264,14 @@ internal fun AudioToolsPage(
             runCatching {
                 audioHistory.select(index) ?: return@runCatching null
             }.onSuccess { selected ->
-                val (step, state) = selected ?: return@onSuccess
+                val [step, state] = selected ?: return@onSuccess
                 AudioPlayerManager.stopOwned(playbackOwner)
                 setPreview(state)
                 state.asset.wav?.let { scheduleSpectrogramPreview(it, force = true) }
-                showSnack("时间轴：${step.label}")
+                showSnack(strings.getString(R.string.media_timeline, step.label))
             }.onFailure {
                 if (it is CancellationException) { onBusyChange(false); throw it }
-                showSnack("历史节点加载失败：${it.message ?: "未知错误"}")
+                showSnack(strings.getString(R.string.media_cannot_load_history, it.mediaMessage(strings)))
             }
             onBusyChange(false)
         }
@@ -283,28 +287,28 @@ internal fun AudioToolsPage(
             try {
                 withAudioWorkspace(context.cacheDir) { dir ->
                     val asset = withContext(Dispatchers.IO + toolTaskJob.asContextElement(currentCoroutineContext()[Job])) {
-                        loadAudioAssetForPreview(context, input, dir) ?: error("无法读取音频文件")
+                        loadAudioAssetForPreview(context, input, dir) ?: error(strings.getString(R.string.media_cannot_read_audio_file))
                     }
                     // A metadata-only source is still a useful preview, but a failed replacement
                     // must never discard an existing editable session.
                     if (asset.wav == null) {
-                        check(audioHistory.steps.isEmpty()) { "无法解码此音频，已保留原编辑" }
+                        check(audioHistory.steps.isEmpty()) { strings.getString(R.string.media_decoding_failed_your_edits_are_intact) }
                         setPreview(AudioPreviewState(asset, false))
                     } else {
-                        val state = pushAudioHistory("导入", AudioPreviewState(asset, true), replace = true)
+                        val state = pushAudioHistory(strings.getString(R.string.media_import), AudioPreviewState(asset, true), replace = true)
                         state.asset.wav?.let { scheduleSpectrogramPreview(it, force = true) }
                     }
-                    showSnack("已导入 ${asset.meta.name}")
+                    showSnack(strings.getString(R.string.media_imported, asset.meta.name))
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { showSnack("导入音频失败：${e.message ?: "未知错误"}") }
+            catch (e: Exception) { showSnack(strings.getString(R.string.media_audio_import_failed, e.mediaMessage(strings))) }
             finally { onBusyChange(false) }
         }
     }
 
     fun processCurrent(title: String, block: (PickedInput, File) -> AudioProcessOutcome) {
         val audio = currentAudio?.asset?.wav ?: run {
-            showSnack("尚未导入音频")
+            showSnack(strings.getString(R.string.media_no_audio_imported))
             return
         }
         scope.launch {
@@ -313,13 +317,13 @@ internal fun AudioToolsPage(
                 val outcome = withContext(Dispatchers.IO + toolTaskJob.asContextElement(currentCoroutineContext()[Job])) {
                     block(audio.input, previewDir)
                 }
-                check(outcome.output.files.isEmpty() || outcome.preview != null) { "无法读取处理结果，已保留原编辑" }
+                check(outcome.output.files.isEmpty() || outcome.preview != null) { strings.getString(R.string.media_cannot_read_result_your_edits_are_intact) }
                 outcome.preview?.let { preview ->
                     val meta = withContext(Dispatchers.IO) {
-                        inspectAudioMeta(context, preview.input) ?: error("无法读取音频元数据")
+                        inspectAudioMeta(context, preview.input) ?: error(strings.getString(R.string.media_cannot_read_audio_metadata))
                     }
                     val currentState = pushAudioHistory(
-                        title.substringAfterLast('/').removePrefix("WAV"),
+                        title,
                         AudioPreviewState(
                             LoadedAudioAsset(
                                 input = preview.input,
@@ -334,21 +338,21 @@ internal fun AudioToolsPage(
                 }
                 showSnack(outcome.output.message)
             } } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { showSnack("处理失败：${e.message ?: "未知错误"}") }
+            catch (e: Exception) { showSnack(strings.getString(R.string.media_processing_failed, e.mediaMessage(strings))) }
             finally { onBusyChange(false) }
         }
     }
 
     fun exportCurrentAudio() {
-        val wav = currentAudio?.asset?.wav ?: run { showSnack("暂无可导出的音频"); return }
+        val wav = currentAudio?.asset?.wav ?: run { showSnack(strings.getString(R.string.media_no_audio_to_export)); return }
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "导出失败"
+            errorLabel = strings.getString(R.string.media_export_failed)
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "音频工具/导出音频")
             val requested = File(outputDir, "${sanitizeFileName(wav.name.substringBeforeLast('.'))}.wav")
             val target = publishToolOutput(requested) { wav.file.copyToolFile(it) }
-            ToolOutput(title = "音频导出完成", message = "已导出 ${target.name}", files = listOf(target), directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_audio_exported), message = strings.getString(R.string.media_exported, target.name), files = listOf(target), directory = outputDir)
         }
     }
 
@@ -392,12 +396,12 @@ internal fun AudioToolsPage(
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("音频预览", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("导入音频文件预览波形与频谱", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(strings.getString(R.string.media_audio_preview), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(strings.getString(R.string.media_import_audio_to_see_its_waveform_and), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Surface(shape = AppShapes.capsule, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Text(
-                            text = if (audio == null) "未导入" else "已导入",
+                            text = if (audio == null) strings.getString(R.string.media_empty) else strings.getString(R.string.media_imported_label),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -406,14 +410,14 @@ internal fun AudioToolsPage(
                 }
 
                 AudioActionButton(
-                    text = "导入音频",
+                    text = strings.getString(R.string.media_import_audio),
                     icon = Icons.Outlined.AudioFile,
                     enabled = !isBusy
                 ) {
                     onPickFilesFromFileManager(
                         AppPrefs.savePath,
-                        "选择音频文件",
-                        "选择音频文件，可在文件管理中选文件，也可改用系统选择器。",
+                        strings.getString(R.string.media_select_audio_file),
+                        strings.getString(R.string.media_choose_audio_in_the_file_manager_or),
                         false,
                         { audioPicker.launch("audio/*") }
                     ) { paths ->
@@ -421,7 +425,7 @@ internal fun AudioToolsPage(
                     }
                 }
                 AudioActionButton(
-                    text = "导出音频",
+                    text = strings.getString(R.string.media_export_audio),
                     icon = Icons.Outlined.FileDownload,
                     enabled = !isBusy && audio?.asset?.wav != null
                 ) { exportCurrentAudio() }
@@ -484,7 +488,7 @@ internal fun AudioToolsPage(
                                         }
                                         Column {
                                             Text(
-                                                text = if (isPreviewPlaying()) "正在播放" else "已暂停",
+                                                text = if (isPreviewPlaying()) strings.getString(R.string.media_playing) else strings.getString(R.string.media_paused),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold
                                             )
@@ -504,7 +508,7 @@ internal fun AudioToolsPage(
                                         },
                                         enabled = !isBusy
                                     ) {
-                                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "回到开头")
+                                        Icon(Icons.Outlined.SkipPrevious, contentDescription = strings.getString(R.string.media_back_to_start))
                                     }
                                 }
                                 LinearProgressIndicator(
@@ -518,9 +522,9 @@ internal fun AudioToolsPage(
                         }
                         Text(
                             if (wav.spectrogramBitmap == null) {
-                                "频谱图生成中，仍可拖动和缩放"
+                                strings.getString(R.string.media_generating_spectrogram_you_can_still_pan_and)
                             } else {
-                                "拖动平移，双指缩放，点按定位"
+                                strings.getString(R.string.media_drag_to_pan_pinch_to_zoom_tap)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -536,7 +540,7 @@ internal fun AudioToolsPage(
                     } else {
                         Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)) {
                             Text(
-                                text = "当前文件无法生成波形预览，仅显示元数据。",
+                                text = strings.getString(R.string.media_waveform_unavailable_showing_metadata_only),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(14.dp)
@@ -557,8 +561,8 @@ internal fun AudioToolsPage(
         }
 
         ToolCard(
-            title = "静音裁剪",
-            subtitle = "裁掉音频开头或结尾的静音片段",
+            title = strings.getString(R.string.media_trim_silence),
+            subtitle = strings.getString(R.string.media_remove_silence_from_the_start_or_end),
             icon = Icons.Outlined.SpaceBar
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -569,7 +573,7 @@ internal fun AudioToolsPage(
                     OutlinedTextField(
                         value = trimThresholdPercent,
                         onValueChange = { trimThresholdPercent = it },
-                        label = { Text("静音阈值 (%)") },
+                        label = { Text(strings.getString(R.string.media_threshold)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = smoothCornerShape(16.dp)
@@ -577,23 +581,23 @@ internal fun AudioToolsPage(
                     OutlinedTextField(
                         value = minimumSilenceMs,
                         onValueChange = { minimumSilenceMs = it },
-                        label = { Text("最短静音 (ms)") },
+                        label = { Text(strings.getString(R.string.media_min_silence_ms)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = smoothCornerShape(16.dp)
                     )
                 }
-                ModeChips(WavTrimMode.entries, trimMode, { trimMode = it }, Icons.Outlined.SpaceBar) { it.label }
-                AudioActionButton("开始裁剪", Icons.Outlined.SpaceBar, !isBusy && currentAudio?.asset?.wav != null) {
-                    processCurrent("音频工具/WAV静音裁剪") { input, outputDir ->
+                ModeChips(WavTrimMode.entries, trimMode, { trimMode = it }, Icons.Outlined.SpaceBar) { strings.getString(it.label) }
+                AudioActionButton(strings.getString(R.string.media_trim), Icons.Outlined.SpaceBar, !isBusy && currentAudio?.asset?.wav != null) {
+                    processCurrent(strings.getString(R.string.media_trim_silence)) { input, outputDir ->
                         val thresholdRatio = trimThresholdPercent.toDoubleOrNull()?.div(100.0)?.coerceIn(0.001, 0.2) ?: 0.015
                         val minSilence = minimumSilenceMs.toIntOrNull()?.coerceIn(10, 5000) ?: 120
                         val result = trimWavInputSilence(context, input, outputDir, thresholdRatio, minSilence, trimMode)
                         val preview = result?.outputFile?.let { loadWavAudioFileForPreview(it, includeSpectrogram = false) }
                         AudioProcessOutcome(
                             output = ToolOutput(
-                                title = "静音裁剪完成",
-                                message = result?.let { "预览已更新，去头 ${it.trimmedStartMs}ms / 去尾 ${it.trimmedEndMs}ms" } ?: "未检测到可裁剪静音",
+                                title = strings.getString(R.string.media_silence_trimmed),
+                                message = result?.let { strings.getString(R.string.media_preview_updated_removed_ms_at_start_and, it.trimmedStartMs, it.trimmedEndMs) } ?: strings.getString(R.string.media_no_silence_to_trim),
                                 files = result?.let { listOf(it.outputFile) } ?: emptyList(),
                                 directory = outputDir
                             ),
@@ -605,17 +609,17 @@ internal fun AudioToolsPage(
         }
 
         ToolCard(
-            title = "修复处理",
-            subtitle = "降噪门、淡化、DC 偏移和相位处理",
+            title = strings.getString(R.string.media_audio_repair),
+            subtitle = strings.getString(R.string.media_noise_gate_fades_dc_offset_and_phase),
             icon = Icons.Outlined.Healing
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                AudioModuleHeader("De-noise", "压低空白段和低电平底噪", Icons.Outlined.Healing)
+                AudioModuleHeader("De-noise", strings.getString(R.string.media_reduce_background_noise_in_quiet_passages), Icons.Outlined.Healing)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = gateThresholdPercent,
                         onValueChange = { gateThresholdPercent = it },
-                        label = { Text("门限 (%)") },
+                        label = { Text(strings.getString(R.string.media_gate)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = smoothCornerShape(16.dp)
@@ -623,28 +627,28 @@ internal fun AudioToolsPage(
                     OutlinedTextField(
                         value = gateReductionDb,
                         onValueChange = { gateReductionDb = it },
-                        label = { Text("衰减 dB") },
+                        label = { Text(strings.getString(R.string.media_reduction_db)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = smoothCornerShape(16.dp)
                     )
                 }
-                AudioActionButton("应用降噪门", Icons.Outlined.Healing, !isBusy && currentAudio?.asset?.wav != null) {
-                    processCurrent("音频工具/WAV降噪门") { input, outputDir ->
+                AudioActionButton(strings.getString(R.string.media_apply_noise_gate), Icons.Outlined.Healing, !isBusy && currentAudio?.asset?.wav != null) {
+                    processCurrent(strings.getString(R.string.media_noise_gate)) { input, outputDir ->
                         val result = applyWavNoiseGate(context, input, outputDir, gateThresholdPercent.toDoubleOrNull() ?: 2.0, gateReductionDb.toDoubleOrNull() ?: 24.0)
                         val preview = result?.outputFile?.let { loadWavAudioFileForPreview(it, includeSpectrogram = false) }
                         AudioProcessOutcome(
-                            output = ToolOutput("降噪门完成", result?.let { "预览已更新" } ?: "没有可处理的音频数据", result?.let { listOf(it.outputFile) } ?: emptyList(), outputDir),
+                            output = ToolOutput(strings.getString(R.string.media_noise_gate_applied), result?.let { strings.getString(R.string.media_preview_updated) } ?: strings.getString(R.string.media_no_audio_data_to_process), result?.let { listOf(it.outputFile) } ?: emptyList(), outputDir),
                             preview = preview
                         )
                     }
                 }
-                AudioModuleHeader("Fade / Repair", "修整首尾爆点并移除波形偏移", Icons.Outlined.Tune)
+                AudioModuleHeader("Fade / Repair", strings.getString(R.string.media_reduce_clicks_at_both_ends_and_correct), Icons.Outlined.Tune)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = fadeInMs,
                         onValueChange = { fadeInMs = it.filter(Char::isDigit) },
-                        label = { Text("淡入 ms") },
+                        label = { Text(strings.getString(R.string.media_fade_in_ms)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = smoothCornerShape(16.dp)
@@ -652,45 +656,45 @@ internal fun AudioToolsPage(
                     OutlinedTextField(
                         value = fadeOutMs,
                         onValueChange = { fadeOutMs = it.filter(Char::isDigit) },
-                        label = { Text("淡出 ms") },
+                        label = { Text(strings.getString(R.string.media_fade_out_ms)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = smoothCornerShape(16.dp)
                     )
                 }
-                AudioActionButton("应用淡化", Icons.Outlined.Tune, !isBusy && currentAudio?.asset?.wav != null) {
-                    processCurrent("音频工具/WAV淡化") { input, outputDir ->
+                AudioActionButton(strings.getString(R.string.media_apply_fades), Icons.Outlined.Tune, !isBusy && currentAudio?.asset?.wav != null) {
+                    processCurrent(strings.getString(R.string.media_fade)) { input, outputDir ->
                         val result = applyWavFade(context, input, outputDir, fadeInMs.toIntOrNull() ?: 10, fadeOutMs.toIntOrNull() ?: 50)
                         val preview = result?.outputFile?.let { loadWavAudioFileForPreview(it, includeSpectrogram = false) }
-                        AudioProcessOutcome(ToolOutput("淡化完成", result?.let { "预览已更新" } ?: "没有可处理的音频数据", result?.let { listOf(it.outputFile) } ?: emptyList(), outputDir), preview)
+                        AudioProcessOutcome(ToolOutput(strings.getString(R.string.media_fades_applied), result?.let { strings.getString(R.string.media_preview_updated) } ?: strings.getString(R.string.media_no_audio_data_to_process), result?.let { listOf(it.outputFile) } ?: emptyList(), outputDir), preview)
                     }
                 }
-                AudioActionButton("移除 DC 偏移", Icons.Outlined.CenterFocusStrong, !isBusy && currentAudio?.asset?.wav != null) {
-                    processCurrent("音频工具/WAV_DC偏移移除") { input, outputDir ->
+                AudioActionButton(strings.getString(R.string.media_remove_dc_offset), Icons.Outlined.CenterFocusStrong, !isBusy && currentAudio?.asset?.wav != null) {
+                    processCurrent(strings.getString(R.string.media_dc_offset)) { input, outputDir ->
                         val result = removeWavDcOffset(context, input, outputDir)
                         val preview = result?.outputFile?.let { loadWavAudioFileForPreview(it, includeSpectrogram = false) }
-                        AudioProcessOutcome(ToolOutput("DC 偏移移除完成", result?.let { "预览已更新" } ?: "没有可处理的音频数据", result?.let { listOf(it.outputFile) } ?: emptyList(), outputDir), preview)
+                        AudioProcessOutcome(ToolOutput(strings.getString(R.string.media_dc_offset_removed), result?.let { strings.getString(R.string.media_preview_updated) } ?: strings.getString(R.string.media_no_audio_data_to_process), result?.let { listOf(it.outputFile) } ?: emptyList(), outputDir), preview)
                     }
                 }
-                AudioModuleHeader("Phase", "处理反相、声道接反和立体声方向", Icons.Outlined.SwapHoriz)
-                ModeChips(WavPhaseMode.entries, phaseMode, { phaseMode = it }, Icons.Outlined.SwapHoriz) { it.label }
-                AudioActionButton("应用相位处理", Icons.Outlined.SwapHoriz, !isBusy && currentAudio?.asset?.wav != null) {
-                    processCurrent("音频工具/WAV相位处理") { input, outputDir ->
+                AudioModuleHeader("Phase", strings.getString(R.string.media_invert_polarity_or_swap_stereo_channels), Icons.Outlined.SwapHoriz)
+                ModeChips(WavPhaseMode.entries, phaseMode, { phaseMode = it }, Icons.Outlined.SwapHoriz) { strings.getString(it.label) }
+                AudioActionButton(strings.getString(R.string.media_apply_phase_changes), Icons.Outlined.SwapHoriz, !isBusy && currentAudio?.asset?.wav != null) {
+                    processCurrent(strings.getString(R.string.media_phase)) { input, outputDir ->
                         val result = applyWavPhase(context, input, outputDir, phaseMode)
                         val preview = result?.outputFile?.let { loadWavAudioFileForPreview(it, includeSpectrogram = false) }
-                        AudioProcessOutcome(ToolOutput("相位处理完成", result?.let { "预览已更新" } ?: "没有可处理的音频数据", result?.let { listOf(it.outputFile) } ?: emptyList(), outputDir), preview)
+                        AudioProcessOutcome(ToolOutput(strings.getString(R.string.media_phase_adjusted), result?.let { strings.getString(R.string.media_preview_updated) } ?: strings.getString(R.string.media_no_audio_data_to_process), result?.let { listOf(it.outputFile) } ?: emptyList(), outputDir), preview)
                     }
                 }
             }
         }
 
         ToolCard(
-            title = "音量处理",
-            subtitle = "调整音量或按峰值自动标准化",
+            title = strings.getString(R.string.media_volume),
+            subtitle = strings.getString(R.string.media_adjust_gain_or_normalize_peaks),
             icon = Icons.Outlined.GraphicEq
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ModeChips(WavVolumeMode.entries, volumeMode, { volumeMode = it }, Icons.Outlined.GraphicEq) { it.label }
+                ModeChips(WavVolumeMode.entries, volumeMode, { volumeMode = it }, Icons.Outlined.GraphicEq) { strings.getString(it.label) }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -698,7 +702,7 @@ internal fun AudioToolsPage(
                     OutlinedTextField(
                         value = gainPercent,
                         onValueChange = { gainPercent = it },
-                        label = { Text("音量 (%)") },
+                        label = { Text(strings.getString(R.string.media_volume_label)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = smoothCornerShape(16.dp)
@@ -706,22 +710,22 @@ internal fun AudioToolsPage(
                     OutlinedTextField(
                         value = targetPeakPercent,
                         onValueChange = { targetPeakPercent = it },
-                        label = { Text("目标峰值 (%)") },
+                        label = { Text(strings.getString(R.string.media_peak)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = smoothCornerShape(16.dp)
                     )
                 }
-                AudioActionButton("开始处理", Icons.Outlined.GraphicEq, !isBusy && currentAudio?.asset?.wav != null) {
-                    processCurrent("音频工具/WAV音量处理") { input, outputDir ->
+                AudioActionButton(strings.getString(R.string.media_apply), Icons.Outlined.GraphicEq, !isBusy && currentAudio?.asset?.wav != null) {
+                    processCurrent(strings.getString(R.string.media_volume)) { input, outputDir ->
                         val gain = gainPercent.toIntOrNull()?.coerceIn(10, 400) ?: 120
                         val targetPeak = targetPeakPercent.toIntOrNull()?.coerceIn(10, 100) ?: 90
                         val result = adjustWavVolume(context, input, outputDir, volumeMode, gain, targetPeak)
                         val preview = result?.outputFile?.let { loadWavAudioFileForPreview(it, includeSpectrogram = false) }
                         AudioProcessOutcome(
                             output = ToolOutput(
-                                title = "音量处理完成",
-                                message = result?.let { "预览已更新：${it.sourcePeakPercent.format1()}% → ${it.targetPeakPercent.format1()}%" } ?: "没有可处理的音频数据",
+                                title = strings.getString(R.string.media_volume_adjusted),
+                                message = result?.let { strings.getString(R.string.media_preview_updated_label, it.sourcePeakPercent.format1(), it.targetPeakPercent.format1()) } ?: strings.getString(R.string.media_no_audio_data_to_process),
                                 files = result?.let { listOf(it.outputFile) } ?: emptyList(),
                                 directory = outputDir
                             ),
@@ -733,8 +737,8 @@ internal fun AudioToolsPage(
         }
 
         ToolCard(
-            title = "声道转换",
-            subtitle = "在单声道和双声道之间转换",
+            title = strings.getString(R.string.media_channel_conversion),
+            subtitle = strings.getString(R.string.media_convert_between_mono_and_stereo),
             icon = Icons.Outlined.SurroundSound
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -749,21 +753,21 @@ internal fun AudioToolsPage(
                             selected = channelMode == mode,
                             onClick = { if (supported) channelMode = mode },
                             enabled = supported,
-                            label = { Text(mode.label) },
+                            label = { Text(strings.getString(mode.label)) },
                             leadingIcon = if (channelMode == mode) {
                                 { Icon(Icons.Outlined.SurroundSound, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             } else null
                         )
                     }
                 }
-                AudioActionButton("开始转换", Icons.Outlined.SurroundSound, !isBusy && currentAudio?.asset?.wav != null) {
-                    processCurrent("音频工具/WAV声道转换") { input, outputDir ->
+                AudioActionButton(strings.getString(R.string.media_convert), Icons.Outlined.SurroundSound, !isBusy && currentAudio?.asset?.wav != null) {
+                    processCurrent(strings.getString(R.string.media_channel_conversion)) { input, outputDir ->
                         val result = convertWavChannels(context, input, outputDir, channelMode)
                         val preview = result?.outputFile?.let { loadWavAudioFileForPreview(it, includeSpectrogram = false) }
                         AudioProcessOutcome(
                             output = ToolOutput(
-                                title = "声道转换完成",
-                                message = result?.let { "预览已更新：${it.sourceChannels} 声道 → ${it.targetChannels} 声道" } ?: "当前声道不支持所选转换",
+                                title = strings.getString(R.string.media_channels_converted),
+                                message = result?.let { strings.getString(R.string.media_preview_updated_channels, it.sourceChannels, it.targetChannels) } ?: strings.getString(R.string.media_unsupported_channel_conversion),
                                 files = result?.let { listOf(it.outputFile) } ?: emptyList(),
                                 directory = outputDir
                             ),
@@ -775,8 +779,8 @@ internal fun AudioToolsPage(
         }
 
         ToolCard(
-            title = "频谱图设置",
-            subtitle = "调整频谱图精度、频率范围和配色",
+            title = strings.getString(R.string.media_spectrogram_settings),
+            subtitle = strings.getString(R.string.media_adjust_resolution_frequency_range_and_colors),
             icon = Icons.Outlined.GraphicEq
         ) {
             SpectrogramSettingsPanel(
@@ -822,6 +826,7 @@ private fun AudioHistoryTimeline(
     onRedo: () -> Unit,
     onSelect: (Int) -> Unit
 ) {
+    val strings = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalButton(
@@ -831,7 +836,7 @@ private fun AudioHistoryTimeline(
             ) {
                 Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null)
                 Spacer(Modifier.size(6.dp))
-                Text("撤销")
+                Text(strings.getString(R.string.media_undo))
             }
             FilledTonalButton(
                 onClick = onRedo,
@@ -840,10 +845,10 @@ private fun AudioHistoryTimeline(
             ) {
                 Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = null)
                 Spacer(Modifier.size(6.dp))
-                Text("重做")
+                Text(strings.getString(R.string.media_redo))
             }
             Text(
-                text = if (currentIndex in steps.indices) "当前：${steps[currentIndex].label}" else "时间轴待生成",
+                text = if (currentIndex in steps.indices) strings.getString(R.string.media_current, steps[currentIndex].label) else strings.getString(R.string.media_no_history_yet),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
@@ -948,6 +953,7 @@ private fun SpectrogramSettingsPanel(
     enabled: Boolean,
     onApply: () -> Unit
 ) {
+    val strings = LocalResources.current
     Surface(
         shape = smoothCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
@@ -957,15 +963,15 @@ private fun SpectrogramSettingsPanel(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("频谱图设置", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text("参数修改在重绘后生效", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(strings.getString(R.string.media_spectrogram_settings), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(strings.getString(R.string.media_redraw_to_apply_changes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Switch(checked = autoTuning, onCheckedChange = onAutoTuningChange)
-                    Text("自动根据时长调参", style = MaterialTheme.typography.bodyMedium)
+                    Text(strings.getString(R.string.media_auto_tune_by_duration), style = MaterialTheme.typography.bodyMedium)
                 }
                 FilledTonalButton(onClick = onApply, enabled = enabled, shape = smoothCornerShape(20.dp)) {
-                    Text("重绘")
+                    Text(strings.getString(R.string.media_redraw))
                 }
             }
 
@@ -973,7 +979,7 @@ private fun SpectrogramSettingsPanel(
                 OutlinedTextField(
                     value = windowSize,
                     onValueChange = onWindowSizeChange,
-                    label = { Text("FFT 窗长") },
+                    label = { Text(strings.getString(R.string.media_fft_window)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = smoothCornerShape(16.dp)
@@ -981,7 +987,7 @@ private fun SpectrogramSettingsPanel(
                 OutlinedTextField(
                     value = hopPercent,
                     onValueChange = onHopPercentChange,
-                    label = { Text("步进 (%)") },
+                    label = { Text(strings.getString(R.string.media_hop)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = smoothCornerShape(16.dp)
@@ -992,7 +998,7 @@ private fun SpectrogramSettingsPanel(
                 OutlinedTextField(
                     value = timeBins,
                     onValueChange = onTimeBinsChange,
-                    label = { Text("时间桶") },
+                    label = { Text(strings.getString(R.string.media_time_bins)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = smoothCornerShape(16.dp)
@@ -1000,7 +1006,7 @@ private fun SpectrogramSettingsPanel(
                 OutlinedTextField(
                     value = frequencyBins,
                     onValueChange = onFrequencyBinsChange,
-                    label = { Text("频率桶") },
+                    label = { Text(strings.getString(R.string.media_frequency_bins)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = smoothCornerShape(16.dp)
@@ -1010,9 +1016,9 @@ private fun SpectrogramSettingsPanel(
             OutlinedTextField(
                 value = cutoffHz,
                 onValueChange = onCutoffHzChange,
-                label = { Text("截止频率 Hz") },
+                label = { Text(strings.getString(R.string.media_cutoff_hz)) },
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("0 = 自动（采样率的一半）") },
+                supportingText = { Text(strings.getString(R.string.media_0_auto_half_the_sample_rate)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = smoothCornerShape(16.dp)
             )
@@ -1021,7 +1027,7 @@ private fun SpectrogramSettingsPanel(
                 OutlinedTextField(
                     value = gainDb,
                     onValueChange = onGainDbChange,
-                    label = { Text("显示增益 dB") },
+                    label = { Text(strings.getString(R.string.media_gain_db)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = smoothCornerShape(16.dp)
@@ -1029,7 +1035,7 @@ private fun SpectrogramSettingsPanel(
                 OutlinedTextField(
                     value = gamma,
                     onValueChange = onGammaChange,
-                    label = { Text("伽马") },
+                    label = { Text(strings.getString(R.string.media_gamma)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = smoothCornerShape(16.dp)
@@ -1038,13 +1044,13 @@ private fun SpectrogramSettingsPanel(
             OutlinedTextField(
                 value = floorDb,
                 onValueChange = onFloorDbChange,
-                label = { Text("底噪 dB") },
+                label = { Text(strings.getString(R.string.media_noise_floor_db)) },
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = smoothCornerShape(16.dp)
             )
 
-            Text("颜色方案", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(strings.getString(R.string.media_color_scheme), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SpectrogramPalette.entries.forEach { option ->
                     FilterChip(
@@ -1054,7 +1060,7 @@ private fun SpectrogramSettingsPanel(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Surface(shape = CircleShape, color = Color(option.highColorArgb), modifier = Modifier.size(10.dp)) {}
                                 Surface(shape = CircleShape, color = Color(option.lowColorArgb), modifier = Modifier.size(10.dp)) {}
-                                Text(option.label)
+                                Text(strings.getString(option.label))
                             }
                         },
                         leadingIcon = if (palette == option) {
@@ -1068,14 +1074,14 @@ private fun SpectrogramSettingsPanel(
 }
 
 private enum class SpectrogramPalette(
-    val label: String,
+    val label: Int,
     val lowColorArgb: Int,
     val highColorArgb: Int
 ) {
-    Ocean("海洋蓝", 0xFF0F172A.toInt(), 0xFF38BDF8.toInt()),
-    Sunset("暮光橙", 0xFF1F2937.toInt(), 0xFFF97316.toInt()),
-    Neon("霓虹紫", 0xFF111827.toInt(), 0xFFA78BFA.toInt()),
-    Forest("森林绿", 0xFF052E16.toInt(), 0xFF4ADE80.toInt());
+    Ocean(R.string.media_ocean, 0xFF0F172A.toInt(), 0xFF38BDF8.toInt()),
+    Sunset(R.string.media_sunset, 0xFF1F2937.toInt(), 0xFFF97316.toInt()),
+    Neon(R.string.media_neon, 0xFF111827.toInt(), 0xFFA78BFA.toInt()),
+    Forest(R.string.media_forest, 0xFF052E16.toInt(), 0xFF4ADE80.toInt());
 
     val prefKey: String
         get() = name
@@ -1087,6 +1093,7 @@ private enum class SpectrogramPalette(
 
 @Composable
 private fun EmptyAudioPreview() {
+    val strings = LocalResources.current
     Surface(
         shape = smoothCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
@@ -1104,12 +1111,12 @@ private fun EmptyAudioPreview() {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
             )
             Text(
-                text = "尚未导入音频",
+                text = strings.getString(R.string.media_no_audio_imported),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "波形与频谱预览\n处理结果默认导出为 WAV",
+                text = strings.getString(R.string.media_waveform_and_spectrogram_preview_nexports_as_wav),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center
@@ -1120,6 +1127,7 @@ private fun EmptyAudioPreview() {
 
 @Composable
 private fun AudioSummary(audio: AudioPreviewState) {
+    val strings = LocalResources.current
     Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(audio.asset.meta.name, fontWeight = FontWeight.SemiBold)
@@ -1130,13 +1138,13 @@ private fun AudioSummary(audio: AudioPreviewState) {
                     audio.asset.meta.bitrate?.let { "${it}bps" },
                     audio.asset.meta.artist,
                     audio.asset.meta.mimeType
-                ).joinToString(" · ").ifBlank { "无元数据" },
+                ).joinToString(", ").ifBlank { strings.getString(R.string.media_no_metadata) },
                 style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             audio.asset.wav?.let { wav ->
                 Text(
-                    "WAV：${wav.data.sampleRate}Hz · ${wav.data.bitsPerSample}bit · ${wav.data.channels} 声道 · 峰值 ${wav.peakPercent.format1()}%",
+                    strings.getString(R.string.media_wav_hz_bit_ch_peak, wav.data.sampleRate, wav.data.bitsPerSample, wav.data.channels, wav.peakPercent.format1()),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

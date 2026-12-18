@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.achievement
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -124,7 +126,7 @@ internal fun AchievementHeading(category: String? = null, count: Int? = null) {
             color = colors.onSurface
         )
         AchievementShimmerText(
-            text = AnnotatedString("${count?.toString() ?: "00"} 项"),
+            text = AnnotatedString(stringResource(R.string.catalog_ui_items, count?.toString() ?: "00")),
             style = MaterialTheme.typography.labelMedium.tacticalTabular(),
             loading = loading,
             color = colors.onSurfaceVariant
@@ -187,13 +189,16 @@ private fun AchievementArtwork(item: AchievementItem?, accent: Color, onPreviewI
     var imageState by remember(url) { mutableStateOf(MedalImageState.Loading) }
     val colors = MaterialTheme.colorScheme
     val glow = remember(accent) { Brush.radialGradient(listOf(accent.copy(alpha = 0.14f), Color.Transparent)) }
+    val imageFailed = stringResource(R.string.catalog_ui_image_failed)
+    val imageLoading = stringResource(R.string.catalog_ui_image_loading)
+    val medalDescription = stringResource(R.string.catalog_ui_medal, item.name)
     val preview = if (url == null) Modifier else Modifier
-        .clickable(role = Role.Button, onClickLabel = "查看大图") { onPreviewImage(url, item.name) }
+        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.catalog_ui_view_large)) { onPreviewImage(url, item.name) }
         .semantics {
-            contentDescription = "${item.name}的勋章图片"
+            contentDescription = medalDescription
             when (imageState) {
-                MedalImageState.Loading -> stateDescription = "图片加载中"
-                MedalImageState.Failed -> stateDescription = "图片加载失败"
+                MedalImageState.Loading -> stateDescription = imageLoading
+                MedalImageState.Failed -> stateDescription = imageFailed
                 MedalImageState.Ready -> Unit
             }
         }
@@ -261,7 +266,7 @@ internal fun AchievementLevelBadge(label: String, loading: Boolean = false, acce
         ) {
             AchievementLevelDot(if (loading) Color.Transparent else accent)
             Text(
-                label,
+                achievementLabel(label),
                 style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                 fontWeight = FontWeight.SemiBold,
                 color = if (loading) Color.Transparent else colors.onSurface
@@ -281,6 +286,7 @@ private fun AchievementDetails(item: AchievementItem?) {
 
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
         if (condition.isNotBlank()) {
+            val unlockLabel = stringResource(R.string.catalog_ui_unlock)
             val labelledCondition = buildAnnotatedString {
                 withStyle(
                     SpanStyle(
@@ -289,7 +295,7 @@ private fun AchievementDetails(item: AchievementItem?) {
                         fontWeight = FontWeight.SemiBold
                     )
                 ) {
-                    append("获得方式：")
+                    append(unlockLabel)
                 }
                 append(condition)
             }

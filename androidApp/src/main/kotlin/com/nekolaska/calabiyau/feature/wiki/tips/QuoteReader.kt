@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.tips
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -48,10 +50,11 @@ internal fun QuoteReaderList(
 internal fun RandomQuoteCard(
     title: String,
     quote: String? = null,
-    refreshLabel: String = "换一条",
+    refreshLabel: String = LocalResources.current.getString(R.string.extras_another_tip),
     onRefresh: () -> Unit = {},
     onCopy: () -> Unit = {}
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.titleMedium
     val density = LocalDensity.current
@@ -87,7 +90,7 @@ internal fun RandomQuoteCard(
                                 containerColor = colors.surface.copy(alpha = 0.72f), contentColor = colors.onSurface
                             )
                             FilledTonalIconButton(onClick = onCopy, colors = buttonColors) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = "复制")
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = strings.getString(R.string.extras_copy))
                             }
                             FilledTonalIconButton(onClick = onRefresh, colors = buttonColors) {
                                 Icon(Icons.Outlined.Refresh, contentDescription = refreshLabel)
@@ -111,6 +114,7 @@ internal fun RandomQuoteCard(
 
 @Composable
 internal fun QuoteSectionHeader(title: String, count: Int, icon: ImageVector?) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val density = LocalDensity.current
@@ -132,7 +136,7 @@ internal fun QuoteSectionHeader(title: String, count: Int, icon: ImageVector?) {
                 }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = type.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("$count 条内容", style = type.bodySmall.tacticalTabular(), color = colors.onSurfaceVariant)
+                    Text(strings.getString(R.string.extras_lines, count), style = type.bodySmall.tacticalTabular(), color = colors.onSurfaceVariant)
                 }
             }
         }
@@ -148,10 +152,11 @@ internal fun LazyListScope.quoteLines(key: String, lines: List<String>, onCopy: 
 
 @Composable
 internal fun QuoteLine(text: String? = null, bullet: Boolean = true, onCopy: ((String) -> Unit)? = null) {
+    val strings = LocalResources.current
     val style = MaterialTheme.typography.bodyMedium
     val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
     val copy = if (text != null && onCopy != null) Modifier.combinedClickable(
-        onClick = {}, onLongClickLabel = "复制", onLongClick = { onCopy(text) }
+        onClick = {}, onLongClickLabel = strings.getString(R.string.extras_copy), onLongClick = { onCopy(text) }
     ) else Modifier
     Row(Modifier.fillMaxWidth().then(copy), horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
         if (bullet) {

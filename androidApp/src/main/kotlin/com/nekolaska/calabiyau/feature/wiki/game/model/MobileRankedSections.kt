@@ -35,7 +35,7 @@ internal fun FieldGuideChapter.mobileRankedSections(): MobileRankedSections? {
     if (rules.blocks.none { it.kind != Kind.HEADING && !it.isModeButton }) return null
 
     val dateBlocks = blocks.subList(dates.blocks.first + 1, dates.blocks.last + 1)
-    val (dateLinks, dateRows) = dateBlocks.partition { it.originalAnchor(DATE_SOURCE_LINK) != null }
+    val [dateLinks, dateRows] = dateBlocks.partition { it.originalAnchor(DATE_SOURCE_LINK) != null }
     if (dateLinks.size > 1 || dateRows.isEmpty()) return null
     val seasons = dateRows.map { it.toMobileSeason() ?: return null }
 
@@ -44,7 +44,7 @@ internal fun FieldGuideChapter.mobileRankedSections(): MobileRankedSections? {
     }
     if (rewardSections.any { it.depth != 1 || blocks[it.blocks.first].headingLevel != 4 }) return null
     val introEnd = rewardSections.firstOrNull()?.blocks?.first ?: (rewards.blocks.last + 1)
-    val (rewardsLinks, introNotes) = blocks.subList(rewards.blocks.first + 1, introEnd)
+    val [rewardsLinks, introNotes] = blocks.subList(rewards.blocks.first + 1, introEnd)
         .partition { it.originalAnchor(REWARDS_SOURCE_LINK) != null }
     if (rewardsLinks.size > 1) return null
     val rewardNotes = introNotes.toMutableList()
@@ -64,8 +64,8 @@ internal fun FieldGuideChapter.mobileRankedSections(): MobileRankedSections? {
     // Both sides must name exactly one entry. Keep ambiguous links under their original heading labels.
     val seasonCounts = seasons.groupingBy { it.title.seasonName() }.eachCount()
     val matchedRewards = seasonRewards.groupBy { it.title.trimEnd().removeSuffix("赛季段位奖励").seasonName() }
-        .filter { (name, links) -> name.isNotBlank() && seasonCounts[name] == 1 && links.size == 1 }
-        .mapValues { (_, links) -> links.single() }
+        .filter { [name, links] -> name.isNotBlank() && seasonCounts[name] == 1 && links.size == 1 }
+        .mapValues { [_, links] -> links.single() }
     val usedRewards = matchedRewards.values.toSet()
     return MobileRankedSections(
         seasons = seasons.map { it.copy(rewardUrl = matchedRewards[it.title.seasonName()]?.url) },

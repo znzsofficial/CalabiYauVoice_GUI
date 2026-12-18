@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.AudioFormat
@@ -27,6 +28,7 @@ import com.nekolaska.calabiyau.core.media.audio.pcmDurationMs
 import com.nekolaska.calabiyau.core.media.audio.readSignedSample
 import com.nekolaska.calabiyau.core.media.audio.removePcmWavDcOffset
 import com.nekolaska.calabiyau.core.media.audio.trimPcmWavSilence
+import com.nekolaska.calabiyau.core.util.bestEffort
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
@@ -38,27 +40,27 @@ import kotlin.math.min
 
 private const val MAX_ANDROID_PCM_BYTES = 256L * 1024L * 1024L
 
-internal enum class WavTrimMode(val label: String) {
-    BOTH("裁剪头尾"),
-    START_ONLY("只裁开头"),
-    END_ONLY("只裁结尾")
+internal enum class WavTrimMode(val label: Int) {
+    BOTH(R.string.media_both_ends),
+    START_ONLY(R.string.media_start_only),
+    END_ONLY(R.string.media_end_only)
 }
 
-internal enum class WavChannelMode(val label: String) {
-    MONO_TO_STEREO("单转双"),
-    STEREO_TO_MONO("双转单")
+internal enum class WavChannelMode(val label: Int) {
+    MONO_TO_STEREO(R.string.media_mono_to_stereo),
+    STEREO_TO_MONO(R.string.media_stereo_to_mono)
 }
 
-internal enum class WavVolumeMode(val label: String) {
-    GAIN("调节音量"),
-    NORMALIZE("峰值标准化")
+internal enum class WavVolumeMode(val label: Int) {
+    GAIN(R.string.media_gain),
+    NORMALIZE(R.string.media_normalize_peaks)
 }
 
-internal enum class WavPhaseMode(val label: String) {
-    INVERT_ALL("整体反相"),
-    INVERT_LEFT("左声道反相"),
-    INVERT_RIGHT("右声道反相"),
-    SWAP_STEREO("左右互换")
+internal enum class WavPhaseMode(val label: Int) {
+    INVERT_ALL(R.string.media_invert_all),
+    INVERT_LEFT(R.string.media_invert_left),
+    INVERT_RIGHT(R.string.media_invert_right),
+    SWAP_STEREO(R.string.media_swap_channels)
 }
 
 internal data class WavTrimResult(
@@ -322,7 +324,7 @@ private fun materializeInputToFile(context: Context, input: PickedInput, staging
     val ext = displayName.substringAfterLast('.', "wav").takeIf { it.matches(Regex("[A-Za-z0-9]{1,10}")) } ?: "audio"
     val temp = File.createTempFile("audio_", ".$ext", stagingDir)
     try {
-        val stream = context.contentResolver.openInputStream(uri) ?: error("无法读取音频文件")
+        val stream = context.contentResolver.openInputStream(uri) ?: mediaError(R.string.media_cannot_read_audio_file)
         stream.use { inputStream -> temp.outputStream().use { inputStream.copyToolBytes(it) } }
         return temp
     } catch (e: Throwable) { temp.delete(); throw e }
@@ -419,9 +421,9 @@ private fun decodeAudioInputToTempWav(context: Context, input: PickedInput, stag
     catch (_: Exception) {
         null
     } finally {
-        val _ = runCatching { codec?.stop() }
-        val _ = runCatching { codec?.release() }
-        val _ = runCatching { extractor.release() }
+        bestEffort { codec?.stop() }
+        bestEffort { codec?.release() }
+        bestEffort { extractor.release() }
         if (shouldDeleteSource) sourceFile.deleteTempQuietly()
     }
 }
@@ -474,7 +476,7 @@ internal fun inspectAudioMeta(context: Context, input: PickedInput): AudioMeta? 
             size = size
         )
     }.getOrNull().also {
-        val _ = runCatching { retriever.release() }
+        bestEffort { retriever.release() }
     }
 }
 
@@ -768,11 +770,11 @@ internal fun writePcmWav(file: File, pcmData: ByteArray, channels: Int, sampleRa
     val bytesPerSample = bitsPerSample / 8
     val byteRate = sampleRate * channels * bytesPerSample
     val blockAlign = channels * bytesPerSample
-    require(expectedPcmBlockAlign(channels, bitsPerSample) == blockAlign && sampleRate > 0) { "无效的 PCM WAV 参数" }
-    require(pcmData.isNotEmpty() && pcmData.size % blockAlign == 0) { "PCM 数据不是完整采样帧" }
+    mediaRequire(expectedPcmBlockAlign(channels, bitsPerSample) == blockAlign && sampleRate > 0, R.string.media_invalid_pcm_wav_parameters)
+    mediaRequire(pcmData.isNotEmpty() && pcmData.size % blockAlign == 0, R.string.media_incomplete_pcm_sample_frames)
     val pad = pcmData.size and 1
     val riffSize = 36L + pcmData.size.toLong() + pad
-    require(riffSize <= 0xffffffffL) { "WAV 文件过大，RIFF size 超过 4GB" }
+    mediaRequire(riffSize <= 0xffffffffL, R.string.media_wav_exceeds_the_4_gb_riff_limit)
     file.outputStream().use { out ->
         val header = ByteArrayOutputStream()
         header.writeAscii("RIFF")

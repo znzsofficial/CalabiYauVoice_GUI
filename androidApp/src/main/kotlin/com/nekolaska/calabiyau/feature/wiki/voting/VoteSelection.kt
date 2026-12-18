@@ -11,10 +11,10 @@ internal fun VoteState.votedNames(): Set<String> = pollDataMap.filterValues { it
 internal fun VoteState.sameBallot(other: VoteState): Boolean =
     session?.name == other.session?.name && config == other.config &&
         totalPollId.equals(other.totalPollId, ignoreCase = true) && pollDataMap.keys == other.pollDataMap.keys &&
-        pollDataMap.all { (name, poll) -> poll.pollId.equals(other.pollDataMap[name]?.pollId, ignoreCase = true) }
+        pollDataMap.all { [name, poll] -> poll.pollId.equals(other.pollDataMap[name]?.pollId, ignoreCase = true) }
 
 internal fun VoteState.withSelectedNames(selectedNames: Set<String>): VoteState {
-    val updatedPollData = pollDataMap.mapValues { (name, data) ->
+    val updatedPollData = pollDataMap.mapValues { [name, data] ->
         val selected = name in selectedNames
         val voteDelta = when {
             selected && !data.userVoted -> 1

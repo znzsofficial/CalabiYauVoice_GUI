@@ -9,6 +9,7 @@
 
 ## 架构与基础设施
 
+- [2.6.0 英文支持与维护](i18n-2.6.0.md)收录国际服官方术语来源、两端语言切换、双语搜索与兼容性验证方案。
 - [Android 当前架构](android-architecture.md) · [视觉与组件设计规范](android-ui-design-guide.md)：找模块入口与界面约定。
 - [Wiki 分层与缓存](android-wiki-feature-guide.md) · [公共 UI 与状态](android-wiki-ui-architecture.md)：页面解析、缓存、弹层与状态。
 - [Android 导航与页面状态](android-navigation-followup.md)：[已读资料搜索](android-navigation-followup.md#首页已读资料搜索)、[收藏与最近浏览](android-navigation-followup.md#收藏与最近浏览)、[阅读进度](android-navigation-followup.md#本机阅读进度)、Hub 快照和图片预取。

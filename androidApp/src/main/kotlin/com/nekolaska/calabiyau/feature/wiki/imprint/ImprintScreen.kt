@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.imprint
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -80,6 +82,9 @@ fun ImprintScreen(
     var previewImage by remember { mutableStateOf<PreviewImage?>(null) }
 
     val page = state.data
+    val allCharacters = stringResource(R.string.catalog_ui_characters)
+    val allLevels = stringResource(R.string.catalog_ui_levels)
+    val tierFormat = stringResource(R.string.catalog_ui_tier)
     val characters = remember(page.sections) {
         listOf(ALL_CHARACTERS) + page.sections.map { it.character }
     }
@@ -99,9 +104,9 @@ fun ImprintScreen(
         }
     }
     val filteredSections = remember(sections, keyword, selectedCharacter, selectedLevel) {
-        sections.mapNotNull { (character, entries) ->
+        sections.mapNotNull { [character, entries] ->
             if (selectedCharacter != ALL_CHARACTERS && character != selectedCharacter) return@mapNotNull null
-            val imprints = entries.filter { (_, item) ->
+            val imprints = entries.filter { [_, item] ->
                 val levelMatches = selectedLevel == ALL_LEVELS || item.level?.let { "等级$it" } == selectedLevel
                 val keywordMatches = keyword.isBlank() || item.name.contains(keyword, true) ||
                     item.quote.contains(keyword, true) || item.obtainMethod.contains(keyword, true) ||
@@ -115,7 +120,7 @@ fun ImprintScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = "印迹", onBack = onBack,
+                title = stringResource(R.string.catalog_ui_imprints), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl
             )
@@ -139,14 +144,14 @@ fun ImprintScreen(
                         onKeywordChange = { keyword = it },
                         onClear = { keyword = "" },
                         isSearching = false,
-                        placeholder = "搜索印迹、台词或来源"
+                        placeholder = stringResource(R.string.catalog_ui_imprint_hint)
                     )
                 }
                 item {
                     HorizontalFilterChips(
                         items = characters,
                         selected = selectedCharacter,
-                        label = { it },
+                        label = { if (it == ALL_CHARACTERS) allCharacters else it },
                         onSelected = { selectedCharacter = it }
                     )
                 }
@@ -154,22 +159,22 @@ fun ImprintScreen(
                     HorizontalFilterChips(
                         items = levels,
                         selected = selectedLevel,
-                        label = { it },
+                        label = { if (it == ALL_LEVELS) allLevels else tierFormat.format(it.removePrefix("等级")) },
                         onSelected = { selectedLevel = it }
                     )
                 }
                 if (filteredSections.isEmpty()) {
                     item {
-                        CatalogEmptyResults(message = "没有匹配的印迹", onClear = {
+                        CatalogEmptyResults(message = stringResource(R.string.catalog_ui_no_imprints), onClear = {
                             keyword = ""
                             selectedCharacter = ALL_CHARACTERS
                             selectedLevel = ALL_LEVELS
                         })
                     }
                 }
-                filteredSections.forEach { (character, imprints) ->
+                filteredSections.forEach { [character, imprints] ->
                     item(key = "heading:$character", contentType = "heading") { ImprintHeader(character, imprints.size) }
-                    items(imprints, key = { "imprint:$character:${it.first}" }, contentType = { "imprint" }) { (_, imprint) ->
+                    items(imprints, key = { "imprint:$character:${it.first}" }, contentType = { "imprint" }) { [_, imprint] ->
                         ImprintItemCard(imprint) { url, title -> previewImage = PreviewImage(url, title) }
                     }
                 }
@@ -191,8 +196,9 @@ fun ImprintScreen(
 private fun ImprintSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_imprints)
     LazyColumn(
-        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载印迹" },
+        modifier = modifier.fillMaxSize().semantics { contentDescription = loadingLabel },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         userScrollEnabled = false
@@ -250,7 +256,7 @@ private fun ImprintHeader(character: String, count: Int) {
         }
         Text(character, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.catalog_ui_items, count.toString()), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -284,7 +290,7 @@ private fun ImprintItemCard(item: ImprintItem, onPreviewImage: (String, String) 
                 }
             }
             if (item.obtainMethod.isNotBlank()) {
-                Text("获得方式：${item.obtainMethod}", style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+                Text(stringResource(R.string.catalog_ui_imprint_method, item.obtainMethod), style = MaterialTheme.typography.bodyMedium.tacticalTabular())
             }
         }
     }

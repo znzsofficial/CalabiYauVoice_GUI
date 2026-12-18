@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.meme
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ fun MemeScreen(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val state = rememberLoadState(
         initial = MemePage(
             officialIssues = emptyList(),
@@ -92,7 +95,7 @@ fun MemeScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = "梗百科", onBack = onBack,
+                title = strings.getString(R.string.quick_memes), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = MEME_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl
             )
@@ -116,33 +119,39 @@ fun MemeScreen(
                         onKeywordChange = { keyword = it },
                         onClear = { keyword = "" },
                         isSearching = false,
-                        placeholder = "搜索梗、解释或期数"
+                        placeholder = strings.getString(R.string.extras_search_memes)
                     )
                 }
                 item {
                     HorizontalFilterChips(
                         items = listOf(FILTER_ALL, FILTER_OFFICIAL, FILTER_EDITOR),
                         selected = selectedFilter,
-                        label = { it },
+                        label = {
+                            when (it) {
+                                FILTER_OFFICIAL -> strings.getString(R.string.extras_official)
+                                FILTER_EDITOR -> strings.getString(R.string.extras_editors)
+                                else -> strings.getString(R.string.page_all)
+                            }
+                        },
                         onSelected = { selectedFilter = it }
                     )
                 }
                 if (filteredIssues.isEmpty() && filteredEntries.isEmpty()) {
                     item {
-                        CatalogEmptyResults(message = "没有匹配的梗百科条目", onClear = {
+                        CatalogEmptyResults(message = strings.getString(R.string.extras_no_memes), onClear = {
                             keyword = ""
                             selectedFilter = FILTER_ALL
                         })
                     }
                 }
                 if (filteredIssues.isNotEmpty()) {
-                    item { SectionHeader("官方编写", filteredIssues.size, Icons.Outlined.CollectionsBookmark) }
+                    item { SectionHeader(strings.getString(R.string.extras_official), filteredIssues.size, Icons.Outlined.CollectionsBookmark) }
                     items(filteredIssues, key = { "issue:${it.title}" }) { issue ->
                         OfficialIssueCard(issue = issue, onClick = { previewIssue = issue })
                     }
                 }
                 if (filteredEntries.isNotEmpty()) {
-                    item { SectionHeader("编辑编写", filteredEntries.size, Icons.AutoMirrored.Outlined.MenuBook) }
+                    item { SectionHeader(strings.getString(R.string.extras_editors), filteredEntries.size, Icons.AutoMirrored.Outlined.MenuBook) }
                     items(filteredEntries, key = { "entry:${it.title}" }) { entry ->
                         MemeEntryCard(entry)
                     }
@@ -163,6 +172,7 @@ fun MemeScreen(
 
 @Composable
 private fun SectionHeader(title: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    val strings = LocalResources.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -181,7 +191,7 @@ private fun SectionHeader(title: String, count: Int, icon: androidx.compose.ui.g
         }
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.getString(R.string.extras_items, count), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

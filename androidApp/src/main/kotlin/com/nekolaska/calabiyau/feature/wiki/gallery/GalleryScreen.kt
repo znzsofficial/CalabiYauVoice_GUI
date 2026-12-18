@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.gallery
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -190,9 +192,9 @@ private fun GalleryContent(title: String, pageName: String, onBack: () -> Unit) 
         if (image.imageUrl.isBlank()) {
             WikiContentSheet(onDismiss = dismiss) {
                 item { Text(image.caption, style = MaterialTheme.typography.titleLarge) }
-                item { Text(if (pending) "正在读取图片…" else "图片暂不可用", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (image.description.isNotBlank()) item { DetailField(label = "介绍", value = image.description) }
-                if (image.obtainMethod.isNotBlank()) item { DetailField(label = "获取方式", value = image.obtainMethod) }
+                item { Text(if (pending) stringResource(R.string.catalog_ui_loading_images) else stringResource(R.string.catalog_ui_image_missing), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (image.description.isNotBlank()) item { DetailField(label = stringResource(R.string.catalog_ui_description), value = image.description) }
+                if (image.obtainMethod.isNotBlank()) item { DetailField(label = stringResource(R.string.catalog_ui_obtain), value = image.obtainMethod) }
             }
         } else ImagePreviewDialog(
             model = image.imageUrl,
@@ -226,7 +228,7 @@ private fun GalleryContent(title: String, pageName: String, onBack: () -> Unit) 
                     }
                     if (image.obtainMethod.isNotBlank()) {
                         Text(
-                            text = "获取方式：${image.obtainMethod}",
+                            text = stringResource(R.string.catalog_ui_image_source, image.obtainMethod),
                             color = Color.White.copy(alpha = 0.82f),
                             style = MaterialTheme.typography.labelSmall,
                             textAlign = TextAlign.Center
@@ -288,7 +290,7 @@ private fun GallerySectionSelector(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${selectedIndex + 1}/${sections.size}  ·  共 ${selectedSection.images.size} 张",
+                    text = stringResource(R.string.catalog_ui_images, selectedIndex + 1, sections.size, selectedSection.images.size),
                     style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -310,10 +312,10 @@ private fun GallerySectionSelector(
 
     // ── ModalBottomSheet ──
     if (showSheet) {
-        WikiSelectionSheet(title = "选择分区", onDismiss = { showSheet = false }) {
+        WikiSelectionSheet(title = stringResource(R.string.catalog_ui_choose_section), onDismiss = { showSheet = false }) {
             items(sections.size, key = { sectionKeys[it] }, contentType = { "section" }) { index ->
                 val section = sections[index]
-                SelectionOptionRow(label = "${section.title} · ${section.images.size} 张", selected = index == selectedIndex,
+                SelectionOptionRow(label = stringResource(R.string.catalog_ui_section_images, section.title, section.images.size), selected = index == selectedIndex,
                     onClick = { onSelectedIndexChange(index); showSheet = false }) {
                     GallerySectionThumbnail(section.images.firstOrNull { it.imageUrl.isNotBlank() }?.imageUrl,
                         retryKey, Icons.Outlined.Image, Modifier.size(42.dp).clip(smoothCornerShape(14.dp)))
@@ -453,9 +455,9 @@ private fun GalleryImageCard(
                 if (!loaded) {
                     val unavailable = failed || (image.imageUrl.isBlank() && !pending)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.Image, if (unavailable) null else "图片加载中",
+                        Icon(Icons.Outlined.Image, if (unavailable) null else stringResource(R.string.catalog_ui_image_loading),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (unavailable) Text(if (failed) "图片加载失败" else "图片暂不可用",
+                        if (unavailable) Text(if (failed) stringResource(R.string.catalog_ui_image_failed) else stringResource(R.string.catalog_ui_image_missing),
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -483,7 +485,7 @@ private fun GalleryImageCard(
                     )
                     if (image.obtainMethod.isNotBlank()) {
                         Text(
-                            text = "获取方式：${image.obtainMethod}",
+                            text = stringResource(R.string.catalog_ui_image_source, image.obtainMethod),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

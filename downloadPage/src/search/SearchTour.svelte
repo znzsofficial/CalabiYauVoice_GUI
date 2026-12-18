@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, english } from '../i18n/locale';
   import { onMount, tick } from 'svelte';
   import type { SearchTourStep } from './searchExperience';
   import { layoutSearchTour, type TourLayout } from './searchTourLayout';
@@ -27,12 +28,12 @@
   let openFailed = $state(false);
   let canSelectLine = $derived(step.action === 'select-line' && actionTarget !== null && !lineSelected);
   let targetStatus = $derived.by(() => {
-    if (openingCharacter) return '正在打开角色详情…';
-    if (openFailed) return '角色详情加载失败，可重试或跳过指引。';
+    if (openingCharacter) return ($english ? 'Opening agent…' : '正在打开角色详情…');
+    if (openFailed) return ($english ? 'Could not open the agent. Retry or skip the guide.' : '角色详情加载失败，可重试或跳过指引。');
     if (target) return '';
     if (targetLoadError) return targetLoadError;
-    if (step.inCharacter) return loadingTarget ? '正在加载语音台词…' : '暂无可选台词。';
-    if (step.action === 'open-character') return loadingTarget ? '正在加载角色列表…' : '当前没有可打开的角色。';
+    if (step.inCharacter) return loadingTarget ? ($english ? 'Loading voice lines…' : '正在加载语音台词…') : ($english ? 'No lines available.' : '暂无可选台词。');
+    if (step.action === 'open-character') return loadingTarget ? ($english ? 'Loading agents…' : '正在加载角色列表…') : ($english ? 'No agents available.' : '当前没有可打开的角色。');
     return '';
   });
   let characterDialog: HTMLDialogElement | null = null;
@@ -223,8 +224,8 @@
   <section class="tour-panel" bind:this={panel} style:left={`${layout?.left ?? 12}px`} style:top={`${layout?.top ?? 12}px`} style:max-height={layout ? `${layout.maxHeight}px` : undefined}>
     <div class="tour-content" bind:this={content}>
       <div class="tour-panel-meta">
-        <span>使用指引 <span class="tour-number" aria-label={`第 ${stepIndex + 1} 步，共 ${steps.length} 步`}>{stepIndex + 1} / {steps.length}</span></span>
-        <button class="tour-skip" type="button" onclick={dismiss}>跳过指引</button>
+        <span>{$t('assetGuide')} <span class="tour-number" aria-label={$english ? `Step ${stepIndex + 1} of ${steps.length}` : `第 ${stepIndex + 1} 步，共 ${steps.length} 步`}>{stepIndex + 1} / {steps.length}</span></span>
+        <button class="tour-skip" type="button" onclick={dismiss}>{$t('assetSkipGuide')}</button>
       </div>
       <div class="tour-progress" aria-hidden="true"><span style:transform={`scaleX(${(stepIndex + 1) / steps.length})`}></span></div>
       <h2 id="search-tour-title" bind:this={heading} tabindex="-1" aria-describedby="search-tour-description">{step.title}</h2>
@@ -234,17 +235,17 @@
       {/if}
       <div class="tour-nav">
         {#if stepIndex > 0}
-          <button class="btn outline" type="button" onclick={() => goTo(stepIndex - 1)}>上一步</button>
+          <button class="btn outline" type="button" onclick={() => goTo(stepIndex - 1)}>{$t('assetBack')}</button>
         {/if}
         {#if step.action === 'open-character' && (actionTarget || loadingTarget)}
-          <button class="btn primary" type="button" disabled={!actionTarget || openingCharacter} onclick={openCharacter}>打开角色</button>
+          <button class="btn primary" type="button" disabled={!actionTarget || openingCharacter} onclick={openCharacter}>{$t('assetOpenAgent')}</button>
         {:else if step.action === 'open-character' || stepIndex + 1 === steps.length}
-          <button class="btn primary" type="button" onclick={finish}>完成</button>
+          <button class="btn primary" type="button" onclick={finish}>{$t('assetDone')}</button>
         {:else if canSelectLine}
-          <button class="btn outline" type="button" onclick={() => goTo(stepIndex + 1)}>下一步</button>
-          <button class="btn primary" type="button" onclick={selectLine}>勾选这一句</button>
+          <button class="btn outline" type="button" onclick={() => goTo(stepIndex + 1)}>{$t('assetNextStep')}</button>
+          <button class="btn primary" type="button" onclick={selectLine}>{$t('assetSelectThisLine')}</button>
         {:else}
-          <button class="btn primary" type="button" onclick={() => goTo(stepIndex + 1)}>下一步</button>
+          <button class="btn primary" type="button" onclick={() => goTo(stepIndex + 1)}>{$t('assetNextStep')}</button>
         {/if}
       </div>
     </div>

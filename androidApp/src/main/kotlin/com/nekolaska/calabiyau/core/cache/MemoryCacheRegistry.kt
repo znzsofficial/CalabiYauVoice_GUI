@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.cache
 
+import com.nekolaska.calabiyau.core.util.bestEffort
+
 object MemoryCacheRegistry {
 
     private val clearers = linkedMapOf<String, () -> Unit>()
@@ -19,7 +21,7 @@ object MemoryCacheRegistry {
     fun clearAll() {
         val snapshot = synchronized(clearers) { clearers.values.toList() }
         snapshot.forEach { clearer ->
-            val _ = runCatching { clearer() }
+            bestEffort { clearer() }
         }
     }
 }

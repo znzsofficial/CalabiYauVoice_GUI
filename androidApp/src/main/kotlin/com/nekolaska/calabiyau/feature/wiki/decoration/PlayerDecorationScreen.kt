@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.decoration
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -90,7 +92,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
         }
     }
     val selectedGroup = groups.firstOrNull { it.key == effectiveCategory }
-    val categoryLabel = selectedGroup?.title ?: "全部分类"
+    val categoryLabel = selectedGroup?.title ?: stringResource(R.string.catalog_ui_categories)
     val hasCategories = groups.size > 1 || pageName in setOf("基板", "喷漆", "勋章")
     val notices = sections.mapNotNull { it.notice }.distinct()
 
@@ -112,7 +114,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SearchBar(modifier = Modifier.weight(1f), keyword = query, onKeywordChange = ::updateQuery,
                         onClear = { updateQuery("") }, isSearching = false,
-                        placeholder = "搜索名称或获取方式…")
+                        placeholder = stringResource(R.string.catalog_ui_decor_hint))
                     if (hasCategories) FilledTonalIconButton(
                         onClick = { keyboard?.hide(); showCategories = true },
                         enabled = groups.size > 1,
@@ -128,7 +130,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                         )
                     ) {
                         BadgedBox(badge = { if (effectiveCategory != null) Badge() }) {
-                            Icon(Icons.Outlined.Tune, "筛选分类，当前$categoryLabel")
+                            Icon(Icons.Outlined.Tune, stringResource(R.string.catalog_ui_category_selected, categoryLabel))
                         }
                     }
                 }
@@ -142,8 +144,8 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                         color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Text(
-                            if (state.isLoading && groups.isEmpty()) "正在读取图鉴…"
-                            else "$categoryLabel · ${filtered.sumOf { it.entries.size }} 条记录",
+                            if (state.isLoading && groups.isEmpty()) stringResource(R.string.catalog_ui_loading_catalog)
+                            else stringResource(R.string.catalog_ui_decor_total, categoryLabel, filtered.sumOf { it.entries.size }),
                             Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -154,7 +156,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                     if (query.isNotBlank() || effectiveCategory != null) TextButton(
                         onClick = { updateQuery(""); category = null },
                         shape = AppShapes.capsule
-                    ) { Text("重置") }
+                    ) { Text(stringResource(R.string.catalog_ui_reset)) }
                 }
                 val fontScale = LocalDensity.current.fontScale
                 ApiResourceContent(state, modifier = Modifier.weight(1f), isDataEmpty = { it.sections.isEmpty() },
@@ -185,7 +187,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                             }
                         }
                         if (filtered.isEmpty()) item("empty", span = { GridItemSpan(maxLineSpan) }) {
-                            CatalogEmptyResults(message = "没有匹配的装饰", onClear = { updateQuery(""); category = null })
+                            CatalogEmptyResults(message = stringResource(R.string.catalog_ui_no_decor), onClear = { updateQuery(""); category = null })
                         }
                         filtered.forEach { group ->
                             if (groups.size > 1) item("heading:${group.key}", span = { GridItemSpan(maxLineSpan) }, contentType = "heading") {
@@ -225,11 +227,11 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
             }
         }
     }
-    if (showCategories && isActive()) WikiSelectionSheet(title = "选择分类", onDismiss = { showCategories = false }) {
-        item("all") { SelectionOptionRow(label = "全部分类", selected = effectiveCategory == null,
+    if (showCategories && isActive()) WikiSelectionSheet(title = stringResource(R.string.catalog_ui_choose_category), onDismiss = { showCategories = false }) {
+        item("all") { SelectionOptionRow(label = stringResource(R.string.catalog_ui_categories), selected = effectiveCategory == null,
             onClick = { category = null; showCategories = false }) }
         items(groups, key = { it.key }) { group ->
-            SelectionOptionRow(label = "${group.title} · ${group.entries.size}", selected = effectiveCategory == group.key,
+            SelectionOptionRow(label = "${group.title}（${group.entries.size}）", selected = effectiveCategory == group.key,
                 onClick = { category = group.key; showCategories = false })
         }
     }

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -142,6 +144,7 @@ fun BioCardScreen(
     onOpenWikiUrl: (String) -> Unit,
     initialTab: Int = 0
 ) {
+    val texts = LocalResources.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     var selectedTab by rememberSaveable(initialTab) {
@@ -166,7 +169,7 @@ fun BioCardScreen(
         }
     }
     val showSnack = rememberSnackbarLauncher()
-    val copyText = rememberPlainTextClipboardCopier { showSnack("已复制分享码") }
+    val copyText = rememberPlainTextClipboardCopier { showSnack(texts.getString(R.string.combat_share_code_copied)) }
     var isWikiLoggedIn by remember { mutableStateOf(hasWikiLoginCookie()) }
     val submission = remember { BioDeckSubmissionState() }
     var publicationError by remember { mutableStateOf<ApiResult.Error?>(null) }
@@ -211,7 +214,7 @@ fun BioCardScreen(
                             containerColor = Color.Transparent,
                             scrolledContainerColor = Color.Transparent
                         ),
-                        title = "生化卡牌", onBack = onBack,
+                        title = texts.getString(R.string.home_cards), onBack = onBack,
                         onRefresh = refreshCurrentTab, refreshEnabled = !state.isLoading,
                         wikiUrl = when (selectedTab) {
                             BioCardTab.PC -> data.pcWikiUrl
@@ -236,8 +239,8 @@ fun BioCardScreen(
             var query by rememberSaveable(stateSaver = BioQuery.Saver) { mutableStateOf(BioQuery()) }
             val rows = remember(catalog, query) { catalog.results(query) }
             val summaryText = when {
-                state.isLoading && data.isUnavailable(tab) -> "正在读取…"
-                state.error != null && data.isUnavailable(tab) -> "加载失败"
+                state.isLoading && data.isUnavailable(tab) -> texts.getString(R.string.ui_loading)
+                state.error != null && data.isUnavailable(tab) -> texts.getString(R.string.combat_load_failed)
                 else -> catalog.summary(query, rows.size)
             }
 
@@ -269,11 +272,11 @@ fun BioCardScreen(
                         onClear = { applyQuery(query.copy(keyword = "")) },
                         isSearching = false,
                         placeholder = if (LocalDensity.current.fontScale >= 1.35f) {
-                            if (selectedTab == BioCardTab.DECK) "搜索卡组" else "搜索卡牌"
+                            if (selectedTab == BioCardTab.DECK) texts.getString(R.string.combat_search_decks) else texts.getString(R.string.combat_search_cards)
                         } else when (selectedTab) {
-                            BioCardTab.PC -> "搜索卡牌、效果或角色"
-                            BioCardTab.MOBILE -> "搜索卡牌或效果"
-                            BioCardTab.DECK -> "搜索卡组、作者或卡牌"
+                            BioCardTab.PC -> texts.getString(R.string.combat_search_cards_effects_or_characters)
+                            BioCardTab.MOBILE -> texts.getString(R.string.combat_search_cards_or_effects)
+                            BioCardTab.DECK -> texts.getString(R.string.combat_search_decks_authors_or_cards)
                         }
                     )
                     FilledTonalIconButton(
@@ -293,7 +296,7 @@ fun BioCardScreen(
                         )
                     ) {
                         BadgedBox(badge = { if (query.filtered) Badge() }) {
-                            Icon(Icons.Outlined.Tune, contentDescription = "筛选")
+                            Icon(Icons.Outlined.Tune, contentDescription = texts.getString(R.string.combat_filter))
                         }
                     }
                 }
@@ -357,14 +360,14 @@ fun BioCardScreen(
                                             when (val result = submission.publish(payload, data.deckCardMap)) {
                                                 is ApiResult.Success -> {
                                                     showSnack(
-                                                        if (result.value.isPending) "发布成功，已进入审核队列"
-                                                        else "发布成功"
+                                                        if (result.value.isPending) texts.getString(R.string.combat_deck_submitted_for_review)
+                                                        else texts.getString(R.string.combat_published)
                                                     )
                                                     refreshPublishedDeck()
                                                 }
                                                 is ApiResult.Error -> {
                                                     publicationError = result
-                                                    showSnack(deckPublicationTitle(result))
+                                                    showSnack(deckPublicationTitle(texts, result))
                                                 }
                                                 null -> Unit
                                             }
@@ -379,9 +382,9 @@ fun BioCardScreen(
                             item(key = "empty-${tab.name.lowercase()}") {
                                 EmptyBioCardState(
                                     text = when (tab) {
-                                        BioCardTab.PC -> "没有匹配的 PC 卡牌"
-                                        BioCardTab.MOBILE -> "没有匹配的移动端卡牌"
-                                        BioCardTab.DECK -> "没有匹配的卡组"
+                                        BioCardTab.PC -> texts.getString(R.string.combat_no_matching_pc_cards)
+                                        BioCardTab.MOBILE -> texts.getString(R.string.combat_no_matching_mobile_cards)
+                                        BioCardTab.DECK -> texts.getString(R.string.combat_no_matching_decks)
                                     },
                                     onClear = if (query.active) ::resetFilters else null
                                 )
@@ -401,7 +404,7 @@ fun BioCardScreen(
                                         modifier = modifier,
                                         deck = entry,
                                         onClick = { selectedItem = entry },
-                                        onCopyShareId = { copyText("分享码", entry.shareId) }
+                                        onCopyShareId = { copyText(texts.getString(R.string.combat_share_code), entry.shareId) }
                                     )
                                 }
                             }
@@ -453,7 +456,7 @@ fun BioCardScreen(
                 is SharedDeck -> DeckDetailSheet(
                     deck = entry,
                     onDismiss = { selectedItem = null },
-                    onCopyShareId = { copyText("分享码", entry.shareId) }
+                    onCopyShareId = { copyText(texts.getString(R.string.combat_share_code), entry.shareId) }
                 )
                 null -> Unit
             }
@@ -470,13 +473,14 @@ fun BioCardScreen(
 
 @Composable
 private fun BioCatalogCard(card: BioCard, modifier: Modifier, onClick: () -> Unit) {
+    val texts = LocalResources.current
     val isTalent = card.category.contains("天赋")
     val meta = listOfNotNull(
         card.faction.takeIf { it.isNotBlank() },
         card.category.takeIf { it.isNotBlank() && !isTalent },
-        card.maxLevel.takeIf { it.isNotBlank() }?.let { "满级 $it" },
+        card.maxLevel.takeIf { it.isNotBlank() }?.let { texts.getString(R.string.combat_max_level, it) },
         (card as? PcCard)?.defaultTag?.takeIf { it.isNotBlank() }
-    ).joinToString(" · ")
+    ).joinToString("、")
     BioCardItem(
         modifier = modifier,
         imageUrl = card.imageUrl,
@@ -492,8 +496,9 @@ private fun BioCatalogCard(card: BioCard, modifier: Modifier, onClick: () -> Uni
 
 @Composable
 private fun BioTabBar(selected: BioCardTab, onSelect: (BioCardTab) -> Unit) {
+    val texts = LocalResources.current
     WikiListTabs(
-        labels = listOf("PC 卡牌", "移动端卡牌", "卡组分享"),
+        labels = listOf(texts.getString(R.string.combat_pc_cards), texts.getString(R.string.combat_mobile_cards), texts.getString(R.string.combat_shared_decks)),
         selected = selected.ordinal,
         containerColor = Color.Transparent,
         onSelect = { onSelect(BioCardTab.entries[it]) }
@@ -502,11 +507,12 @@ private fun BioTabBar(selected: BioCardTab, onSelect: (BioCardTab) -> Unit) {
 
 @Composable
 private fun BioCardSkeleton(tab: BioCardTab, modifier: Modifier = Modifier) = ShimmerGroup {
+    val texts = LocalResources.current
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
     LazyColumn(
         modifier = modifier.fillMaxSize().semantics {
-            contentDescription = if (tab == BioCardTab.DECK) "正在加载卡组分享" else "正在加载生化卡牌"
+            contentDescription = if (tab == BioCardTab.DECK) texts.getString(R.string.combat_loading_shared_decks) else texts.getString(R.string.combat_loading_infection_cards)
         },
         userScrollEnabled = false,
         contentPadding = PaddingValues(start = AppSpacing.screen, end = AppSpacing.screen, top = AppSpacing.small, bottom = AppSpacing.large),
@@ -685,11 +691,12 @@ private fun BioDeckItem(
     onClick: () -> Unit,
     onCopyShareId: () -> Unit
 ) {
+    val texts = LocalResources.current
     val factionColor = bioFactionColor(deck.faction)
     val metaText = listOfNotNull(
         deck.author.takeIf { it.isNotBlank() },
-        "${deck.cardNames.size} 张卡牌".takeIf { deck.cardNames.isNotEmpty() }
-    ).joinToString(" · ")
+        texts.getString(R.string.combat_cards, deck.cardNames.size).takeIf { deck.cardNames.isNotEmpty() }
+    ).joinToString("、")
 
     TacticalCard(
         onClick = onClick,
@@ -734,7 +741,7 @@ private fun BioDeckItem(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
                 Text(
-                    text = metaText.ifBlank { "卡组详情" },
+                    text = metaText.ifBlank { texts.getString(R.string.combat_deck_details) },
                     style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.CenterVertically)
@@ -757,7 +764,7 @@ private fun BioDeckItem(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "复制分享码",
+                                text = texts.getString(R.string.combat_copy_share_code),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -770,11 +777,11 @@ private fun BioDeckItem(
     }
 }
 
-private fun deckPublicationTitle(error: ApiResult.Error): String = when {
-    error.apiCode == BioDeckShareApi.EDIT_NOT_SENT -> "本次未提交卡组"
+private fun deckPublicationTitle(texts: android.content.res.Resources, error: ApiResult.Error): String = when {
+    error.apiCode == BioDeckShareApi.EDIT_NOT_SENT -> texts.getString(R.string.combat_deck_was_not_submitted)
     error.apiCode == "articleexists" || error.apiCode == "assertuserfailed" || error.kind == ErrorKind.NOT_FOUND -> error.message
-    error.apiCode != null -> "Wiki 拒绝了本次卡组发布"
-    else -> "上次卡组发布结果待确认，请先查看 Wiki"
+    error.apiCode != null -> texts.getString(R.string.combat_the_wiki_declined_this_submission)
+    else -> texts.getString(R.string.combat_submission_status_unknown_check_the_wiki_first)
 }
 
 @Composable
@@ -798,6 +805,7 @@ private fun DeckShareComposerCard(
     onShowMessage: (String) -> Unit,
     onSubmit: (SubmitDeckPayload) -> Unit
 ) {
+    val texts = LocalResources.current
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = tween(200, easing = FastOutSlowInEasing),
@@ -848,12 +856,12 @@ private fun DeckShareComposerCard(
                     TacticalFramedIcon(Icons.Outlined.Publish, highlighted = true)
                     Spacer(Modifier.width(AppSpacing.large))
                     Column(Modifier.weight(1f)) {
-                        Text("卡组发布（Beta）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(texts.getString(R.string.combat_publish_a_deck_beta), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
                             text = when {
-                                !isLoggedIn -> "未登录 Wiki，展开登录并编辑"
-                                customCount > 0 -> "已选 $customCount 张自定义卡牌"
-                                else -> "展开导入分享码或编辑卡组"
+                                !isLoggedIn -> texts.getString(R.string.combat_expand_to_sign_in_to_the_wiki)
+                                customCount > 0 -> texts.getString(R.string.combat_custom_cards_selected, customCount)
+                                else -> texts.getString(R.string.combat_expand_to_import_a_code_or_edit)
                             },
                             style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -861,7 +869,7 @@ private fun DeckShareComposerCard(
                     }
                     Icon(
                         imageVector = Icons.Outlined.ExpandMore,
-                        contentDescription = if (isExpanded) "收起" else "展开",
+                        contentDescription = if (isExpanded) texts.getString(R.string.page_collapse) else texts.getString(R.string.combat_expand),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.rotate(chevronRotation)
                     )
@@ -882,26 +890,26 @@ private fun DeckShareComposerCard(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        "未检测到 Wiki 登录状态",
+                                        texts.getString(R.string.combat_sign_in_to_the_wiki_to_continue),
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilledTonalButton(onClick = onOpenLogin, shape = TacticalStyle.tileShape) { Text("去登录") }
-                                        OutlinedButton(onClick = onRefreshLoginState, shape = TacticalStyle.tileShape) { Text("刷新") }
+                                        FilledTonalButton(onClick = onOpenLogin, shape = TacticalStyle.tileShape) { Text(texts.getString(R.string.combat_sign_in)) }
+                                        OutlinedButton(onClick = onRefreshLoginState, shape = TacticalStyle.tileShape) { Text(texts.getString(R.string.ui_refresh)) }
                                     }
                                 }
                             }
                         }
 
                         if (isLoadingCardMap) {
-                            Text("正在加载卡牌数据…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(texts.getString(R.string.combat_loading_cards), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else if (cardMapError != null) {
                             WikiListGroupError(
                                 message = cardMapError,
                                 loading = false,
-                                title = "卡组编辑所需的卡牌资料加载失败",
+                                title = texts.getString(R.string.combat_could_not_load_cards_for_the_deck),
                                 modifier = Modifier,
                                 tactical = true,
                                 onRetry = onReloadCardMap
@@ -911,7 +919,7 @@ private fun DeckShareComposerCard(
                         OutlinedTextField(
                             value = deckName,
                             onValueChange = { deckName = it },
-                            label = { Text("卡组名称") },
+                            label = { Text(texts.getString(R.string.combat_deck_name)) },
                             singleLine = true,
                             shape = TacticalStyle.tileShape,
                             modifier = Modifier.fillMaxWidth()
@@ -919,7 +927,7 @@ private fun DeckShareComposerCard(
                         OutlinedTextField(
                             value = author,
                             onValueChange = { author = it },
-                            label = { Text("分享作者") },
+                            label = { Text(texts.getString(R.string.combat_author)) },
                             singleLine = true,
                             shape = TacticalStyle.tileShape,
                             modifier = Modifier.fillMaxWidth()
@@ -927,7 +935,7 @@ private fun DeckShareComposerCard(
 
                         if (factionOptions.isNotEmpty()) {
                             SimpleDropdownSelector(
-                                label = "阵营",
+                                label = texts.getString(R.string.combat_faction),
                                 options = factionOptions,
                                 selected = selectedFaction,
                                 onSelected = { if (it in factionOptions) selectFaction(it) }
@@ -937,7 +945,7 @@ private fun DeckShareComposerCard(
                         OutlinedTextField(
                             value = intro,
                             onValueChange = { intro = it },
-                            label = { Text("卡组介绍") },
+                            label = { Text(texts.getString(R.string.combat_deck_description)) },
                             shape = TacticalStyle.tileShape,
                             minLines = 3,
                             modifier = Modifier.fillMaxWidth()
@@ -950,8 +958,8 @@ private fun DeckShareComposerCard(
                             OutlinedTextField(
                                 value = shareCodeInput,
                                 onValueChange = { shareCodeInput = it },
-                                label = { Text("导入分享码", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                placeholder = { Text("粘贴分享码", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(texts.getString(R.string.combat_import_share_code), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text(texts.getString(R.string.combat_paste_share_code), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 shape = TacticalStyle.tileShape,
                                 modifier = Modifier.weight(1f)
@@ -961,17 +969,17 @@ private fun DeckShareComposerCard(
                                     runCatching {
                                         importCode(cards)
                                     }.onFailure {
-                                        statusText = it.message ?: "导入失败"
+                                        statusText = it.message ?: texts.getString(R.string.combat_import_failed)
                                     }
                                 },
                                 shape = TacticalStyle.tileShape
-                            ) { Text("导入") }
+                            ) { Text(texts.getString(R.string.combat_import)) }
                         }
 
                         if (defaultCards.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "默认携带",
+                                    text = texts.getString(R.string.combat_default_cards),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -1004,7 +1012,7 @@ private fun DeckShareComposerCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = TacticalStyle.tileShape
                         ) {
-                            Text("选择自定义卡牌（已选 $customCount 张）", style = MaterialTheme.typography.labelLarge.tacticalTabular())
+                            Text(texts.getString(R.string.combat_choose_custom_cards_selected, customCount), style = MaterialTheme.typography.labelLarge.tacticalTabular())
                         }
 
                         if (statusText.isNotBlank()) {
@@ -1027,7 +1035,7 @@ private fun DeckShareComposerCard(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        "${unindexedCards.joinToString("、") { it.name }}：Wiki 尚未提供分享码索引，不能生成包含这些卡牌的分享码。",
+                                        texts.getString(R.string.combat_the_wiki_has_no_share_ids_for, unindexedCards.joinToString("、") { it.name }),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
@@ -1045,7 +1053,7 @@ private fun DeckShareComposerCard(
                                             onCheckedChange = null
                                         )
                                         Text(
-                                            "仅发布完整卡牌列表，不生成分享码",
+                                            texts.getString(R.string.combat_publish_the_full_list_without_a_share),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             modifier = Modifier.weight(1f)
@@ -1057,7 +1065,7 @@ private fun DeckShareComposerCard(
 
                         publicationError?.let { error ->
                             Column {
-                                val title = deckPublicationTitle(error)
+                                val title = deckPublicationTitle(texts, error)
                                 Text(title, style = MaterialTheme.typography.titleSmall)
                                 ErrorStateActions(
                                     title = title,
@@ -1072,7 +1080,7 @@ private fun DeckShareComposerCard(
                             onClick = {
                                 runCatching { payload(cards, isLoggedIn, allowCardListOnly) }
                                     .onSuccess(onSubmit)
-                                    .onFailure { statusText = it.message ?: "无法发布卡组" }
+                                    .onFailure { statusText = it.message ?: texts.getString(R.string.combat_could_not_publish_deck) }
                             },
                             enabled = !isSubmitting && !isLoadingCardMap && cardMapError == null &&
                                 (unindexedCards.isEmpty() || allowCardListOnly),
@@ -1082,9 +1090,9 @@ private fun DeckShareComposerCard(
                             if (isSubmitting) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("发布中…")
+                                Text(texts.getString(R.string.combat_publishing))
                             } else {
-                                Text(if (unindexedCards.isEmpty()) "发布卡组" else "发布卡牌列表（无分享码）")
+                                Text(if (unindexedCards.isEmpty()) texts.getString(R.string.combat_publish_deck) else texts.getString(R.string.combat_publish_list_without_code))
                             }
                         }
                     }
@@ -1114,39 +1122,41 @@ private fun PcCardDetailSheet(
     onPreviewImage: (PreviewImage) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     val isTalent = card.category.contains("天赋")
     val badge = if (isTalent) card.category else rarityLabel(card.rarity)
     val badgeColor = if (isTalent) talentColor(card.faction) else rarityColor(card.rarity)
 
     CardDetailSheet(
         title = card.name,
-        subtitle = listOf(card.faction, card.category, rarityLabel(card.rarity)).filter { it.isNotBlank() }.joinToString(" · "),
+        subtitle = listOf(card.faction, card.category, rarityLabel(card.rarity)).filter { it.isNotBlank() }.joinToString("、"),
         imageUrl = card.imageUrl,
         badge = badge,
         badgeColor = badgeColor,
         onPreviewImage = onPreviewImage,
         onDismiss = onDismiss
     ) {
-        DetailLine("最大等级", card.maxLevel)
-        DetailLine("效果", card.effect)
+        DetailLine(texts.getString(R.string.combat_max_level_alt), card.maxLevel)
+        DetailLine(texts.getString(R.string.combat_effect), card.effect)
         card.refreshProbability?.let { probability ->
             ProbabilitySection(probability)
         }
-        if (card.roles.isNotEmpty()) ChipSection("适用角色", card.roles)
+        if (card.roles.isNotEmpty()) ChipSection(texts.getString(R.string.combat_characters), card.roles)
         val tags = listOfNotNull(
             card.defaultTag.takeIf { it.isNotBlank() },
             card.acquireType.takeIf { it.isNotBlank() },
             card.releaseDate.takeIf { it.isNotBlank() }
         )
-        if (tags.isNotEmpty()) ChipSection("标签", tags)
+        if (tags.isNotEmpty()) ChipSection(texts.getString(R.string.combat_tags), tags)
     }
 }
 
 @Composable
 private fun ProbabilitySection(probability: CardRefreshProbability) {
+    val texts = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
         Text(
-            "刷新概率",
+            texts.getString(R.string.combat_refresh_chance),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
@@ -1159,7 +1169,7 @@ private fun ProbabilitySection(probability: CardRefreshProbability) {
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)
             ) {
                 listOf(probability.stage1, probability.stage2, probability.stage3, probability.stage4).forEachIndexed { index, value ->
-                    TacticalSpecTile(label = "第${index + 1}阶段", value = value, modifier = Modifier.weight(1f))
+                    TacticalSpecTile(label = texts.getString(R.string.combat_stage, index + 1), value = value, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -1172,21 +1182,22 @@ private fun MobileCardDetailSheet(
     onPreviewImage: (PreviewImage) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     val isTalent = card.category.contains("天赋")
     val badge = if (isTalent) card.category else rarityLabel(card.rarity)
     val badgeColor = if (isTalent) talentColor(card.faction) else rarityColor(card.rarity)
 
     CardDetailSheet(
         title = card.name,
-        subtitle = listOf(card.faction, card.category, rarityLabel(card.rarity)).filter { it.isNotBlank() }.joinToString(" · "),
+        subtitle = listOf(card.faction, card.category, rarityLabel(card.rarity)).filter { it.isNotBlank() }.joinToString("、"),
         imageUrl = card.imageUrl,
         badge = badge,
         badgeColor = badgeColor,
         onPreviewImage = onPreviewImage,
         onDismiss = onDismiss
     ) {
-        DetailLine("最大等级", card.maxLevel)
-        DetailLine("效果", card.effect)
+        DetailLine(texts.getString(R.string.combat_max_level_alt), card.maxLevel)
+        DetailLine(texts.getString(R.string.combat_effect), card.effect)
     }
 }
 
@@ -1197,13 +1208,14 @@ private fun DeckDetailSheet(
     onDismiss: () -> Unit,
     onCopyShareId: () -> Unit
 ) {
+    val texts = LocalResources.current
     val tooltipState = rememberTooltipState(isPersistent = true)
 
     CardDetailSheet(
         title = deck.title,
-        subtitle = listOfNotNull(deck.faction, deck.author.takeIf { it.isNotBlank() }).joinToString(" · "),
+        subtitle = listOfNotNull(deck.faction, deck.author.takeIf { it.isNotBlank() }).joinToString("、"),
         imageUrl = null,
-        badge = "卡组",
+        badge = texts.getString(R.string.combat_deck),
         badgeColor = bioFactionColor(deck.faction),
         onDismiss = onDismiss,
         heroIcon = null
@@ -1212,7 +1224,7 @@ private fun DeckDetailSheet(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
         ) {
-            if (deck.author.isNotBlank()) DetailLine("作者", deck.author)
+            if (deck.author.isNotBlank()) DetailLine(texts.getString(R.string.combat_author_alt), deck.author)
             if (deck.shareId.isNotBlank()) {
                 TooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -1257,13 +1269,13 @@ private fun DeckDetailSheet(
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "分享码",
+                                    texts.getString(R.string.combat_share_code),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    "点按复制，长按展开",
+                                    texts.getString(R.string.combat_tap_to_copy_hold_to_expand),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
                                 )
@@ -1272,8 +1284,8 @@ private fun DeckDetailSheet(
                     }
                 }
             }
-            if (deck.intro.isNotBlank()) DetailLine("简介", deck.intro)
-            if (deck.cardNames.isNotEmpty()) ChipSection("卡牌（${deck.cardNames.size} 张）", deck.cardNames)
+            if (deck.intro.isNotBlank()) DetailLine(texts.getString(R.string.combat_description), deck.intro)
+            if (deck.cardNames.isNotEmpty()) ChipSection(texts.getString(R.string.combat_cards_alt, deck.cardNames.size), deck.cardNames)
         }
     }
 }
@@ -1290,6 +1302,7 @@ private fun CardDetailSheet(
     heroIcon: ImageVector? = Icons.Outlined.AutoAwesome,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val texts = LocalResources.current
     val hasHero = !imageUrl.isNullOrBlank() || heroIcon != null
 
     WikiScrollableSheet(onDismiss = onDismiss) {
@@ -1345,7 +1358,7 @@ private fun CardDetailSheet(
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        "查看大图",
+                                        texts.getString(R.string.page_view),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -1476,7 +1489,8 @@ private fun ChipSection(title: String, items: List<String>) {
 
 @Composable
 private fun EmptyBioCardState(text: String, onClear: (() -> Unit)? = null) {
-    TacticalEmptyResults(message = text, actionLabel = "清除搜索与筛选", onClear = onClear)
+    val texts = LocalResources.current
+    TacticalEmptyResults(message = text, actionLabel = texts.getString(R.string.combat_clear_search_and_filters), onClear = onClear)
 }
 
 private fun rarityLabel(rarity: Int): String = bioRarityLabel(rarity)

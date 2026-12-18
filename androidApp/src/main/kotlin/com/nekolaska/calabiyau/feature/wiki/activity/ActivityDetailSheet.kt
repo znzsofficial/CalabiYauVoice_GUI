@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.activity
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -95,7 +97,7 @@ internal class ActivityArticleIndex(blocks: List<ActivityDetailBlock>, hasIntro:
     val contentsLabels = run {
         val counts = headings.groupingBy { it.value }.eachCount()
         val seen = mutableMapOf<String, Int>()
-        headings.map { (_, title) ->
+        headings.map { [_, title] ->
             val total = counts.getValue(title)
             if (total == 1) title else {
                 val occurrence = seen.getOrDefault(title, 0) + 1
@@ -125,7 +127,7 @@ internal fun ActivityArticle(
     activity: ActivityEntry, state: LoadState<List<ActivityDetailBlock>>, listState: LazyListState,
     isCurrent: () -> Boolean, onOpenWiki: (String) -> Unit, onDismiss: () -> Unit = {}
 ) {
-    val dates = listOf(activity.startTime, activity.endTime).filter(String::isNotBlank).joinToString(" 至 ")
+    val dates = listOf(activity.startTime, activity.endTime).filter(String::isNotBlank).joinToString(stringResource(R.string.catalog_ui_range))
     val hasIntro = dates.isNotEmpty() || activity.description.isNotBlank()
     val index = remember(state.data, hasIntro) { ActivityArticleIndex(state.data, hasIntro) }
     val currentIndex by rememberUpdatedState(index)
@@ -146,9 +148,9 @@ internal fun ActivityArticle(
             if (index.headings.size > 1) {
                 var expanded by remember(index) { mutableStateOf(false) }
                 Box {
-                    TextButton(onClick = { if (isCurrent()) expanded = true }) { Text("目录") }
+                    TextButton(onClick = { if (isCurrent()) expanded = true }) { Text(stringResource(R.string.catalog_ui_contents)) }
                     DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                        index.headings.forEachIndexed { i, (position, _) ->
+                        index.headings.forEachIndexed { i, [position, _] ->
                             DropdownMenuItem(text = { Text(index.contentsLabels[i]) }, onClick = {
                                 expanded = false
                                 if (isCurrent() && currentIndex === index) listState.requestScrollToItem(position)
@@ -184,7 +186,7 @@ internal fun ActivityArticle(
                                 is WikiSection -> TextButton(onClick = { onOpenWiki(activitySectionUrl(activity.wikiUrl, block.anchor)) }) {
                                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("在 Wiki 查看${block.title}")
+                                    Text(stringResource(R.string.catalog_ui_wiki_block, block.title))
                                 }
                             }
                         }
@@ -205,18 +207,18 @@ internal fun ActivityArticle(
                     FilledTonalButton(
                         onClick = { onOpenWiki(activity.wikiUrl) },
                         shape = AppShapes.capsule
-                    ) { Text("Wiki 原文") }
+                    ) { Text(stringResource(R.string.catalog_ui_wiki_source)) }
                 } else {
                     TextButton(
                         onClick = { onOpenWiki(activity.wikiUrl) },
                         shape = AppShapes.capsule
-                    ) { Text("Wiki 原文") }
+                    ) { Text(stringResource(R.string.catalog_ui_wiki_source)) }
                 }
             }
             FilledTonalButton(
                 onClick = onDismiss,
                 shape = AppShapes.capsule
-            ) { Text("关闭") }
+            ) { Text(stringResource(R.string.catalog_ui_close)) }
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.core.util.bestEffort
+
 /** One physical picker at a time. Invalidating a callback retains a tombstone until its result arrives. */
 internal class WikiFileChooserState<O : Any, T>(
     restoredPending: Boolean = false,
@@ -14,7 +16,7 @@ internal class WikiFileChooserState<O : Any, T>(
 
     fun begin(owner: O, callback: (T?) -> Unit): Long? {
         if (disposed || pending || !currentOwner(owner)) {
-            val _ = runCatching { callback(null) }
+            bestEffort { callback(null) }
             return null
         }
         val id = ++nextId
@@ -27,14 +29,14 @@ internal class WikiFileChooserState<O : Any, T>(
         val request = active
         active = null; pending = false; pendingChanged(false)
         request?.callback?.let { callback ->
-            val _ = runCatching { callback(value.takeIf { currentOwner(request.owner) }) }
+            bestEffort { callback(value.takeIf { currentOwner(request.owner) }) }
         }
     }
     fun launchFailed(id: Long) { if (active?.id == id) complete(null) }
     fun invalidate(owner: O) {
         active?.takeIf { it.owner === owner }?.let { request ->
             val callback = request.callback; request.callback = null
-            val _ = runCatching { callback?.invoke(null) }
+            bestEffort { callback?.invoke(null) }
         }
     }
     fun dispose() {

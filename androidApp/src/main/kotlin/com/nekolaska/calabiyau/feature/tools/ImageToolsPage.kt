@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -118,23 +120,23 @@ private enum class ImagePreviewMode {
     CROP
 }
 
-private enum class StitchDirection(val label: String) {
-    HORIZONTAL("横向"),
-    VERTICAL("纵向")
+private enum class StitchDirection(val label: Int) {
+    HORIZONTAL(R.string.media_horizontal),
+    VERTICAL(R.string.media_vertical)
 }
 
-private enum class GifComposeScaleMode(val label: String) {
-    STRETCH("拉伸适配"),
-    FIT_LETTERBOX("等比黑边"),
-    CENTER_CROP("等比填充")
+private enum class GifComposeScaleMode(val label: Int) {
+    STRETCH(R.string.media_stretch),
+    FIT_LETTERBOX(R.string.media_fit_with_bars),
+    CENTER_CROP(R.string.media_fill_and_crop)
 }
 
-private enum class UpscaleAlgorithm(val label: String, val description: String) {
-    NEAREST("最近邻", "像素边缘最硬，适合像素风或图标"),
-    FILTERED("平滑插值", "系统双线性过滤，适合照片和常规图片"),
-    BICUBIC("双三次", "更高质量的自定义重采样，细节和渐变更自然但较慢"),
-    LANCZOS3("锐利高质量", "Lanczos3重采样，细节更清晰但可能出现轻微光边"),
-    STEPPED("分步平滑", "多次渐进缩放，边缘更稳但速度较慢")
+private enum class UpscaleAlgorithm(val label: Int, val description: Int) {
+    NEAREST(R.string.media_nearest, R.string.media_keeps_edges_sharp_for_pixel_art_and),
+    FILTERED(R.string.media_bilinear, R.string.media_smooth_scaling_for_photos_and_everyday_images),
+    BICUBIC(R.string.media_bicubic, R.string.media_slower_scaling_with_natural_details_and_gradients),
+    LANCZOS3(R.string.media_lanczos3, R.string.media_sharper_details_with_a_risk_of_slight),
+    STEPPED(R.string.media_multi_step, R.string.media_scales_gradually_for_smoother_edges_takes_longer)
 }
 
 private data class UpscalePreviewData(
@@ -203,6 +205,7 @@ private fun ImagePreviewStrip(
     items: List<PickedInput>,
     onPreviewClick: (Int) -> Unit
 ) {
+    val strings = LocalResources.current
     if (items.isEmpty()) {
         Surface(
             shape = AppShapes.compactCard,
@@ -210,14 +213,14 @@ private fun ImagePreviewStrip(
             modifier = Modifier.fillMaxWidth().height(88.dp)
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("暂未选择素材图片", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(strings.getString(R.string.media_no_images_selected), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
         }
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "预览 ${items.size} 张",
+            text = strings.getString(R.string.media_preview, items.size),
             style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -254,6 +257,7 @@ private fun ImagePreviewBottomSheet(
     compressFormat: ExportFormat = ExportFormat.JPG,
     onCompressFormatChange: (ExportFormat) -> Unit = {}
 ) {
+    val strings = LocalResources.current
     val previewHeight = 320.dp
     var currentIndex by remember(state) { mutableIntStateOf(state.initialIndex.coerceIn(0, state.items.lastIndex)) }
     val bottomSheetState = rememberBottomSheetState(
@@ -262,9 +266,9 @@ private fun ImagePreviewBottomSheet(
     )
     val currentItem = state.items.getOrNull(currentIndex)
     val confirmLabel = when (state.mode) {
-        ImagePreviewMode.COMPRESS -> "导出图片"
-        ImagePreviewMode.NINE_GRID -> "分割并保存"
-        ImagePreviewMode.CROP -> "裁切并保存"
+        ImagePreviewMode.COMPRESS -> strings.getString(R.string.media_export_images)
+        ImagePreviewMode.NINE_GRID -> strings.getString(R.string.media_split_and_save)
+        ImagePreviewMode.CROP -> strings.getString(R.string.media_crop_and_save)
     }
     ModalBottomSheet(
         sheetState = bottomSheetState,
@@ -287,9 +291,9 @@ private fun ImagePreviewBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("预览", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(strings.getString(R.string.media_preview_label), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "取消")
+                    Icon(Icons.Outlined.Close, contentDescription = strings.getString(R.string.media_cancel))
                 }
             }
             Column(
@@ -361,7 +365,7 @@ private fun ImagePreviewBottomSheet(
                                         .height(previewHeight)
                                 )
                                 Text(
-                                    text = "双击缩放，拖动调整",
+                                    text = strings.getString(R.string.media_double_tap_to_zoom_drag_to_adjust),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -375,7 +379,7 @@ private fun ImagePreviewBottomSheet(
                         }
                     }
                     Text(
-                        inputDisplayName(LocalContext.current, item) ?: "未命名图片",
+                        inputDisplayName(LocalContext.current, item) ?: strings.getString(R.string.media_untitled_image),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -392,13 +396,13 @@ private fun ImagePreviewBottomSheet(
                             onClick = { currentIndex = (currentIndex - 1).coerceAtLeast(0) },
                             enabled = currentIndex > 0,
                             shape = smoothCornerShape(20.dp)
-                        ) { Text("上一张") }
+                        ) { Text(strings.getString(R.string.media_previous)) }
                         Text("${currentIndex + 1} / ${state.items.size}", style = MaterialTheme.typography.bodyLarge.tacticalTabular())
                         OutlinedButton(
                             onClick = { currentIndex = (currentIndex + 1).coerceAtMost(state.items.lastIndex) },
                             enabled = currentIndex < state.items.lastIndex,
                             shape = smoothCornerShape(20.dp)
-                        ) { Text("下一张") }
+                        ) { Text(strings.getString(R.string.media_next)) }
                     }
                 }
             }
@@ -408,7 +412,7 @@ private fun ImagePreviewBottomSheet(
                     .padding(top = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
-                TextButton(onClick = onDismiss) { Text("取消") }
+                TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
                 FilledTonalButton(onClick = onConfirm, shape = smoothCornerShape(24.dp)) {
                     Text(confirmLabel)
                 }
@@ -424,8 +428,9 @@ private fun ExportOptions(
     format: ExportFormat,
     onFormatChange: (ExportFormat) -> Unit
 ) {
+    val strings = LocalResources.current
     Text(
-        "导出质量：${(quality * 100).toInt()}%",
+        strings.getString(R.string.media_export_quality, (quality * 100).toInt()),
         style = MaterialTheme.typography.bodyMedium.tacticalTabular()
     )
     val qualityState = rememberSyncedSliderState(quality, 0.05f..1f)
@@ -462,6 +467,7 @@ private fun CompressRealtimePreview(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     val previewResult by produceState<ToolPreview<CompressPreviewData>>(initialValue = ToolPreview(), item, quality, format) {
         value = ToolPreview()
         delay(120.milliseconds)
@@ -478,7 +484,7 @@ private fun CompressRealtimePreview(
         when (val data = previewResult.data) {
             null -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (previewResult.error != null) Text(previewResult.error!!, Modifier.padding(16.dp))
+                    if (previewResult.error != null) Text(previewResult.error!!.mediaMessage(strings), Modifier.padding(16.dp))
                     else CircularProgressIndicator(strokeWidth = 2.dp)
                 }
             }
@@ -490,12 +496,12 @@ private fun CompressRealtimePreview(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "压缩后预览",
+                        text = strings.getString(R.string.media_compressed_preview),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     val ratioText = data.originalSizeBytes?.takeIf { it > 0 }?.let {
-                        "约 ${(data.compressedSizeBytes * 100 / it.toFloat()).toInt()}%"
+                        strings.getString(R.string.media_approx_percent, (data.compressedSizeBytes * 100 / it.toFloat()).toInt())
                     } ?: ""
                     Text(
                         text = "${format.label}  ${formatFileSize(data.compressedSizeBytes.toLong())} $ratioText",
@@ -506,7 +512,7 @@ private fun CompressRealtimePreview(
                     )
                     AsyncImage(
                         model = data.previewBytes,
-                        contentDescription = "压缩后预览",
+                        contentDescription = strings.getString(R.string.media_compressed_preview),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -713,7 +719,7 @@ private fun CropOverlay(cropRect: Rect) {
 }
 
 private fun buildCropOverlayRect(viewportSize: IntSize, preset: String): Rect {
-    val (ratioW, ratioH) = presetToRatio(preset)
+    val [ratioW, ratioH] = presetToRatio(preset)
     val maxWidth = viewportSize.width * 0.84f
     val maxHeight = viewportSize.height * 0.72f
     val targetRatio = ratioW / ratioH
@@ -793,9 +799,11 @@ internal fun ImageToolsPage(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val scope = rememberCoroutineScope()
     val toolJobs = ToolJobCallbacks(
+        strings = strings,
         onBusyChange = onBusyChange,
         onResult = onResult,
         showSnack = showSnack
@@ -894,7 +902,7 @@ internal fun ImageToolsPage(
         if (inputs.isEmpty()) return
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "图片处理失败",
+            errorLabel = strings.getString(R.string.media_image_processing_failed),
             onSuccess = { compressSources = emptyList() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/图片压缩")
@@ -904,7 +912,7 @@ internal fun ImageToolsPage(
                 compressOrConvertImage(context, input, target, exportFormat, (imageQuality * 100).toInt())
             }
             scanMediaLibrary(context, created)
-            ToolOutput(title = "图片处理完成", message = "已生成 ${created.size} 个文件，输出到 ${outputDir.name}", files = created, directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_images_processed), message = strings.getString(R.string.media_files_saved_to, created.size, outputDir.name), files = created, directory = outputDir)
         }
     }
 
@@ -914,7 +922,7 @@ internal fun ImageToolsPage(
         val batchConvertQuality = batchConvertQuality
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "批量格式转换失败",
+            errorLabel = strings.getString(R.string.media_batch_conversion_failed),
             onSuccess = { batchConvertSources = emptyList() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/批量格式转换")
@@ -928,7 +936,7 @@ internal fun ImageToolsPage(
                 if (result != null) { success++; created += result } else { failed++ }
             }
             scanMediaLibrary(context, created)
-            ToolOutput(title = "批量格式转换完成", message = "成功 $success，失败 $failed，输出到 ${outputDir.name}", files = created, directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_batch_conversion_complete), message = strings.getString(R.string.media_converted_failed_saved_to, success, failed, outputDir.name), files = created, directory = outputDir)
         }
     }
 
@@ -938,14 +946,14 @@ internal fun ImageToolsPage(
         val imageQuality = imageQuality
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "九宫格切图失败",
+            errorLabel = strings.getString(R.string.media_grid_split_failed),
             onSuccess = { nineGridSources = emptyList() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/九宫格")
             val created = mutableListOf<File>()
             inputs.forEach { input -> created += splitToNineGrid(context, input, outputDir, exportFormat, (imageQuality * 100).toInt()) }
             scanMediaLibrary(context, created)
-            ToolOutput(title = "九宫格切图完成", message = "共导出 ${created.size} 张切片", files = created, directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_grid_split_complete), message = strings.getString(R.string.media_tiles_exported, created.size), files = created, directory = outputDir)
         }
     }
 
@@ -957,7 +965,7 @@ internal fun ImageToolsPage(
         val cropPreviewStateMap = cropPreviewStateMap.toMap()
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "比例裁切失败",
+            errorLabel = strings.getString(R.string.media_cropping_failed),
             onSuccess = { cropSources = emptyList(); cropPreviewStates.clear() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/比例裁切")
@@ -965,7 +973,7 @@ internal fun ImageToolsPage(
                 cropImageWithPreset(context, input, outputDir, cropPreset, cropPreviewStateMap[index], exportFormat, (imageQuality * 100).toInt())
             }
             scanMediaLibrary(context, created)
-            ToolOutput(title = "比例裁切完成", message = "已输出 ${created.size} 张 $cropPreset 裁切图片", files = created, directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_cropping_complete), message = strings.getString(R.string.media_images_cropped_to, created.size, cropPreset), files = created, directory = outputDir)
         }
     }
 
@@ -977,7 +985,7 @@ internal fun ImageToolsPage(
         val upscaleSharpenAmount = upscaleSharpenAmount
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "插值放大失败",
+            errorLabel = strings.getString(R.string.media_upscaling_failed),
             onSuccess = { upscaleSources = emptyList() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/插值放大")
@@ -987,28 +995,28 @@ internal fun ImageToolsPage(
                 upscaleImage(context = context, input = input, target = target, factor = upscaleFactor, algorithm = upscaleAlgorithm, hardEdgeMix = upscaleHardEdgeMix, sharpenAmount = upscaleSharpenAmount)
             }
             scanMediaLibrary(context, created)
-            ToolOutput(title = "插值放大完成", message = "已导出 ${created.size} 张 ${upscaleFactorLabel(upscaleFactor)} 图片", files = created, directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_upscaling_complete), message = strings.getString(R.string.media_images_scaled_by, created.size, upscaleFactorLabel(upscaleFactor)), files = created, directory = outputDir)
         }
     }
 
     fun runStitch(inputs: List<PickedInput>) {
-        if (inputs.size < 2) { showSnack("拼图至少需要 2 张图片"); return }
+        if (inputs.size < 2) { showSnack(strings.getString(R.string.media_select_at_least_two_images_to_stitch)); return }
         val stitchDirection = stitchDirection
         val stitchUpscaleSmall = stitchUpscaleSmall
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "拼图失败",
+            errorLabel = strings.getString(R.string.media_stitching_failed),
             onSuccess = { stitchSources = emptyList() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/拼图")
-            val merged = stitchImages(context = context, inputs = inputs, outputDir = outputDir, direction = stitchDirection, upscaleSmall = stitchUpscaleSmall) ?: throw IllegalStateException("拼图失败")
+            val merged = stitchImages(context = context, inputs = inputs, outputDir = outputDir, direction = stitchDirection, upscaleSmall = stitchUpscaleSmall) ?: throw IllegalStateException(strings.getString(R.string.media_stitching_failed))
             scanMediaLibrary(context, listOf(merged))
-            ToolOutput(title = "拼图完成", message = "已导出 ${merged.name}", files = listOf(merged), directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_images_stitched), message = strings.getString(R.string.media_exported, merged.name), files = listOf(merged), directory = outputDir)
         }
     }
 
     fun runGifCompose(inputs: List<PickedInput>) {
-        if (inputs.isEmpty()) { showSnack("尚未选择图片"); return }
+        if (inputs.isEmpty()) { showSnack(strings.getString(R.string.media_select_images_first)); return }
         val inputs = inputs.toList()
         val gifFps = gifFps
         val gifLoopCount = gifLoopCount
@@ -1017,17 +1025,17 @@ internal fun ImageToolsPage(
         val gifComposeScaleMode = gifComposeScaleMode
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "GIF 合成失败",
+            errorLabel = strings.getString(R.string.media_gif_creation_failed),
             onSuccess = { gifComposeSources = emptyList() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/GIF合成")
-            val result = composeGifFromImages(context = context, inputs = inputs, outputDir = outputDir, fps = gifFps, loopCount = gifLoopCount, quantizeSample = gifQuantizeSample, ditherEnabled = gifDitherEnabled, scaleMode = gifComposeScaleMode) ?: throw IllegalStateException("GIF 合成失败")
+            val result = composeGifFromImages(context = context, inputs = inputs, outputDir = outputDir, fps = gifFps, loopCount = gifLoopCount, quantizeSample = gifQuantizeSample, ditherEnabled = gifDitherEnabled, scaleMode = gifComposeScaleMode) ?: throw IllegalStateException(strings.getString(R.string.media_gif_creation_failed))
             val gif = result.file
             scanMediaLibrary(context, listOf(gif))
-            ToolOutput(title = "GIF 合成完成", message = buildString {
-                append("已导出 ${gif.name}（写入 ${result.writtenFrames} 帧")
-                if (result.skippedFrames > 0) append("，跳过 ${result.skippedFrames} 帧")
-                append("）")
+            ToolOutput(title = strings.getString(R.string.media_gif_created), message = buildString {
+                append(strings.getString(R.string.media_gif_written, gif.name, result.writtenFrames))
+                if (result.skippedFrames > 0) append(strings.getString(R.string.media_gif_skipped, result.skippedFrames))
+                append(strings.getString(R.string.media_gif_end))
             }, files = listOf(gif), directory = outputDir)
         }
     }
@@ -1036,7 +1044,7 @@ internal fun ImageToolsPage(
         if (inputs.isEmpty()) return
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "元数据清理失败",
+            errorLabel = strings.getString(R.string.media_metadata_removal_failed),
             onSuccess = { exifCleanupSources = emptyList() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/元数据清理")
@@ -1056,22 +1064,22 @@ internal fun ImageToolsPage(
                 catch (_: Exception) { failed++ }
             }
             scanMediaLibrary(context, created)
-            ToolOutput(title = "元数据清理完成", message = "成功 $success，失败 $failed，原图未覆盖", files = created, directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_metadata_removed), message = strings.getString(R.string.media_cleaned_failed_originals_preserved, success, failed), files = created, directory = outputDir)
         }
     }
 
     fun runGifDecompose(inputs: List<PickedInput>) {
-        if (inputs.isEmpty()) { showSnack("尚未选择 GIF 文件"); return }
+        if (inputs.isEmpty()) { showSnack(strings.getString(R.string.media_select_a_gif_first)); return }
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "GIF 分解失败",
+            errorLabel = strings.getString(R.string.media_gif_extraction_failed),
             onSuccess = { gifDecomposeSources = emptyList() }
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "图片工具/GIF分解")
             val created = inputs.flatMap { input -> decomposeGifToFrames(context, input, outputDir, exportFormat, (imageQuality * 100).toInt()) }
-            if (created.isEmpty()) throw IllegalStateException("未解析到可导出帧")
+            if (created.isEmpty()) throw IllegalStateException(strings.getString(R.string.media_no_frames_available_to_export))
             scanMediaLibrary(context, created)
-            ToolOutput(title = "GIF 分解完成", message = "已导出 ${created.size} 张帧图片", files = created, directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_gif_frames_extracted), message = strings.getString(R.string.media_frames_exported, created.size), files = created, directory = outputDir)
         }
     }
 
@@ -1126,11 +1134,11 @@ internal fun ImageToolsPage(
 
     ToolPageColumn {
         ToolCard(
-            title = "批量格式转换",
-            subtitle = "批量转换图片格式",
+            title = strings.getString(R.string.media_batch_conversion),
+            subtitle = strings.getString(R.string.media_convert_multiple_images_to_another_format),
             icon = Icons.Outlined.Transform
         ) {
-            Text("输出格式", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.getString(R.string.media_output_format), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExportFormat.entries.forEach { format ->
                     AssistChip(
@@ -1145,7 +1153,7 @@ internal fun ImageToolsPage(
                 }
             }
             Text(
-                "质量：${(batchConvertQuality * 100).roundToInt()}%",
+                strings.getString(R.string.media_quality, (batchConvertQuality * 100).roundToInt()),
                 style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1158,8 +1166,8 @@ internal fun ImageToolsPage(
                 onClick = {
                     onPickFilesFromFileManager(
                         AppPrefs.savePath,
-                        "选择要转换的图片",
-                        "可在文件管理中多选图片，也可改用系统选择器。",
+                        strings.getString(R.string.media_select_images_to_convert),
+                        strings.getString(R.string.media_select_multiple_images_in_the_file_manager),
                         true,
                         { pickImagesForBatchConvert.launch("image/*") }
                     ) { paths ->
@@ -1168,9 +1176,9 @@ internal fun ImageToolsPage(
                 },
                 enabled = !isBusy,
                 shape = smoothCornerShape(24.dp)
-            ) { Text("选择图片") }
+            ) { Text(strings.getString(R.string.media_select_images)) }
             if (batchConvertSources.isNotEmpty()) {
-                Text("已选 ${batchConvertSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(strings.getString(R.string.media_images_selected, batchConvertSources.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = batchConvertSources) { }
             if (batchConvertSources.isNotEmpty()) {
@@ -1179,22 +1187,22 @@ internal fun ImageToolsPage(
                     enabled = !isBusy,
                     shape = smoothCornerShape(24.dp)
                 ) {
-                    Text("开始转换")
+                    Text(strings.getString(R.string.media_convert))
                 }
             }
         }
 
         ToolCard(
-            title = "压缩图片",
-            subtitle = "图片格式与压缩质量",
+            title = strings.getString(R.string.media_compress_images),
+            subtitle = strings.getString(R.string.media_choose_the_format_and_compression_quality),
             icon = Icons.Outlined.Compress
         ) {
             FilledTonalButton(
                 onClick = {
                     onPickFilesFromFileManager(
                         AppPrefs.savePath,
-                        "选择要压缩的图片",
-                        "图片多选",
+                        strings.getString(R.string.media_select_images_to_compress),
+                        strings.getString(R.string.media_select_multiple_images),
                         true,
                         { pickImagesForCompress.launch("image/*") }
                     ) { paths ->
@@ -1207,9 +1215,9 @@ internal fun ImageToolsPage(
                 },
                 enabled = !isBusy,
                 shape = smoothCornerShape(24.dp)
-            ) { Text("选择图片") }
+            ) { Text(strings.getString(R.string.media_select_images)) }
             if (compressSources.isNotEmpty()) {
-                Text("已选 ${compressSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(strings.getString(R.string.media_images_selected, compressSources.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = compressSources) { index ->
                 showPreview(ImagePreviewMode.COMPRESS, compressSources, index)
@@ -1219,14 +1227,14 @@ internal fun ImageToolsPage(
                     24.dp
                 )
                 ) {
-                    Text("在弹窗中导出")
+                    Text(strings.getString(R.string.media_preview_and_export))
                 }
             }
         }
 
         ToolCard(
-            title = "按比例裁切",
-            subtitle = "固定比例裁切",
+            title = strings.getString(R.string.media_crop_to_ratio),
+            subtitle = strings.getString(R.string.media_crop_images_to_a_fixed_aspect_ratio),
             icon = Icons.Outlined.ContentCut
         ) {
             FlowRow(
@@ -1234,7 +1242,7 @@ internal fun ImageToolsPage(
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
-                Text("裁切比例：$cropPreset", style = MaterialTheme.typography.bodyMedium.tacticalTabular())
+                Text(strings.getString(R.string.media_aspect_ratio, cropPreset), style = MaterialTheme.typography.bodyMedium.tacticalTabular())
                 FilledTonalButton(
                     onClick = {
                         val oldWidth = cropRatioWText
@@ -1249,7 +1257,7 @@ internal fun ImageToolsPage(
                 ) {
                     Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
                     Spacer(Modifier.size(AppSpacing.xSmall))
-                    Text("交换横纵比", style = MaterialTheme.typography.bodySmall)
+                    Text(strings.getString(R.string.media_swap_width_and_height), style = MaterialTheme.typography.bodySmall)
                 }
             }
             Row(
@@ -1261,7 +1269,7 @@ internal fun ImageToolsPage(
                     textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                     onValueChange = { updateCropRatioInput(isWidth = true, input = it) },
                     modifier = Modifier.weight(1f),
-                    label = { Text("横向比例") },
+                    label = { Text(strings.getString(R.string.media_width)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
@@ -1270,13 +1278,13 @@ internal fun ImageToolsPage(
                     textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                     onValueChange = { updateCropRatioInput(isWidth = false, input = it) },
                     modifier = Modifier.weight(1f),
-                    label = { Text("纵向比例") },
+                    label = { Text(strings.getString(R.string.media_height)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CROP_PRESETS.forEach { (label, ratio) ->
+                CROP_PRESETS.forEach { [label, ratio] ->
                     AssistChip(
                         onClick = {
                             setCropRatio(ratio.first, ratio.second)
@@ -1292,8 +1300,8 @@ internal fun ImageToolsPage(
             FilledTonalButton(onClick = {
                 onPickFilesFromFileManager(
                     AppPrefs.savePath,
-                    "选择要裁切的图片",
-                    "图片多选",
+                    strings.getString(R.string.media_select_images_to_crop),
+                    strings.getString(R.string.media_select_multiple_images),
                     true,
                     { pickImagesForCrop.launch("image/*") }
                 ) { paths ->
@@ -1306,10 +1314,10 @@ internal fun ImageToolsPage(
                     )
                 }
             }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                Text("选择图片")
+                Text(strings.getString(R.string.media_select_images))
             }
             if (cropSources.isNotEmpty()) {
-                Text("已选 ${cropSources.size} 张图片，输出比例 $cropPreset", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(strings.getString(R.string.media_images_selected_ratio, cropSources.size, cropPreset), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = cropSources) { index ->
                 showPreview(
@@ -1325,21 +1333,21 @@ internal fun ImageToolsPage(
                     24.dp
                 )
                 ) {
-                    Text("开始裁切并导出")
+                    Text(strings.getString(R.string.media_crop_and_export))
                 }
             }
         }
 
         ToolCard(
-            title = "插值放大",
-            subtitle = "插值放大与锐化",
+            title = strings.getString(R.string.media_upscale_images),
+            subtitle = strings.getString(R.string.media_enlarge_and_sharpen_images),
             icon = Icons.Outlined.AutoFixHigh
         ) {
             FilledTonalButton(onClick = {
                 onPickFilesFromFileManager(
                     AppPrefs.savePath,
-                    "选择要放大的图片",
-                    "图片多选",
+                    strings.getString(R.string.media_select_images_to_upscale),
+                    strings.getString(R.string.media_select_multiple_images),
                     true,
                     { pickImagesForUpscale.launch("image/*") }
                 ) { paths ->
@@ -1349,29 +1357,29 @@ internal fun ImageToolsPage(
                     }
                 }
             }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                Text("选择图片")
+                Text(strings.getString(R.string.media_select_images))
             }
             if (upscaleSources.isNotEmpty()) {
-                Text("已选 ${upscaleSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(strings.getString(R.string.media_images_selected, upscaleSources.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = upscaleSources) { showUpscaleSheet = true }
             if (upscaleSources.isNotEmpty()) {
                 FilledTonalButton(onClick = { showUpscaleSheet = true }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                    Text("预览处理")
+                    Text(strings.getString(R.string.media_preview_changes))
                 }
             }
         }
 
         ToolCard(
-            title = "图片拼图",
-            subtitle = "横向或纵向拼接",
+            title = strings.getString(R.string.media_stitch_images),
+            subtitle = strings.getString(R.string.media_join_images_horizontally_or_vertically),
             icon = Icons.Outlined.ViewAgenda
         ) {
             FilledTonalButton(onClick = {
                 onPickFilesFromFileManager(
                     AppPrefs.savePath,
-                    "选择要拼图的图片",
-                    "图片多选",
+                    strings.getString(R.string.media_select_images_to_stitch),
+                    strings.getString(R.string.media_select_multiple_images),
                     true,
                     { pickImagesForStitch.launch("image/*") }
                 ) { paths ->
@@ -1381,11 +1389,11 @@ internal fun ImageToolsPage(
                     }
                 }
             }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                Text("选择图片")
+                Text(strings.getString(R.string.media_select_images))
             }
             if (stitchSources.isNotEmpty()) {
                 Text(
-                    "已选 ${stitchSources.size} 张图片",
+                    strings.getString(R.string.media_images_selected, stitchSources.size),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1397,21 +1405,21 @@ internal fun ImageToolsPage(
                     enabled = !isBusy,
                     shape = smoothCornerShape(24.dp)
                 ) {
-                    Text("设置并开始拼图")
+                    Text(strings.getString(R.string.media_set_up_stitching))
                 }
             }
         }
 
         ToolCard(
-            title = "九宫格切图",
-            subtitle = "3 × 3 图片切分",
+            title = strings.getString(R.string.media_split_into_tiles),
+            subtitle = strings.getString(R.string.media_divide_each_image_into_a_3_3),
             icon = Icons.Outlined.ImageSearch
         ) {
             FilledTonalButton(onClick = {
                 onPickFilesFromFileManager(
                     AppPrefs.savePath,
-                    "选择要切图的图片",
-                    "图片多选",
+                    strings.getString(R.string.media_select_images_to_split),
+                    strings.getString(R.string.media_select_multiple_images),
                     true,
                     { pickImagesForNineGrid.launch("image/*") }
                 ) { paths ->
@@ -1422,10 +1430,10 @@ internal fun ImageToolsPage(
                     )
                 }
             }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                Text("选择图片")
+                Text(strings.getString(R.string.media_select_images))
             }
             if (nineGridSources.isNotEmpty()) {
-                Text("已选 ${nineGridSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(strings.getString(R.string.media_images_selected, nineGridSources.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = nineGridSources) { index ->
                 showPreview(ImagePreviewMode.NINE_GRID, nineGridSources, index)
@@ -1435,21 +1443,21 @@ internal fun ImageToolsPage(
                     24.dp
                 )
                 ) {
-                    Text("开始切图")
+                    Text(strings.getString(R.string.media_split_images))
                 }
             }
         }
 
         ToolCard(
-            title = "GIF 合成",
-            subtitle = "序列图片合成 GIF",
+            title = strings.getString(R.string.media_create_gif),
+            subtitle = strings.getString(R.string.media_turn_an_image_sequence_into_a_gif),
             icon = Icons.Outlined.Animation
         ) {
             FilledTonalButton(onClick = {
                 onPickFilesFromFileManager(
                     AppPrefs.savePath,
-                    "选择要合成GIF的图片",
-                    "可在文件管理中多选图片，也可改用系统选择器。",
+                    strings.getString(R.string.media_select_images_for_the_gif),
+                    strings.getString(R.string.media_select_multiple_images_in_the_file_manager),
                     true,
                     { pickImagesForGifCompose.launch("image/*") }
                 ) { paths ->
@@ -1459,12 +1467,12 @@ internal fun ImageToolsPage(
                     }
                 }
             }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                Text("选择图片")
+                Text(strings.getString(R.string.media_select_images))
             }
 
             if (gifComposeSources.isNotEmpty()) {
                 Text(
-                    "已选 ${gifComposeSources.size} 张图片（顺序按选择结果）",
+                    strings.getString(R.string.media_images_selected_in_selection_order, gifComposeSources.size),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1476,32 +1484,32 @@ internal fun ImageToolsPage(
                     enabled = !isBusy,
                     shape = smoothCornerShape(24.dp)
                 ) {
-                    Text("设置并合成GIF")
+                    Text(strings.getString(R.string.media_set_up_gif))
                 }
             }
         }
 
         ToolCard(
-            title = "GIF 分解",
-            subtitle = "逐帧导出为 ${exportFormat.label}",
+            title = strings.getString(R.string.media_extract_gif_frames),
+            subtitle = strings.getString(R.string.media_save_each_frame_as, exportFormat.label),
             icon = Icons.Outlined.GifBox
         ) {
             FilledTonalButton(onClick = {
                 onPickFilesFromFileManager(
                     AppPrefs.savePath,
-                    "选择要分解的GIF",
-                    "可在文件管理中多选 GIF，也可改用系统选择器。",
+                    strings.getString(R.string.media_select_gifs_to_extract),
+                    strings.getString(R.string.media_select_multiple_gifs_in_the_file_manager),
                     true,
                     { pickGifsForDecompose.launch("image/gif") }
                 ) { paths ->
                     gifDecomposeSources = paths.toPickedFileInputs()
                 }
             }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                Text("选择GIF")
+                Text(strings.getString(R.string.media_select_gifs))
             }
             if (gifDecomposeSources.isNotEmpty()) {
                 Text(
-                    "已选 ${gifDecomposeSources.size} 个GIF",
+                    strings.getString(R.string.media_gifs_selected, gifDecomposeSources.size),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1512,22 +1520,22 @@ internal fun ImageToolsPage(
                     enabled = !isBusy,
                     shape = smoothCornerShape(24.dp)
                 ) {
-                    Text("开始分解GIF")
+                    Text(strings.getString(R.string.media_extract_frames))
                 }
             }
         }
 
         ToolCard(
-            title = "EXIF 隐私字段清理",
-            subtitle = "清除图片隐私信息，另存副本",
+            title = strings.getString(R.string.media_remove_exif_data),
+            subtitle = strings.getString(R.string.media_save_copies_without_private_metadata),
             icon = Icons.Outlined.NoPhotography
         ) {
             FilledTonalButton(
                 onClick = {
                     onPickFilesFromFileManager(
                         AppPrefs.savePath,
-                        "选择要清理元数据的图片",
-                        "可在文件管理中多选图片，也可改用系统选择器。",
+                        strings.getString(R.string.media_select_images_to_clean),
+                        strings.getString(R.string.media_select_multiple_images_in_the_file_manager),
                         true,
                         { pickImagesForExifCleanup.launch("image/*") }
                     ) { paths ->
@@ -1536,9 +1544,9 @@ internal fun ImageToolsPage(
                 },
                 enabled = !isBusy,
                 shape = smoothCornerShape(24.dp)
-            ) { Text("选择图片") }
+            ) { Text(strings.getString(R.string.media_select_images)) }
             if (exifCleanupSources.isNotEmpty()) {
-                Text("已选 ${exifCleanupSources.size} 张图片", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(strings.getString(R.string.media_images_selected, exifCleanupSources.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ImagePreviewStrip(items = exifCleanupSources) { }
             if (exifCleanupSources.isNotEmpty()) {
@@ -1547,7 +1555,7 @@ internal fun ImageToolsPage(
                     enabled = !isBusy,
                     shape = smoothCornerShape(24.dp)
                 ) {
-                    Text("开始清理")
+                    Text(strings.getString(R.string.media_remove_metadata))
                 }
             }
         }
@@ -1652,6 +1660,7 @@ private fun UpscaleBottomSheet(
     isBusy: Boolean
 ) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -1697,9 +1706,9 @@ private fun UpscaleBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("插值放大预览", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(strings.getString(R.string.media_upscale_preview), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "取消")
+                    Icon(Icons.Outlined.Close, contentDescription = strings.getString(R.string.media_cancel))
                 }
             }
             Column(
@@ -1715,12 +1724,12 @@ private fun UpscaleBottomSheet(
             ) {
                 when (val data = preview) {
                     null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (previewResult.error != null) Text(previewResult.error!!, Modifier.padding(16.dp))
+                        if (previewResult.error != null) Text(previewResult.error!!.mediaMessage(strings), Modifier.padding(16.dp))
                         else CircularProgressIndicator(strokeWidth = 2.dp)
                     }
                     else -> AsyncImage(
                         model = data.previewBytes,
-                        contentDescription = "放大预览",
+                        contentDescription = strings.getString(R.string.media_enlarged_preview),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1729,7 +1738,7 @@ private fun UpscaleBottomSheet(
 
             currentItem?.let { item ->
                 Text(
-                    inputDisplayName(context, item) ?: "未命名图片",
+                    inputDisplayName(context, item) ?: strings.getString(R.string.media_untitled_image),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -1738,7 +1747,7 @@ private fun UpscaleBottomSheet(
             }
             preview?.let { data ->
                 Text(
-                    "输出尺寸 ${data.outputWidth} × ${data.outputHeight} · ${upscaleFactorLabel(factor)}",
+                    strings.getString(R.string.media_output, data.outputWidth, data.outputHeight, upscaleFactorLabel(factor)),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1754,13 +1763,13 @@ private fun UpscaleBottomSheet(
                         onClick = { currentIndex = (currentIndex - 1).coerceAtLeast(0) },
                         enabled = currentIndex > 0,
                         shape = smoothCornerShape(20.dp)
-                    ) { Text("上一张") }
+                    ) { Text(strings.getString(R.string.media_previous)) }
                     Text("${currentIndex + 1} / ${items.size}", style = MaterialTheme.typography.bodyLarge.tacticalTabular())
                     OutlinedButton(
                         onClick = { currentIndex = (currentIndex + 1).coerceAtMost(items.lastIndex) },
                         enabled = currentIndex < items.lastIndex,
                         shape = smoothCornerShape(20.dp)
-                    ) { Text("下一张") }
+                    ) { Text(strings.getString(R.string.media_next)) }
                 }
             }
 
@@ -1779,8 +1788,8 @@ private fun UpscaleBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("放大设置", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("选择算法后可微调边缘与锐化", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(strings.getString(R.string.media_upscale_settings), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(strings.getString(R.string.media_choose_a_method_then_adjust_edges_and), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Surface(shape = smoothCapsuleShape(), color = MaterialTheme.colorScheme.primaryContainer) {
                             Text(
@@ -1800,30 +1809,30 @@ private fun UpscaleBottomSheet(
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("放大算法", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(strings.getString(R.string.media_scaling_method), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             UpscaleAlgorithm.entries.forEach { option ->
                                 FilterChip(
                                     selected = algorithm == option,
                                     onClick = { onAlgorithmChange(option) },
-                                    label = { Text(option.label) },
+                                    label = { Text(strings.getString(option.label)) },
                                     shape = smoothCapsuleShape()
                                 )
                             }
                         }
-                        Text(algorithm.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(strings.getString(algorithm.description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
                     UpscaleSliderRow(
-                        label = "边缘保留",
+                        label = strings.getString(R.string.media_edge_retention),
                         valueText = "${(hardEdgeMix * 100).roundToInt()}%",
                         value = hardEdgeMix,
                         onValueChange = { onHardEdgeMixChange(it.coerceIn(0f, 1f)) }
                     )
                     UpscaleSliderRow(
-                        label = "锐化强度",
+                        label = strings.getString(R.string.media_sharpness),
                         valueText = "${(sharpenAmount * 100).roundToInt()}%",
                         value = sharpenAmount,
                         onValueChange = { onSharpenAmountChange(it.coerceIn(0f, 1f)) }
@@ -1837,9 +1846,9 @@ private fun UpscaleBottomSheet(
                     .padding(top = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
-                TextButton(onClick = onDismiss) { Text("取消") }
+                TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
                 FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                    Text("保存到本地")
+                    Text(strings.getString(R.string.media_save_locally))
                 }
             }
         }
@@ -1859,6 +1868,7 @@ private fun StitchBottomSheet(
     onConfirm: () -> Unit,
     isBusy: Boolean
 ) {
+    val strings = LocalResources.current
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -1884,9 +1894,9 @@ private fun StitchBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("拼图设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(strings.getString(R.string.media_stitch_settings), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "取消")
+                    Icon(Icons.Outlined.Close, contentDescription = strings.getString(R.string.media_cancel))
                 }
             }
             Column(
@@ -1900,7 +1910,7 @@ private fun StitchBottomSheet(
                     AssistChip(
                         onClick = { onDirectionChange(mode) },
                         shape = smoothCapsuleShape(),
-                        label = { Text(mode.label) },
+                        label = { Text(strings.getString(mode.label)) },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = if (direction == mode) MaterialTheme.colorScheme.secondaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerHighest
@@ -1914,15 +1924,15 @@ private fun StitchBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("小图等比例放大填补缝隙")
+                Text(strings.getString(R.string.media_enlarge_small_images_to_fill_gaps))
                 Switch(checked = upscaleSmall, onCheckedChange = onUpscaleSmallChange)
             }
 
             GifComposeOrderEditor(
                 items = items,
                 onMove = onMove,
-                tip = "拖动调整拼图顺序",
-                indexLabel = "张"
+                tip = strings.getString(R.string.media_drag_to_reorder_images),
+                indexLabel = strings.getString(R.string.media_image)
             )
             }
             Row(
@@ -1931,9 +1941,9 @@ private fun StitchBottomSheet(
                     .padding(top = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
-                TextButton(onClick = onDismiss) { Text("取消") }
+                TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
                 FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                    Text("开始拼图")
+                    Text(strings.getString(R.string.media_stitch))
                 }
             }
         }
@@ -1959,6 +1969,7 @@ private fun GifComposeBottomSheet(
     onConfirm: () -> Unit,
     isBusy: Boolean
 ) {
+    val strings = LocalResources.current
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -1984,9 +1995,9 @@ private fun GifComposeBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("GIF 合成设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(strings.getString(R.string.media_gif_settings), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "取消")
+                    Icon(Icons.Outlined.Close, contentDescription = strings.getString(R.string.media_cancel))
                 }
             }
             Column(
@@ -1995,7 +2006,7 @@ private fun GifComposeBottomSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-            Text("帧率：${fps} fps", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.getString(R.string.media_frame_rate_fps, fps), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             val fpsState = rememberSyncedSliderState(fps.toFloat(), 1f..60f, steps = 58)
             Slider(
                 state = fpsState,
@@ -2007,7 +2018,7 @@ private fun GifComposeBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("循环次数（0 = 无限）：$loopCount", style = MaterialTheme.typography.bodyLarge.tacticalTabular())
+                Text(strings.getString(R.string.media_loops_0_infinite, loopCount), style = MaterialTheme.typography.bodyLarge.tacticalTabular())
             }
             val loopState = rememberSyncedSliderState(loopCount.toFloat(), 0f..20f, steps = 19)
             Slider(
@@ -2015,7 +2026,7 @@ private fun GifComposeBottomSheet(
                 onValueChange = { onLoopCountChange(it.roundToInt().coerceIn(0, 20)) }
             )
 
-            Text("色彩采样：$quantizeSample", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.getString(R.string.media_color_sampling, quantizeSample), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             val quantizeState = rememberSyncedSliderState(quantizeSample.toFloat(), 1f..30f, steps = 28)
             Slider(
                 state = quantizeState,
@@ -2027,17 +2038,17 @@ private fun GifComposeBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("平滑色彩过渡 (Dither)")
+                Text(strings.getString(R.string.media_smooth_colors_with_dithering))
                 Switch(checked = ditherEnabled, onCheckedChange = onDitherEnabledChange)
             }
 
-            Text("画面适配方式", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.getString(R.string.media_frame_scaling), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GifComposeScaleMode.entries.forEach { mode ->
                     AssistChip(
                         onClick = { onScaleModeChange(mode) },
                         shape = smoothCapsuleShape(),
-                        label = { Text(mode.label) },
+                        label = { Text(strings.getString(mode.label)) },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = if (scaleMode == mode) MaterialTheme.colorScheme.secondaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerHighest
@@ -2054,9 +2065,9 @@ private fun GifComposeBottomSheet(
                     .padding(top = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
-                TextButton(onClick = onDismiss) { Text("取消") }
+                TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
                 FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
-                    Text("开始合成")
+                    Text(strings.getString(R.string.media_combine))
                 }
             }
         }
@@ -2080,14 +2091,14 @@ private fun inputDisplayName(context: Context, input: PickedInput): String? {
 
 private fun readBytesFromInput(context: Context, input: PickedInput): ByteArray? {
     val limit = StandardGifDecoder.inputByteBudget()
-    require((input.file?.length() ?: 0L) <= limit) { "GIF 文件过大" }
+    require((input.file?.length() ?: 0L) <= limit) { context.getString(R.string.media_gif_is_too_large) }
     val stream = input.file?.inputStream() ?: input.uri?.let(context.contentResolver::openInputStream) ?: return null
     return stream.use { source -> java.io.ByteArrayOutputStream().also { source.copyToolBytes(it, limit) }.toByteArray() }
 }
 
 private fun copyInputToFile(context: Context, input: PickedInput, target: File) {
     val stream = input.file?.inputStream() ?: input.uri?.let(context.contentResolver::openInputStream)
-        ?: error("无法读取图片")
+        ?: error(context.getString(R.string.media_cannot_read_image))
     stream.use { source -> target.outputStream().use { source.copyToolBytes(it) } }
 }
 
@@ -2490,7 +2501,7 @@ private fun blendWithHardEdge(source: Bitmap, base: Bitmap, factor: Float, amoun
             if (x % safeFactor != 0 || y % safeFactor != 0) continue
             val index = y * width + x
             val adaptiveThreshold = baseThreshold + localStdDev(yBuffer, x, y, width, height, radius = 1) * 0.4f
-            directions.forEach { (dx, dy) ->
+            directions.forEach { [dx, dy] ->
                 val nx = x + dx * safeFactor
                 val ny = y + dy * safeFactor
                 if (nx !in 0 until width || ny !in 0 until height) return@forEach
@@ -2689,7 +2700,7 @@ private fun stitchImages(
     upscaleSmall: Boolean
 ): File? {
     checkToolCancellation()
-    val sizes = inputs.map { readImageSize(context, it) ?: throw IllegalArgumentException("图片读取失败") }
+    val sizes = inputs.map { readImageSize(context, it) ?: throw IllegalArgumentException(context.getString(R.string.media_failed_to_read_image)) }
     if (sizes.size < 2) return null
 
     val targetCross = when (direction) {
@@ -2720,7 +2731,7 @@ private fun stitchImages(
         }
     }
 
-    val (outputWidth, outputHeight) = when (direction) {
+    val [outputWidth, outputHeight] = when (direction) {
         StitchDirection.HORIZONTAL -> scaledSizes.sumOf { it.width.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() to targetCross
         StitchDirection.VERTICAL -> targetCross to scaledSizes.sumOf { it.height.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
@@ -2732,7 +2743,7 @@ private fun stitchImages(
     var cursor = 0f
     inputs.forEachIndexed { index, input ->
         checkToolCancellation()
-        val bmp = openBitmap(context, input) ?: throw IllegalArgumentException("图片读取失败")
+        val bmp = openBitmap(context, input) ?: throw IllegalArgumentException(context.getString(R.string.media_failed_to_read_image))
         val size = scaledSizes[index]
         try {
         when (direction) {
@@ -2749,7 +2760,7 @@ private fun stitchImages(
     }
 
     outputDir.mkdirs()
-    val target = File(outputDir, "拼图_${direction.label}_${System.currentTimeMillis()}.jpg")
+    val target = File(outputDir, "拼图_${if (direction == StitchDirection.HORIZONTAL) "横向" else "纵向"}_${System.currentTimeMillis()}.jpg")
     return writeBitmapToFile(merged, target, ExportFormat.JPG, 94)
     } finally { merged.recycle() }
 }
@@ -2778,13 +2789,13 @@ private fun composeGifFromImages(
         var writtenFrames = 0
         var skippedFrames = 0
         val published = publishToolOutput(target) { temporary ->
-            val firstBitmap = openBitmap(context, inputs.first()) ?: throw IllegalStateException("首帧读取失败")
+            val firstBitmap = openBitmap(context, inputs.first()) ?: throw IllegalStateException(context.getString(R.string.media_cannot_read_first_frame))
             try {
                 val baseWidth = firstBitmap.width.coerceAtLeast(1)
                 val baseHeight = firstBitmap.height.coerceAtLeast(1)
                 encoder.setSize(baseWidth, baseHeight)
                 val started = encoder.start(temporary.absolutePath)
-                if (!started) throw IllegalStateException("GIF 编码器启动失败")
+                if (!started) throw IllegalStateException(context.getString(R.string.media_cannot_start_gif_encoder))
                 encoder.setFrameRate(fps.coerceIn(1, 60).toFloat())
                 encoder.setRepeat(loopCount.coerceAtLeast(0))
                 encoder.setQuality(quantizeSample.coerceIn(1, 30))
@@ -2798,7 +2809,7 @@ private fun composeGifFromImages(
                         val framePixels = IntArray(prepared.width * prepared.height)
                         prepared.getPixels(framePixels, 0, prepared.width, 0, 0, prepared.width, prepared.height)
                         val ok = encoder.addFrame(framePixels, prepared.width, prepared.height)
-                        if (!ok) throw IllegalStateException("写入帧失败")
+                        if (!ok) throw IllegalStateException(context.getString(R.string.media_cannot_write_frame))
                         writtenFrames++
                     } finally {
                         if (prepared !== normalized && !prepared.isRecycled) prepared.recycle()
@@ -2825,8 +2836,8 @@ private fun composeGifFromImages(
                     }
                 }
 
-                if (writtenFrames <= 0) throw IllegalStateException("未写入任何帧")
-                if (!encoder.finish()) throw IllegalStateException("GIF 结束写入失败")
+                if (writtenFrames <= 0) throw IllegalStateException(context.getString(R.string.media_no_frames_written))
+                if (!encoder.finish()) throw IllegalStateException(context.getString(R.string.media_cannot_finish_writing_gif))
             } finally {
                 if (!firstBitmap.isRecycled) firstBitmap.recycle()
                 encoder.close()
@@ -2932,9 +2943,10 @@ private fun <T> List<T>.move(fromIndex: Int, toIndex: Int): List<T> {
 private fun GifComposeOrderEditor(
     items: List<PickedInput>,
     onMove: (from: Int, to: Int) -> Unit,
-    tip: String = "拖动调整顺序",
-    indexLabel: String = "帧"
+    tip: String = LocalResources.current.getString(R.string.media_drag_to_reorder),
+    indexLabel: String = LocalResources.current.getString(R.string.media_frame)
 ) {
+    val strings = LocalResources.current
     if (items.size < 2) return
 
     val listState = rememberLazyListState()
@@ -3050,13 +3062,13 @@ private fun GifComposeOrderEditor(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = inputDisplayName(LocalContext.current, item) ?: "未命名图片",
+                                text = inputDisplayName(LocalContext.current, item) ?: strings.getString(R.string.media_untitled_image),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = "第 ${index + 1} $indexLabel",
+                                text = strings.getString(R.string.media_item_number, index + 1, indexLabel),
                                 style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -3087,7 +3099,7 @@ private fun decomposeGifToFrames(
     val outputs = mutableListOf<File>()
     try {
         val status = decoder.read(bytes)
-        check(status == GifDecoder.STATUS_OK) { "GIF 数据不完整或格式错误" }
+        check(status == GifDecoder.STATUS_OK) { context.getString(R.string.media_invalid_or_incomplete_gif) }
         val frameCount = decoder.frameCount
         if (frameCount <= 0) return emptyList()
 
@@ -3098,9 +3110,9 @@ private fun decomposeGifToFrames(
             for (index in 0 until frameCount) {
                 checkToolCancellation()
                 decoder.advance()
-                val frame = decoder.nextFrame ?: error("GIF 帧读取失败")
+                val frame = decoder.nextFrame ?: error(context.getString(R.string.media_cannot_read_gif_frame))
                 try {
-                    check(decoder.status == GifDecoder.STATUS_OK) { "GIF 帧数据不完整" }
+                    check(decoder.status == GifDecoder.STATUS_OK) { context.getString(R.string.media_incomplete_gif_frame) }
                     val file = File(frameDir, "${baseName}_${(index + 1).toString().padStart(3, '0')}.${format.extension}")
                     outputs += writeBitmapToFile(frame, file, format, quality)
                 } finally {
@@ -3147,7 +3159,7 @@ private fun cropImageWithPreset(
             }
         }
     }
-    val (ratioW, ratioH) = presetToRatio(preset)
+    val [ratioW, ratioH] = presetToRatio(preset)
     val srcRatio = bitmap.width.toFloat() / bitmap.height.toFloat()
     val targetRatio = ratioW / ratioH
     val cropWidth: Int

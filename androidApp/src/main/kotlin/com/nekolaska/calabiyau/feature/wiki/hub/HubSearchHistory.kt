@@ -22,12 +22,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import data.SharedJson
-import kotlinx.serialization.encodeToString
 
 private fun historyTerms(terms: List<String>) = terms.asSequence()
     .map(String::trim)
@@ -66,8 +67,8 @@ internal fun rememberHubSearchHistory(): HubSearchHistory {
 internal fun HubSearchHistoryRows(history: HubSearchHistory, onChoose: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("搜索历史", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-        TextButton(onClick = history::clear) { Text("清空历史") }
+        Text(stringResource(R.string.hub_search_history), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        TextButton(onClick = history::clear) { Text(stringResource(R.string.ui_clear_history)) }
     }
     history.terms.forEach { term ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +81,7 @@ internal fun HubSearchHistoryRows(history: HubSearchHistory, onChoose: (String) 
                 }
             }
             IconButton(onClick = { history.remove(term) }) {
-                Icon(Icons.Default.Close, "删除搜索记录：$term", Modifier.size(18.dp))
+                Icon(Icons.Default.Close, stringResource(R.string.hub_remove_search, term), Modifier.size(18.dp))
             }
         }
     }

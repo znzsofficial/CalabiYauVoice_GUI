@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { formatWeaponState, statesForCharacter, sampleAt, unionMeters, deltaFrom, type Metric, type Weapon, type WeaponTable } from './weaponStats';
-  import { resultText, gapText, specs } from './weapon-panel';
+  import { weaponNote, buildName } from './i18n/weapon';
+  import { t, gameName } from './i18n/locale';
+  import { statesForCharacter, sampleAt, unionMeters, deltaFrom, type Metric, type Weapon, type WeaponTable } from './weaponStats';
+  import { weaponText, specs } from './weapon-panel';
   import WeaponAvatar from './WeaponAvatar.svelte';
   import WeaponHits from './WeaponHits.svelte';
   import WeaponMetricSwitch from './WeaponMetricSwitch.svelte';
@@ -33,24 +35,24 @@
     <span>{letter}</span>
     <WeaponAvatar name={row.name}/>
     <label>
-      <select aria-label={letter + ' 角色'} value={row.name}
+      <select aria-label={$weaponText.agent(letter)} value={row.name}
         onchange={(event) => change(side, statesForCharacter(table, event.currentTarget.value)[0])}>
-        {#each names as name}<option value={name}>{name}</option>{/each}
+        {#each names as name}<option value={name}>{$gameName(name)}</option>{/each}
       </select>
     </label>
     <label>
-      <select aria-label={letter + ' 状态'} value={row.state} disabled={variants.length < 2}
+      <select aria-label={$weaponText.state(letter)} value={row.state} disabled={variants.length < 2}
         onchange={(event) => change(side, variants[event.currentTarget.selectedIndex])}>
-        {#each variants as variant}<option value={variant.state}>{formatWeaponState(variant.state)}</option>{/each}
+        {#each variants as variant}<option value={variant.state}>{$buildName(variant.state)}</option>{/each}
       </select>
     </label>
   </div>
 {/snippet}
 
-<section class="compare" aria-label="双武器对比数据">
+<section class="compare" aria-label={$t('comparisonData')}>
   <div class="picker">
     {@render slot(0)}
-    <button type="button" onclick={() => pair = [b, a]} aria-label="互换 A 和 B" title="互换 A 和 B">
+    <button type="button" onclick={() => pair = [b, a]} aria-label={$t('swap')} title={$t('swap')}>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path d="M3 7h17l-4-4m5 14H4l4 4"/>
       </svg>
@@ -58,23 +60,23 @@
     {@render slot(1)}
   </div>
   {#if a === b}
-    <p role="status">两侧的角色和状态相同，可切换任一侧的状态或角色。</p>
+    <p role="status">{$t('samePair')}</p>
   {/if}
   <div class="grid">
     <section>
-      <h3>基础参数</h3>
-      <table aria-label="基础参数对比">
+      <h3>{$t('specs')}</h3>
+      <table aria-label={$t('compareSpecs')}>
         <thead>
-          <tr><th scope="col">参数</th><th scope="col">A</th><th scope="col">B</th></tr>
+          <tr><th scope="col">{$t('spec')}</th><th scope="col">A</th><th scope="col">B</th></tr>
         </thead>
         <tbody>
           {#each specs as spec}
             {@const left = spec.read(a)}
             {@const right = spec.read(b)}
             <tr>
-              <th scope="row">{spec.label}</th>
-              <td class:best={(left-right)*spec.better > 0}>{left.toFixed(spec.decimals)} <small>{spec.unit}</small></td>
-              <td class:best={(right-left)*spec.better > 0}>{right.toFixed(spec.decimals)} <small>{spec.unit}</small></td>
+              <th scope="row">{$t(spec.label)}</th>
+              <td class:best={(left-right)*spec.better > 0}>{left.toFixed(spec.decimals)} <small>{$t(spec.unit)}</small></td>
+              <td class:best={(right-left)*spec.better > 0}>{right.toFixed(spec.decimals)} <small>{$t(spec.unit)}</small></td>
             </tr>
           {/each}
         </tbody>
@@ -82,12 +84,12 @@
     </section>
     <section>
       <div class="toolbar">
-        <h3>各距离表现</h3>
+        <h3>{$t('ranges')}</h3>
         <WeaponMetricSwitch metric={selected} onchange={(key) => selected = key}/>
       </div>
-      <table aria-label="各距离表现对比">
+      <table aria-label={$t('compareRange')}>
         <thead>
-          <tr><th scope="col">距离</th><th scope="col">A</th><th scope="col">B</th><th scope="col">B 相对 A</th></tr>
+          <tr><th scope="col">{$t('distance')}</th><th scope="col">A</th><th scope="col">B</th><th scope="col">{$t('relative')}</th></tr>
         </thead>
         <tbody>
           {#each meters as m}
@@ -96,24 +98,24 @@
             {@const gap = left && right ? deltaFrom(right, a[selected][left.i], selected) : null}
             {@const advantage = (gap ?? 0) * (selected === 'dps' ? 1 : -1)}
             <tr class:current={distance === m}>
-              <th scope="row">{m} 米</th>
-              <td class:best={advantage < 0}>{left ? resultText(a[selected][left.i],selected) : '—'}</td>
-              <td class:best={advantage > 0}>{right ? resultText(b[selected][right.i],selected) : '—'}</td>
-              <td class:gain={advantage > 0} class:loss={advantage < 0}>{gapText(gap, selected)}</td>
+              <th scope="row">{$weaponText.range(m)}</th>
+              <td class:best={advantage < 0}>{left ? $weaponText.result(a[selected][left.i],selected) : '—'}</td>
+              <td class:best={advantage > 0}>{right ? $weaponText.result(b[selected][right.i],selected) : '—'}</td>
+              <td class:gain={advantage > 0} class:loss={advantage < 0}>{$weaponText.gap(gap, selected)}</td>
             </tr>
           {/each}
         </tbody>
       </table>
-      <p>{selected === 'dps' ? '秒伤越高越好。' : '按每发命中身体计算，击杀耗时越短越快。'}“—”表示原表未提供数据。</p>
+      <p>{selected === 'dps' ? $t('betterDps') : $t('betterTtk')}{$t('missingValue')}</p>
     </section>
   </div>
-  <h3>10 米伤害与击杀弹数</h3>
+  <h3>{$t('hitStats')}</h3>
   <div class="hits">
     {#each pair as row, side}
       <section>
-        <h4><span>{side === 0 ? 'A' : 'B'}</span>{row.name} <small>{formatWeaponState(row.state)}</small></h4>
+        <h4><span>{side === 0 ? 'A' : 'B'}</span>{$gameName(row.name)} <small>{$buildName(row.state)}</small></h4>
         <WeaponHits {row}/>
-        {#if table.notes[row.name]}<p>{table.notes[row.name]}</p>{/if}
+        {#if table.notes[row.name]}<p>{$weaponNote(table.notes[row.name])}</p>{/if}
       </section>
     {/each}
   </div>

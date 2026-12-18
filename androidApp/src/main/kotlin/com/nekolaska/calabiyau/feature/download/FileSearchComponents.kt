@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.download
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,14 +82,15 @@ fun FileSearchList(
     onInvertSelection: () -> Unit,
     isActive: () -> Boolean = { true }
 ) {
+    val strings = LocalResources.current
     var previewImage by remember(results) { mutableStateOf<Pair<String, String>?>(null) }
 
     if (results.isEmpty()) {
         LazyColumn(contentPadding = downloadListPadding(bottom = bottomContentPadding)) {
             item {
                 TacticalEmptyResults(
-                    message = if (hasSearched) "没有找到匹配的 Wiki 文件。试试其他关键词。"
-                    else "输入关键词搜索 Wiki 文件。"
+                    message = if (hasSearched) strings.getString(R.string.ui_no_matching_wiki_files_try_another_keyword)
+                    else strings.getString(R.string.ui_enter_a_keyword_to_find_wiki_files)
                 )
             }
         }
@@ -103,7 +106,7 @@ fun FileSearchList(
     ) {
         item(key = "file-search-heading") {
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-                TacticalSectionHeader(title = "搜索结果", countText = "${results.size} 个文件")
+                TacticalSectionHeader(title = strings.getString(R.string.ui_search_results), countText = strings.getString(R.string.ui_file_count, results.size))
                 FileBulkActions(
                     allSelected = selectedUrls.size == results.size,
                     onSelectAll = onSelectAll,
@@ -113,7 +116,7 @@ fun FileSearchList(
                 )
             }
         }
-        items(results, key = { it.second }, contentType = { "file" }) { (name, url) ->
+        items(results, key = { it.second }, contentType = { "file" }) { [name, url] ->
             FileItem(
                 name = name,
                 url = url,
@@ -126,7 +129,7 @@ fun FileSearchList(
         }
     }
 
-    previewImage?.takeIf { visible }?.let { (name, url) ->
+    previewImage?.takeIf { visible }?.let { [name, url] ->
         DownloadImagePreview(model = url, name = name, onDismiss = { previewImage = null })
     }
 }
@@ -134,6 +137,7 @@ fun FileSearchList(
 /** Owned by the screen's bottomBar so content, toolbar and Snackbar share its measured height. */
 @Composable
 internal fun FileSearchDownloadBar(selectedCount: Int, enabled: Boolean, onDownload: () -> Unit) {
+    val strings = LocalResources.current
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth()
@@ -149,7 +153,7 @@ internal fun FileSearchDownloadBar(selectedCount: Int, enabled: Boolean, onDownl
             ) {
                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
                 Spacer(Modifier.width(AppSpacing.itemGap))
-                Text("下载选中文件 ($selectedCount)", style = MaterialTheme.typography.labelLarge.tacticalTabular())
+                Text(strings.getString(R.string.ui_download_files, selectedCount), style = MaterialTheme.typography.labelLarge.tacticalTabular())
             }
         }
     }
@@ -222,6 +226,7 @@ private fun FileItem(
 
 @Composable
 private fun FileThumbnail(name: String, url: String, enabled: Boolean, onPreview: () -> Unit) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     var loaded by remember(url) { mutableStateOf(false) }
     Surface(
@@ -258,7 +263,7 @@ private fun FileThumbnail(name: String, url: String, enabled: Boolean, onPreview
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Outlined.ZoomIn,
-                        contentDescription = "预览图片：$name",
+                        contentDescription = strings.getString(R.string.ui_preview, name),
                         modifier = Modifier.size(12.dp)
                     )
                 }
@@ -308,12 +313,13 @@ fun FileSelectionSheet(
     snackbarHost: @Composable () -> Unit = {},
     isActive: () -> Boolean = { true }
 ) {
+    val strings = LocalResources.current
     var previewImage by remember(categoryName, files) { mutableStateOf<Pair<String, String>?>(null) }
     var searchKeyword by remember(categoryName) { mutableStateOf("") }
 
     val filteredFiles = remember(files, searchKeyword) {
         if (searchKeyword.isBlank()) files
-        else files.filter { (name, _) -> name.contains(searchKeyword, ignoreCase = true) }
+        else files.filter { [name, _] -> name.contains(searchKeyword, ignoreCase = true) }
     }
     val visible = isActive()
     val playbackOwner = rememberFilePreviewOwner(categoryName, filteredFiles, visible, isLoading, error)
@@ -328,8 +334,8 @@ fun FileSelectionSheet(
     val displayName = categoryDisplayName(categoryName)
     val voiceCategory = displayName.trimEnd().endsWith("语音")
     val languageTargets = remember(files) {
-        listOf("CN" to "中", "JP" to "日", "EN" to "英").mapNotNull { (language, label) ->
-            val urls = files.filter { (name, _) ->
+        listOf("CN" to strings.getString(R.string.ui_cn), "JP" to strings.getString(R.string.ui_jp), "EN" to strings.getString(R.string.ui_en)).mapNotNull { [language, label] ->
+            val urls = files.filter { [name, _] ->
                 val upperName = name.uppercase()
                 upperName.endsWith(language) || upperName.contains("$language.")
             }.map { it.second }
@@ -344,7 +350,7 @@ fun FileSelectionSheet(
             footer = if (!isLoading && error != null) null else {
                 {
                     DownloadSelectionFooter(
-                        label = "确认选择 (${selectedUrls.size})",
+                        label = strings.getString(R.string.ui_confirm_count, selectedUrls.size),
                         icon = Icons.Filled.Check,
                         enabled = visible && playbackOwner.resumed && canConfirm,
                         onClick = {
@@ -361,31 +367,31 @@ fun FileSelectionSheet(
                 DownloadSelectionHeader(
                     title = displayName,
                     icon = Icons.Outlined.FolderOpen,
-                    count = if (canConfirm && files.isNotEmpty()) "已选 ${selectedUrls.size} / ${files.size} 个文件" else null,
+                    count = if (canConfirm && files.isNotEmpty()) strings.getString(R.string.ui_files_selected, selectedUrls.size, files.size) else null,
                     trailing = {
                         IconButton(onClick = dismiss, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Filled.Close, contentDescription = "关闭文件选择")
+                            Icon(Icons.Filled.Close, contentDescription = strings.getString(R.string.ui_close_file_picker))
                         }
                     }
                 )
             }
             when {
                 isLoading -> item {
-                    DownloadLookupProgress("正在加载文件列表…")
+                    DownloadLookupProgress(strings.getString(R.string.ui_loading_files))
                 }
                 error != null -> item {
                     WikiListGroupError(
                         message = wikiReadFailureDetails(error),
                         loading = false,
-                        title = "分类文件列表加载失败",
-                        retryLabel = "重试加载",
+                        title = strings.getString(R.string.ui_could_not_load_category_files),
+                        retryLabel = strings.getString(R.string.ui_retry_load),
                         tactical = true,
                         onRetry = { if (isActive()) onRetry() }
                     )
                 }
                 files.isEmpty() -> item {
                     TacticalEmptyResults(
-                        message = if (voiceCategory) "此语音分类中没有可选文件。" else "此分类中没有可选文件。"
+                        message = if (voiceCategory) strings.getString(R.string.ui_no_audio_files_available) else strings.getString(R.string.ui_no_files_available_in_this_category)
                     )
                 }
                 else -> {
@@ -395,7 +401,7 @@ fun FileSelectionSheet(
                             onKeywordChange = { searchKeyword = it },
                             onClear = { searchKeyword = "" },
                             isSearching = false,
-                            placeholder = "在此分类中搜索文件名…"
+                            placeholder = strings.getString(R.string.ui_filter_by_file_name)
                         )
                     }
                     item(key = "manual-file-actions") {
@@ -407,7 +413,7 @@ fun FileSelectionSheet(
                             onInvert = onInvert,
                             isActive = isActive,
                             more = {
-                                languageTargets.forEach { (label, targets) ->
+                                languageTargets.forEach { [label, targets] ->
                                     val languageSelected = targets.all { it in selectedUrls }
                                     TacticalFilterChip(
                                         label = label,
@@ -428,13 +434,13 @@ fun FileSelectionSheet(
                     if (filteredFiles.isEmpty()) {
                         item {
                             TacticalEmptyResults(
-                                message = "此分类中没有匹配的文件名。",
-                                actionLabel = "清除搜索",
+                                message = strings.getString(R.string.ui_no_matching_files_in_this_category),
+                                actionLabel = strings.getString(R.string.ui_clear_search),
                                 onClear = { searchKeyword = "" }
                             )
                         }
                     } else {
-                        items(filteredFiles, key = { it.second }, contentType = { "file" }) { (name, url) ->
+                        items(filteredFiles, key = { it.second }, contentType = { "file" }) { [name, url] ->
                             FileItem(
                                 name = name,
                                 url = url,
@@ -451,7 +457,7 @@ fun FileSelectionSheet(
         }
     }
 
-    previewImage?.takeIf { visible }?.let { (name, url) ->
+    previewImage?.takeIf { visible }?.let { [name, url] ->
         DownloadImagePreview(model = url, name = name, onDismiss = { previewImage = null })
     }
 }
@@ -465,6 +471,7 @@ private fun FileBulkActions(
     isActive: () -> Boolean,
     more: @Composable FlowRowScope.() -> Unit = {}
 ) {
+    val strings = LocalResources.current
     val enabled = isActive()
     val setAll = if (allSelected) onClear else onSelectAll
     FlowRow(
@@ -472,13 +479,13 @@ private fun FileBulkActions(
         verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
     ) {
         TacticalFilterChip(
-            label = if (allSelected) "取消全选" else "全选",
+            label = if (allSelected) strings.getString(R.string.ui_deselect_all) else strings.getString(R.string.ui_select_all),
             selected = allSelected,
             enabled = enabled,
             onClick = { if (isActive()) setAll() }
         )
         TacticalFilterChip(
-            label = "反选",
+            label = strings.getString(R.string.ui_invert_selection),
             selected = false,
             enabled = enabled,
             onClick = { if (isActive()) onInvert() }

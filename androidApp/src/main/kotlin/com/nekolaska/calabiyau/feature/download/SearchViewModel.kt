@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.download
 
+import com.nekolaska.calabiyau.core.i18n.gameTerms
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
@@ -347,7 +348,7 @@ class SearchViewModel : ViewModel {
                 when (mode) {
                     SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> {
                         val groups = WikiEngine.searchAndGroupCharacters(
-                            keyword, voiceOnly = mode == SearchMode.VOICE_ONLY, forceRefresh = forceRefresh
+                            gameTerms.agentQuery(keyword), voiceOnly = mode == SearchMode.VOICE_ONLY, forceRefresh = forceRefresh
                         )
                         currentCoroutineContext().ensureActive()
                         if (!ownsSearch(requestVersion)) return@launch
@@ -355,7 +356,7 @@ class SearchViewModel : ViewModel {
                     }
                     SearchMode.PORTRAIT -> {
                         onLog?.invoke("搜索立绘角色: $keyword")
-                        val characters = WikiEngine.searchPortraitCharacters(keyword, forceRefresh)
+                        val characters = WikiEngine.searchPortraitCharacters(gameTerms.agentQuery(keyword), forceRefresh)
                         currentCoroutineContext().ensureActive()
                         if (!ownsSearch(requestVersion)) return@launch
                         _portraitCharacters.value = characters
@@ -599,7 +600,7 @@ class SearchViewModel : ViewModel {
 
     fun confirmFileDialog() {
         val selectionMode = _searchMode.value
-        val (cat, selectedFiles) = fileSelection.confirm(selectionMode) ?: return
+        val [cat, selectedFiles] = fileSelection.confirm(selectionMode) ?: return
 
         val selections = manualSelectionsByMode.getOrPut(selectionMode) { mutableMapOf() }
         selections[cat] = selectedFiles

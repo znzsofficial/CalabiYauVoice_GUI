@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material3.Icon
@@ -43,9 +45,9 @@ internal fun WikiHomeTopBar(scrollBehavior: TopAppBarScrollBehavior, showDrawerB
     val glass = LocalLiquidGlassEnabled.current.value
     val surface = MaterialTheme.colorScheme.surface
     LargeTopAppBar(
-        title = { Text("卡拉彼丘 Wiki", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(stringResource(R.string.home_brand), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
-            if (showDrawerButton) IconButton(onClick = onOpenDrawer) { Icon(Icons.Outlined.Menu, contentDescription = "菜单") }
+            if (showDrawerButton) IconButton(onClick = onOpenDrawer) { Icon(Icons.Outlined.Menu, contentDescription = stringResource(R.string.drawer_menu)) }
         },
         scrollBehavior = scrollBehavior,
         colors = if (hasWallpaper) TopAppBarDefaults.topAppBarColors(

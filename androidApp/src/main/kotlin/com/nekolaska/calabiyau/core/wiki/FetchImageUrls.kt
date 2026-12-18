@@ -141,7 +141,7 @@ private suspend fun readImageUrlChunk(
             }
             val nextCursor = next as? JsonObject ?: break
             val imageCursor = nextCursor["iicontinue"].nonBlankString() ?: break
-            if (nextCursor.any { (name, value) ->
+            if (nextCursor.any { [name, value] ->
                     name !in imageCursorKeys || value.nonBlankString()?.let { token ->
                         token.length <= 4096 && token.none { it.isISOControl() }
                     } != true

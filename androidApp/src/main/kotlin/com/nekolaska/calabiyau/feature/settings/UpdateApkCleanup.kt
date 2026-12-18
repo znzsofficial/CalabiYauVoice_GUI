@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo
 import android.os.Build
 import androidx.core.net.toUri
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
+import com.nekolaska.calabiyau.core.util.bestEffort
 import data.SharedJson
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -149,7 +150,7 @@ internal object UpdateApkCleanup {
     private fun removeDownloadRecords(manager: DownloadManager?, downloads: List<OwnedDownload>?, path: String) {
         if (manager == null || downloads == null) return
         downloads.filter { it.canonicalPath == path }
-            .forEach { row -> val _ = runCatching { manager.remove(row.id) } }
+            .forEach { row -> bestEffort { manager.remove(row.id) } }
     }
 
     private fun readOwnedDownloads(manager: DownloadManager): List<OwnedDownload>? = runCatching {

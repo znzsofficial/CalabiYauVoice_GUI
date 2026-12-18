@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.decoration
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -93,13 +95,13 @@ private fun DecorationArtwork(
             ) {
                 Icon(
                     Icons.Outlined.Image,
-                    contentDescription = if (failed || (url.isBlank() && !pendingImages)) "图片暂不可用" else "图片加载中",
+                    contentDescription = if (failed || (url.isBlank() && !pendingImages)) stringResource(R.string.catalog_ui_image_missing) else stringResource(R.string.catalog_ui_image_loading),
                     modifier = Modifier.size(if (showMissingHint) 30.dp else 26.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
                 )
                 if (showMissingHint && failed) {
                     Text(
-                        "图片加载失败",
+                        stringResource(R.string.catalog_ui_image_failed),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                     )
@@ -119,7 +121,7 @@ private fun DecorationArtwork(
 
 @Composable
 private fun BoxScope.FrostedZoomPill(
-    label: String = "放大",
+    label: String = stringResource(R.string.catalog_ui_zoom),
     padding: Dp = 12.dp
 ) {
     FrostedOverlayPill(
@@ -192,7 +194,7 @@ internal fun DecorationCatalogCard(item: DecorationItem, modifier: Modifier = Mo
                 )
             }
             Text(
-                item.source.ifBlank { "获取方式未注明" },
+                item.source.ifBlank { stringResource(R.string.catalog_ui_source_missing) },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 maxLines = 1,
@@ -212,7 +214,7 @@ internal fun DecorationItem.previewFor(slot: String): PreviewImage? {
         return if (url.isBlank()) null else PreviewImage(url, name)
     }
     val extra = extraPreviews.getOrNull(previewKeys().indexOf(slot)) ?: return null
-    return if (extra.imageUrl.isBlank()) null else PreviewImage(extra.imageUrl, "$name · ${extra.label}")
+    return if (extra.imageUrl.isBlank()) null else PreviewImage(extra.imageUrl, "$name（${extra.label}）")
 }
 
 @Composable
@@ -276,22 +278,22 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
                         showMissingHint = true,
                         qualityAccent = qualityAccent
                     )
-                    FrostedZoomPill(label = "放大", padding = 12.dp)
+                    FrostedZoomPill(label = stringResource(R.string.catalog_ui_zoom), padding = 12.dp)
                 }
             }
         }
         if (item.description.isNotBlank()) item("description") {
-            DecorationDetailCardField(label = "介绍", value = item.description)
+            DecorationDetailCardField(label = stringResource(R.string.catalog_ui_description), value = item.description)
         }
         if (item.specialDescription.isNotBlank()) item("effect") {
-            DecorationDetailCardField(label = "外观效果", value = item.specialDescription)
+            DecorationDetailCardField(label = stringResource(R.string.catalog_ui_effects), value = item.specialDescription)
         }
         item("source") {
-            DecorationDetailCardField(label = "获取方式", value = item.source.ifBlank { "原文未注明" })
+            DecorationDetailCardField(label = stringResource(R.string.catalog_ui_obtain), value = item.source.ifBlank { stringResource(R.string.catalog_ui_unspecified) })
         }
         if (item.extraPreviews.isNotEmpty()) item("preview-heading") {
             Text(
-                "更多预览",
+                stringResource(R.string.catalog_ui_previews),
                 Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
@@ -317,7 +319,7 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
                             pendingImages = pendingImages
                         )
                         if (available) {
-                            FrostedZoomPill(label = "放大", padding = 10.dp)
+                            FrostedZoomPill(label = stringResource(R.string.catalog_ui_zoom), padding = 10.dp)
                         }
                     }
                     Row(
@@ -337,7 +339,7 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Text(
-                                    if (pendingImages) "正在读取图片…" else "图片暂不可用",
+                                    if (pendingImages) stringResource(R.string.catalog_ui_loading_images) else stringResource(R.string.catalog_ui_image_missing),
                                     Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

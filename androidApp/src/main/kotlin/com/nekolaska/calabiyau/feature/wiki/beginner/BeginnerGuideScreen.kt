@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.beginner
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,14 +53,15 @@ internal fun BeginnerGuidePageLayout(
     val selection = rememberReadingSelection(BEGINNER_GUIDE_PAGE, settled?.sections.orEmpty().map { it.id })
     val scrollStates = rememberSaveableStateHolder()
     val uriHandler = LocalUriHandler.current
+    val linkError = stringResource(R.string.catalog_ui_open_failed)
     val showSnack = rememberSnackbarLauncher()
     val openLink: (String) -> Unit = { url ->
         if (runCatching { URI(url).host == "wiki.biligame.com" }.getOrDefault(false)) onOpenWikiUrl(url)
-        else runCatching { uriHandler.openUri(url) }.onFailure { showSnack("无法打开链接") }
+        else runCatching { uriHandler.openUri(url) }.onFailure { showSnack(linkError) }
     }
     WikiReadingScaffold(topBar = {
         WikiPageTopBar(
-            title = BEGINNER_GUIDE_PAGE, onBack = onBack,
+            title = stringResource(R.string.catalog_ui_guide), onBack = onBack,
             onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
             wikiUrl = BEGINNER_GUIDE_URL, onOpenWikiUrl = onOpenWikiUrl,
             colors = wikiReadingTopBarColors()
@@ -92,7 +95,7 @@ internal fun BeginnerGuidePageLayout(
                         if (current.title == "常见问题") {
                             item("source") {
                                 Text(
-                                    "卡拉彼丘 Wiki 作者问答",
+                                    stringResource(R.string.catalog_ui_authors),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -243,9 +246,10 @@ private fun BeginnerGuideSkeleton(modifier: Modifier = Modifier) = ShimmerGroup 
     val sourceHeight = with(density) { typography.labelMedium.lineHeight.toDp() }
     val headingHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
     val paragraphHeight = with(density) { typography.bodyLarge.lineHeight.toDp() }
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_guide)
     LazyColumn(
         modifier = modifier.fillMaxSize().clearAndSetSemantics {
-            contentDescription = "正在加载新人入坑指南"
+            contentDescription = loadingLabel
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         },
         userScrollEnabled = false,

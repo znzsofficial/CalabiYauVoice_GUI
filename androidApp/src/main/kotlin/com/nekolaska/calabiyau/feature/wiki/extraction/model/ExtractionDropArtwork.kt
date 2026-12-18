@@ -63,10 +63,10 @@ fun buildDropArtworkIndex(entries: List<ExtractionEntry>): DropArtworkIndex {
     }.filter { it.name.isNotBlank() }
     val byNameAndQuality = candidates.groupBy { it.name to it.quality }
     val namesWithQuality = buildSet {
-        for ((name, quality) in byNameAndQuality.keys) if (quality.isNotEmpty()) add(name)
+        for ([name, quality] in byNameAndQuality.keys) if (quality.isNotEmpty()) add(name)
     }
     val images = mutableMapOf<String, MutableMap<String, String>>()
-    byNameAndQuality.forEach { (key, rows) ->
+    byNameAndQuality.forEach { [key, rows] ->
         // Never guess the quality of an unqualified inline image, even if only one URL is known.
         if (key.second.isBlank() && key.first in namesWithQuality) return@forEach
         if (rows.mapNotNull { it.itemId }.distinct().size > 1) return@forEach

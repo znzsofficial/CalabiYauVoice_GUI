@@ -39,7 +39,7 @@ internal object WeaponExtractionParser {
             addStat("重量", number("重量")?.let { "$it g" })
             addStat("搜刮耗时", arguments["搜索时间"]?.removeSuffix("s")?.trim().publishedNumber()?.let { "$it s" })
         }
-        val grades = qualityOrder.mapNotNull { (code, name) ->
+        val grades = qualityOrder.mapNotNull { [code, name] ->
             fun price(key: String) = (arguments["$key$name"] ?: arguments[key].takeIf { code == 1 }).publishedNumber()
             val damage = number("伤害$name")
             val reference = price("价值")

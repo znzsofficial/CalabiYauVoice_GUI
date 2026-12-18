@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -106,8 +108,8 @@ class CrashReportActivity : ComponentActivity() {
 
     private fun copyToClipboard(text: String) {
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("崩溃日志", text))
-        Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.core_ui_crash_log), text))
+        Toast.makeText(this, getString(R.string.core_ui_clipboard), Toast.LENGTH_SHORT).show()
     }
 
     private fun openGitHubIssue(log: String) {
@@ -115,7 +117,7 @@ class CrashReportActivity : ComponentActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, GITHUB_ISSUE_URL.toUri()))
         } catch (_: Exception) {
-            Toast.makeText(this, "无法打开浏览器，日志已复制到剪贴板。", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.core_ui_browser_error), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -153,7 +155,7 @@ private fun CrashReportScreen(
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(Modifier.size(10.dp))
-                        Text("应用发生崩溃", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.core_ui_crash), fontWeight = FontWeight.Bold)
                     }
                 }
             )
@@ -167,8 +169,8 @@ private fun CrashReportScreen(
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = if (diagnostic == null) "应用意外退出。崩溃日志可复制并反馈给开发者。"
-                    else "应用意外退出。可预览并发送诊断报告，也可复制完整日志。",
+                text = if (diagnostic == null) stringResource(R.string.core_ui_crash_info)
+                    else stringResource(R.string.core_ui_crash_preview),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -189,7 +191,7 @@ private fun CrashReportScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.size(8.dp))
-                Text("复制崩溃日志")
+                Text(stringResource(R.string.core_ui_copy_log))
             }
 
             Spacer(Modifier.height(8.dp))
@@ -205,7 +207,7 @@ private fun CrashReportScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.size(6.dp))
-                    Text("反馈问题")
+                    Text(stringResource(R.string.core_ui_feedback))
                 }
                 OutlinedButton(
                     onClick = onRestart,
@@ -217,7 +219,7 @@ private fun CrashReportScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.size(6.dp))
-                    Text("重新启动")
+                    Text(stringResource(R.string.core_ui_restart))
                 }
             }
 
@@ -264,18 +266,19 @@ private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
         enabled = !sent,
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
     ) {
-        Text(if (sent) "报告已发送" else "发送崩溃报告")
+        Text(if (sent) stringResource(R.string.core_ui_sent) else stringResource(R.string.core_ui_send_report))
     }
     if (!showPreview || sent) return
 
     val revision = confirmationRevision
     val error = lastFailure.takeUnless { sending }
     val dismiss: () -> Unit = { if (revision == confirmationRevision && !sending) showPreview = false }
-    val preview = remember(diagnostic) {
+    val strings = LocalResources.current
+    val preview = remember(diagnostic, strings) {
         buildString {
-            appendLine("应用版本：${diagnostic.versionName}（${diagnostic.versionCode}）")
-            appendLine("系统：Android API ${diagnostic.androidApi}")
-            appendLine("异常：${diagnostic.exception}")
+            appendLine(strings.getString(R.string.core_ui_version, diagnostic.versionName, diagnostic.versionCode))
+            appendLine(strings.getString(R.string.core_ui_system, diagnostic.androidApi))
+            appendLine(strings.getString(R.string.core_ui_exception, diagnostic.exception))
             diagnostic.frames.forEach { frame ->
                 appendLine("${frame.className}.${frame.methodName}:${frame.line.takeIf { it > 0 } ?: "?"}")
             }
@@ -283,14 +286,14 @@ private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
     }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("发送崩溃报告？") },
+        title = { Text(stringResource(R.string.core_ui_confirm_report)) },
         text = {
             val scroll = key(error) { rememberScrollState() }
             Column(
                 Modifier.heightIn(max = 280.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("以下诊断会发给开发者。同类报告会合并保存。")
+                Text(stringResource(R.string.core_ui_report_info))
                 error?.let { message ->
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -330,12 +333,12 @@ private fun CrashUploadButton(reportId: String, diagnostic: CrashDiagnostic) {
                 }
             }) {
                 Text(when {
-                    sending -> "发送中…"
-                    error != null -> "重试发送"
-                    else -> "确认发送"
+                    sending -> stringResource(R.string.core_ui_sending)
+                    error != null -> stringResource(R.string.core_ui_resend)
+                    else -> stringResource(R.string.core_ui_send)
                 })
             }
         },
-        dismissButton = { TextButton(enabled = !sending, onClick = dismiss) { Text("取消") } }
+        dismissButton = { TextButton(enabled = !sending, onClick = dismiss) { Text(stringResource(R.string.core_ui_cancel)) } }
     )
 }

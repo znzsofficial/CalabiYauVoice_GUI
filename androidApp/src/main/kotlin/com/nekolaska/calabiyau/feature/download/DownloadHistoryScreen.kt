@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.download
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,7 +35,6 @@ import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.DownloadRecord
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun DownloadHistoryScreen(
@@ -47,16 +49,16 @@ fun DownloadHistoryScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DownloadHistoryContent(history: List<DownloadRecord>, onBack: () -> Unit, onClearHistory: () -> Unit) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     var confirmClear by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = colors.background,
         topBar = {
             TopAppBar(
-                title = { Text("下载历史", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text(strings.getString(R.string.ui_download_history), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackNavButton(onClick = onBack) },
                 actions = {
                     if (history.isNotEmpty()) {
@@ -69,7 +71,7 @@ internal fun DownloadHistoryContent(history: List<DownloadRecord>, onBack: () ->
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteSweep,
-                                contentDescription = "清空历史",
+                                contentDescription = strings.getString(R.string.ui_clear_history),
                                 modifier = Modifier.size(AppSizes.iconMedium)
                             )
                         }
@@ -92,7 +94,8 @@ internal fun DownloadHistoryContent(history: List<DownloadRecord>, onBack: () ->
                 "${record.timestamp}:$ordinal" to record
             }.asReversed()
         }
-        val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+        val locale = LocalConfiguration.current.locales[0]
+        val dateFormat = remember(locale) { SimpleDateFormat("yyyy-MM-dd HH:mm", locale) }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding),
             contentPadding = PaddingValues(AppSpacing.screen),
@@ -101,15 +104,15 @@ internal fun DownloadHistoryContent(history: List<DownloadRecord>, onBack: () ->
             if (records.isEmpty()) {
                 item(key = "empty") {
                     TacticalEmptyResults(
-                        message = "暂无下载记录",
+                        message = strings.getString(R.string.ui_no_downloads_yet),
                         icon = Icons.Outlined.History
                     )
                 }
             } else {
                 item(key = "heading") {
-                    TacticalSectionHeader(title = "任务记录", countText = "${records.size} 条")
+                    TacticalSectionHeader(title = strings.getString(R.string.ui_download_records), countText = strings.getString(R.string.ui_records, records.size))
                 }
-                items(records, key = { it.first }, contentType = { "record" }) { (_, record) ->
+                items(records, key = { it.first }, contentType = { "record" }) { [_, record] ->
                     val timestamp = remember(record.timestamp, dateFormat) { dateFormat.format(Date(record.timestamp)) }
                     DownloadHistoryItem(record, timestamp)
                 }
@@ -121,8 +124,8 @@ internal fun DownloadHistoryContent(history: List<DownloadRecord>, onBack: () ->
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             shape = TacticalStyle.cardShape,
-            title = { Text("清空下载历史？") },
-            text = { Text("所有下载记录都会被清除，已保存的文件会保留。") },
+            title = { Text(strings.getString(R.string.ui_clear_download_history)) },
+            text = { Text(strings.getString(R.string.ui_all_records_will_be_removed_downloaded_files)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -133,25 +136,25 @@ internal fun DownloadHistoryContent(history: List<DownloadRecord>, onBack: () ->
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
                     shape = TacticalStyle.tileShape
-                ) { Text("清空记录") }
+                ) { Text(strings.getString(R.string.ui_clear_records)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }, shape = TacticalStyle.tileShape) { Text("取消") }
+                TextButton(onClick = { confirmClear = false }, shape = TacticalStyle.tileShape) { Text(strings.getString(R.string.cancel)) }
             }
         )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadHistoryItem(record: DownloadRecord, timestamp: String) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val isPartial = record.status == PARTIAL_DOWNLOAD_STATUS
-    val (icon, status, statusColor) = when (record.status) {
-        "success" -> Triple(Icons.Default.CheckCircleOutline, "下载成功", colors.primary)
-        "error" -> Triple(Icons.Default.ErrorOutline, "下载失败", colors.error)
-        PARTIAL_DOWNLOAD_STATUS -> Triple(Icons.Default.ErrorOutline, "部分完成", colors.tertiary)
-        else -> Triple(Icons.Outlined.History, "完成状态未确认", colors.onSurfaceVariant)
+    val [icon, status, statusColor] = when (record.status) {
+        "success" -> Triple(Icons.Default.CheckCircleOutline, strings.getString(R.string.ui_downloaded), colors.primary)
+        "error" -> Triple(Icons.Default.ErrorOutline, strings.getString(R.string.ui_download_failed), colors.error)
+        PARTIAL_DOWNLOAD_STATUS -> Triple(Icons.Default.ErrorOutline, strings.getString(R.string.ui_partially_completed), colors.tertiary)
+        else -> Triple(Icons.Outlined.History, strings.getString(R.string.ui_completion_unconfirmed), colors.onSurfaceVariant)
     }
     TacticalCard(compact = true) {
         Row(
@@ -180,7 +183,7 @@ private fun DownloadHistoryItem(record: DownloadRecord, timestamp: String) {
                         color = colors.onSurfaceVariant
                     )
                     if (record.fileCount > 0) {
-                        TacticalBadge(text = "${record.fileCount} 个文件", tabular = true)
+                        TacticalBadge(text = strings.getString(R.string.ui_file_count, record.fileCount), tabular = true)
                     }
                     Text(
                         status,
@@ -190,7 +193,7 @@ private fun DownloadHistoryItem(record: DownloadRecord, timestamp: String) {
                 }
                 if (isPartial && record.savePath.isNotBlank()) {
                     Text(
-                        "保存目录：${record.savePath}",
+                        strings.getString(R.string.ui_saved_folder, record.savePath),
                         style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = colors.onSurfaceVariant,
                         maxLines = 2,

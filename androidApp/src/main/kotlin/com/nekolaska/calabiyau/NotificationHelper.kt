@@ -58,7 +58,7 @@ object NotificationHelper {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("下载完成")
-            .setContentText("$title · $fileCount 个文件")
+            .setContentText("$title，共 $fileCount 个文件")
             .setSubText(savePath)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)

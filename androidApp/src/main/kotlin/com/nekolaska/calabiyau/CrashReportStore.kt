@@ -106,7 +106,7 @@ internal class CrashReportStore(private val directory: File) {
         while (length < MAX_CRASH_CHARS) {
             val count = this@readLog.read(buffer, 0, minOf(buffer.size, MAX_CRASH_CHARS - length))
             if (count == -1) break
-            append(buffer, 0, count)
+            appendRange(buffer, 0, count)
         }
     }
 

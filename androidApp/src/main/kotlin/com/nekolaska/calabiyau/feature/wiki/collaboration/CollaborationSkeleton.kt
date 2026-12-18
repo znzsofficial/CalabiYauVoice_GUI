@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.collaboration
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
@@ -21,8 +23,9 @@ internal fun CollaborationSkeleton(modifier: Modifier = Modifier) = ShimmerGroup
     val density = LocalDensity.current
     val bodyHeight = with(density) { typography.bodyMedium.lineHeight.toDp() }
     val labelHeight = with(density) { typography.labelMedium.lineHeight.toDp() }
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_collab)
     LazyColumn(
-        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载联动数据" },
+        modifier = modifier.fillMaxSize().semantics { contentDescription = loadingLabel },
         userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.large)

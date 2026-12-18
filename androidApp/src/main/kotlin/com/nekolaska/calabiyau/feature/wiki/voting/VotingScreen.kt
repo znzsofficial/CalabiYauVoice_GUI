@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.voting
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -38,6 +40,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun VotingScreen(onBack: () -> Unit, embedded: Boolean = false) {
+    val strings = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -63,7 +66,7 @@ fun VotingScreen(onBack: () -> Unit, embedded: Boolean = false) {
                 TopAppBar(
                     title = {
                         Text(
-                            "时装投票",
+                            strings.getString(R.string.extras_voting),
                             fontWeight = FontWeight.Bold
                         )
                     },
@@ -159,6 +162,7 @@ private fun VotingContent(
     isLoggedIn: Boolean,
     onToggleCandidate: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     // 计算预览总人数
     val previewTotal = if (voteState != null) {
         var total = voteState.totalParticipants
@@ -190,7 +194,7 @@ private fun VotingContent(
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
                     Text(
-                        text = "传说时装 & 宿舍时装投票",
+                        text = strings.getString(R.string.extras_poll),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
@@ -209,9 +213,9 @@ private fun VotingContent(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
-                            "本投票不设置结束时间和票数限制",
-                            "投票的时装会随游戏更新增加",
-                            "可多选，也可重新提交"
+                            strings.getString(R.string.extras_unlimited),
+                            strings.getString(R.string.extras_updates),
+                            strings.getString(R.string.extras_choices)
                         ).forEach { hint ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -263,7 +267,7 @@ private fun VotingContent(
                                 )
                             }
                             Text(
-                                "登录 Wiki 后可投票",
+                                strings.getString(R.string.extras_login),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -294,7 +298,7 @@ private fun VotingContent(
                                 )
                             }
                             Text(
-                                text = "累计投票人数：$previewTotal",
+                                text = strings.getString(R.string.extras_voters, previewTotal),
                                 style = MaterialTheme.typography.titleSmall.tacticalTabular(),
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary
@@ -314,7 +318,7 @@ private fun VotingContent(
                             strokeWidth = 2.dp
                         )
                         Text(
-                            "正在加载投票数据…",
+                            strings.getString(R.string.extras_load_votes),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -367,6 +371,7 @@ private fun CandidateCard(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val strings = LocalResources.current
     val displayName = remember(name) { splitCandidateDisplayName(name) }
     val density = LocalDensity.current
     val nameStyle = MaterialTheme.typography.labelMedium
@@ -416,7 +421,7 @@ private fun CandidateCard(
                     ) {
                         Icon(
                             Icons.Filled.CheckCircle,
-                            contentDescription = "已选",
+                            contentDescription = strings.getString(R.string.ui_selected),
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.padding(3.dp)
                         )
@@ -463,8 +468,8 @@ private fun CandidateCard(
                 // 投票信息
                 if (votes != null) {
                     Text(
-                        text = if (rate != null) "支持 $votes（${"%.1f".format(rate)}%）"
-                        else "支持 $votes",
+                        text = if (rate != null) strings.getString(R.string.extras_rate, votes, rate)
+                        else strings.getString(R.string.extras_votes, votes),
                         style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = if (isSelected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -472,7 +477,7 @@ private fun CandidateCard(
                     )
                 } else {
                     Text(
-                        text = "加载中…",
+                        text = strings.getString(R.string.extras_loading),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -506,6 +511,7 @@ private fun VotingBottomBar(
     isSubmitting: Boolean,
     onSubmit: () -> Unit
 ) {
+    val strings = LocalResources.current
     Surface(
         tonalElevation = 3.dp,
         color = MaterialTheme.colorScheme.surfaceContainer
@@ -531,7 +537,7 @@ private fun VotingBottomBar(
                 )
             }
             Text(
-                text = "已选 $selectedCount 项",
+                text = strings.getString(R.string.extras_picked, selectedCount),
                 style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -551,7 +557,7 @@ private fun VotingBottomBar(
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("提交中…")
+                    Text(strings.getString(R.string.extras_submitting))
                 } else {
                     Icon(
                         Icons.Outlined.HowToVote,
@@ -559,7 +565,7 @@ private fun VotingBottomBar(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(if (hasChanges) "提交投票" else "无变更")
+                    Text(if (hasChanges) strings.getString(R.string.extras_submit) else strings.getString(R.string.extras_unchanged))
                 }
             }
         }
@@ -568,6 +574,7 @@ private fun VotingBottomBar(
 
 @Composable
 private fun VotingSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val strings = LocalResources.current
     val density = LocalDensity.current
     val fontScale = density.fontScale
     val nameHeight = with(density) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
@@ -576,7 +583,7 @@ private fun VotingSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
         columns = GridCells.Adaptive(minSize = 120.dp * fontScale.coerceAtLeast(1f)),
         modifier = modifier
             .fillMaxSize()
-            .semantics { contentDescription = "正在加载投票页面" },
+            .semantics { contentDescription = strings.getString(R.string.extras_load_poll) },
         userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

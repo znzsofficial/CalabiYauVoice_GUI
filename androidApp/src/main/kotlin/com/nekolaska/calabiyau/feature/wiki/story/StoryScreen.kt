@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.story
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -80,6 +82,7 @@ internal fun StoryIndexScreen(
     onOpenWikiUrl: (String) -> Unit,
     loading: @Composable (Modifier) -> Unit
 ) = key(api) {
+    val strings = LocalResources.current
     val imageRetry = remember { mutableIntStateOf(0) }
     val state = rememberLoadState(
         initial = emptyList<StorySection>(),
@@ -94,7 +97,7 @@ internal fun StoryIndexScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = api.page, onBack = onBack,
+                title = if (history) strings.getString(R.string.extras_history) else strings.getString(R.string.extras_story), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = wikiUrl, onOpenWikiUrl = onOpenWikiUrl
             )
@@ -127,7 +130,7 @@ internal fun storyIndexGroups(
     val keys = catalogKeys(sections) { it.title }
     return sections.mapIndexed { index, section ->
         val rows = if (history) {
-            val (covers, links) = section.entries.partition {
+            val [covers, links] = section.entries.partition {
                 hasWikiArticleImage(it.imageUrl, it.imageFileName, articleFromCache)
             }
             covers.chunked(columns) + links.chunked(columns)

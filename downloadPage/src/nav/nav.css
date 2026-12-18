@@ -3364,3 +3364,19 @@ mark.nav-hit {
         height: 13px;
     }
 }
+
+html:lang(en) .char-name-label,
+html:lang(en) .home-coll-desc {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+html:lang(en) .coll-tool-title-row,
+html:lang(en) .faction-header-row {
+    flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+    html:lang(en) .header-logo { display: none; }
+    html:lang(en) .header-title-text { font-size: 0.875rem; }
+}

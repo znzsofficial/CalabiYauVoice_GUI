@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { english } from '../i18n/locale';
+  import { t } from '../i18n/locale';
   import CategoryTreeNode from './CategoryTreeNode.svelte';
   import NoticeCard from './NoticeCard.svelte';
   import AudioPlayButton from './voice/AudioPlayButton.svelte';
@@ -115,47 +117,47 @@
   {:else if status === 'empty'}
     <div class="empty-state">
       <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="m8 11 6 0"/></svg></div>
-      <p>未找到「{query}」相关结果</p>
+      <p>{$english ? `No results for “${query}”` : `未找到「${query}」相关结果`}</p>
       {#if suggestion}
         {@const { text, select } = suggestion}
-        <p class="empty-hint">相关搜索：<button class="search-tool search-suggestion" type="button" onclick={() => select(text)}>{text}</button></p>
+        <p class="empty-hint">{$t('assetRelatedSearches')}<button class="search-tool search-suggestion" type="button" onclick={() => select(text)}>{text}</button></p>
       {/if}
       <div class="empty-nav-jump">
         <a class="empty-nav-link" href={fallback?.navUrl || (query ? `/nav/?q=${encodeURIComponent(query)}` : '/nav/')}>
           <iconify-icon icon="lucide:compass" aria-hidden="true"></iconify-icon>
-          <span>在 Wiki 导航中按分类浏览目录</span>
+          <span>{$t('assetBrowseTheWikiDirectory')}</span>
           <iconify-icon icon="lucide:arrow-right" aria-hidden="true"></iconify-icon>
         </a>
       </div>
     </div>
   {:else if status === 'error'}
-    <NoticeCard center icon="lucide:alert-circle" tone="error" role="alert" title="搜索失败" desc={errorMessage}>
+    <NoticeCard center icon="lucide:alert-circle" tone="error" role="alert" title={$t('assetSearchFailed')} desc={errorMessage}>
       {#snippet actions()}
-        <button class="btn primary" type="button" onclick={onRetry}>重试</button>
+        <button class="btn primary" type="button" onclick={onRetry}>{$t('assetRetry')}</button>
         {#if fallback?.directTitle && fallback?.directUrl}
           <a class="btn outline" href={fallback.directUrl} target="_blank" rel="noopener noreferrer">
-            <span>直达「{fallback.directTitle}」词条</span>
+            <span>{$english ? `Open ${fallback.directTitle}` : `直达「${fallback.directTitle}」词条`}</span>
             <iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon>
           </a>
         {/if}
         {#if fallback?.voiceCharacter && fallback?.onPivotVoice}
           <button class="btn outline" type="button" onclick={() => fallback.onPivotVoice?.(fallback.voiceCharacter!)}>
             <iconify-icon icon="lucide:audio-lines" aria-hidden="true"></iconify-icon>
-            <span>切到「{fallback.voiceCharacter}」语音</span>
+            <span>{$english ? `Voice lines for ${fallback.voiceCharacter}` : `切到「${fallback.voiceCharacter}」语音`}</span>
           </button>
         {/if}
         {#if fallback?.navUrl}
           <a class="btn outline" href={fallback.navUrl}>
             <iconify-icon icon="lucide:compass" aria-hidden="true"></iconify-icon>
-            <span>去 Wiki 导航本地秒搜</span>
+            <span>{$t('assetSearchTheLocalWikiDirectory')}</span>
           </a>
         {/if}
       {/snippet}
     </NoticeCard>
   {:else}
     {#if errorMessage}
-      <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title="搜索结果未更新完整" desc={errorMessage}>
-        {#snippet actions()}<button class="btn outline" type="button" onclick={onRetry}>重试</button>{/snippet}
+      <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title={$t('assetSomeResultsCouldNotBeRefreshed')} desc={errorMessage}>
+        {#snippet actions()}<button class="btn outline" type="button" onclick={onRetry}>{$t('assetRetry')}</button>{/snippet}
       </NoticeCard>
     {/if}
     {#each results as result (result.title)}
@@ -199,27 +201,27 @@
                 data-search-tour="category-files"
                 onclick={(event) => runResultAction(event, tree.onOpenFiles, result.title)}
                 aria-label={`查看 ${categoryDisplayName(result.title)} 的文件`}
-                title="查看文件"
+                title={$t('assetViewFiles')}
               >
                 <iconify-icon icon="lucide:files" aria-hidden="true"></iconify-icon>
-                <span>查看文件</span>
+                <span>{$t('assetViewFiles')}</span>
               </button>
             {/if}
           </div>
           {#if result.image && result.image.full === previewFailedUrl}
-            <p class="dialog-load-error" role="alert">图片预览加载失败。<a href={result.image.full} target="_blank" rel="noopener noreferrer">打开原图</a></p>
+            <p class="dialog-load-error" role="alert">{$t('assetImagePreviewUnavailable')}<a href={result.image.full} target="_blank" rel="noopener noreferrer">{$t('assetOpenOriginal')}</a></p>
           {/if}
-          {#if result.redirecttitle}<div class="result-redirect">重定向自：<span>{@html highlightMatch(result.redirecttitle, query)}</span></div>{/if}
+          {#if result.redirecttitle}<div class="result-redirect">{$t('assetRedirectedFrom')}<span>{@html highlightMatch(result.redirecttitle, query)}</span></div>{/if}
           {#if result.sectiontitle}<span class="result-section">§ {result.sectiontitle}</span>{/if}
           {#if !categoryTree}
             <p class="result-snippet">{@html cleanSnippet(result.snippet ?? '')}</p>
             <div class="result-meta-row">
-              <span title="最后编辑">{result.dateStr}</span>
-              {#if result.wordCountStr}<span title="字数">{result.wordCountStr} 字</span>{/if}
+              <span title={$t('assetEdited')}>{result.dateStr}</span>
+              {#if result.wordCountStr}<span title={$t('assetCharacters')}>{result.wordCountStr} 字</span>{/if}
               {#if result.fileSize}
-                <span title="文件大小">{result.fileSize}</span>
+                <span title={$t('assetFileSize')}>{result.fileSize}</span>
               {:else if result.pageSizeKB}
-                <span title="页面大小">{result.pageSizeKB}</span>
+                <span title={$t('assetPageSize')}>{result.pageSizeKB}</span>
               {/if}
             </div>
           {/if}
@@ -231,27 +233,27 @@
             <div class="subcategory-panel" class:collapsed={!expanded}>
               <div class="subcategory-tree-head">
                 <iconify-icon class="subcategory-tree-head-icon" icon="lucide:folder-tree" aria-hidden="true"></iconify-icon>
-                <span class="subcategory-tree-head-title">直接子分类</span>
+                <span class="subcategory-tree-head-title">{$t('assetDirectSubcategories')}</span>
                 {#if children}
                   <span class="subcategory-tree-head-count">{children.length} 项</span>
                 {:else if loading}
-                  <span class="subcategory-tree-head-count">加载中…</span>
+                  <span class="subcategory-tree-head-count">{$t('assetLoading')}</span>
                 {/if}
                 <button
                   class="subcategory-collapse-btn"
                   type="button"
                   onclick={(event) => runResultAction(event, tree.onToggleRootExpanded, result.title)}
                   aria-expanded={expanded}
-                  aria-label={`${expanded ? '收起' : '展开'} ${categoryDisplayName(result.title)} 的子分类`}
+                  aria-label={`${expanded ? $t('assetCollapse') : $t('assetExpand')} ${categoryDisplayName(result.title)} 的子分类`}
                 >
                   <iconify-icon icon={expanded ? 'lucide:chevron-up' : 'lucide:chevron-down'} aria-hidden="true"></iconify-icon>
-                  <span>{expanded ? '收起' : '展开'}</span>
+                  <span>{expanded ? $t('assetCollapse') : $t('assetExpand')}</span>
                 </button>
               </div>
               {#if expanded}
                 <div class="subcategory-body">
                   {#if loading && !children}
-                    <div class="subcategory-loading" role="status"><span class="suggest-spinner" aria-hidden="true"></span><span>加载子分类…</span></div>
+                    <div class="subcategory-loading" role="status"><span class="suggest-spinner" aria-hidden="true"></span><span>{$t('assetLoadingSubcategories')}</span></div>
                   {:else if error}
                     <div class="subcategory-error" role="alert">
                       <span>{error}</span>
@@ -259,7 +261,7 @@
                         class="category-tree-action"
                         type="button"
                         onclick={(event) => runResultAction(event, tree.onRetrySubcats, result.title)}
-                      >重试</button>
+                      >{$t('assetRetry')}</button>
                     </div>
                   {/if}
                   {#if children?.length}
@@ -269,7 +271,7 @@
                       {/each}
                     </div>
                   {:else if children && !loading && !error}
-                    <span class="subcategory-empty">没有子分类</span>
+                    <span class="subcategory-empty">{$t('assetNoSubcategories')}</span>
                   {/if}
                 </div>
               {/if}

@@ -1,5 +1,11 @@
 package com.nekolaska.calabiyau.feature.weapon.stats
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.weaponBuild
+import com.nekolaska.calabiyau.core.i18n.gameTerms
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.core.i18n.weaponNote
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -41,14 +47,14 @@ internal fun WeaponCompareSheet(
         }
         return
     }
-    WeaponSheet(onDismiss, "互换 A 和 B", {
+    WeaponSheet(onDismiss, stringResource(R.string.weapon_swap), {
         if (b != null) {
             leftKey = b.key
             rightKey = a.key
         }
     }, enabled = b != null) {
         item("slots") {
-            Text("双武器对比", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.compare), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (maxWidth / LocalDensity.current.fontScale < 258.dp) {
@@ -65,13 +71,13 @@ internal fun WeaponCompareSheet(
             }
         }
         if (b == null) {
-            item("hint") { SheetLabel("选择另一把武器，或对比${a.name}的不同强化状态。") }
+            item("hint") { SheetLabel(stringResource(R.string.weapon_choose_hint, gameName(a.name))) }
         } else {
             item("specs") {
-                TacticalSectionHeader("基础参数", Modifier.padding(vertical = 8.dp))
+                TacticalSectionHeader(stringResource(R.string.weapon_specs), Modifier.padding(vertical = 8.dp))
                 TacticalCard(compact = true) {
                     val pairs = a.specs().zip(b.specs())
-                    pairs.forEachIndexed { index, (left, right) ->
+                    pairs.forEachIndexed { index, [left, right] ->
                         val pref = if (left.preference != null && right.preference != null) {
                             left.preference.compareTo(right.preference)
                         } else 0
@@ -83,23 +89,23 @@ internal fun WeaponCompareSheet(
                 }
             }
             item("metric") {
-                TacticalSectionHeader("各距离表现", Modifier.padding(vertical = 8.dp))
+                TacticalSectionHeader(stringResource(R.string.weapon_ranges), Modifier.padding(vertical = 8.dp))
                 WeaponMetricSelector(display) { display = it }
                 Spacer(Modifier.height(6.dp))
-                SheetLabel("差值以 A 为基准。没有对应距离的数据时显示「—」。")
+                SheetLabel(stringResource(R.string.weapon_delta_hint))
             }
             items(unionMeters(a, b), key = { "distance-$it" }) { distance ->
                 DistancePair(a, b, distance, display)
             }
-            item("hits") { TacticalSectionHeader("10 米伤害与击杀弹数", Modifier.padding(top = 8.dp)) }
-            items(a.hitProfiles().zip(b.hitProfiles()), key = { "hits-${it.first.label}" }) { (left, right) ->
+            item("hits") { TacticalSectionHeader(stringResource(R.string.weapon_hits), Modifier.padding(top = 8.dp)) }
+            items(a.hitProfiles().zip(b.hitProfiles()), key = { "hits-${it.first.label}" }) { [left, right] ->
                 HitPair(left, right)
             }
             items(listOf(a, b).distinctBy { it.name }.filter { it.name in table.notes },
                 key = { "note-${it.name}" }) { row ->
                 DataBand {
-                    SheetLabel("${row.name}的特殊机制", true)
-                    SheetLabel(table.notes.getValue(row.name))
+                    SheetLabel(stringResource(R.string.weapon_effects, gameName(row.name)), true)
+                    SheetLabel(weaponNote(table.notes.getValue(row.name)))
                 }
             }
         }
@@ -114,11 +120,11 @@ private fun WeaponSlot(slot: String, row: WeaponStat?, modifier: Modifier = Modi
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TacticalBadge(slot, highlighted = true)
                 Spacer(Modifier.weight(1f))
-                SheetLabel(if (row == null) "选择" else "更换")
+                SheetLabel(if (row == null) stringResource(R.string.weapon_choose) else stringResource(R.string.weapon_replace))
                 Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
             }
-            SheetLabel(row?.name ?: "选择对比对象", true)
-            row?.let { SheetLabel(formatWeaponState(it.state)) }
+            SheetLabel(row?.let { gameName(it.name) } ?: stringResource(R.string.weapon_pair), true)
+            row?.let { SheetLabel(weaponBuild(it.state)) }
         }
     }
 }
@@ -131,14 +137,15 @@ private fun WeaponPicker(
     var query by rememberSaveable(slot) { mutableStateOf("") }
     val priority = current?.name ?: other?.name
     val choices = remember(table, query, priority, other) {
-        table.rows.filter { it.key != other?.key && it.matches(query) }
+        val term = gameTerms.rankingQuery(query)
+        table.rows.filter { it.key != other?.key && it.matches(term) }
             .sortedByDescending { it.name == priority }
     }
-    WikiSelectionSheet("选择武器 $slot", onDismiss, query, { query = it }, "搜索角色或强化状态") {
-        if (choices.isEmpty()) item("empty") { SheetLabel("没有其他匹配的武器或状态，换个关键词试试。") }
+    WikiSelectionSheet(stringResource(R.string.weapon_slot, slot), onDismiss, query, { query = it }, stringResource(R.string.weapon_search)) {
+        if (choices.isEmpty()) item("empty") { SheetLabel(stringResource(R.string.weapon_no_other)) }
         items(choices, key = { it.key }) { row ->
-            TacticalSelectionRow(row.name, row.key == current?.key, { choose(row) },
-                subtitle = formatWeaponState(row.state))
+            TacticalSelectionRow(gameName(row.name), row.key == current?.key, { choose(row) },
+                subtitle = weaponBuild(row.state))
         }
     }
 }
@@ -225,20 +232,20 @@ private fun DistancePair(a: WeaponStat, b: WeaponStat, distance: Int, metric: We
     val delta = if (left != null && right != null) right - left else null
     val dps = metric == WeaponMetric.DPS
     val label = when {
-        delta == null -> "差值 —"
-        delta == 0 -> "两者相同"
-        dps -> "B ${if (delta > 0) "高" else "低"} ${abs(delta)} DPS"
-        else -> "B ${if (delta > 0) "慢" else "快"} ${abs(delta)} ms"
+        delta == null -> stringResource(R.string.weapon_delta_unknown)
+        delta == 0 -> stringResource(R.string.weapon_equal)
+        dps -> stringResource(if (delta > 0) R.string.weapon_b_up else R.string.weapon_b_down, abs(delta))
+        else -> stringResource(if (delta > 0) R.string.weapon_b_slow else R.string.weapon_b_fast, abs(delta))
     }
     val bBetter = delta != null && ((dps && delta > 0) || (!dps && delta < 0))
-    ComparePair("$distance 米", metric.reading(left), metric.reading(right),
+    ComparePair(stringResource(R.string.range_meters, distance), metric.reading(left), metric.reading(right),
         if (dps) -(delta ?: 0) else delta ?: 0, label, deltaPositive = bBetter)
 }
 
 @Composable
 private fun HitPair(a: HitProfile, b: HitProfile) {
     DataBand {
-        SheetLabel(a.label, true)
+        SheetLabel(stringResource(a.label), true)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth / LocalDensity.current.fontScale < 250.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -260,12 +267,12 @@ private fun HitReadout(slot: String, hit: HitProfile, modifier: Modifier = Modif
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TacticalBadge(slot)
-            SheetLabel("单发伤害 ${hit.damage ?: "—"}")
+            SheetLabel(stringResource(R.string.weapon_shot, hit.damage ?: "—"))
         }
         Row {
             listOf(210, 230).forEach { hp ->
                 Column(Modifier.weight(1f)) {
-                    SheetLabel("$hp 血")
+                    SheetLabel(stringResource(R.string.weapon_hp, hp))
                     SheetLabel(hit.result(hp))
                 }
             }

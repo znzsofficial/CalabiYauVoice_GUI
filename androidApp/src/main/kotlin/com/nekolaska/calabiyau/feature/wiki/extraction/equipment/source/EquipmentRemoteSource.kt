@@ -61,8 +61,7 @@ internal object EquipmentRemoteSource {
         var rejected: EquipmentFormatException? = null
         val result = fetchValidatedCachePayload(online, network, read, publish, validate = { raw ->
             try {
-                val _ = parse(raw)
-                true
+                parse(raw).let { true }
             } catch (error: EquipmentFormatException) { rejected = error; false }
         }, tryNetworkOnMiss = tryNetworkOnMiss)
         if (result == null) rejected?.let { throw it }

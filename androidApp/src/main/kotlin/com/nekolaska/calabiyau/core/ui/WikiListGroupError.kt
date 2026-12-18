@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -43,8 +46,8 @@ internal fun WikiListGroupError(
     message: String,
     loading: Boolean,
     modifier: Modifier = Modifier,
-    title: String = "分组加载失败",
-    retryLabel: String = "重试",
+    title: String = stringResource(R.string.core_ui_group_error),
+    retryLabel: String = stringResource(R.string.core_ui_retry),
     supportingText: String? = null,
     tactical: Boolean = false,
     onRetry: () -> Unit
@@ -66,7 +69,7 @@ internal fun WikiErrorCard(
     loading: Boolean,
     title: String,
     modifier: Modifier = Modifier,
-    retryLabel: String = "重试",
+    retryLabel: String = stringResource(R.string.core_ui_retry),
     supportingText: String? = null,
     tactical: Boolean = false,
     onRetry: () -> Unit
@@ -110,7 +113,7 @@ internal fun WikiErrorCard(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
                     Text(
-                        if (loading) "正在加载…" else title,
+                        if (loading) stringResource(R.string.core_ui_loading) else title,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
@@ -134,7 +137,7 @@ internal fun ErrorStateActions(
     onRetry: (() -> Unit)?,
     modifier: Modifier = Modifier,
     alignment: Alignment.Horizontal = Alignment.Start,
-    retryLabel: String = "重试",
+    retryLabel: String = stringResource(R.string.core_ui_retry),
     buttonShape: Shape = AppShapes.capsule
 ) {
     val details = message.takeIf { it.isNotBlank() && it.trim() != title.trim() }
@@ -174,22 +177,23 @@ internal fun ErrorDetailsButton(
         shape = buttonShape,
         colors = ButtonDefaults.textButtonColors(contentColor = contentColor)
     ) {
-        Text("错误详情")
+        Text(stringResource(R.string.core_ui_details))
     }
     if (showDetails) {
+        val strings = LocalResources.current
         val copy = rememberPlainTextClipboardCopier()
         AlertDialog(
             onDismissRequest = { showDetails = false },
             shape = AppShapes.dialog,
-            title = { Text("错误详情", style = AppTextStyles.dialogTitle) },
+            title = { Text(stringResource(R.string.core_ui_details), style = AppTextStyles.dialogTitle) },
             text = {
                 Text(
                     detail,
                     modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())
                 )
             },
-            confirmButton = { TextButton(onClick = { showDetails = false }) { Text("关闭") } },
-            dismissButton = { TextButton(onClick = { copy("错误详情", detail) }) { Text("复制") } }
+            confirmButton = { TextButton(onClick = { showDetails = false }) { Text(stringResource(R.string.core_ui_close)) } },
+            dismissButton = { TextButton(onClick = { copy(strings.getString(R.string.core_ui_details), detail) }) { Text(stringResource(R.string.core_ui_copy)) } }
         )
     }
 }

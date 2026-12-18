@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -383,7 +385,7 @@ internal fun TacticalSelectionRow(
 internal fun TacticalEmptyResults(
     message: String,
     modifier: Modifier = Modifier,
-    actionLabel: String = "清除筛选",
+    actionLabel: String = stringResource(R.string.core_ui_clear_filters),
     icon: ImageVector = Icons.Outlined.SearchOff,
     onClear: (() -> Unit)? = null
 ) {

@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.download
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -88,7 +91,7 @@ internal fun NativeVoiceScreen(isActive: () -> Boolean, onClose: () -> Unit) {
     // Search hits stay in memory; a restored catalog can rebuild them from the original query.
     val searchSaver = listSaver<NativeVoiceSearchState, Any>(
         save = { state -> state.snapshotForRestore().let { listOf(it.query, it.wasSubmitted) } },
-        restore = { (query, wasSubmitted) ->
+        restore = { [query, wasSubmitted] ->
             NativeVoiceSearchState(scope, NativeVoiceSearchSnapshot(query as String, wasSubmitted as Boolean), repository::search)
         }
     )
@@ -170,6 +173,7 @@ private fun NativeVoiceCatalog(
     onClose: () -> Unit,
     onOpenCharacter: (String, NativeVoiceHit?) -> Unit
 ) {
+    val strings = LocalResources.current
     val state = search.state.collectAsState().value
     val focus = LocalFocusManager.current
     val active = isActive()
@@ -206,8 +210,8 @@ private fun NativeVoiceCatalog(
         contentColor = colors.onBackground,
         topBar = {
             NativeVoiceTopBar(
-                title = "角色台词",
-                backLabel = "返回资源下载",
+                title = strings.getString(R.string.ui_voice_lines),
+                backLabel = strings.getString(R.string.ui_back_to_downloads),
                 onBack = onClose,
                 refreshEnabled = canRefreshCatalog,
                 onRefresh = reloadCatalog
@@ -238,7 +242,7 @@ private fun NativeVoiceCatalog(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().then(
                         if (initialLoading) Modifier.semantics {
-                            contentDescription = "正在读取角色目录"
+                            contentDescription = strings.getString(R.string.ui_loading_agents)
                             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
                         } else Modifier
                     ),
@@ -252,24 +256,24 @@ private fun NativeVoiceCatalog(
                             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                                 if (!state.hasSearched) {
                                     TacticalSectionHeader(
-                                        title = "角色目录",
-                                        countText = catalog.data.takeUnless { initialLoading }?.let { "${it.size} 个角色" }
+                                        title = strings.getString(R.string.ui_agents),
+                                        countText = catalog.data.takeUnless { initialLoading }?.let { strings.getString(R.string.ui_agent_count, it.size) }
                                     )
                                 }
                                 when {
                                     catalog.isLoading && !initialLoading -> {
-                                        Text("正在刷新角色目录…", style = MaterialTheme.typography.bodyMedium)
+                                        Text(strings.getString(R.string.ui_refreshing_agents), style = MaterialTheme.typography.bodyMedium)
                                         LinearProgressIndicator(Modifier.fillMaxWidth())
                                     }
                                     catalogError != null -> WikiListGroupError(
                                         message = wikiReadFailureDetails(catalogError),
                                         loading = false,
-                                        title = if (catalog.data.isEmpty()) "角色目录加载失败" else "角色目录刷新失败，已保留上次目录",
-                                        retryLabel = "重试目录",
+                                        title = if (catalog.data.isEmpty()) strings.getString(R.string.ui_could_not_load_agents) else strings.getString(R.string.ui_refresh_failed_showing_saved_agents),
+                                        retryLabel = strings.getString(R.string.ui_retry_catalog),
                                         tactical = true,
                                         onRetry = reloadCatalog
                                     )
-                                    !catalog.isLoading && catalog.data.isEmpty() -> TacticalEmptyResults("暂无角色台词目录")
+                                    !catalog.isLoading && catalog.data.isEmpty() -> TacticalEmptyResults(strings.getString(R.string.ui_no_agents_available))
                                 }
                             }
                         }
@@ -334,13 +338,14 @@ internal fun VoiceSearchField(
     onFind: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val strings = LocalResources.current
     OutlinedTextField(
         value = state.query,
         onValueChange = onChange,
         modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.screen),
         enabled = enabled,
         shape = TacticalStyle.tileShape,
-        label = { Text("搜索台词") },
+        label = { Text(strings.getString(R.string.ui_search_voice_lines)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onFind() }),
@@ -348,16 +353,16 @@ internal fun VoiceSearchField(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.query.isNotEmpty() && !state.hasNoMatches) {
                     IconButton(onClick = { onChange("") }, enabled = enabled) {
-                        Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                        Icon(Icons.Default.Close, contentDescription = strings.getString(R.string.ui_clear_search))
                     }
                 }
                 if (state.isSearching) {
                     IconButton(onClick = onCancel, enabled = enabled) {
-                        Icon(Icons.Default.Stop, contentDescription = "停止搜索")
+                        Icon(Icons.Default.Stop, contentDescription = strings.getString(R.string.ui_stop_search))
                     }
                 } else if (showSubmit) {
                     IconButton(onClick = onFind, enabled = enabled && state.query.isNotBlank()) {
-                        Icon(Icons.Default.Search, contentDescription = if (state.wasCancelled) "继续搜索" else "搜索全部角色台词")
+                        Icon(Icons.Default.Search, contentDescription = if (state.wasCancelled) strings.getString(R.string.ui_continue_search) else strings.getString(R.string.ui_search_all_agents))
                     }
                 }
             }
@@ -378,23 +383,24 @@ internal fun VoiceSearchStatus(
     onRetry: () -> Unit,
     onClear: () -> Unit
 ) {
+    val strings = LocalResources.current
     val result = state.result
     val running = state.isSearching || state.needsRestore
     val knownProgress = progress?.takeIf { it.total > 0 }
     val message = when {
-        state.needsRestore -> "正在恢复台词搜索…"
-        state.isSearching -> "正在查找台词…"
-        state.wasCancelled && !result?.hits.isNullOrEmpty() -> "搜索已停止，已保留找到的台词。"
-        state.wasCancelled -> "搜索已停止。"
-        knownProgress != null && knownProgress.scanned < knownProgress.total && error == null -> "部分角色尚未完成搜索。"
+        state.needsRestore -> strings.getString(R.string.ui_restoring_search)
+        state.isSearching -> strings.getString(R.string.ui_searching_voice_lines)
+        state.wasCancelled && !result?.hits.isNullOrEmpty() -> strings.getString(R.string.ui_search_stopped_matches_retained)
+        state.wasCancelled -> strings.getString(R.string.ui_search_stopped)
+        knownProgress != null && knownProgress.scanned < knownProgress.total && error == null -> strings.getString(R.string.ui_some_agents_have_not_been_searched)
         else -> null
     }
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         TacticalSectionHeader(
-            title = "搜索结果",
-            countText = result?.let { if (running && progress == null) "保留 ${it.hits.size} 条" else "${it.hits.size} 条台词" }
+            title = strings.getString(R.string.ui_search_results),
+            countText = result?.let { if (running && progress == null) strings.getString(R.string.ui_kept_lines, it.hits.size) else strings.getString(R.string.ui_line_count, it.hits.size) }
         )
-        val scanLabel = knownProgress?.let { "已扫描 ${it.scanned} / ${it.total} 个角色" }
+        val scanLabel = knownProgress?.let { strings.getString(R.string.ui_scanned_agents, it.scanned, it.total) }
         if (running || message != null) {
             TacticalCard(compact = true) {
                 Column(
@@ -432,21 +438,21 @@ internal fun VoiceSearchStatus(
         if (error != null) {
             val details = wikiReadFailureDetails(error)
             val title = when {
-                result?.hits.isNullOrEmpty() && state.error != null -> "台词搜索失败"
-                result?.hits.isNullOrEmpty() -> "台词搜索未完成"
-                else -> "台词搜索未完成，已保留命中结果"
+                result?.hits.isNullOrEmpty() && state.error != null -> strings.getString(R.string.ui_voice_search_failed)
+                result?.hits.isNullOrEmpty() -> strings.getString(R.string.ui_search_incomplete)
+                else -> strings.getString(R.string.ui_search_incomplete_matches_retained)
             }
             WikiErrorCard(
                 message = details,
                 loading = false,
                 title = title,
-                retryLabel = "重试搜索",
+                retryLabel = strings.getString(R.string.ui_retry_search),
                 supportingText = details.takeIf { state.error == null && it.isNotEmpty() },
                 tactical = true,
                 onRetry = onRetry
             )
         } else if (state.hasNoMatches) {
-            TacticalEmptyResults("未找到匹配的台词。", actionLabel = "清除搜索", onClear = onClear)
+            TacticalEmptyResults(strings.getString(R.string.ui_no_matching_voice_lines), actionLabel = strings.getString(R.string.ui_clear_search), onClear = onClear)
         }
     }
 }
@@ -469,16 +475,17 @@ internal fun VoiceCatalogRow(
     query: String? = null,
     onClick: () -> Unit
 ) {
+    val strings = LocalResources.current
     TacticalCard(
         onClick = onClick,
         compact = true,
         modifier = Modifier.semantics {
             role = Role.Button
-            this.onClick(label = if (query == null) "打开${title}台词" else "定位${title}的匹配台词", action = null)
+            this.onClick(label = if (query == null) strings.getString(R.string.ui_open_lines, title) else strings.getString(R.string.ui_go_line, title), action = null)
         }
     ) {
         VoiceRoleRowLayout(art = { VoiceRoleArt(avatarUrl) }) {
-            Text(title, style = MaterialTheme.typography.titleSmall.tacticalTabular(), fontWeight = FontWeight.SemiBold)
+            Text(gameName(title), style = MaterialTheme.typography.titleSmall.tacticalTabular(), fontWeight = FontWeight.SemiBold)
             if (sectionTitle.isNotBlank()) {
                 Text(
                     voiceMatchText(sectionTitle, query),
@@ -581,7 +588,6 @@ internal fun voiceMatchText(text: String, query: String?): AnnotatedString {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NativeVoiceTopBar(
     title: String,

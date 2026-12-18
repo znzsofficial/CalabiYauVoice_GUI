@@ -9,7 +9,12 @@ internal class DropSourceSearch(private val records: List<DropSourceRecord>, pri
     private class Index(val terms: Map<String, Int>, val pools: List<Pools>)
 
     // Browsing or filtering by category does not need to read the candidates. Many sources point at one shared pool.
-    private val index = lazy {
+    @Volatile private var index: Index? = null
+
+    /** Build once on the worker. A keystroke never waits for this snapshot's index. */
+    @Synchronized
+    fun prepare() {
+        if (index != null) return
         val terms = mutableMapOf<String, Int>()
         val byEntry = IdentityHashMap<ExtractionEntry, BitSet>()
         fun membership(entry: ExtractionEntry?): BitSet? {
@@ -24,18 +29,15 @@ internal class DropSourceSearch(private val records: List<DropSourceRecord>, pri
             }
         }
         val pools = records.map { Pools(membership(it.entry), membership(it.sourceNotes), membership(linkedDropSharedPool(it.entry, catalog))) }
-        Index(terms, pools)
+        index = Index(terms, pools)
     }
-
-    /** Build once on the worker. A keystroke never waits for this snapshot's index. */
-    fun prepare() { val _ = index.value }
 
     fun filter(query: String, category: String?): List<DropSourceRecord> {
         val term = query.trim()
         if (term.isEmpty()) return if (category == null) records else records.filter { it.entry.filterCategory == category }
-        val search = if (index.isInitialized()) index.value else null
+        val search = index
         val hits = search?.terms?.let { terms ->
-            BitSet(terms.size).apply { terms.forEach { (text, id) -> if (text.contains(term, ignoreCase = true)) set(id) } }
+            BitSet(terms.size).apply { terms.forEach { [text, id] -> if (text.contains(term, ignoreCase = true)) set(id) } }
         }
         return records.mapIndexedNotNull { position, record ->
             if (category != null && category != record.entry.filterCategory) return@mapIndexedNotNull null

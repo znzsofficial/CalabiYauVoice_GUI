@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.core.export
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +43,7 @@ internal fun CsvExportSheet(
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val expansion = stringResource(if (expanded) R.string.csv_expanded else R.string.csv_collapsed)
     WikiSheetFrame(onDismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = 720.dp)) {
             Column(
@@ -54,8 +58,8 @@ internal fun CsvExportSheet(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 itemVerticalAlignment = Alignment.CenterVertically) {
                                 Text(option.title, style = type.titleMedium, fontWeight = FontWeight.Bold)
-                                TacticalBadge("${option.rows} 行", highlighted = index == 0, tabular = true)
-                                TacticalBadge("${option.columns} 列", tabular = true)
+                                TacticalBadge(pluralStringResource(R.plurals.csv_rows, option.rows, option.rows), highlighted = index == 0, tabular = true)
+                                TacticalBadge(pluralStringResource(R.plurals.csv_columns, option.columns, option.columns), tabular = true)
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -73,13 +77,13 @@ internal fun CsvExportSheet(
                             onClick = { expanded = !expanded },
                             color = colors.surfaceContainer,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                                .semantics { stateDescription = expansion }
                         ) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("包含字段（${options.first().columns} 列）", Modifier.weight(1f),
+                                Text(stringResource(R.string.csv_fields, options.first().columns), Modifier.weight(1f),
                                     style = type.labelLarge.tacticalTabular(), fontWeight = FontWeight.SemiBold)
                                 Icon(Icons.Outlined.ExpandMore, null, Modifier.rotate(if (expanded) 180f else 0f),
                                     tint = colors.onSurfaceVariant)
@@ -91,7 +95,7 @@ internal fun CsvExportSheet(
                                 Modifier.fillMaxWidth().padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                fieldGroups.forEach { (label, fields) ->
+                                fieldGroups.forEach { [label, fields] ->
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(label, style = type.labelLarge, fontWeight = FontWeight.SemiBold)
                                         Text(fields, style = type.bodySmall.tacticalTabular(), color = colors.onSurfaceVariant)
@@ -113,7 +117,7 @@ internal fun CsvExportSheet(
                 sourceAction?.invoke()
                 Spacer(Modifier.width(8.dp))
                 FilledTonalButton(onDismiss, Modifier.heightIn(min = 48.dp), shape = TacticalStyle.tileShape) {
-                    Text("关闭")
+                    Text(stringResource(R.string.core_ui_close))
                 }
             }
         }

@@ -22,7 +22,7 @@ class DecorationPreviewSlotTest {
         val updated = item.copy(extraPreviews = listOf(DecorationPreview("其他", "other.png"),
             DecorationPreview("展示", "first.png"), DecorationPreview("展示", "new.png")))
         assertEquals("old.png", item.previewFor(slot)?.url)
-        assertEquals(PreviewImage("new.png", "样例 · 展示"), updated.previewFor(slot))
+        assertEquals(PreviewImage("new.png", "样例（展示）"), updated.previewFor(slot))
         assertNull(updated.copy(extraPreviews = updated.extraPreviews.dropLast(1)).previewFor(slot))
         assertNull(item.previewFor(item.previewKeys().first()))
     }

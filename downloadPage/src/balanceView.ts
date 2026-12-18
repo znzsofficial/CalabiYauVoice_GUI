@@ -80,12 +80,15 @@ export function balanceDelta(current: number | undefined, previous: number | und
 
 export function filterBalanceHeroes(
   heroes: BalanceHero[], characters: Record<number, BalanceOption>, query: string,
-  position: string, field: SortField, descending: boolean
+  position: string, field: SortField, descending: boolean,
+  alternateName?: (name: string) => string
 ): BalanceHero[] {
-  const search = query.trim().toLocaleLowerCase();
+  const search = query.trim().toLowerCase();
+  const compact = search.replace(/[\s_-]/g, '');
   return heroes.filter(hero => {
     const meta = characters[hero.id];
-    return hasBalanceStats(hero) && (!search || hero.heroName.toLocaleLowerCase().includes(search)) &&
+    return hasBalanceStats(hero) && (!search || hero.heroName.toLowerCase().includes(search) ||
+      (!!compact && alternateName?.(hero.heroName).toLowerCase().replace(/[\s_-]/g, '').includes(compact))) &&
       (!position || (meta?.position_code || meta?.positionCode) === position);
   }).sort((a, b) => {
     const left = a[field];

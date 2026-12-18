@@ -1,5 +1,10 @@
 package com.nekolaska.calabiyau.feature.weapon.stats
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.weaponBuild
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.core.i18n.weaponNote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -37,35 +42,35 @@ internal fun WeaponDetailSheet(
     val pinned = row.key == baselineKey
     val type = MaterialTheme.typography
     val cap = row.meters.indices.maxOf { WeaponSample(row, it).value(display) }.coerceAtLeast(1)
-    WeaponSheet(onDismiss, "对比另一把武器", { onCompare(row.key) }) {
+    WeaponSheet(onDismiss, stringResource(R.string.weapon_compare_other), { onCompare(row.key) }) {
         item("title") {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(row.name, style = type.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(gameName(row.name), style = type.headlineSmall, fontWeight = FontWeight.Bold)
                 TextButton({ onBaseline(if (pinned) null else row.key) }, shape = TacticalStyle.tileShape) {
-                    Text(if (pinned) "取消基准" else "设为基准")
+                    Text(if (pinned) stringResource(R.string.remove_baseline) else stringResource(R.string.weapon_pin))
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically) {
-                TacticalBadge(formatWeaponState(row.state), highlighted = true)
+                TacticalBadge(weaponBuild(row.state), highlighted = true)
                 if (sample.row.key == row.key && sample.rank != null && display == metric) {
                     val scope = when {
-                        filtered -> "搜索结果"
-                        baseOnly -> "基础状态榜"
-                        else -> "全部状态榜"
+                        filtered -> stringResource(R.string.weapon_scope_query)
+                        baseOnly -> stringResource(R.string.weapon_scope_base)
+                        else -> stringResource(R.string.weapon_scope_all)
                     }
-                    SheetLabel("${distance} 米${scope}第 ${sample.rank} 名")
+                    SheetLabel(stringResource(R.string.weapon_rank_in, distance, scope, requireNotNull(sample.rank)))
                 }
             }
         }
         item("specs") { SpecGrid(row) }
         item("metric") {
-            TacticalSectionHeader("各距离表现", Modifier.padding(vertical = 8.dp))
+            TacticalSectionHeader(stringResource(R.string.weapon_ranges), Modifier.padding(vertical = 8.dp))
             WeaponMetricSelector(display) { display = it }
             Spacer(Modifier.height(6.dp))
-            SheetLabel(if (display == WeaponMetric.DPS) "按打空一个弹匣计算，条越长秒伤越高。"
-                else "从首发命中身体开始计时，耗时条越短，击杀越快。")
+            SheetLabel(if (display == WeaponMetric.DPS) stringResource(R.string.weapon_dps_help)
+                else stringResource(R.string.weapon_ttk_help))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 SheetLabel(if (display == WeaponMetric.DPS) "0 DPS" else "0 ms")
                 SheetLabel(display.reading(cap))
@@ -75,17 +80,17 @@ internal fun WeaponDetailSheet(
             val entry = requireNotNull(row.sampleAt(meters))
             DistanceBand(entry, display, cap, meters == distance)
         }
-        item("hits") { TacticalSectionHeader("10 米伤害与击杀弹数", Modifier.padding(top = 8.dp)) }
+        item("hits") { TacticalSectionHeader(stringResource(R.string.weapon_hits), Modifier.padding(top = 8.dp)) }
         items(row.hitProfiles(), key = { "hit-${it.label}" }) { hit ->
             DataBand {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    SheetLabel(hit.label, true)
-                    SheetLabel("单发伤害 ${hit.damage ?: "—"}")
+                    SheetLabel(stringResource(hit.label), true)
+                    SheetLabel(stringResource(R.string.weapon_shot, hit.damage ?: "—"))
                 }
                 Row {
                     listOf(210, 230).forEach { hp ->
                         Column(Modifier.weight(1f)) {
-                            SheetLabel("$hp 血目标")
+                            SheetLabel(stringResource(R.string.weapon_target, hp))
                             SheetLabel(hit.result(hp), true)
                         }
                     }
@@ -93,15 +98,15 @@ internal fun WeaponDetailSheet(
             }
         }
         item("variants") {
-            TacticalSectionHeader("${row.name}的状态对照", Modifier.padding(top = 8.dp))
-            SheetLabel(if (base == null) "$distance 米处没有基础状态数据，仅列出实测值。"
-                else "以下增减值均与 $distance 米处的基础状态相比。点选状态可查看详情。")
+            TacticalSectionHeader(stringResource(R.string.weapon_variants, gameName(row.name)), Modifier.padding(top = 8.dp))
+            SheetLabel(if (base == null) stringResource(R.string.weapon_missing_base, distance)
+                else stringResource(R.string.weapon_variant_hint, distance))
         }
         items(states, key = { "state-${it.key}" }) { option ->
             StateBand(option, distance, base, row.key == option.key) { activeKey = option.key }
         }
         table.notes[row.name]?.let { note ->
-            item("note") { DataBand { SheetLabel("特殊机制", true); SheetLabel(note) } }
+            item("note") { DataBand { SheetLabel(stringResource(R.string.weapon_mechanic), true); SheetLabel(weaponNote(note)) } }
         }
     }
 }
@@ -112,8 +117,8 @@ private fun DistanceBand(sample: WeaponSample, metric: WeaponMetric, cap: Int, a
     DataBand(selected = active) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            SheetLabel("${sample.row.meters[sample.index]} 米", true)
-            SheetLabel("伤害 ${sample.row.damage[sample.index]}")
+            SheetLabel(stringResource(R.string.range_meters, sample.row.meters[sample.index]), true)
+            SheetLabel(stringResource(R.string.rank_damage, sample.row.damage[sample.index]))
             SheetLabel(metric.reading(value), true)
         }
         val ink = if (active) LocalContentColor.current else MaterialTheme.colorScheme.primary
@@ -132,19 +137,19 @@ private fun StateBand(row: WeaponStat, distance: Int, base: WeaponSample?, activ
     val sample = row.sampleAt(distance)
     DataBand(selected = active, click = choose.takeIf { sample != null }) {
         Row(Modifier.fillMaxWidth().semantics { selected = active }, horizontalArrangement = Arrangement.SpaceBetween) {
-            SheetLabel(formatWeaponState(row.state), true)
-            if (active) SheetLabel("当前")
+            SheetLabel(weaponBuild(row.state), true)
+            if (active) SheetLabel(stringResource(R.string.weapon_current))
         }
         if (sample == null) {
-            SheetLabel("$distance 米暂无记录")
+            SheetLabel(stringResource(R.string.weapon_missing, distance))
         } else {
             Row {
                 WeaponMetric.entries.forEach { metric ->
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         SheetLabel(when (metric) {
-                            WeaponMetric.DPS -> "秒伤"
-                            WeaponMetric.BODY210 -> "210 血"
-                            WeaponMetric.BODY230 -> "230 血"
+                            WeaponMetric.DPS -> stringResource(R.string.weapon_dps)
+                            WeaponMetric.BODY210 -> stringResource(R.string.hp210)
+                            WeaponMetric.BODY230 -> stringResource(R.string.hp230)
                         })
                         SheetLabel(metric.reading(sample.value(metric)))
                         if (base != null && !row.isBase) {

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.gamesettings
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -93,9 +95,9 @@ internal fun PcGameSettingsPageLayout(
                 TopAppBar(
                     colors = wikiReadingTopBarColors(),
                     title = {
-                        val fullTitle = "游戏设置（PC）"
+                        val fullTitle = stringResource(R.string.catalog_ui_settings)
                         Text(
-                            if (compactLabels) "PC 设置" else fullTitle,
+                            if (compactLabels) stringResource(R.string.catalog_ui_settings_short) else fullTitle,
                             modifier = if (compactLabels) Modifier.clearAndSetSemantics { contentDescription = fullTitle } else Modifier,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -118,14 +120,15 @@ internal fun PcGameSettingsPageLayout(
                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             text = {
                                 val fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                val fullLabel = option.localizedLabel()
                                 if (compactLabels) {
                                     val shortLabel = when (option) {
-                                        PcSettingsView.SETTINGS -> "详解"
-                                        PcSettingsView.RECOMMENDATIONS -> "推荐"
-                                        PcSettingsView.KNOWLEDGE -> "科普"
+                                        PcSettingsView.SETTINGS -> stringResource(R.string.catalog_ui_details)
+                                        PcSettingsView.RECOMMENDATIONS -> stringResource(R.string.catalog_ui_tips)
+                                        PcSettingsView.KNOWLEDGE -> stringResource(R.string.catalog_ui_learn)
                                     }
-                                    Text(shortLabel, Modifier.clearAndSetSemantics { contentDescription = option.label }, fontWeight = fontWeight)
-                                } else Text(option.label, fontWeight = fontWeight)
+                                    Text(shortLabel, Modifier.clearAndSetSemantics { contentDescription = fullLabel }, fontWeight = fontWeight)
+                                } else Text(fullLabel, fontWeight = fontWeight)
                             }
                         )
                     }
@@ -145,7 +148,7 @@ internal fun PcGameSettingsPageLayout(
             val visible = remember(state.data, view, effectiveSectionId, query) {
                 state.data.filteredSections(view, effectiveSectionId, query)
             }
-            val categoryTitle = sections.firstOrNull { it.id == effectiveSectionId }?.title ?: "全部分类"
+            val categoryTitle = sections.firstOrNull { it.id == effectiveSectionId }?.title ?: stringResource(R.string.catalog_ui_categories)
             val entryCount = remember(visible, view) {
                 if (view == PcSettingsView.KNOWLEDGE) visible.sumOf { it.blocks.size }
                 else visible.sumOf { section -> section.blocks.count { it is PcSettingsBlock.Setting } }
@@ -154,7 +157,7 @@ internal fun PcGameSettingsPageLayout(
             fun resetScroll() { scope.launch { listState.scrollToItem(0) } }
             val listHeader: @Composable () -> Unit = {
                 PcSettingsListHeader(view, categoryTitle,
-                    countLabel = if (loading) "正在读取…" else "$entryCount ${if (view == PcSettingsView.KNOWLEDGE) "条资料" else "个设置"}",
+                    countLabel = if (loading) stringResource(R.string.catalog_ui_reading) else if (view == PcSettingsView.KNOWLEDGE) stringResource(R.string.catalog_ui_knowledge_count, entryCount) else stringResource(R.string.catalog_ui_setting_count, entryCount),
                     onReset = if (query.isNotBlank() || effectiveSectionId.isNotEmpty()) ({
                         query = ""; sectionId = ""; resetScroll()
                     }) else null)
@@ -169,10 +172,10 @@ internal fun PcGameSettingsPageLayout(
                         onKeywordChange = { query = it; resetScroll() },
                         onClear = { query = ""; resetScroll() },
                         isSearching = false,
-                        placeholder = if (compactLabels) "搜索" else when (view) {
-                            PcSettingsView.SETTINGS -> "搜索设置、按键…"
-                            PcSettingsView.RECOMMENDATIONS -> "搜索画质推荐…"
-                            PcSettingsView.KNOWLEDGE -> "搜索原理…"
+                        placeholder = if (compactLabels) stringResource(R.string.catalog_ui_search) else when (view) {
+                            PcSettingsView.SETTINGS -> stringResource(R.string.catalog_ui_settings_hint)
+                            PcSettingsView.RECOMMENDATIONS -> stringResource(R.string.catalog_ui_tips_hint)
+                            PcSettingsView.KNOWLEDGE -> stringResource(R.string.catalog_ui_learn_hint)
                         }
                     )
                     Surface(
@@ -190,7 +193,7 @@ internal fun PcGameSettingsPageLayout(
                     ) {
                         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
                             BadgedBox(badge = { if (effectiveSectionId.isNotEmpty()) Badge() }) {
-                                Icon(Icons.Outlined.Tune, contentDescription = "筛选分类，当前$categoryTitle")
+                                Icon(Icons.Outlined.Tune, contentDescription = stringResource(R.string.catalog_ui_category_selected, categoryTitle))
                             }
                         }
                     }
@@ -208,7 +211,7 @@ internal fun PcGameSettingsPageLayout(
                     ) {
                         item(key = "source-note") { listHeader() }
                         if (visible.isEmpty()) item(key = "empty") {
-                            TacticalEmptyResults(message = "当前${view.label}中没有匹配内容", actionLabel = "清除搜索与筛选", onClear = {
+                            TacticalEmptyResults(message = stringResource(R.string.catalog_ui_empty_tab, view.localizedLabel()), actionLabel = stringResource(R.string.catalog_ui_clear), onClear = {
                                 query = ""; sectionId = ""; resetScroll()
                             })
                         }
@@ -216,9 +219,9 @@ internal fun PcGameSettingsPageLayout(
                     }
                 }
             }
-            if (showSections) WikiSelectionSheet(title = "选择${view.label}分类", onDismiss = { showSections = false }) {
+            if (showSections) WikiSelectionSheet(title = stringResource(R.string.catalog_ui_select_tab, view.localizedLabel()), onDismiss = { showSections = false }) {
                 item(key = "all") {
-                    TacticalSelectionRow(title = "全部分类", selected = effectiveSectionId.isEmpty(), onClick = {
+                    TacticalSelectionRow(title = stringResource(R.string.catalog_ui_categories), selected = effectiveSectionId.isEmpty(), onClick = {
                         sectionId = ""; showSections = false; resetScroll()
                     })
                 }
@@ -235,5 +238,12 @@ internal fun PcGameSettingsPageLayout(
             (section.blocks.firstOrNull { it.id == id } as? PcSettingsBlock.Setting)?.let { section to it }
         } }
     }
-    detail?.let { (section, setting) -> PcSettingsDetailSheet(setting, section) { detailId = null } }
+    detail?.let { [section, setting] -> PcSettingsDetailSheet(setting, section) { detailId = null } }
 }
+
+@Composable
+private fun PcSettingsView.localizedLabel() = stringResource(when (this) {
+    PcSettingsView.SETTINGS -> R.string.catalog_ui_settings_tab
+    PcSettingsView.RECOMMENDATIONS -> R.string.catalog_ui_tips_tab
+    PcSettingsView.KNOWLEDGE -> R.string.catalog_ui_learn_tab
+})

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { english } from '../i18n/locale';
+  import { t } from '../i18n/locale';
   import { onMount } from 'svelte';
   import { ensureProxyDownloadUrl, proxyMediaUrl, type CategoryFile as ApiCategoryFile } from './searchApi';
   import { downloadBlob, downloadUrlWithRetry } from './download';
@@ -169,58 +171,58 @@
     <div class="category-file-header">
       <div class="category-file-heading">
         <h2 id="category-file-dialog-title">{title}</h2>
-        <p>
-          {subtitle}
+        <p class="metadata-row">
+          {#if subtitle}<span>{subtitle}</span>{/if}
           {#if files.length > 0}
-            · {files.length} 个文件
+            <span>{$english ? `Files: ${files.length}` : `${files.length} 个文件`}</span>
             {#if filteredFiles.length !== files.length}
-              · 显示 {filteredFiles.length}
+              <span>{$english ? `Showing ${filteredFiles.length}` : `显示 ${filteredFiles.length} 个`}</span>
             {/if}
           {/if}
-          {#if missing > 0} · {missing} 个文件没有可下载地址{/if}
+          {#if missing > 0}<span>{$english ? `Missing URLs: ${missing}` : `${missing} 个文件没有可下载地址`}</span>{/if}
         </p>
       </div>
-      <button class="btn outline" type="button" onclick={close}>关闭</button>
+      <button class="btn outline" type="button" onclick={close}>{$t('assetClose')}</button>
     </div>
 
     {#if files.length > 0}
       <div class="category-file-toolbar">
-        <div class="category-file-filters" role="group" aria-label="文件类型">
-          <button class:active={filter === 'all'} aria-pressed={filter === 'all'} type="button" onclick={() => filter = 'all'}>全部 {counts.all}</button>
+        <div class="category-file-filters" role="group" aria-label={$t('assetFileType')}>
+          <button class:active={filter === 'all'} aria-pressed={filter === 'all'} type="button" onclick={() => filter = 'all'}>{$english ? 'All' : '全部'} {counts.all}</button>
           {#if counts.image > 0}
-            <button class:active={filter === 'image'} aria-pressed={filter === 'image'} type="button" onclick={() => filter = 'image'}>图片 {counts.image}</button>
+            <button class:active={filter === 'image'} aria-pressed={filter === 'image'} type="button" onclick={() => filter = 'image'}>{$english ? 'Images' : '图片'} {counts.image}</button>
           {/if}
           {#if counts.audio > 0}
-            <button class:active={filter === 'audio'} aria-pressed={filter === 'audio'} type="button" onclick={() => filter = 'audio'}>音频 {counts.audio}</button>
+            <button class:active={filter === 'audio'} aria-pressed={filter === 'audio'} type="button" onclick={() => filter = 'audio'}>{$english ? 'Audio' : '音频'} {counts.audio}</button>
           {/if}
           {#if counts.other > 0}
-            <button class:active={filter === 'other'} aria-pressed={filter === 'other'} type="button" onclick={() => filter = 'other'}>其他 {counts.other}</button>
+            <button class:active={filter === 'other'} aria-pressed={filter === 'other'} type="button" onclick={() => filter = 'other'}>{$english ? 'Other' : '其他'} {counts.other}</button>
           {/if}
         </div>
         <label class="category-file-search">
           <iconify-icon icon="lucide:search" aria-hidden="true"></iconify-icon>
-          <input bind:value={query} type="search" aria-label="筛选文件名" placeholder="筛选文件名…" autocomplete="off">
+          <input bind:value={query} type="search" aria-label={$t('assetFilterByFileName')} placeholder={$t('assetFilterFileNames')} autocomplete="off">
         </label>
       </div>
     {/if}
 
     {#if downloadingFile}
       <div class="category-transfer">
-        <span role="status">正在下载：{downloadingFile.name}</span>
-        <button class="btn outline" type="button" onclick={stopDialogWork}>取消下载</button>
+        <span role="status">{$english ? 'Downloading: ' : '正在下载：'}{downloadingFile.name}</span>
+        <button class="btn outline" type="button" onclick={stopDialogWork}>{$t('assetCancelDownload')}</button>
       </div>
     {:else if downloadFailure}
       {@const failed = downloadFailure.file}
       <div class="category-transfer">
-        <span role="alert">{failed.name} 下载失败：{downloadFailure.message}</span>
-        <a href={proxyMediaUrl(failed.url)} target="_blank" rel="noopener noreferrer">打开原文件</a>
-        <button class="btn outline" type="button" onclick={() => downloadOne(failed)}>重试下载</button>
+        <span role="alert">{failed.name} {$english ? 'Download failed: ' : '下载失败：'}{downloadFailure.message}</span>
+        <a href={proxyMediaUrl(failed.url)} target="_blank" rel="noopener noreferrer">{$t('assetOpenOriginalFile')}</a>
+        <button class="btn outline" type="button" onclick={() => downloadOne(failed)}>{$t('assetRetryDownload')}</button>
       </div>
     {/if}
 
     <div class="category-file-list" aria-busy={loading || undefined}>
       {#if loading}
-        <div class="category-file-skeletons" role="status" aria-label="正在加载分类文件">
+        <div class="category-file-skeletons" role="status" aria-label={$t('assetLoadingCategoryFiles')}>
           {#each Array(6) as _, i (i)}
             <div class="category-file-skeleton">
               <span class="skeleton-line skel-media"></span>
@@ -239,7 +241,7 @@
         <div class="category-file-state error" role="alert">
           <iconify-icon icon="lucide:alert-circle" aria-hidden="true"></iconify-icon>
           <span>{error}</span>
-          <button class="btn outline" type="button" onclick={onRetry}>重试</button>
+          <button class="btn outline" type="button" onclick={onRetry}>{$t('assetRetry')}</button>
         </div>
       {/if}
       {#if !loading && !error && files.length === 0}
@@ -250,8 +252,8 @@
       {:else if !loading && files.length > 0 && filteredFiles.length === 0}
         <div class="category-file-state">
           <iconify-icon icon="lucide:search-x" aria-hidden="true"></iconify-icon>
-          <span>没有匹配的文件</span>
-          <button class="btn outline" type="button" onclick={() => { filter = 'all'; query = ''; }}>清除筛选</button>
+          <span>{$t('assetNoMatchingFiles')}</span>
+          <button class="btn outline" type="button" onclick={() => { filter = 'all'; query = ''; }}>{$t('assetClearFilters')}</button>
         </div>
       {:else if !loading}
         {#each visibleFiles as file (file.url)}
@@ -265,7 +267,7 @@
                 type="button"
                 onclick={() => onPreview(mediaUrl, file.size)}
                 aria-label={`预览图片 ${file.name}`}
-                title="预览"
+                title={$t('assetPreview')}
               >
                 <img src={thumbUrl} alt="" loading="lazy" decoding="async" width="48" height="48">
               </button>
@@ -279,9 +281,9 @@
 
             <div class="category-file-meta">
               <span class="category-file-name">{file.name}</span>
-              <small>{formatFileSize(file.size || 0) || file.mime || '文件'}</small>
+              <small>{formatFileSize(file.size || 0) || file.mime || $t('assetFile')}</small>
               {#if kind === 'image' && mediaUrl === previewFailedUrl}
-                <p class="dialog-load-error" role="alert">图片预览加载失败。<a href={mediaUrl} target="_blank" rel="noopener noreferrer">打开原图</a></p>
+                <p class="dialog-load-error" role="alert">{$t('assetImagePreviewUnavailable')}<a href={mediaUrl} target="_blank" rel="noopener noreferrer">{$t('assetOpenOriginal')}</a></p>
               {/if}
             </div>
 
@@ -292,7 +294,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`新标签打开 ${file.name}`}
-                title="新标签打开"
+                title={$t('assetOpenInNewTab')}
               >
                 <iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon>
               </a>
@@ -300,7 +302,7 @@
                 class="category-file-action primary"
                 type="button"
                 aria-label={`下载 ${file.name}`}
-                title="下载"
+                title={$t('assetDownload')}
                 disabled={!!downloadingFile}
                 onclick={() => downloadOne(file)}
               >
@@ -316,7 +318,7 @@
         {#if remainingFiles > 0}
           <div class="category-file-more">
             <button class="btn outline" type="button" onclick={() => visibleLimit += PAGE_STEP}>
-              显示更多（剩余 {remainingFiles} 个文件）
+              {$english ? `Show more (${remainingFiles} left)` : `显示更多（剩余 ${remainingFiles} 个文件）`}
             </button>
           </div>
         {/if}

@@ -1,5 +1,9 @@
 package com.nekolaska.calabiyau.feature.weapon.stats
 
+import com.nekolaska.calabiyau.core.i18n.weaponBuild
+import com.nekolaska.calabiyau.core.i18n.gameName
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -24,12 +28,10 @@ import com.nekolaska.calabiyau.core.ui.*
 import data.WeaponMetric
 import data.WeaponSample
 import data.WeaponStat
-import data.formatWeaponState
 import kotlin.math.abs
 
 private val WeaponMetric.unit get() = if (this == WeaponMetric.DPS) "DPS" else "ms"
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RowScope.Segment(
     label: String,
@@ -72,10 +74,18 @@ private fun RowScope.Segment(
 }
 
 @Composable
+internal fun WeaponMetric.displayLabel() = when (this) {
+    WeaponMetric.DPS -> label
+    WeaponMetric.BODY210 -> stringResource(R.string.ttk210)
+    WeaponMetric.BODY230 -> stringResource(R.string.ttk230)
+}
+
+@Composable
 internal fun WeaponMetricSelector(metric: WeaponMetric, onSelect: (WeaponMetric) -> Unit) {
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         WeaponMetric.entries.forEach { m ->
-            Segment(m.label, metric == m, m == WeaponMetric.DPS, m == WeaponMetric.BODY230,
+            val label = m.displayLabel()
+            Segment(label, metric == m, m == WeaponMetric.DPS, m == WeaponMetric.BODY230,
                 weight = if (m == WeaponMetric.DPS) .65f else 1f) { onSelect(m) }
         }
     }
@@ -102,16 +112,17 @@ internal fun WeaponRankingControls(
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Segment("仅基础", baseOnly, true, false, .65f, secondary = true) { selectBase(true) }
-            Segment("含强化与技能", !baseOnly, false, true, secondary = true) { selectBase(false) }
+            Segment(stringResource(R.string.base_only), baseOnly, true, false, .65f, secondary = true) { selectBase(true) }
+            Segment(stringResource(R.string.all_builds), !baseOnly, false, true, secondary = true) { selectBase(false) }
         }
-        Text("共 $count 项", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(stringResource(R.string.weapon_count, count), Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium.tacticalTabular())
     }
 }
 
 @Composable
 private fun DistancePill(meters: Int, selected: Boolean, onClick: () -> Unit) {
+    val description = stringResource(R.string.range_meters, meters)
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier
@@ -119,7 +130,7 @@ private fun DistancePill(meters: Int, selected: Boolean, onClick: () -> Unit) {
             .heightIn(min = 48.dp)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .clearAndSetSemantics {
-                contentDescription = "$meters 米"
+                contentDescription = description
                 this.selected = selected
                 role = Role.RadioButton
             },
@@ -170,13 +181,13 @@ internal fun WeaponBaselineStrip(row: WeaponStat, metric: WeaponMetric, distance
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    TacticalBadge("基准", highlighted = true)
-                    Text(row.name, style = type.titleSmall, fontWeight = FontWeight.Bold)
-                    TacticalBadge(formatWeaponState(row.state))
+                    TacticalBadge(stringResource(R.string.baseline), highlighted = true)
+                    Text(gameName(row.name), style = type.titleSmall, fontWeight = FontWeight.Bold)
+                    TacticalBadge(weaponBuild(row.state))
                 }
                 Text(
-                    if (current == null) "$distance 米无数据，暂与榜首比较"
-                    else "${distance} 米  ${current.value(metric)}\u00a0${metric.unit}",
+                    if (current == null) stringResource(R.string.weapon_compare_leader, distance)
+                    else stringResource(R.string.range_meters, distance) + "  " + metric.reading(current.value(metric)),
                     style = type.labelMedium.tacticalTabular(),
                     color = if (current == null) colors.onSurfaceVariant else colors.primary,
                     fontWeight = if (current == null) FontWeight.Normal else FontWeight.SemiBold
@@ -190,12 +201,12 @@ internal fun WeaponBaselineStrip(row: WeaponStat, metric: WeaponMetric, distance
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    if (current == null) "切回 $nearest 米" else "双武器对比",
+                    if (current == null) stringResource(R.string.weapon_return, nearest) else stringResource(R.string.compare),
                     style = type.labelMedium.tacticalTabular(),
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            IconButton(onClick = clear) { Icon(Icons.Outlined.Close, "取消基准") }
+            IconButton(onClick = clear) { Icon(Icons.Outlined.Close, stringResource(R.string.remove_baseline)) }
         }
     }
 }
@@ -212,24 +223,30 @@ internal fun WeaponRankingCard(
     val dps = metric == WeaponMetric.DPS
     val better = if (dps) delta > 0 else delta < 0
     val difference = when {
-        baseline?.row?.key == row.key -> "当前基准"
-        baseline == null && rank == 1 -> if (tied) "并列第一" else "当前榜首"
-        delta == 0 -> "持平"
+        baseline?.row?.key == row.key -> stringResource(R.string.active_baseline)
+        baseline == null && rank == 1 -> if (tied) stringResource(R.string.tie) else stringResource(R.string.leader)
+        delta == 0 -> stringResource(R.string.equal)
         dps && baseline != null -> (if (better) "+" else "") + "$delta\u00a0DPS"
         else -> {
-            val direction = if (dps) (if (better) "高" else "低") else (if (better) "快" else "慢")
+            val direction = if (dps) (if (better) stringResource(R.string.higher) else stringResource(R.string.lower)) else (if (better) stringResource(R.string.faster) else stringResource(R.string.slower))
             "$direction ${abs(delta)}\u00a0${metric.unit}"
         }
     }
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    val state = formatWeaponState(row.state)
-    val summary = buildString {
-        append("第 $rank 名，${row.name}，$state，$value ${metric.unit}，")
-        if (delta != 0) append(if (baseline == null) "比榜首" else "比基准")
-        append("$difference，单发伤害 ${row.damage[sample.index]}，射速每分钟 ${row.rpm} 发，载弹 ${row.ammo} 发")
-        if (hasNote) append("，有备注")
+    val state = weaponBuild(row.state)
+    val damageText = stringResource(R.string.rank_damage, row.damage[sample.index])
+    val rpmText = stringResource(R.string.rank_rpm, row.rpm)
+    val ammoText = stringResource(R.string.rank_ammo, row.ammo)
+    val comparison = when {
+        delta == 0 -> difference
+        baseline == null -> stringResource(R.string.rank_vs_first, difference)
+        else -> stringResource(R.string.rank_vs_baseline, difference)
     }
+    val summary = stringResource(
+        R.string.rank_summary, rank, gameName(row.name), state, value, metric.unit,
+        comparison, damageText, rpmText, ammoText, if (hasNote) stringResource(R.string.rank_note) else ""
+    )
     val isBaseline = baseline?.row?.key == row.key
     TacticalCard(modifier = modifier, compact = true, onClick = open, highlighted = rank == 1 || isBaseline,
         accentColor = colors.primary.takeIf { rank <= 3 || isBaseline }) {
@@ -241,7 +258,7 @@ internal fun WeaponRankingCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     itemVerticalAlignment = Alignment.CenterVertically) {
                     TacticalBadge("#$rank", highlighted = rank <= 3, tabular = true)
-                    Text(row.name, style = type.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(gameName(row.name), style = type.titleSmall, fontWeight = FontWeight.Bold)
                     if (hasNote) Icon(Icons.Outlined.Info, null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
                     if (!baseOnly || row.state != "无") TacticalBadge(state)
                 }
@@ -249,9 +266,9 @@ internal fun WeaponRankingCard(
             val specs: @Composable () -> Unit = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val style = type.labelSmall.tacticalTabular()
-                    Text("伤害\u00a0${row.damage[sample.index]}", style = style, color = colors.onSurfaceVariant)
-                    Text("${row.rpm}\u00a0发/分", style = style, color = colors.onSurfaceVariant)
-                    Text("载弹\u00a0${row.ammo}", style = style, color = colors.onSurfaceVariant)
+                    Text(damageText, style = style, color = colors.onSurfaceVariant)
+                    Text(rpmText, style = style, color = colors.onSurfaceVariant)
+                    Text(ammoText, style = style, color = colors.onSurfaceVariant)
                 }
             }
             val reading: @Composable () -> Unit = {

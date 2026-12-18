@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import com.nekolaska.calabiyau.R
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -10,7 +11,7 @@ import kotlinx.coroutines.withContext
 internal suspend fun <T> withAudioWorkspace(cacheDir: File, block: suspend (File) -> T): T {
     val directory = File(cacheDir, "audio_work_${UUID.randomUUID()}")
     try {
-        withContext(Dispatchers.IO) { check(directory.mkdir()) { "无法创建音频暂存目录" } }
+        withContext(Dispatchers.IO) { mediaCheck(directory.mkdir(), R.string.media_cannot_create_temporary_audio_folder) }
         return block(directory)
     } finally { withContext(NonCancellable + Dispatchers.IO) { directory.deleteRecursively() } }
 }

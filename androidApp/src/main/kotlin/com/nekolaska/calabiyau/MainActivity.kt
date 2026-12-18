@@ -4,7 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
@@ -51,7 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private val shortcutTargetState = mutableStateOf<String?>(null)
     private val shortcutRequestKeyState = mutableIntStateOf(0)
@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { updates.available = null },
                         onOpenBrowser = {
                             openExternalUri(context, UpdateApi.resolveApkUrl(info).toUri(), onError = {
-                                Toast.makeText(context, "未找到可用的浏览器", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, R.string.core_ui_browser, Toast.LENGTH_SHORT).show()
                             })
                         }
                     )

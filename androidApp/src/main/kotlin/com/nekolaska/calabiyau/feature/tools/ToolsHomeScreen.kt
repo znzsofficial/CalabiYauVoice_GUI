@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -46,14 +48,14 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 private enum class ToolsSection(
-    val title: String,
-    val subtitle: String,
+    val title: Int,
+    val subtitle: Int,
     val icon: ImageVector
 ) {
-    IMAGE("图片工具", "压缩、转换、九宫格与裁切入口", Icons.Outlined.Image),
-    TEXT("文本工具", "时间轴编辑与字幕格式转换", Icons.Outlined.TextFields),
-    AUDIO("音频工具", "查看音频信息与轻量整理", Icons.Outlined.AudioFile),
-    VIDEO("视频工具", "视频缓存合成与轻量处理", Icons.Outlined.VideoFile)
+    IMAGE(R.string.media_image_tools, R.string.media_convert_compress_crop_or_split_images, Icons.Outlined.Image),
+    TEXT(R.string.media_text_tools, R.string.media_edit_timelines_and_convert_subtitles, Icons.Outlined.TextFields),
+    AUDIO(R.string.media_audio_tools, R.string.media_inspect_and_edit_audio, Icons.Outlined.AudioFile),
+    VIDEO(R.string.media_video_tools, R.string.media_combine_cached_tracks_and_edit_videos, Icons.Outlined.VideoFile)
 }
 
 private fun resolveSectionOutputDirectory(basePath: String, section: ToolsSection): File {
@@ -87,6 +89,7 @@ fun ToolsHomeScreen(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val scope = rememberCoroutineScope()
     var currentSection by rememberSaveable { mutableStateOf<ToolsSection?>(null) }
@@ -103,9 +106,9 @@ fun ToolsHomeScreen(
             if (path != null) {
                 outputPath = path
                 AppPrefs.toolsOutputPath = path
-                showSnack("已更新默认输出目录")
+                showSnack(strings.getString(R.string.media_default_output_folder_updated))
             } else {
-                showSnack("此目录无法直接写入，需要本机可写目录")
+                showSnack(strings.getString(R.string.media_choose_a_writable_folder_on_this_device))
             }
         }
     }
@@ -133,14 +136,14 @@ fun ToolsHomeScreen(
     Scaffold(
         topBar = {
             ToolsTopBar(
-                sectionTitle = activeSection?.title,
+                sectionTitle = activeSection?.let { strings.getString(it.title) },
                 onBack = onBack,
                 onBackToHome = { currentSection = null },
                 onOpenOutputDirectory = if (activeSection != null) {
                     {
                         openInFileManagerIfAvailable(
                             resolveSectionOutputDirectory(outputPath, activeSection).absolutePath,
-                            "此目录不在应用保存目录内，可用其他应用打开"
+                            strings.getString(R.string.media_this_folder_is_outside_app_storage_open)
                         )
                     }
                 } else {
@@ -171,12 +174,12 @@ fun ToolsHomeScreen(
                     onPickDirectoryInFileManager = {
                         onPickDirectoryFromFileManager(
                             outputPath,
-                            "输出目录",
-                            "处理后的文件将保存到所选目录。"
+                            strings.getString(R.string.media_output_folder),
+                            strings.getString(R.string.media_processed_files_will_be_saved_here)
                         ) { pickedPath ->
                             outputPath = pickedPath
                             AppPrefs.toolsOutputPath = pickedPath
-                            showSnack("输出目录已更新")
+                            showSnack(strings.getString(R.string.media_output_folder_updated))
                         }
                     },
                     onOpenDirectory = {
@@ -185,7 +188,7 @@ fun ToolsHomeScreen(
                     onOpenInFileManager = {
                         openInFileManagerIfAvailable(
                             File(outputPath).absolutePath,
-                            "此目录不在应用保存目录内，可用其他应用打开"
+                            strings.getString(R.string.media_this_folder_is_outside_app_storage_open)
                         )
                     },
                     onSelectSection = { currentSection = it },
@@ -195,7 +198,7 @@ fun ToolsHomeScreen(
                     onOpenResultInFileManager = { output ->
                         openInFileManagerIfAvailable(
                             output.directory?.absolutePath ?: output.files.firstOrNull()?.parent,
-                            "结果位于应用保存目录外，可用其他应用打开"
+                            strings.getString(R.string.media_these_files_are_outside_app_storage_open)
                         )
                     },
                     onShareResult = { output ->
@@ -236,9 +239,10 @@ private fun ToolsTopBar(
     onBackToHome: () -> Unit,
     onOpenOutputDirectory: (() -> Unit)?
 ) {
+    val strings = LocalResources.current
     if (sectionTitle == null) {
         TopAppBar(
-            title = { Text("素材工具", style = AppTextStyles.topBarTitle) },
+            title = { Text(strings.getString(R.string.media_media_tools), style = AppTextStyles.topBarTitle) },
             navigationIcon = {
                 BackNavButton(onClick = onBack)
             }
@@ -253,7 +257,7 @@ private fun ToolsTopBar(
                 if (onOpenOutputDirectory != null) {
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                        tooltip = { PlainTooltip { Text("查看输出目录") } },
+                        tooltip = { PlainTooltip { Text(strings.getString(R.string.media_view_output_folder)) } },
                         state = rememberTooltipState()
                     ) {
                         FilledTonalIconButton(
@@ -262,7 +266,7 @@ private fun ToolsTopBar(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             )
                         ) {
-                            Icon(Icons.Outlined.FolderOpen, contentDescription = "查看输出目录")
+                            Icon(Icons.Outlined.FolderOpen, contentDescription = strings.getString(R.string.media_view_output_folder))
                         }
                     }
                 }
@@ -285,6 +289,7 @@ private fun ToolsHomeContent(
     onOpenResultInFileManager: (ToolOutput) -> Unit,
     onShareResult: (ToolOutput) -> Unit
 ) {
+    val strings = LocalResources.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -311,7 +316,7 @@ private fun ToolsHomeContent(
 
         item {
             Text(
-                text = "本地素材工具箱",
+                text = strings.getString(R.string.media_local_media_tools),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
@@ -363,6 +368,7 @@ private fun ToolsSectionContent(
         onPicked: (List<String>) -> Unit
     ) -> Unit
 ) {
+    val strings = LocalResources.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -416,7 +422,7 @@ private fun ToolsSectionContent(
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.large)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(AppSizes.iconMedium), strokeWidth = 2.dp)
-                    Text("处理中…", style = MaterialTheme.typography.bodyMedium)
+                    Text(strings.getString(R.string.media_processing), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -431,6 +437,7 @@ private fun ToolsOutputDirectoryCard(
     onOpenDirectory: () -> Unit,
     onOpenInFileManager: () -> Unit
 ) {
+    val strings = LocalResources.current
     var pickMenuExpanded by remember { mutableStateOf(false) }
     var openMenuExpanded by remember { mutableStateOf(false) }
 
@@ -456,14 +463,14 @@ private fun ToolsOutputDirectoryCard(
                         ) {
                             Icon(Icons.Outlined.Folder, contentDescription = null)
                             Spacer(Modifier.size(6.dp))
-                            Text("更改目录")
+                            Text(strings.getString(R.string.media_change_folder))
                         }
                         DropdownMenu(
                             expanded = pickMenuExpanded,
                             onDismissRequest = { pickMenuExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("使用系统选择器") },
+                                text = { Text(strings.getString(R.string.media_use_system_picker)) },
                                 onClick = {
                                     pickMenuExpanded = false
                                     onPickDirectory()
@@ -471,7 +478,7 @@ private fun ToolsOutputDirectoryCard(
                                 leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) }
                             )
                             DropdownMenuItem(
-                                text = { Text("在文件管理中选择") },
+                                text = { Text(strings.getString(R.string.media_choose_in_file_manager)) },
                                 onClick = {
                                     pickMenuExpanded = false
                                     onPickDirectoryInFileManager()
@@ -489,14 +496,14 @@ private fun ToolsOutputDirectoryCard(
                         ) {
                             Icon(Icons.Outlined.FolderOpen, contentDescription = null)
                             Spacer(Modifier.size(6.dp))
-                            Text("打开目录")
+                            Text(strings.getString(R.string.media_open_folder))
                         }
                         DropdownMenu(
                             expanded = openMenuExpanded,
                             onDismissRequest = { openMenuExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("在其他应用中打开") },
+                                text = { Text(strings.getString(R.string.media_open_in_another_app)) },
                                 onClick = {
                                     openMenuExpanded = false
                                     onOpenDirectory()
@@ -504,7 +511,7 @@ private fun ToolsOutputDirectoryCard(
                                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) }
                             )
                             DropdownMenuItem(
-                                text = { Text("在文件管理中查看") },
+                                text = { Text(strings.getString(R.string.media_view_in_file_manager)) },
                                 onClick = {
                                     openMenuExpanded = false
                                     onOpenInFileManager()
@@ -521,6 +528,7 @@ private fun ToolsOutputDirectoryCard(
 
 @Composable
 private fun OutputDirectoryHeader(outputPath: String, stacked: Boolean) {
+    val strings = LocalResources.current
     @Composable
     fun PathLabel() {
         Text(
@@ -543,7 +551,7 @@ private fun OutputDirectoryHeader(outputPath: String, stacked: Boolean) {
                 )
             }
             Column(Modifier.weight(1f)) {
-                Text("默认输出目录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(strings.getString(R.string.media_default_output_folder), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (!stacked) PathLabel()
             }
         }
@@ -553,6 +561,7 @@ private fun OutputDirectoryHeader(outputPath: String, stacked: Boolean) {
 
 @Composable
 private fun ToolsSectionCard(section: ToolsSection, onClick: () -> Unit) {
+    val strings = LocalResources.current
     Card(
         onClick = onClick,
         shape = AppShapes.card,
@@ -577,9 +586,9 @@ private fun ToolsSectionCard(section: ToolsSection, onClick: () -> Unit) {
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(section.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(strings.getString(section.title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    section.subtitle,
+                    strings.getString(section.subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -612,6 +621,7 @@ internal fun ToolCard(
     expandedByDefault: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val strings = LocalResources.current
     var expanded by rememberSaveable { mutableStateOf(expandedByDefault) }
 
     Card(
@@ -623,8 +633,8 @@ internal fun ToolCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
-                    .clickable(role = Role.Button, onClickLabel = if (expanded) "收起" else "展开") { expanded = !expanded }
+                    .semantics { stateDescription = if (expanded) strings.getString(R.string.media_expanded) else strings.getString(R.string.media_collapsed) }
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) strings.getString(R.string.media_collapse) else strings.getString(R.string.media_expand)) { expanded = !expanded }
                     .padding(AppSpacing.cardContent),
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.large),
                 verticalAlignment = Alignment.CenterVertically
@@ -667,6 +677,7 @@ private fun ToolResultCard(
     onOpenInFileManager: () -> Unit,
     onShare: () -> Unit
 ) {
+    val strings = LocalResources.current
     Card(
         shape = AppShapes.card,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -683,17 +694,17 @@ private fun ToolResultCard(
                 FilledTonalButton(onClick = onOpenDirectory, shape = smoothCornerShape(24.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
                     Spacer(Modifier.size(6.dp))
-                    Text("打开输出目录")
+                    Text(strings.getString(R.string.media_open_output_folder))
                 }
                 FilledTonalButton(onClick = onOpenInFileManager, shape = smoothCornerShape(24.dp)) {
                     Icon(Icons.Outlined.FileOpen, contentDescription = null)
                     Spacer(Modifier.size(6.dp))
-                    Text("文件管理中查看")
+                    Text(strings.getString(R.string.media_show_in_file_manager))
                 }
                 FilledTonalButton(onClick = onShare, shape = smoothCornerShape(24.dp)) {
                     Icon(Icons.Outlined.Share, contentDescription = null)
                     Spacer(Modifier.size(6.dp))
-                    Text("分享结果")
+                    Text(strings.getString(R.string.media_share_results))
                 }
             }
         }

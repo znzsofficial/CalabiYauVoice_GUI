@@ -68,7 +68,7 @@ internal object ActivityDetailParser {
             if (banner == null && declarations.isEmpty()) return emptyList()
             sections.first().source = source.take(declarations.firstOrNull()?.range?.first ?: source.length)
             val rendered = sections.drop(1).iterator()
-            for ((index, decl) in declarations.withIndex()) {
+            for ([index, decl] in declarations.withIndex()) {
                 val part = rendered.asSequence().firstOrNull {
                     it.level == decl.groupValues[1].length && it.title == decl.groupValues[2].trim()
                 } ?: return emptyList()
@@ -77,7 +77,7 @@ internal object ActivityDetailParser {
         }
 
         val blocks = mutableListOf<ActivityDetailBlock>()
-        for ((index, part) in sections.withIndex()) {
+        for ([index, part] in sections.withIndex()) {
             val reader = ActivitySectionReader(part.title, part.anchor)
             val body = reader.read(part.nodes) ?: return emptyList()
             val declared = part.source

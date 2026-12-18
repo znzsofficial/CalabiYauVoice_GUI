@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.mechanics
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -27,6 +29,7 @@ private val augmentationChipLabels = listOf("系统简介", "升级项目", "能
 
 @Composable
 internal fun MechanicsSkeleton(modifier: Modifier, kind: MechanicsKind, selectedKey: String?) = ShimmerGroup {
+    val strings = LocalResources.current
     val showRoleShortcuts = kind == MechanicsKind.ROLES &&
         (selectedKey == null || selectedKey == "概览" || selectedKey !in roleChipLabels)
     val chapterChips = when (kind) {
@@ -38,7 +41,7 @@ internal fun MechanicsSkeleton(modifier: Modifier, kind: MechanicsKind, selected
     val typography = MaterialTheme.typography
     Column(
         modifier.fillMaxSize().clearAndSetSemantics {
-            contentDescription = "正在加载${kind.pageName}"
+            contentDescription = strings.getString(R.string.extras_load_mechanics, kind.title(strings))
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         }
     ) {

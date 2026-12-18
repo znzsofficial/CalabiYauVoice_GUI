@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.core.i18n.gameName
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,7 +43,7 @@ internal fun WikiLibraryShortcut(backdrop: Backdrop, onOpen: () -> Unit) {
                 modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.StarBorder, "收藏与最近浏览", modifier = Modifier.size(20.dp))
+                    Icon(Icons.Outlined.StarBorder, stringResource(R.string.library), modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -62,21 +65,21 @@ internal fun WikiFavoriteButton(
     val icon: @Composable () -> Unit = {
         Icon(
             if (favorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-            if (favorite) "取消收藏${entry.title}" else "收藏${entry.title}",
+            if (favorite) stringResource(R.string.hub_unfavorite_named, entry.displayTitle()) else stringResource(R.string.hub_favorite_named, entry.displayTitle()),
             tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
     if (tonal) {
-        WikiTonalAction(onClick = toggle, label = if (favorite) "取消收藏" else "收藏", content = icon)
+        WikiTonalAction(onClick = toggle, label = if (favorite) stringResource(R.string.hub_remove_favorite) else stringResource(R.string.hub_favorites), content = icon)
     } else {
         IconButton(onClick = toggle, content = icon)
     }
     if (full) AlertDialog(
         shape = AppShapes.dialog,
         onDismissRequest = { full = false },
-        title = { Text("收藏已满") },
-        text = { Text("收藏上限为 $MAX_WIKI_FAVORITES 条。取消部分收藏后可继续添加。", style = MaterialTheme.typography.bodyMedium.tacticalTabular()) },
-        confirmButton = { TextButton(onClick = { full = false }) { Text("确定") } }
+        title = { Text(stringResource(R.string.hub_favorites_full)) },
+        text = { Text(stringResource(R.string.hub_favorite_limit, MAX_WIKI_FAVORITES), style = MaterialTheme.typography.bodyMedium.tacticalTabular()) },
+        confirmButton = { TextButton(onClick = { full = false }) { Text(stringResource(R.string.ui_ok)) } }
     )
 }
 
@@ -89,7 +92,7 @@ internal fun WikiLibrarySheet(onDismiss: () -> Unit, onOpen: (WikiLibraryEntry) 
     val entries = if (recent) library.history else library.favorites
     val colors = MaterialTheme.colorScheme
     WikiSheetFrame(onDismiss) {
-        WikiListTabs(listOf("收藏", "最近浏览"), tab, colors.surfaceContainerLow) { tab = it }
+        WikiListTabs(listOf(stringResource(R.string.hub_favorites), stringResource(R.string.hub_recently_viewed)), tab, colors.surfaceContainerLow) { tab = it }
         key(tab) {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).weight(1f, fill = false),
@@ -97,7 +100,7 @@ internal fun WikiLibrarySheet(onDismiss: () -> Unit, onOpen: (WikiLibraryEntry) 
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (entries.isEmpty()) item {
-                    CatalogEmptyResults(message = if (recent) "暂无浏览记录" else "暂无收藏")
+                    CatalogEmptyResults(message = if (recent) stringResource(R.string.hub_no_recent_pages) else stringResource(R.string.hub_no_favorites_yet))
                 }
                 items(entries, key = { it.key }) { entry ->
                     Surface(
@@ -111,12 +114,12 @@ internal fun WikiLibrarySheet(onDismiss: () -> Unit, onOpen: (WikiLibraryEntry) 
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                Text(entry.category, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                Text(entry.displayTitle(), style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(entry.category), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             }
                             WikiFavoriteButton(library, entry) { entry in entries }
                             if (recent) IconButton(onClick = { library.forget(entry) }) {
-                                Icon(Icons.Outlined.DeleteOutline, "从最近浏览移除${entry.title}", tint = colors.onSurfaceVariant)
+                                Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.hub_forget_named, entry.displayTitle()), tint = colors.onSurfaceVariant)
                             }
                         }
                     }
@@ -128,19 +131,26 @@ internal fun WikiLibrarySheet(onDismiss: () -> Unit, onOpen: (WikiLibraryEntry) 
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (recent && entries.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("清空记录") }
+            if (recent && entries.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.ui_clear_records)) }
             Spacer(Modifier.weight(1f))
-            FilledTonalButton(onClick = onDismiss) { Text("关闭") }
+            FilledTonalButton(onClick = onDismiss) { Text(stringResource(R.string.core_ui_close)) }
         }
         if (confirmClear) AlertDialog(
             shape = AppShapes.dialog,
             onDismissRequest = { confirmClear = false },
-            title = { Text("清空浏览记录？") },
-            text = { Text("将删除本机的全部浏览记录，不影响收藏和搜索历史。") },
+            title = { Text(stringResource(R.string.hub_clear_browsing_history)) },
+            text = { Text(stringResource(R.string.hub_clear_history_hint)) },
             confirmButton = {
-                TextButton(onClick = { library.clearHistory(); confirmClear = false }) { Text("清空", color = colors.error) }
+                TextButton(onClick = { library.clearHistory(); confirmClear = false }) { Text(stringResource(R.string.clear), color = colors.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
+}
+
+@Composable
+private fun WikiLibraryEntry.displayTitle(): String {
+    if (route == null || androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language != "en") return title
+    val label = hubSearchEntries.firstOrNull { it.targetRoute == route }?.titleRes
+    return if (label != null && key.startsWith("page|")) stringResource(label) else gameName(title)
 }

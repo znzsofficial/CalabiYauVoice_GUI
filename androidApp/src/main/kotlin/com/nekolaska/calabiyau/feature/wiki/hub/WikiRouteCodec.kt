@@ -144,10 +144,14 @@ internal fun decodeRoute(encoded: String): WikiRoute? {
         "extractionWorkshop" -> WikiRoute.ExtractionWorkshop
         "extractionCatalog" -> {
             val kind = ExtractionCatalogKind.entries.find { it.name == parts.getOrNull(1) } ?: return null
-            if (parts.size == 2) WikiRoute.ExtractionCatalog(kind)
-            else if (parts.size == 3 && kind == ExtractionCatalogKind.DROPS) {
-                DropDifficulty.current.firstOrNull { it.key == parts[2] }?.let { WikiRoute.ExtractionCatalog(kind, it) }
-            } else null
+            when (parts.size) {
+                2 -> WikiRoute.ExtractionCatalog(kind)
+                3 if kind == ExtractionCatalogKind.DROPS -> {
+                    DropDifficulty.current.firstOrNull { it.key == parts[2] }
+                        ?.let { WikiRoute.ExtractionCatalog(kind, it) }
+                }
+                else -> null
+            }
         }
         "weaponRanking" -> WikiRoute.WeaponRanking
         "balanceData" -> WikiRoute.BalanceData

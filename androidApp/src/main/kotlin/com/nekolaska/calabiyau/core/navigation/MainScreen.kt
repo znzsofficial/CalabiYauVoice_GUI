@@ -40,7 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BuildCircle
 import androidx.compose.material.icons.outlined.Download
@@ -54,7 +53,6 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -99,9 +97,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,9 +107,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,9 +137,9 @@ import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.CookieSessionGuard
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 import com.nekolaska.calabiyau.core.wiki.CustomProfileEditDialog
+import com.nekolaska.calabiyau.core.wiki.WikiAccountState
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import com.nekolaska.calabiyau.core.wiki.WikiUserApi
-import com.nekolaska.calabiyau.core.wiki.WikiAccountState
 import com.nekolaska.calabiyau.feature.download.DownloadHistoryScreen
 import com.nekolaska.calabiyau.feature.download.DownloadViewModel
 import com.nekolaska.calabiyau.feature.download.DownloaderScreen
@@ -149,13 +149,14 @@ import com.nekolaska.calabiyau.feature.settings.SettingsScreen
 import com.nekolaska.calabiyau.feature.tools.FileManagerDirectoryPickerConfig
 import com.nekolaska.calabiyau.feature.tools.FileManagerPickerMode
 import com.nekolaska.calabiyau.feature.tools.FileManagerScreen
-import com.nekolaska.calabiyau.feature.tools.toolBrowserLocation
 import com.nekolaska.calabiyau.feature.tools.ToolsHomeScreen
+import com.nekolaska.calabiyau.feature.tools.toolBrowserLocation
 import com.nekolaska.calabiyau.feature.wiki.hub.WikiHubScreen
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiLoginScreen
 import com.nekolaska.calabiyau.feature.wiki.hub.WikiRoute
+import com.nekolaska.calabiyau.feature.wiki.hub.WikiWebViewScreen
 import com.nekolaska.calabiyau.feature.wiki.hub.decodeRoute
 import com.nekolaska.calabiyau.feature.wiki.hub.encode
-import com.nekolaska.calabiyau.feature.wiki.hub.WikiWebViewScreen
 import data.ApiResult
 import data.CustomUserProfile
 import kotlinx.coroutines.CancellationException
@@ -204,7 +205,19 @@ fun MainScreen(
     shortcutTarget: String? = null,
     shortcutRequestKey: Int = 0
 ) {
+    val strings = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
+    val account = remember(coroutineScope) { WikiAccountState(coroutineScope) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Cookie 变化驱动身份，而不是“已有用户信息便不再刷新”。
+    LaunchedEffect(account, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                account.syncAccount()
+                kotlinx.coroutines.delay(500.milliseconds)
+            }
+        }
+    }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     // 根据 Shortcut 目标决定初始页面
@@ -247,7 +260,7 @@ fun MainScreen(
     var toolFileManagerOverlay by remember { mutableStateOf<ToolFileManagerOverlayState?>(null) }
     // 记录 Wiki 浏览器是从哪里打开的（Hub 或侧栏）
     var wikiEnteredFromHub by rememberSaveable { mutableStateOf(false) }
-    var showWikiLoginHintOnOpen by rememberSaveable { mutableStateOf(false) }
+    var wikiSigningIn by rememberSaveable { mutableStateOf(false) }
     // 记录进入侧栏 Wiki 前的页面，退出时回到该页面
     var previousDestination by rememberSaveable { mutableStateOf(DrawerDestination.WIKI_HUB) }
     // 子页面内嵌 WebView 可见时禁用 Drawer 手势
@@ -278,7 +291,7 @@ fun MainScreen(
             "downloader" -> currentDestination = DrawerDestination.DOWNLOADER
             "wiki" -> {
                 wikiEnteredFromHub = false
-                showWikiLoginHintOnOpen = false
+                wikiSigningIn = false
                 previousDestination = wikiReturnDestination(currentDestination, previousDestination)
                 currentDestination = DrawerDestination.WIKI
             }
@@ -396,11 +409,21 @@ fun MainScreen(
             }
 
             DrawerDestination.WIKI -> {
-                WikiWebViewScreen(
-                    onExitWiki = if (wikiEnteredFromHub) null
-                        else {{ currentDestination = previousDestination }},
-                    showLoginHintOnOpen = showWikiLoginHintOnOpen
-                )
+                val exitWiki = {
+                    wikiSigningIn = false
+                    currentDestination = previousDestination
+                }
+                if (wikiSigningIn) {
+                    // Only authenticated MediaWiki userinfo can complete a sign-in.
+                    LaunchedEffect(account.userInfo) {
+                        if (account.userInfo != null && currentDestination == DrawerDestination.WIKI && wikiSigningIn) {
+                            exitWiki()
+                        }
+                    }
+                    WikiLoginScreen(onExit = exitWiki)
+                } else {
+                    WikiWebViewScreen(onExitWiki = if (wikiEnteredFromHub) null else exitWiki)
+                }
             }
             DrawerDestination.WIKI_HUB -> {
                 // Hub 内子 WebView 直接叠加在 Hub 上（不切换导航目的地，保留 Hub 状态）
@@ -460,10 +483,10 @@ fun MainScreen(
                                 directoryPickerConfig = FileManagerDirectoryPickerConfig(
                                     title = title,
                                     description = description,
-                                    actionLabel = if (allowMultiSelect) "确认所选文件" else "选择当前文件",
+                                    actionLabel = if (allowMultiSelect) strings.getString(R.string.ui_confirm_selection) else strings.getString(R.string.ui_select_file),
                                     pickMode = FileManagerPickerMode.FILES,
                                     allowMultiSelect = allowMultiSelect,
-                                    systemPickerLabel = "打开系统选择器",
+                                    systemPickerLabel = strings.getString(R.string.ui_open_system_picker),
                                     onOpenSystemPicker = {
                                         toolFileManagerOverlay = null
                                         onOpenSystemPicker()
@@ -565,12 +588,13 @@ fun MainScreen(
 
     val drawerContent: @Composable () -> Unit = {
         AppDrawerContent(
+            account = account,
             currentDestination = currentDestination,
             onDestinationSelected = { dest ->
                 afterDrawerClosed {
                     if (dest == DrawerDestination.WIKI) {
                         wikiEnteredFromHub = false
-                        showWikiLoginHintOnOpen = false
+                        wikiSigningIn = false
                         previousDestination = wikiReturnDestination(currentDestination, previousDestination)
                     }
                     if (dest == DrawerDestination.WIKI_HUB) {
@@ -585,7 +609,7 @@ fun MainScreen(
                     wikiEnteredFromHub = false
                     previousDestination = wikiReturnDestination(currentDestination, previousDestination)
                     currentDestination = DrawerDestination.WIKI
-                    showWikiLoginHintOnOpen = true
+                    wikiSigningIn = true
                 }
             },
             backdrop = drawerBackdrop,
@@ -652,6 +676,7 @@ private class ProfileEditor(
 
 @Composable
 private fun AppDrawerContent(
+    account: WikiAccountState,
     currentDestination: DrawerDestination,
     onDestinationSelected: (DrawerDestination) -> Unit,
     onLoginRequested: () -> Unit,
@@ -661,16 +686,12 @@ private fun AppDrawerContent(
     onDrawerWidthChanged: (Int) -> Unit = {}
 ) {
     // ── Wiki 用户信息状态（提升到 ModalDrawerSheet 外，底部弹窗也能访问） ──
-    val accountScope = rememberCoroutineScope()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val account = remember(accountScope) { WikiAccountState(accountScope) }
     val wikiUserInfo = account.userInfo
     val customProfile = account.profile
     val isLoadingUserInfo = account.loading
     val accountRevision = account.revision
     var showUserInfoSheet by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<ProfileEditor?>(null) }
-    var showLoginConfirmDialog by remember { mutableStateOf(false) }
     val drawerContentShape = smoothCornerShape(28.dp)
     val useHighReadability = liquidGlassEnabled && highReadabilityDrawer
     val drawerItemColors = if (useHighReadability) {
@@ -737,22 +758,13 @@ private fun AppDrawerContent(
                 )
             }
             Text(
-                text = "卡拉彼丘",
+                text = stringResource(R.string.drawer_brand),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
 
-        // Cookie 变化驱动身份，而不是“已有用户信息便不再刷新”。
-        LaunchedEffect(account, lifecycleOwner) {
-            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (true) {
-                    account.syncAccount()
-                    kotlinx.coroutines.delay(500.milliseconds)
-                }
-            }
-        }
         LaunchedEffect(accountRevision) {
             showUserInfoSheet = false
             if (editor?.accountRevision != accountRevision) editor = null
@@ -775,7 +787,7 @@ private fun AppDrawerContent(
             )
         } else if (!isLoadingUserInfo) {
             WikiLoginPromptCard(
-                onClick = { showLoginConfirmDialog = true },
+                onClick = onLoginRequested,
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
                     .fillMaxWidth()
@@ -793,7 +805,7 @@ private fun AppDrawerContent(
                     strokeWidth = 2.dp
                 )
                 Text(
-                    text = "正在获取用户信息…",
+                    text = stringResource(R.string.drawer_profile),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -804,10 +816,10 @@ private fun AppDrawerContent(
 
         Spacer(Modifier.height(8.dp))
 
-        DrawerSection(title = "探索", containerColor = drawerSectionContainerColor) {
+        DrawerSection(title = stringResource(R.string.drawer_discover), containerColor = drawerSectionContainerColor) {
             DrawerNavItem(
                 icon = Icons.Outlined.Home,
-                label = "首页",
+                label = stringResource(R.string.drawer_home),
                 selected = currentDestination == DrawerDestination.WIKI_HUB,
                 onClick = { onDestinationSelected(DrawerDestination.WIKI_HUB) },
                 colors = drawerItemColors
@@ -825,7 +837,7 @@ private fun AppDrawerContent(
                             shape = smoothCornerShape(8.dp)
                         ) {
                             Text(
-                                text = "已登录",
+                                text = stringResource(R.string.drawer_signed_in),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -833,7 +845,7 @@ private fun AppDrawerContent(
                         }
                     } else {
                         Text(
-                            text = "未登录",
+                            text = stringResource(R.string.drawer_signed_out),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -842,41 +854,41 @@ private fun AppDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Forum,
-                label = "留言板",
+                label = stringResource(R.string.drawer_board),
                 selected = currentDestination == DrawerDestination.MESSAGE_BOARD,
                 onClick = { onDestinationSelected(DrawerDestination.MESSAGE_BOARD) },
                 colors = drawerItemColors
             )
         }
 
-        DrawerSection(title = "工具", containerColor = drawerSectionContainerColor) {
+        DrawerSection(title = stringResource(R.string.drawer_tools), containerColor = drawerSectionContainerColor) {
             DrawerNavItem(
                 icon = Icons.Outlined.Download,
-                label = "资源下载",
+                label = stringResource(R.string.drawer_download),
                 selected = currentDestination == DrawerDestination.DOWNLOADER,
                 onClick = { onDestinationSelected(DrawerDestination.DOWNLOADER) },
                 colors = drawerItemColors
             )
             DrawerNavItem(
                 icon = Icons.Outlined.FolderOpen,
-                label = "文件管理",
+                label = stringResource(R.string.drawer_files),
                 selected = currentDestination == DrawerDestination.FILE_MANAGER,
                 onClick = { onDestinationSelected(DrawerDestination.FILE_MANAGER) },
                 colors = drawerItemColors
             )
             DrawerNavItem(
                 icon = Icons.Outlined.BuildCircle,
-                label = "素材工具",
+                label = stringResource(R.string.drawer_media),
                 selected = currentDestination == DrawerDestination.TOOLS,
                 onClick = { onDestinationSelected(DrawerDestination.TOOLS) },
                 colors = drawerItemColors
             )
         }
 
-        DrawerSection(title = "系统", containerColor = drawerSectionContainerColor) {
+        DrawerSection(title = stringResource(R.string.drawer_system), containerColor = drawerSectionContainerColor) {
             DrawerNavItem(
                 icon = Icons.Outlined.Settings,
-                label = "设置",
+                label = stringResource(R.string.settings_home),
                 selected = currentDestination == DrawerDestination.SETTINGS,
                 onClick = { onDestinationSelected(DrawerDestination.SETTINGS) },
                 colors = drawerItemColors
@@ -928,29 +940,7 @@ private fun AppDrawerContent(
         }
     }
 
-    if (showLoginConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showLoginConfirmDialog = false },
-            icon = { Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = null) },
-            title = { Text("登录 Wiki") },
-            text = { Text("登录将在 Wiki 网页中完成，点击右上角的通知按钮即可登录。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showLoginConfirmDialog = false
-                        onLoginRequested()
-                    }
-                ) {
-                    Text("打开 Wiki")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLoginConfirmDialog = false }) {
-                    Text("取消")
-                }
-            }
-        )
-    }
+
 }
 
 @Composable
@@ -1039,13 +1029,13 @@ private fun WikiLoginPromptCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "未登录",
+                    text = stringResource(R.string.drawer_signed_out),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "登录 Wiki 账号",
+                    text = stringResource(R.string.drawer_sign_in),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1053,7 +1043,7 @@ private fun WikiLoginPromptCard(
 
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "前往登录",
+                contentDescription = stringResource(R.string.drawer_login),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
@@ -1068,6 +1058,7 @@ private fun WikiUserInfoCard(
     modifier: Modifier = Modifier,
     customProfile: data.CustomUserProfile? = null
 ) {
+    val strings = LocalResources.current
     Card(
         modifier = modifier,
         shape = smoothCornerShape(16.dp),
@@ -1132,7 +1123,7 @@ private fun WikiUserInfoCard(
                         }
                     }
                     Text(
-                        text = "编辑 ${userInfo.editCount} 次",
+                        text = strings.getString(R.string.ui_edit_count, userInfo.editCount),
                         style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
@@ -1142,7 +1133,7 @@ private fun WikiUserInfoCard(
 
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "查看详情",
+                contentDescription = strings.getString(R.string.page_details),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
@@ -1161,12 +1152,13 @@ private fun WikiUserInfoBottomSheet(
     profileLoading: Boolean = false,
     onEditProfile: () -> Unit = {}
 ) {
+    val strings = LocalResources.current
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("个人信息", "我的编辑", "监视列表")
+    val tabs = listOf(strings.getString(R.string.ui_profile), strings.getString(R.string.ui_my_edits), strings.getString(R.string.ui_watchlist))
 
     // 编辑贡献状态
     var contributions by remember { mutableStateOf<List<WikiUserApi.UserContrib>>(emptyList()) }
@@ -1308,7 +1300,7 @@ private fun WikiUserInfoBottomSheet(
                 FilledTonalButton(onClick = onEditProfile, enabled = !profileLoading) {
                     Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (profileLoading) "正在载入资料" else if (profileReady) "编辑资料" else "重试载入资料")
+                    Text(if (profileLoading) strings.getString(R.string.ui_loading_profile) else if (profileReady) strings.getString(R.string.ui_edit_profile) else strings.getString(R.string.ui_retry_loading_profile))
                 }
             }
 
@@ -1363,8 +1355,8 @@ private fun WikiUserInfoBottomSheet(
                             summary = contrib.comment.ifBlank { null },
                             timestamp = contrib.timestamp,
                             badge = buildString {
-                                if (contrib.isNewPage) append("新建 ")
-                                if (contrib.isMinor) append("小编辑 ")
+                                if (contrib.isNewPage) append(strings.getString(R.string.ui_new))
+                                if (contrib.isMinor) append(strings.getString(R.string.ui_minor_edit))
                                 val diff = contrib.sizeDiff
                                 if (diff > 0) append("+$diff") else if (diff < 0) append("$diff")
                             }.trim().ifBlank { null },
@@ -1374,8 +1366,8 @@ private fun WikiUserInfoBottomSheet(
                     isLoading = isLoadingContribs,
                     error = contribError,
                     emptyIcon = Icons.Outlined.Edit,
-                    emptyText = "暂无编辑记录",
-                    loadingText = "正在加载编辑记录…",
+                    emptyText = strings.getString(R.string.ui_no_edits_yet),
+                    loadingText = strings.getString(R.string.ui_loading_edits),
                     onRetry = {
                         isLoadingContribs = true
                         contribError = null
@@ -1403,8 +1395,8 @@ private fun WikiUserInfoBottomSheet(
                     isLoading = isLoadingWatchlist,
                     error = watchlistError,
                     emptyIcon = Icons.Outlined.Visibility,
-                    emptyText = "监视列表为空",
-                    loadingText = "正在加载监视列表…",
+                    emptyText = strings.getString(R.string.ui_watchlist_empty),
+                    loadingText = strings.getString(R.string.ui_loading_watchlist),
                     onRetry = {
                         isLoadingWatchlist = true
                         watchlistError = null
@@ -1426,6 +1418,7 @@ private fun WikiUserInfoBottomSheet(
 
 @Composable
 private fun UserInfoTabContent(userInfo: WikiUserApi.UserInfo) {
+    val strings = LocalResources.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1458,21 +1451,21 @@ private fun UserInfoTabContent(userInfo: WikiUserApi.UserInfo) {
 
         // 详细信息
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            UserDetailRow(label = "编辑次数", value = "${userInfo.editCount}")
+            UserDetailRow(label = strings.getString(R.string.ui_edits), value = "${userInfo.editCount}")
 
             if (userInfo.registrationDate.isNotBlank()) {
                 UserDetailRow(
-                    label = "注册时间",
+                    label = strings.getString(R.string.ui_registered),
                     value = WikiUserApi.formatTimestamp(userInfo.registrationDate)
                 )
             }
 
             if (userInfo.email.isNotBlank()) {
-                UserDetailRow(label = "邮箱", value = userInfo.email)
+                UserDetailRow(label = strings.getString(R.string.ui_email), value = userInfo.email)
             }
 
             if (userInfo.realName.isNotBlank()) {
-                UserDetailRow(label = "真实姓名", value = userInfo.realName)
+                UserDetailRow(label = strings.getString(R.string.ui_real_name), value = userInfo.realName)
             }
         }
     }
@@ -1502,6 +1495,7 @@ private fun ActivityListContent(
     loadingText: String,
     onRetry: () -> Unit
 ) {
+    val strings = LocalResources.current
     when {
         isLoading -> {
             Box(
@@ -1546,7 +1540,7 @@ private fun ActivityListContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(onClick = onRetry) {
-                        Text("重试")
+                        Text(strings.getString(R.string.ui_retry))
                     }
                 }
             }

@@ -23,7 +23,7 @@ object BioDeckShareParsers {
                 if (options is OfficialFactionCards) addAll(options.reservedIds)
             }
         }
-        return shareCards.mapValues { (faction, options) ->
+        return shareCards.mapValues { [faction, options] ->
             val missing = pcCards.filter {
                 it.faction == faction && it.cardId.isNotBlank() && it.cardId !in allKnownIds &&
                     it.rarity in 2..4 && !it.category.contains("天赋") && it.name.isNotBlank() && it.name != "未知卡牌"
@@ -73,7 +73,7 @@ object BioDeckShareParsers {
         }
         val ids = factions.values.flatten().map { it.cardId }
         require(ids.toSet().size == ids.size) { "卡牌 ID 在不同阵营重复" }
-        return factions.mapValues { (_, rows) -> OfficialFactionCards(rows).also { require(it.isNotEmpty()) } }
+        return factions.mapValues { [_, rows] -> OfficialFactionCards(rows).also { require(it.isNotEmpty()) } }
     }
 
     fun parseFactionCards(arr: JsonArray): List<DeckCardOption> =

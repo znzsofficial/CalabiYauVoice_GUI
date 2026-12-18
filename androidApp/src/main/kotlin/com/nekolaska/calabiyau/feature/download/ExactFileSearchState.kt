@@ -73,7 +73,9 @@ internal class ExactFileSearchState(
                     showingPreviousResults = false
                 )
                 val selectable = resolved.confirmedFiles.map { it.first }
-                _state.value = resolved.copy(selectedNames = current.selectedNames.intersect(selectable))
+                _state.value = resolved.copy(selectedNames = current.selectedNames.intersect(
+                    selectable.toSet()
+                ))
             } catch (e: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 if (isCurrent(loading.generation)) {
@@ -139,7 +141,7 @@ internal class ExactFileSearchState(
     fun selectedTask(expected: ExactFileSearchUiState = _state.value): DownloadTask.ExactFiles? {
         val current = _state.value
         if (!canUse(expected)) return null
-        val files = current.confirmedFiles.filter { (name, _) -> name in current.selectedNames }
+        val files = current.confirmedFiles.filter { [name, _] -> name in current.selectedNames }
         return files.takeIf { it.isNotEmpty() }?.let { DownloadTask.ExactFiles(it) }
     }
 }

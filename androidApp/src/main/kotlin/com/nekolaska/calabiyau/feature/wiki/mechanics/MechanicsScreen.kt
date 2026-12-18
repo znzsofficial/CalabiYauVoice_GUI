@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.mechanics
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -62,6 +64,7 @@ internal fun MechanicsPageLayout(
     onOpenCharacter: (String, String?) -> Unit,
     selection: SectionSelectionState = rememberMechanicsSelection(kind, state)
 ) {
+    val strings = LocalResources.current
     val sections = state.data.sections
     val current = sections.firstOrNull { it.id == selection.selectedKey } ?: sections.firstOrNull()
     val scrollStates = rememberSaveableStateHolder()
@@ -69,7 +72,7 @@ internal fun MechanicsPageLayout(
     val showSnack = rememberSnackbarLauncher()
     val open: (String) -> Unit = { url ->
         if (runCatching { URI(url).host == "wiki.biligame.com" }.getOrDefault(false)) onOpenWikiUrl(url)
-        else runCatching { uriHandler.openUri(url) }.onFailure { showSnack("无法打开链接") }
+        else runCatching { uriHandler.openUri(url) }.onFailure { showSnack(strings.getString(R.string.extras_link)) }
     }
     val roleSections = remember(kind, sections) {
         if (kind == MechanicsKind.ROLES) sections.filter { section ->
@@ -81,7 +84,7 @@ internal fun MechanicsPageLayout(
         reference = kind == MechanicsKind.AUGMENTATION,
         topBar = {
             WikiPageTopBar(
-                title = kind.pageName, onBack = onBack,
+                title = kind.title(strings), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = kind.url, onOpenWikiUrl = onOpenWikiUrl,
                 colors = wikiReadingTopBarColors()
@@ -171,4 +174,11 @@ internal fun MechanicsSectionBar(
             content = { content(maxChipWidth) }
         )
     }
+}
+
+
+internal fun MechanicsKind.title(strings: android.content.res.Resources): String = when (this) {
+    MechanicsKind.STRINGIFY -> strings.getString(R.string.ui_offline_stringify)
+    MechanicsKind.ROLES -> strings.getString(R.string.ui_offline_roles)
+    MechanicsKind.AUGMENTATION -> strings.getString(R.string.page_network)
 }

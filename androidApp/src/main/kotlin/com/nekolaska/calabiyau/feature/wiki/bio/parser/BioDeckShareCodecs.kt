@@ -20,7 +20,7 @@ object BioDeckShareCodecs {
         "晶源体" to "0003"
     )
 
-    private val CODE_FACTION = FACTION_CODE.entries.associate { (k, v) -> v to k }
+    private val CODE_FACTION = FACTION_CODE.entries.associate { [k, v] -> v to k }
     internal val factions: Set<String> = FACTION_CODE.keys
 
     fun encodeShareCode(cardIndexes: List<Int>, faction: String): String {

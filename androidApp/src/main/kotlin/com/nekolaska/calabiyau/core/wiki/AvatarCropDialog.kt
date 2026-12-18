@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.wiki
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -172,7 +174,7 @@ internal fun AvatarCropDialog(
                 }
             }
             Text(
-                text = "拖动调整位置，双指缩放",
+                text = stringResource(R.string.core_ui_drag),
                 color = Color.White.copy(alpha = 0.75f),
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 modifier = Modifier
@@ -189,7 +191,7 @@ internal fun AvatarCropDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("取消", color = Color.White)
+                    Text(stringResource(R.string.core_ui_cancel), color = Color.White)
                 }
                 Button(
                     onClick = {
@@ -214,7 +216,7 @@ internal fun AvatarCropDialog(
                     },
                     enabled = fit > 0f && squarePx > 0f && !cropping
                 ) {
-                    Text("裁切并使用")
+                    Text(stringResource(R.string.core_ui_crop))
                 }
             }
         }

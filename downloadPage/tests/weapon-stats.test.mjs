@@ -11,6 +11,13 @@ const {parseWeaponTable, rankWeapons, weaponRows, formatWeaponState, distanceNot
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 const data = parseWeaponTable(JSON.parse(readFileSync('public/data/weapons/weapons-v1.json','utf8')));
+test('English queries preserve source identities and ranking data', () => {
+  for (const [english, source] of [['Michele','米雪儿'],['Bai Mo','白墨'],['Whisperwind','静风'],['Fragrans','珐格兰斯'],['Fire rate','射速']]) {
+    const rows = query => rankWeapons(data,'dps',10,false,query);
+    assert.ok(rows(source).length);
+    assert.deepEqual(rows(english), rows(source));
+  }
+});
 test('source distances and enhanced states stay separate', () => {
   const base = rankWeapons(data,'dps',10,true,'');
   assert.equal(base.length,23);

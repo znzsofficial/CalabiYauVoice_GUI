@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.weapon.stats
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -15,40 +18,42 @@ import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.WeaponMetric
 import data.WeaponStat
-import java.util.Locale
 
+@Composable
 internal fun WeaponMetric.reading(value: Int?): String = when {
     value == null -> "—"
     this == WeaponMetric.DPS -> "$value DPS"
-    value == 0 -> "瞬杀"
+    value == 0 -> stringResource(R.string.weapon_instant)
     else -> "$value ms"
 }
 
 internal data class WeaponSpec(val label: String, val value: String, val preference: Double?)
 
+@Composable
 internal fun WeaponStat.specs() = listOf(
-    WeaponSpec("射速", "$rpm 发/分", rpm.toDouble()),
-    WeaponSpec("弹匣容量", "$ammo 发", ammo.toDouble()),
-    WeaponSpec("射击间隔", "%.4f 秒".format(Locale.ROOT, shotIntervalSec), -shotIntervalSec),
-    WeaponSpec("清空弹匣", "%.3f 秒".format(Locale.ROOT, magEmptySec), null)
+    WeaponSpec(stringResource(R.string.weapon_rate), stringResource(R.string.rank_rpm, rpm), rpm.toDouble()),
+    WeaponSpec(stringResource(R.string.weapon_mag), stringResource(R.string.weapon_rounds, ammo), ammo.toDouble()),
+    WeaponSpec(stringResource(R.string.weapon_interval), stringResource(R.string.weapon_interval_s, shotIntervalSec), -shotIntervalSec),
+    WeaponSpec(stringResource(R.string.weapon_empty), stringResource(R.string.weapon_empty_s, magEmptySec), null)
 )
 
 internal data class HitProfile(
-    val label: String, val damage: Int?, val time210: Int?, val time230: Int?,
+    val label: Int, val damage: Int?, val time210: Int?, val time230: Int?,
     val shots210: Int?, val shots230: Int?
 ) {
+    @Composable
     fun result(hp: Int): String {
         val ms = if (hp == 210) time210 else time230
         val count = if (hp == 210) shots210 else shots230
         return if (count == null && ms == null) "—"
-            else WeaponMetric.BODY210.reading(ms) + "\n" + (count?.let { "$it 发" } ?: "—")
+            else WeaponMetric.BODY210.reading(ms) + "\n" + (count?.let { pluralStringResource(R.plurals.weapon_shots, it, it) } ?: "—")
     }
 }
 
 internal fun WeaponStat.hitProfiles() = listOf(
-    HitProfile("身体", damage.first(), ttk210.first(), ttk230.first(), btk210[0], btk230[0]),
-    HitProfile("爆头", head, head210[0], head230[0], btk210[1], btk230[1]),
-    HitProfile("头伤强化", bonus, head210[1], head230[1], btk210[2], btk230[2])
+    HitProfile(R.string.hit_body, damage.first(), ttk210.first(), ttk230.first(), btk210[0], btk230[0]),
+    HitProfile(R.string.hit_head, head, head210[0], head230[0], btk210[1], btk230[1]),
+    HitProfile(R.string.hit_bonus, bonus, head210[1], head230[1], btk210[2], btk230[2])
 )
 
 @Composable
@@ -82,7 +87,7 @@ internal fun WeaponSheet(
                 border = TacticalStyle.tileBorder(),
                 modifier = Modifier.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 18.dp)
-            ) { Text("关闭") }
+            ) { Text(stringResource(R.string.core_ui_close)) }
         }
     }
 }
@@ -123,8 +128,8 @@ internal fun DataBand(
 }
 
 @Composable
-internal fun SheetLabel(text: String, strong: Boolean = false, modifier: Modifier = Modifier) {
+internal fun SheetLabel(text: String, strong: Boolean = false) {
     val style = if (strong) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodySmall
-    Text(text, modifier, style = style.tacticalTabular(),
+    Text(text, style = style.tacticalTabular(),
         fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal)
 }

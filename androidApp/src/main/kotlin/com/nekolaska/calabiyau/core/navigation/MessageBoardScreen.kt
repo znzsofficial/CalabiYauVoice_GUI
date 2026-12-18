@@ -1,5 +1,11 @@
 package com.nekolaska.calabiyau.core.navigation
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -67,17 +73,17 @@ import data.ProfileComment
 import data.ReplyNotification
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun MessageBoardScreen(onBack: () -> Unit) {
+    val strings = LocalResources.current
     val scope = rememberCoroutineScope()
-    val state = remember(scope) { MessageBoardState(scope) }
+    val state = remember(scope) { MessageBoardState(scope, textFor = { id, _ -> strings.getString(id) }) }
     val notifications = remember(scope) { BoardNotificationsState(scope) }
     val showSnack = rememberSnackbarLauncher()
     val haptics = LocalHapticFeedback.current
-    val copyCommentText = rememberPlainTextClipboardCopier { showSnack("已复制留言内容") }
+    val copyCommentText = rememberPlainTextClipboardCopier { showSnack(strings.getString(R.string.core_ui_copied)) }
     var showNotifications by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state, notifications, lifecycle) {
@@ -117,7 +123,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
             TopAppBar(
                 title = {
                     Text(
-                        if (thread) "讨论详情" else "留言板",
+                        if (thread) stringResource(R.string.core_ui_discussion) else stringResource(R.string.core_ui_board),
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -140,7 +146,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                         }) {
                             Icon(
                                 Icons.Outlined.Notifications,
-                                contentDescription = "回复通知，${notifications.unread} 条未读"
+                                contentDescription = stringResource(R.string.core_ui_notification_count, notifications.unread)
                             )
                         }
                     }
@@ -148,7 +154,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                         onClick = { state.refresh(); if (state.userInfo != null) notifications.refresh() },
                         enabled = !busy && !state.loading
                     ) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新")
+                        Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.core_ui_refresh))
                     }
                 }
             )
@@ -185,7 +191,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    "置顶留言",
+                                    stringResource(R.string.core_ui_pinned_posts),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -204,7 +210,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                 onCardClick = { if (!busy) state.openThread(comment) },
                                 onLongClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    copyCommentText("留言内容", comment.content)
+                                    copyCommentText(strings.getString(R.string.core_ui_comment), comment.content)
                                 },
                                 action = {
                                     ReplyPill(
@@ -215,7 +221,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         },
-                                        text = if (comment.replyCount > 0) "查看讨论 · ${comment.replyCount} 条回复" else "查看讨论",
+                                        text = if (comment.replyCount > 0) stringResource(R.string.core_ui_discussion_count, comment.replyCount) else stringResource(R.string.core_ui_view_discussion),
                                         onClick = { state.openThread(comment) },
                                         enabled = !busy
                                     )
@@ -224,7 +230,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                         }
                         item(key = "regular-heading") {
                             Text(
-                                "最新留言",
+                                stringResource(R.string.core_ui_latest),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -245,14 +251,14 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                     onAuthor = { profileAuthor = root },
                                     onLongClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        copyCommentText("留言内容", root.content)
+                                        copyCommentText(strings.getString(R.string.core_ui_comment), root.content)
                                     }
                                 )
                             }
                             item(key = "heading") {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        "回复 · ${root.replyCount} · 最新在前",
+                                        stringResource(R.string.core_ui_newest, root.replyCount),
                                         style = MaterialTheme.typography.labelLarge.tacticalTabular(),
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -262,7 +268,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                             onClick = state::refresh,
                                             enabled = !busy && !state.loading,
                                             contentPadding = PaddingValues(horizontal = 0.dp)
-                                        ) { Text("已定位通知回复 · 查看最新回复") }
+                                        ) { Text(stringResource(R.string.core_ui_focused)) }
                                     }
                                 }
                             }
@@ -282,7 +288,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                             } else null,
                             onLongClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                copyCommentText("留言内容", comment.content)
+                                copyCommentText(strings.getString(R.string.core_ui_comment), comment.content)
                             },
                             action = if (!thread) {
                                 {
@@ -294,7 +300,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         },
-                                        text = if (comment.replyCount > 0) "${comment.replyCount} 条回复" else "回复",
+                                        text = if (comment.replyCount > 0) stringResource(R.string.core_ui_reply_count, comment.replyCount) else stringResource(R.string.core_ui_reply),
                                         onClick = { state.openThread(comment) },
                                         enabled = !busy
                                     )
@@ -303,7 +309,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                 {
                                     ReplyPill(
                                         icon = null,
-                                        text = "回复",
+                                        text = stringResource(R.string.core_ui_reply),
                                         onClick = { state.selectReply(comment) },
                                         enabled = !busy
                                     )
@@ -334,8 +340,8 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                     } else if (state.comments.isEmpty() && state.error == null) {
                         item(key = "empty") {
                             BoardEmpty(
-                                if (thread) "还没有回复" else "还没有留言",
-                                if (thread) "写下你的想法，开始讨论。" else "分享你的想法吧。"
+                                if (thread) stringResource(R.string.core_ui_no_replies) else stringResource(R.string.core_ui_no_posts),
+                                if (thread) stringResource(R.string.core_ui_first_reply) else stringResource(R.string.core_ui_first_post)
                             )
                         }
                     }
@@ -347,7 +353,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = AppShapes.chip
                             ) {
-                                Text(if (thread) "加载更多回复" else "加载更多留言")
+                                Text(if (thread) stringResource(R.string.core_ui_more_replies) else stringResource(R.string.core_ui_more_posts))
                             }
                         }
                     }
@@ -387,7 +393,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                         .navigationBarsPadding()
                 ) {
                     Text(
-                        "主留言已删除，讨论仅可查看。",
+                        stringResource(R.string.core_ui_locked),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
@@ -406,14 +412,14 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             icon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
-            title = { Text("删除${if (comment.rootId == null) "留言" else "回复"}？") },
-            text = { Text(if (comment.rootId == null) "删除后无法恢复。已有回复会保留，讨论将停止接收新回复。" else "删除后无法恢复，引用这条回复的位置将显示已删除。") },
+            title = { Text(stringResource(if (comment.rootId == null) R.string.core_ui_delete_post_question else R.string.core_ui_delete_reply_question)) },
+            text = { Text(if (comment.rootId == null) stringResource(R.string.core_ui_delete_post) else stringResource(R.string.core_ui_delete_reply)) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteTarget = null; state.delete(comment)
-                }) { Text("删除") }
+                }) { Text(stringResource(R.string.core_ui_delete)) }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.core_ui_cancel)) } }
         )
     }
     profileAuthor?.let { author ->
@@ -486,7 +492,7 @@ private fun BoardComposerPanel(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "匿名 · ${state.nickname.ifBlank { "设置访客昵称" }}",
+                                    text = stringResource(R.string.core_ui_anonymous_label, state.nickname.ifBlank { stringResource(R.string.core_ui_anonymous_label_hint) }),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -495,7 +501,7 @@ private fun BoardComposerPanel(
                                 )
                                 Icon(
                                     Icons.Outlined.Edit,
-                                    contentDescription = "修改昵称",
+                                    contentDescription = stringResource(R.string.core_ui_edit_name),
                                     modifier = Modifier.size(13.dp),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
@@ -510,7 +516,7 @@ private fun BoardComposerPanel(
                         ) {
                             Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("切实名", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.core_ui_use_account), style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
@@ -529,7 +535,7 @@ private fun BoardComposerPanel(
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Text(
-                                "实名",
+                                stringResource(R.string.core_ui_signed_in),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -544,7 +550,7 @@ private fun BoardComposerPanel(
                         ) {
                             Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("切匿名", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.core_ui_use_guest), style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
@@ -558,7 +564,7 @@ private fun BoardComposerPanel(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "上次：$cached · 刷新中",
+                                stringResource(R.string.core_ui_recent, cached),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -568,7 +574,7 @@ private fun BoardComposerPanel(
                         } else {
                             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                             Text(
-                                "识别身份中…",
+                                stringResource(R.string.core_ui_checking),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
@@ -580,7 +586,7 @@ private fun BoardComposerPanel(
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.heightIn(min = 30.dp)
                         ) {
-                            Text("匿名发言", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.core_ui_anonymous), style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
@@ -603,7 +609,7 @@ private fun BoardComposerPanel(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "访客 · ${state.nickname.ifBlank { "设置昵称（可选）" }}",
+                                    text = stringResource(R.string.core_ui_guest_label, state.nickname.ifBlank { stringResource(R.string.core_ui_guest_label_hint) }),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -612,7 +618,7 @@ private fun BoardComposerPanel(
                                 )
                                 Icon(
                                     Icons.Outlined.Edit,
-                                    contentDescription = "修改昵称",
+                                    contentDescription = stringResource(R.string.core_ui_edit_name),
                                     modifier = Modifier.size(13.dp),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
@@ -650,7 +656,7 @@ private fun BoardComposerPanel(
                 if (state.replyTarget != null || state.replyTargetUnavailable) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            state.replyTarget?.let { "回复 @${it.displayAuthor()}" } ?: "回复主留言",
+                            state.replyTarget?.let { stringResource(R.string.core_ui_reply_to, it.displayAuthor()) } ?: stringResource(R.string.core_ui_reply_root),
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -665,7 +671,7 @@ private fun BoardComposerPanel(
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text(
-                                if (state.replyTargetUnavailable) "改为回复主留言" else "取消",
+                                if (state.replyTargetUnavailable) stringResource(R.string.core_ui_change_target) else stringResource(R.string.core_ui_cancel),
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -681,7 +687,7 @@ private fun BoardComposerPanel(
                     value = state.draft,
                     onValueChange = { state.draft = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text(if (thread) "写下你的回复…" else "写下你的留言…") },
+                    placeholder = { Text(if (thread) stringResource(R.string.core_ui_reply_hint) else stringResource(R.string.core_ui_post_hint)) },
                     maxLines = 4,
                     enabled = !state.posting && (state.identityLoaded || state.postingAsGuest),
                     shape = smoothCornerShape(14.dp),
@@ -701,7 +707,7 @@ private fun BoardComposerPanel(
                     } else {
                         Icon(
                             Icons.AutoMirrored.Filled.Send,
-                            contentDescription = if (thread) "发送回复" else "发送留言"
+                            contentDescription = if (thread) stringResource(R.string.core_ui_send_reply) else stringResource(R.string.core_ui_send_post)
                         )
                     }
                 }
@@ -781,7 +787,7 @@ private fun NotificationsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "回复通知",
+                    stringResource(R.string.core_ui_notifications),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f)
                 )
@@ -789,11 +795,11 @@ private fun NotificationsSheet(
                     onClick = { if (isOpen()) state.markRead(owner) },
                     enabled = state.canMarkRead && state.unread > 0,
                     shape = smoothCornerShape(10.dp)
-                ) { Text("全部已读") }
+                ) { Text(stringResource(R.string.core_ui_mark_all)) }
                 IconButton(
                     onClick = state::refresh,
                     enabled = !state.loading
-                ) { Icon(Icons.Outlined.Refresh, contentDescription = "刷新通知") }
+                ) { Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.core_ui_refresh_notifications)) }
             }
             LazyColumn(
                 Modifier.weight(1f),
@@ -846,9 +852,9 @@ private fun NotificationsSheet(
                                 .alpha(0.5f),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text("还没有回复通知", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.core_ui_no_notifications), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "有人回复你的留言后，会显示在这里。",
+                            stringResource(R.string.core_ui_notification_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -868,7 +874,7 @@ private fun NotificationsSheet(
                         enabled = !state.loading,
                         modifier = Modifier.fillMaxWidth(),
                         shape = smoothCornerShape(12.dp)
-                    ) { Text("加载更多") }
+                    ) { Text(stringResource(R.string.core_ui_more)) }
                 }
             }
         }
@@ -885,28 +891,30 @@ internal fun NotificationIssueCard(
 ) {
     val failure = issue.failure
     val action = when (failure) {
-        NotificationFailure.SIGN_IN -> "关闭"
-        NotificationFailure.MORE -> "重试"
-        else -> "刷新通知"
+        NotificationFailure.SIGN_IN -> stringResource(R.string.core_ui_close)
+        NotificationFailure.MORE -> stringResource(R.string.core_ui_retry)
+        else -> stringResource(R.string.core_ui_refresh_notifications)
     }
     WikiErrorCard(
         message = issue.details,
         loading = loading,
-        title = failure.title,
+        title = stringResource(failure.title),
         modifier = Modifier,
         retryLabel = action,
-        supportingText = "仍显示上次结果".takeIf { retainingItems },
+        supportingText = stringResource(R.string.core_ui_stale).takeIf { retainingItems },
         onRetry = if (failure == NotificationFailure.SIGN_IN) onDismiss else onRecover
     )
 }
 
 @Composable
 private fun NotificationItem(item: ReplyNotification, enabled: Boolean, onClick: () -> Unit) {
+    val readStatus = stringResource(if (item.read) R.string.core_ui_read else R.string.core_ui_unread)
     Surface(
         color = if (item.read) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = smoothCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .semantics { stateDescription = readStatus }
             .clickable(enabled = enabled, onClick = onClick)
     ) {
         Row(
@@ -926,7 +934,7 @@ private fun NotificationItem(item: ReplyNotification, enabled: Boolean, onClick:
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    if (item.status == "available") "${item.displayAuthor()} 回复了你" else "回复已不可用",
+                    if (item.status == "available") stringResource(R.string.core_ui_replied, item.displayAuthor()) else stringResource(R.string.core_ui_unavailable),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (item.read) FontWeight.Normal else FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -934,9 +942,9 @@ private fun NotificationItem(item: ReplyNotification, enabled: Boolean, onClick:
                 Text(
                     when (item.status) {
                         "available" -> item.content.orEmpty()
-                        "hidden" -> "该回复或讨论已隐藏"
-                        "deleted" -> "该回复或讨论中的关联留言已删除"
-                        else -> "对应讨论已不存在"
+                        "hidden" -> stringResource(R.string.core_ui_hidden)
+                        "deleted" -> stringResource(R.string.core_ui_deleted)
+                        else -> stringResource(R.string.core_ui_missing)
                     },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -944,7 +952,7 @@ private fun NotificationItem(item: ReplyNotification, enabled: Boolean, onClick:
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    (if (item.read) "已读 · " else "未读 · ") + relativeTime(item.createdAt),
+                    relativeTime(item.createdAt),
                     style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -959,7 +967,7 @@ private fun BoardNicknameField(state: MessageBoardState) {
         state.nickname,
         state::updateNickname,
         modifier = Modifier.fillMaxWidth(),
-        placeholder = { Text("访客昵称（可选）", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+        placeholder = { Text(stringResource(R.string.core_ui_guest_hint), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
         enabled = !state.posting,
         shape = smoothCornerShape(14.dp),
@@ -1030,7 +1038,7 @@ private fun CommentItem(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "该留言已删除",
+                    stringResource(R.string.core_ui_removed),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -1123,12 +1131,12 @@ private fun CommentItem(
                                 ) {
                                     Icon(
                                         Icons.Outlined.PushPin,
-                                        contentDescription = "置顶",
+                                        contentDescription = stringResource(R.string.core_ui_pinned),
                                         modifier = Modifier.size(11.dp),
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
-                                        "置顶",
+                                        stringResource(R.string.core_ui_pinned),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
@@ -1146,7 +1154,7 @@ private fun CommentItem(
                     IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Outlined.Delete,
-                            contentDescription = if (comment.rootId == null) "删除留言" else "删除回复",
+                            contentDescription = if (comment.rootId == null) stringResource(R.string.core_ui_delete_comment) else stringResource(R.string.core_ui_delete_response),
                             modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1159,9 +1167,7 @@ private fun CommentItem(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                 ) {
                     Text(
-                        "回复 @${comment.replyToName.orEmpty()}${
-                            comment.replyToTag?.let { "#$it" }.orEmpty()
-                        }",
+                        stringResource(R.string.core_ui_reply_to, comment.replyToName.orEmpty() + comment.replyToTag?.let { "#$it" }.orEmpty()),
                         style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1,
@@ -1305,7 +1311,6 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
                         }
                     }
                     profile?.wikiUserId?.let {
-                        Text("·", color = MaterialTheme.colorScheme.outlineVariant)
                         Text(
                             "WikiID $it",
                             style = MaterialTheme.typography.labelLarge.tacticalTabular(),
@@ -1333,9 +1338,9 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
                 if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 if (!loading && (profileError != null || likesError != null)) {
                     val title = when {
-                        profileError != null && likesError != null -> "暂时无法读取用户资料和获赞数"
-                        profileError != null -> "暂时无法读取用户资料"
-                        else -> "暂时无法读取获赞数"
+                        profileError != null && likesError != null -> stringResource(R.string.core_ui_profile_likes_error)
+                        profileError != null -> stringResource(R.string.core_ui_profile_error)
+                        else -> stringResource(R.string.core_ui_likes_error)
                     }
                     WikiErrorCard(
                         title = title,
@@ -1350,27 +1355,17 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
     }
 }
 
+@Composable
 private fun relativeTime(epochSeconds: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
     val diff = System.currentTimeMillis() / 1000 - epochSeconds
+    fun formatted(pattern: String) = SimpleDateFormat(pattern, locale).format(Date(epochSeconds * 1000))
     return when {
-        diff < 60 -> "刚刚"
-        diff < 3600 -> "${diff / 60} 分钟前"
-        diff < 86400 -> "${diff / 3600} 小时前"
-        diff < 172800 -> "昨天 " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(
-            Date(
-                epochSeconds * 1000
-            )
-        )
-
-        diff < 31536000 -> SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(
-            Date(
-                epochSeconds * 1000
-            )
-        )
-
-        else -> SimpleDateFormat(
-            "yyyy-MM-dd",
-            Locale.getDefault()
-        ).format(Date(epochSeconds * 1000))
+        diff < 60 -> stringResource(R.string.core_ui_now)
+        diff < 3600 -> stringResource(R.string.core_ui_minutes, diff / 60)
+        diff < 86400 -> stringResource(R.string.core_ui_hours, diff / 3600)
+        diff < 172800 -> stringResource(R.string.core_ui_yesterday, formatted("HH:mm"))
+        diff < 31536000 -> formatted("MM-dd HH:mm")
+        else -> formatted("yyyy-MM-dd")
     }
 }

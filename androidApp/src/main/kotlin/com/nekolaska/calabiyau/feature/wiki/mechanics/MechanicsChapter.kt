@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.mechanics
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,6 +39,7 @@ internal fun MechanicsChapter(
     onOpenWikiUrl: (String) -> Unit,
     onOpenCharacter: (String, String?) -> Unit
 ) {
+    val strings = LocalResources.current
     val count = chapter.blocks.size + if (roleShortcuts.isEmpty()) 0 else 1
     val saved = rememberReadingPosition(page, chapter.id, count)
     val state = rememberLazyGridState(saved.index, saved.offset)
@@ -58,7 +61,7 @@ internal fun MechanicsChapter(
         if (hasContents) {
             MechanicsContentsControl(onClick = { showContents = true }) {
                 Icon(Icons.AutoMirrored.Outlined.List, null, Modifier.size(AppSizes.iconSmall))
-                Text("章内目录")
+                Text(strings.getString(R.string.extras_contents))
             }
         }
         MechanicsChapterGrid(state = state, modifier = Modifier.weight(1f)) { horizontalCards ->
@@ -95,12 +98,12 @@ internal fun MechanicsChapter(
         val currentHeadingIndex by remember(headings, state) {
             derivedStateOf {
                 val firstVisible = state.firstVisibleItemIndex
-                headings.lastOrNull { (index, _) -> index <= firstVisible }?.first
+                headings.lastOrNull { [index, _] -> index <= firstVisible }?.first
             }
         }
-        WikiSelectionSheet(title = "章内目录", onDismiss = { showContents = false }) {
+        WikiSelectionSheet(title = strings.getString(R.string.extras_contents), onDismiss = { showContents = false }) {
             items(count = headings.size, key = { headings[it].second.id }) { position ->
-                val (index, block) = headings[position]
+                val [index, block] = headings[position]
                 SelectionOptionRow(
                     label = block.title,
                     selected = index == currentHeadingIndex,

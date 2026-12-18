@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { english } from '../../i18n/locale';
+  import { transfer } from '../../i18n/transfer';
+  import { t } from '../../i18n/locale';
   import { onDestroy } from 'svelte';
   import { downloadCancelledText, downloadFilesZip } from '../download';
   import { lookupExactFiles, parseFileNames, retainExactFileMatches, type ExactFileMatch } from '../exactFileLookup';
@@ -38,7 +41,7 @@
   }
 
   function lookupError(failure: Error): string {
-    return failure.name === 'AbortError' ? '文件查询超时，请重试' : failure.message;
+    return failure.name === 'AbortError' ? ($english ? 'Lookup timed out. Try again.' : '文件查询超时，请重试') : failure.message;
   }
 
   function fileIcon(match: ExactFileMatch): string {
@@ -62,7 +65,7 @@
     const controller = new AbortController();
     request = controller;
     lookingUp = true;
-    status = `正在查找 ${requested.length} 个文件…`;
+    status = `${$english ? "Looking up files:" : "正在查找"} ${requested.length}${$english ? "" : " 个文件"}…`;
     try {
       const result = await lookupExactFiles(requested, controller.signal, fresh);
       if (request !== controller) return;
@@ -70,10 +73,10 @@
         matches = retainExactFileMatches(result.matches, previous);
         if (result.error) error = lookupError(result.error);
       }
-      status = controller.signal.aborted ? '已取消查找' : '';
+      status = controller.signal.aborted ? ($english ? 'Lookup canceled' : '已取消查找') : '';
     } catch (failure) {
       if (request !== controller) return;
-      status = controller.signal.aborted ? '已取消查找' : '';
+      status = controller.signal.aborted ? ($english ? 'Lookup canceled' : '已取消查找') : '';
       if (!controller.signal.aborted) error = lookupError(toError(failure));
     } finally {
       if (request === controller) {
@@ -88,11 +91,11 @@
     const controller = new AbortController();
     request = controller;
     downloading = true;
-    status = `正在下载 0/${files.length}`;
+    status = `${$english ? "Downloading" : "正在下载"} 0/${files.length}`;
     let downloaded = 0;
     const missing = matches.flatMap(match => match.status === 'found' ? [] : [{
       name: match.name,
-      error: match.status === 'missing' ? '未找到文件' : match.status === 'invalid' ? '文件名无效' : '未完成查询',
+      error: match.status === 'missing' ? '未找到文件' : match.status === 'invalid' ? '文件名无效' : ($english ? 'Lookup incomplete' : '未完成查询'),
     }]);
     try {
       const result = await downloadFilesZip(files, {
@@ -100,12 +103,12 @@
         onProgress: ({ finished, total, failed }) => {
           if (request !== controller || controller.signal.aborted) return;
           downloaded = finished - failed;
-          status = `正在下载 ${finished}/${total}${failed ? ` · ${failed} 个失败` : ''}`;
+          status = $transfer.downloading(finished, total, failed);
         },
-        onPacking: () => { if (request === controller && !controller.signal.aborted) status = '正在生成 ZIP…'; },
+        onPacking: () => { if (request === controller && !controller.signal.aborted) status = ($english ? 'Creating ZIP…' : '正在生成 ZIP…'); },
       });
       if (request !== controller) return;
-      status = `已打包 ${result.downloaded} 个文件${result.failed ? ` · ${result.failed} 项未能打包` : ''}`;
+      status = $transfer.packed(result.downloaded, result.failed);
     } catch (failure) {
       if (request === controller) status = controller.signal.aborted ? downloadCancelledText(downloaded) : toError(failure).message;
     } finally {
@@ -117,29 +120,29 @@
   }
 </script>
 
-<section class="exact-files" aria-label="按文件名批量下载">
+<section class="exact-files" aria-label={$t('assetDownloadByFileName')}>
   <form onsubmit={lookup}>
     <div class="field-header">
-      <label class="field-label" for="exact-file-names">文件名清单</label>
+      <label class="field-label" for="exact-file-names">{$t('assetFileList')}</label>
       <button class="search-tool" type="button" disabled={busy} onclick={fillExample}>
         <iconify-icon icon="lucide:file-plus-2" aria-hidden="true"></iconify-icon>
-        <span>填入示例</span>
+        <span>{$t('assetUseExample')}</span>
       </button>
     </div>
     <div class="file-editor">
       <textarea id="exact-file-names" data-search-tour="exact-file-names" rows="5" spellcheck="false" autocomplete="off" readonly={busy}
-        placeholder="例如：香奈美角色曲.mp3，香奈美角色曲伴奏.mp3" bind:value={text} oninput={clearResult}></textarea>
+        placeholder={$t('assetExampleMp3Mp3')} bind:value={text} oninput={clearResult}></textarea>
       <div class="editor-footer">
-        <span class="file-count">{names.length} 个文件名</span>
+        <span class="file-count">{$english ? `File names: ${names.length}` : `${names.length} 个文件名`}</span>
         <div class="field-actions">
-          <button class="btn search-action {files.length ? 'outline' : 'primary'}" type="submit" disabled={names.length === 0 || busy}>查找文件</button>
+          <button class="btn search-action {files.length ? 'outline' : 'primary'}" type="submit" disabled={names.length === 0 || busy}>{$t('assetFindFiles')}</button>
           {#if lookingUp}
-            <button class="btn outline search-action" type="button" onclick={() => request?.abort()}>取消查找</button>
+            <button class="btn outline search-action" type="button" onclick={() => request?.abort()}>{$t('assetCancelLookup')}</button>
           {/if}
         </div>
       </div>
     </div>
-    <p class="format-hint">支持换行、逗号或顿号分隔，自动忽略 File: / 文件: 前缀</p>
+    <p class="format-hint">{$t('assetSeparateNamesWithCommasOrLine')}</p>
   </form>
 
   <p class="activity" role="status">{status}</p>
@@ -153,26 +156,26 @@
   {#if matches.length > 0}
     <div class="exact-results">
       <div class="result-header" data-search-tour="exact-file-zip">
-        <p role="status"><strong>找到 {files.length}/{matches.length}</strong>{#if totalSize}<span class="result-size"> · {totalSize}</span>{/if}</p>
+        <p class="metadata-row" role="status"><strong>{$english ? `Found ${files.length}/${matches.length}` : `找到 ${files.length}/${matches.length}`}</strong>{#if totalSize}<span class="result-size">{totalSize}</span>{/if}</p>
         {#if downloading}
-          <button class="btn outline search-action" type="button" onclick={() => request?.abort()}>取消下载</button>
+          <button class="btn outline search-action" type="button" onclick={() => request?.abort()}>{$t('assetCancelDownload')}</button>
         {:else}
           <button class="btn primary search-action" type="button" disabled={files.length === 0 || lookingUp} onclick={download}>
-            <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>下载 ZIP
+            <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>{$english ? 'Download ZIP' : '下载 ZIP'}
           </button>
         {/if}
       </div>
-      <ul class="file-list" aria-label="文件匹配结果">
+      <ul class="file-list" aria-label={$t('assetFileMatches')}>
         {#each matches as match (match.name)}
           <li>
             <iconify-icon class="file-icon" icon={fileIcon(match)} aria-hidden="true"></iconify-icon>
             <span class="file-name">{match.name}</span>
             {#if match.status === 'found'}
-              <span class="file-meta" class:stale={match.stale} aria-label={match.stale ? '沿用缓存' : '已找到'}>{match.stale ? '沿用缓存' : formatFileSize(match.file.size ?? 0, '已找到')}</span>
+              <span class="file-meta" class:stale={match.stale} aria-label={match.stale ? $t('assetCached') : $t('assetFound')}>{match.stale ? $t('assetCached') : formatFileSize(match.file.size ?? 0, $t('assetFound'))}</span>
             {:else if match.status === 'unresolved'}
-              <span class="file-meta unresolved">未完成查询</span>
+              <span class="file-meta unresolved">{$t('assetLookupIncomplete')}</span>
             {:else}
-              <span class="file-meta missing">{match.status === 'invalid' ? '文件名无效' : '未找到'}</span>
+              <span class="file-meta missing">{match.status === 'invalid' ? $t('assetInvalidFileName') : $t('assetNotFound')}</span>
             {/if}
           </li>
         {/each}

@@ -1,5 +1,7 @@
 <script lang="ts">
   import './balance-dialog.css';
+  import { english, gameName, t } from './i18n/locale';
+  import { englishName } from './i18n/glossary';
   import { csvText } from './csv';
   import { downloadBlob } from './search/download/blob';
   import BalanceAvatar from './BalanceAvatar.svelte';
@@ -48,9 +50,9 @@
   const side = $derived(showAttackers ? 'attackers' : 'defenders');
   const sideList = $derived(balanceResult?.[side] || []);
   const validCount = $derived(sideList.filter(hasBalanceStats).length);
-  const activeList = $derived(filterBalanceHeroes(sideList, characterMap, query, position, effectiveSort, sortDesc));
+  const activeList = $derived(filterBalanceHeroes(sideList, characterMap, query, position, effectiveSort, sortDesc, englishName));
   const filterCount = $derived((selectedMapCode ? 1 : 0) + selectedRankCodes.length);
-  const rankSummary = $derived(selectedRankCodes.length ? `已选 ${selectedRankCodes.length} 个段位` : '全部段位');
+  const rankSummary = $derived(selectedRankCodes.length ? ($english ? `Ranks: ${selectedRankCodes.length}` : `已选 ${selectedRankCodes.length} 个段位`) : $t('allRanks'));
 
   // A new result/filter starts at the top; do not carry a previous season's scroll offset.
   $effect(() => {
@@ -83,7 +85,12 @@
     const comparison = hasCompare ? `含 S${selectedSeason2Code} 对比数据` : '仅当前赛季';
     const role = settings?.positions.find(item => item.code === position)?.name;
     const filters = [map, rank, role, query.trim() && `名称含“${query.trim()}”`].filter(Boolean).join('，');
-    const description = `S${selectedSeasonCode} ${mode}，${sideLabel}，${comparison}。${filters}，按${sort}排列。`;
+    const description = $english
+      ? [`S${selectedSeasonCode}`, $gameName(mode), $t(showAttackers ? 'attack' : 'defense'),
+        hasCompare && `vs S${selectedSeason2Code}`, selectedMap ? $gameName(map) : $t('allMaps'),
+        ranks.length ? ranks.map($gameName).join(', ') : $t('allRanks'), role && $gameName(role), query.trim(),
+        $t(effectiveSort) + (sortDesc ? ' ↓' : ' ↑')].filter(Boolean).join(', ')
+      : `S${selectedSeasonCode} ${mode}，${sideLabel}，${comparison}。${filters}，按${sort}排列。`;
     return { header, scope, sideLabel, description, previousSeason: season(selectedSeason2, selectedSeason2Code) };
   });
 
@@ -114,7 +121,7 @@
   <div class="bd-identity">
     <span class="bd-mobile-rank" class:bd-rank-top={rank <= 3}>{rank}</span>
     <BalanceAvatar id={hero.id} name={hero.heroName} officialUrl={image} />
-    <span class="bd-hero-info"><strong>{hero.heroName}</strong><small>{role?.name || '超弦体'}</small></span>
+    <span class="bd-hero-info"><strong>{$gameName(hero.heroName)}</strong><small>{role ? $gameName(role.name) : $t('agent')}</small></span>
   </div>
 {/snippet}
 
@@ -124,9 +131,9 @@
   {@const delta = balanceDelta(current, previous, field)}
   <span class="bd-metric-value">{formatBalanceMetric(current, field)}</span>
   {#if hasCompare}
-    <span class="bd-metric-previous" title={`对比：${selectedSeason2?.name || ''}`}>
+    <span class="bd-metric-previous" title={`${$english ? "vs " : "对比："}${selectedSeason2?.name || ''}`}>
       <span>{formatBalanceMetric(previous, field)}</span>
-      {#if delta}<span class:bd-up={delta.startsWith('+')} class:bd-down={delta.startsWith('−')} class="bd-delta" title="pp 表示百分点；正负号仅表示数值变化，不代表角色强弱">{delta}</span>{/if}
+      {#if delta}<span class:bd-up={delta.startsWith('+')} class:bd-down={delta.startsWith('−')} class="bd-delta" title={$t('deltaHint')}>{delta === '持平' ? $t('same') : delta}</span>{/if}
     </span>
   {/if}
 {/snippet}
@@ -136,25 +143,25 @@
     <header class="bd-header">
       <div class="bd-heading">
         <span class="bd-heading-icon" aria-hidden="true"><iconify-icon icon="lucide:chart-no-axes-combined"></iconify-icon></span>
-        <div class="bd-heading-text"><h2 id="bd-title">平衡数据</h2><p id="bd-description">官方统计，按赛季探索超弦体表现。</p></div>
+        <div class="bd-heading-text"><h2 id="bd-title">{$t('balance')}</h2><p id="bd-description">{$t('introStats')}</p></div>
       </div>
       <div class="bd-header-actions">
-        <a href="https://klbq.idreamsky.com/balanceData" target="_blank" rel="noopener noreferrer" class="bd-source">数据来源 <iconify-icon icon="lucide:arrow-up-right" aria-hidden="true"></iconify-icon></a>
-        <button type="button" class="bd-icon-button bd-close-button" aria-label="关闭平衡数据" onclick={() => dialogRef?.close()}><iconify-icon icon="lucide:x"></iconify-icon></button>
+        <a href="https://klbq.idreamsky.com/balanceData" target="_blank" rel="noopener noreferrer" class="bd-source">{$t('dataSource')} <iconify-icon icon="lucide:arrow-up-right" aria-hidden="true"></iconify-icon></a>
+        <button type="button" class="bd-icon-button bd-close-button" aria-label={$t('closeStats')} onclick={() => dialogRef?.close()}><iconify-icon icon="lucide:x"></iconify-icon></button>
       </div>
     </header>
 
     {#if settings}
-      <section class="bd-controls" aria-label="查询条件" aria-busy={settingsLoading}>
+      <section class="bd-controls" aria-label={$t('criteria')} aria-busy={settingsLoading}>
         <div class="bd-mobile-filter-bar">
           <div class="bd-mobile-summary">
             <span class="bd-summary-season">
-              {selectedSeason ? `S${selectedSeason.code} ${selectedSeason.name}` : '赛季'}
-              {#if selectedSeason2}<span class="bd-summary-vs">对比 S{selectedSeason2.code}</span>{/if}
+              {selectedSeason ? `S${selectedSeason.code} ${selectedSeason.name}` : $t('season')}
+              {#if selectedSeason2}<span class="bd-summary-vs">{$english ? 'vs' : '对比'} S{selectedSeason2.code}</span>{/if}
             </span>
             <span class="bd-scope">
-              <span>{selectedMode?.name || '全部模式'}</span>
-              <span>{selectedMap?.name || '全部地图'}</span>
+              <span>{selectedMode ? $gameName(selectedMode.name) : $t('allModes')}</span>
+              <span>{selectedMap ? $gameName(selectedMap.name) : $t('allMaps')}</span>
               <span>{rankSummary}</span>
             </span>
           </div>
@@ -167,7 +174,7 @@
             onclick={() => mobileFiltersOpen = !mobileFiltersOpen}
           >
             <iconify-icon icon="lucide:sliders-horizontal" aria-hidden="true"></iconify-icon>
-            <span>筛选</span>
+            <span>{$t('filter')}</span>
             {#if filterCount}<span class="bd-filter-count">{filterCount}</span>{/if}
             <iconify-icon icon={mobileFiltersOpen ? 'lucide:chevron-up' : 'lucide:chevron-down'} class="bd-toggle-chevron" aria-hidden="true"></iconify-icon>
           </button>
@@ -175,115 +182,115 @@
 
         <div class="bd-controls-panel" id="bd-controls-panel" class:bd-mobile-open={mobileFiltersOpen}>
           <div class="bd-primary-filters">
-            <label class="bd-field bd-mode"><span>游戏模式</span><span class="bd-select-wrap">
-              <select value={selectedModeCode} onchange={(e) => onSelectMode(e.currentTarget.value)} aria-label="游戏模式">
-                {#each settings.modes as mode (mode.code)}<option value={mode.code}>{mode.name}</option>{/each}
+            <label class="bd-field bd-mode"><span>{$t('gameMode')}</span><span class="bd-select-wrap">
+              <select value={selectedModeCode} onchange={(e) => onSelectMode(e.currentTarget.value)} aria-label={$t('gameMode')}>
+                {#each settings.modes as mode (mode.code)}<option value={mode.code}>{$gameName(mode.name)}</option>{/each}
               </select><iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon>
             </span></label>
-            <label class="bd-field bd-season"><span>当前赛季</span><span class="bd-select-wrap">
-              <select value={selectedSeasonCode} onchange={(e) => onSelectSeason(e.currentTarget.value)} aria-label="当前赛季">
+            <label class="bd-field bd-season"><span>{$t('currentSeason')}</span><span class="bd-select-wrap">
+              <select value={selectedSeasonCode} onchange={(e) => onSelectSeason(e.currentTarget.value)} aria-label={$t('currentSeason')}>
                 {#each settings.seasons as season (season.code)}<option value={season.code}>S{season.code} {season.name}</option>{/each}
               </select><iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon>
             </span></label>
-            <label class="bd-field bd-compare"><span>对比赛季</span><span class="bd-select-wrap">
-              <select value={selectedSeason2Code} onchange={(e) => onSelectSeason2(e.currentTarget.value)} aria-label="对比赛季">
-                <option value="">不对比</option>
+            <label class="bd-field bd-compare"><span>{$t('compareSeason')}</span><span class="bd-select-wrap">
+              <select value={selectedSeason2Code} onchange={(e) => onSelectSeason2(e.currentTarget.value)} aria-label={$t('compareSeason')}>
+                <option value="">{$t('noCompare')}</option>
                 {#each settings.seasons.filter(s => s.code !== selectedSeasonCode) as season (season.code)}<option value={season.code}>S{season.code} {season.name}</option>{/each}
               </select><iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon>
             </span></label>
             <button type="button" class:bd-filter-active={filtersOpen || filterCount > 0} class="bd-filter-toggle" aria-expanded={filtersOpen} aria-controls="bd-advanced" onclick={() => filtersOpen = !filtersOpen}>
-              <iconify-icon icon="lucide:sliders-horizontal" aria-hidden="true"></iconify-icon>地图 / 段位{#if filterCount}<span class="bd-filter-count">{filterCount}</span>{/if}
+              <iconify-icon icon="lucide:sliders-horizontal" aria-hidden="true"></iconify-icon>{$t('mapRank')}{#if filterCount}<span class="bd-filter-count">{filterCount}</span>{/if}
             </button>
           </div>
           {#if filtersOpen}
             <div class="bd-advanced" id="bd-advanced">
-              <div class="bd-filter-group"><span class="bd-filter-label">地图<small>单选</small></span><div class="bd-chips">
-                <button type="button" class:bd-selected={!selectedMapCode} aria-pressed={!selectedMapCode} onclick={() => onToggleMap('')}>全部地图</button>
-                {#each settings.maps as map (map.code)}<button type="button" class:bd-selected={selectedMapCode === map.code} aria-pressed={selectedMapCode === map.code} onclick={() => onToggleMap(map.code)}>{map.name}</button>{/each}
+              <div class="bd-filter-group"><span class="bd-filter-label">{$t('map')}<small>{$t('one')}</small></span><div class="bd-chips">
+                <button type="button" class:bd-selected={!selectedMapCode} aria-pressed={!selectedMapCode} onclick={() => onToggleMap('')}>{$t('allMaps')}</button>
+                {#each settings.maps as map (map.code)}<button type="button" class:bd-selected={selectedMapCode === map.code} aria-pressed={selectedMapCode === map.code} onclick={() => onToggleMap(map.code)}>{$gameName(map.name)}</button>{/each}
               </div></div>
-              <div class="bd-filter-group"><span class="bd-filter-label">段位<small>多选</small></span><div class="bd-chips">
-                <button type="button" class:bd-selected={!selectedRankCodes.length} aria-pressed={!selectedRankCodes.length} onclick={() => { if (selectedRankCodes.length) onClearRanks(); }}>全部段位</button>
-                {#each settings.ranks as rank (rank.code)}<button type="button" class:bd-selected={selectedRankCodes.includes(rank.code)} aria-pressed={selectedRankCodes.includes(rank.code)} onclick={() => onToggleRank(rank.code)}>{rank.name}</button>{/each}
+              <div class="bd-filter-group"><span class="bd-filter-label">{$t('tier')}<small>{$t('multiple')}</small></span><div class="bd-chips">
+                <button type="button" class:bd-selected={!selectedRankCodes.length} aria-pressed={!selectedRankCodes.length} onclick={() => { if (selectedRankCodes.length) onClearRanks(); }}>{$t('allRanks')}</button>
+                {#each settings.ranks as rank (rank.code)}<button type="button" class:bd-selected={selectedRankCodes.includes(rank.code)} aria-pressed={selectedRankCodes.includes(rank.code)} onclick={() => onToggleRank(rank.code)}>{$gameName(rank.name)}</button>{/each}
               </div></div>
-              <div class="bd-filter-foot"><span>修改条件后自动查询</span><button type="button" class="bd-text-button" disabled={!filterCount} onclick={onResetFilters}>重置地图与段位</button></div>
+              <div class="bd-filter-foot"><span>{$t('autoQuery')}</span><button type="button" class="bd-text-button" disabled={!filterCount} onclick={onResetFilters}>{$t('resetMapRank')}</button></div>
             </div>
           {/if}
         </div>
-        {#if settingsStale}<p class="bd-settings-note" role="status">筛选设置刷新失败，仍使用上次加载的选项。</p>{/if}
+        {#if settingsStale}<p class="bd-settings-note" role="status">{$t('staleFilters')}</p>{/if}
       </section>
     {/if}
 
-    <section class="bd-results" aria-label="超弦体统计" aria-busy={balanceStatus === 'loading'}>
+    <section class="bd-results" aria-label={$t('agentStats')} aria-busy={balanceStatus === 'loading'}>
       <div class="bd-result-toolbar">
-        <div class="bd-sides" role="group" aria-label="攻防方">
-          <button type="button" class:bd-side-active={!showAttackers} aria-pressed={!showAttackers} onclick={() => onToggleSide(false)}><iconify-icon icon="lucide:shield" aria-hidden="true"></iconify-icon>防守方</button>
-          <button type="button" class:bd-side-active={showAttackers} aria-pressed={showAttackers} onclick={() => onToggleSide(true)}><iconify-icon icon="lucide:zap" aria-hidden="true"></iconify-icon>进攻方</button>
+        <div class="bd-sides" role="group" aria-label={$t('sides')}>
+          <button type="button" class:bd-side-active={!showAttackers} aria-pressed={!showAttackers} onclick={() => onToggleSide(false)}><iconify-icon icon="lucide:shield" aria-hidden="true"></iconify-icon>{$t('defense')}</button>
+          <button type="button" class:bd-side-active={showAttackers} aria-pressed={showAttackers} onclick={() => onToggleSide(true)}><iconify-icon icon="lucide:zap" aria-hidden="true"></iconify-icon>{$t('attack')}</button>
         </div>
         <div class="bd-local-filters">
-          <label class="bd-search"><iconify-icon icon="lucide:search" aria-hidden="true"></iconify-icon><input type="search" placeholder="搜索超弦体" aria-label="搜索超弦体" bind:value={query}></label>
-          <span class="bd-select-wrap bd-position"><select aria-label="定位筛选" bind:value={position}><option value="">全部定位</option>
-            {#each settings?.positions || [] as role (role.code)}<option value={role.code}>{role.name}</option>{/each}
+          <label class="bd-search"><iconify-icon icon="lucide:search" aria-hidden="true"></iconify-icon><input type="search" placeholder={$t('agentSearch')} aria-label={$t('agentSearch')} bind:value={query}></label>
+          <span class="bd-select-wrap bd-position"><select aria-label={$t('roleFilter')} bind:value={position}><option value="">{$t('allRoles')}</option>
+            {#each settings?.positions || [] as role (role.code)}<option value={role.code}>{$gameName(role.name)}</option>{/each}
           </select><iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon></span>
         </div>
       </div>
 
       <div class="bd-context">
         <div class="bd-scope">
-          <span>{selectedSeason ? `S${selectedSeason.code} ${selectedSeason.name}` : '正在连接官网'}</span>
-          <span>{selectedMap?.name || '全部地图'}</span>
+          <span>{selectedSeason ? `S${selectedSeason.code} ${selectedSeason.name}` : $t('connecting')}</span>
+          <span>{selectedMap ? $gameName(selectedMap.name) : $t('allMaps')}</span>
           <span>{rankSummary}</span>
         </div>
-        <span class="bd-result-count" role="status">{balanceStatus === 'loading' ? '查询中…' : balanceStatus === 'ready' ? `显示 ${activeList.length} 位，共 ${validCount} 位` : ''}</span>
+        <span class="bd-result-count" role="status">{balanceStatus === 'loading' ? $t('loadingStats') : balanceStatus === 'ready' ? ($english ? `${activeList.length} of ${validCount}` : `显示 ${activeList.length} 位，共 ${validCount} 位`) : ''}</span>
       </div>
 
       {#if balanceStatus === 'error' && balanceResult}
-        <p class="bd-result-note" role="status">查询失败，仍显示上次可用的统计。</p>
+        <p class="bd-result-note" role="status">{$t('staleStats')}</p>
       {/if}
       {#if hasCompare}
         <div class="bd-compare-legend">
           {#if comparisonMalformed}
-            <span role="status"><strong>对比赛季数据暂不可用</strong>，仍可查看当前赛季。</span>
+            <span role="status"><strong>{$t('missingSeason')}</strong>{$english ? '. Showing the current season.' : '，仍可查看当前赛季。'}</span>
           {:else}
-            <span class="bd-legend-scope"><span><strong>上排</strong> 当前赛季</span><span><strong>下排</strong> {selectedSeason2?.name}</span><span class="bd-legend-note">变化以对比赛季为基准</span></span>
+            <span class="bd-legend-scope"><span><strong>{$t('topRow')}</strong> {$t('currentSeason')}</span><span><strong>{$t('lowerRow')}</strong> {selectedSeason2?.name}</span><span class="bd-legend-note">{$t('changeSeason')}</span></span>
           {/if}
-          <button type="button" class="bd-text-button" onclick={onSwapSeasons} title="互换当前与对比赛季"><iconify-icon icon="lucide:arrow-left-right" aria-hidden="true"></iconify-icon>互换</button>
+          <button type="button" class="bd-text-button" onclick={onSwapSeasons} title={$t('swapSeason')}><iconify-icon icon="lucide:arrow-left-right" aria-hidden="true"></iconify-icon>{$t('swapOrder')}</button>
         </div>
       {/if}
 
       <div class="bd-mobile-sort">
         <span class="bd-select-wrap bd-mobile-sort-select">
-          <select aria-label="排序指标" value={effectiveSort} onchange={(e) => onSetSort(e.currentTarget.value as SortField)}>
-            {#each balanceMetrics as { field, label } (field)}<option value={field} disabled={field === 'score' && !scoreAvailable}>按{label}排序</option>{/each}
+          <select aria-label={$t('sortMetric')} value={effectiveSort} onchange={(e) => onSetSort(e.currentTarget.value as SortField)}>
+            {#each balanceMetrics as { field, label } (field)}<option value={field} disabled={field === 'score' && !scoreAvailable}>{$english ? $t(field) : `按${label}排序`}</option>{/each}
           </select>
           <iconify-icon icon="lucide:chevron-down" aria-hidden="true"></iconify-icon>
         </span>
-        <span class="bd-mobile-count" role="status">{balanceStatus === 'loading' ? '查询中…' : balanceStatus === 'ready' ? `${activeList.length}/${validCount} 位` : ''}</span>
-        <button type="button" class="bd-icon-button bd-sort-dir-btn" aria-label={sortDesc ? '当前降序，切换为升序' : '当前升序，切换为降序'} onclick={() => onSetSort(effectiveSort)}>
+        <span class="bd-mobile-count" role="status">{balanceStatus === 'loading' ? $t('loadingStats') : balanceStatus === 'ready' ? `${activeList.length}/${validCount}${$english ? "" : " 位"}` : ''}</span>
+        <button type="button" class="bd-icon-button bd-sort-dir-btn" aria-label={sortDesc ? $t('asc') : $t('desc')} onclick={() => onSetSort(effectiveSort)}>
           <iconify-icon icon={sortDesc ? 'lucide:arrow-down-wide-narrow' : 'lucide:arrow-up-narrow-wide'}></iconify-icon>
         </button>
       </div>
 
       <div class="bd-data-scroll" bind:this={listElement}>
         {#if (balanceStatus === 'idle' || balanceStatus === 'loading') && !balanceResult}
-          <div class="bd-loading" role="status"><span class="bd-sr-only">正在查询平衡数据</span>
+          <div class="bd-loading" role="status"><span class="bd-sr-only">{$t('queryStats')}</span>
             {#each Array(7) as _, i (i)}<div class="bd-skeleton-row" aria-hidden="true"><span class="bd-skeleton-avatar"></span><span class="bd-skeleton-name"></span>{#each Array(5) as _, j (j)}<span></span>{/each}</div>{/each}
           </div>
         {:else if balanceStatus === 'error' && !balanceResult}
-          <div class="bd-empty"><iconify-icon icon="lucide:cloud-off"></iconify-icon><h3>暂时无法获取数据</h3><p>{balanceError}</p><button type="button" class="bd-action" onclick={onRetry}><iconify-icon icon="lucide:rotate-cw"></iconify-icon>重新查询</button></div>
+          <div class="bd-empty"><iconify-icon icon="lucide:cloud-off"></iconify-icon><h3>{$t('noStats')}</h3><p>{balanceError}</p><button type="button" class="bd-action" onclick={onRetry}><iconify-icon icon="lucide:rotate-cw"></iconify-icon>{$t('retryStats')}</button></div>
         {:else if !activeList.length}
-          <div class="bd-empty"><iconify-icon icon={validCount ? 'lucide:search-x' : 'lucide:chart-no-axes-column'}></iconify-icon><h3>{validCount ? '没有匹配的超弦体' : '暂无有效统计'}</h3><p>{validCount ? '试试其他角色名，或取消定位筛选。' : '官网未提供当前赛季、地图、段位与攻防方的有效数据。试试其他查询条件。'}</p>{#if query || position}<button type="button" class="bd-action" onclick={clearLocalFilters}>清除搜索与定位</button>{:else if filterCount}<button type="button" class="bd-action" onclick={onResetFilters}>查看全部地图与段位</button>{/if}</div>
+          <div class="bd-empty"><iconify-icon icon={validCount ? 'lucide:search-x' : 'lucide:chart-no-axes-column'}></iconify-icon><h3>{validCount ? $t('noAgents') : $t('noValid')}</h3><p>{validCount ? $t('tryAgents') : $t('tryFilters')}</p>{#if query || position}<button type="button" class="bd-action" onclick={clearLocalFilters}>{$t('clearLocal')}</button>{:else if filterCount}<button type="button" class="bd-action" onclick={onResetFilters}>{$t('resetScope')}</button>{/if}</div>
         {:else}
           <table class="bd-table" class:bd-comparing={hasCompare}>
-            <caption class="bd-sr-only">{selectedSeason?.name}的{showAttackers ? '进攻方' : '防守方'}排名。{#if hasCompare && !comparisonMalformed}与{selectedSeason2?.name}对比，上排当前，下排对比。{/if}</caption>
-            <thead><tr><th scope="col" class="bd-rank">#</th><th scope="col" class="bd-name-col">超弦体</th>
+            <caption class="bd-sr-only">{#if $english}S{selectedSeasonCode} {$t(showAttackers ? 'attack' : 'defense')} rankings{#if hasCompare && !comparisonMalformed}, compared with S{selectedSeason2Code}{/if}{:else}{selectedSeason?.name}的{showAttackers ? $t('attack') : $t('defense')}排名。{#if hasCompare && !comparisonMalformed}与{selectedSeason2?.name}对比，上排当前，下排对比。{/if}{/if}</caption>
+            <thead><tr><th scope="col" class="bd-rank">#</th><th scope="col" class="bd-name-col">{$t('agent')}</th>
               {#each balanceMetrics as { field, label } (field)}<th scope="col" class:bd-sorted={effectiveSort === field} aria-sort={effectiveSort === field ? sortDesc ? 'descending' : 'ascending' : 'none'}>
-                <button type="button" disabled={field === 'score' && !scoreAvailable} onclick={() => onSetSort(field)}>{label}<iconify-icon icon={effectiveSort === field ? sortDesc ? 'lucide:arrow-down' : 'lucide:arrow-up' : 'lucide:arrow-down-up'}></iconify-icon></button>
+                <button type="button" disabled={field === 'score' && !scoreAvailable} onclick={() => onSetSort(field)}>{$t(field)}<iconify-icon icon={effectiveSort === field ? sortDesc ? 'lucide:arrow-down' : 'lucide:arrow-up' : 'lucide:arrow-down-up'}></iconify-icon></button>
               </th>{/each}
             </tr></thead>
             <tbody>{#each activeList as hero, index (hero.id)}<tr>
               <td class="bd-rank"><span class="bd-rank-badge" class:bd-rank-top={index < 3}>{index + 1}</span></td>
               <th scope="row" class="bd-name-col">{@render identity(hero, index + 1)}</th>
-              {#each balanceMetrics as { field, label } (field)}<td class:bd-sorted={effectiveSort === field} class:bd-win-rate={field === 'winRate'}><span class="bd-metric-label">{label}</span>{@render metric(hero, field)}</td>{/each}
+              {#each balanceMetrics as { field, label } (field)}<td class:bd-sorted={effectiveSort === field} class:bd-win-rate={field === 'winRate'}><span class="bd-metric-label">{$t(field)}</span>{@render metric(hero, field)}</td>{/each}
             </tr>{/each}</tbody>
           </table>
         {/if}
@@ -291,14 +298,14 @@
     </section>
 
     <footer class="bd-footer">
-      <span class="bd-footer-note"><iconify-icon icon="lucide:info" aria-hidden="true"></iconify-icon>{!scoreAvailable || (hasCompare && !compareScoreAvailable) ? 'S8 以前无表现分，以 — 标示。' : hasCompare ? 'pp = 百分点；数值变化不代表角色强弱。' : '仅展示官网有有效统计的超弦体。'}</span>
+      <span class="bd-footer-note"><iconify-icon icon="lucide:info" aria-hidden="true"></iconify-icon>{!scoreAvailable || (hasCompare && !compareScoreAvailable) ? $t('scoreHelp') : hasCompare ? $t('deltaHelp') : $t('onlyValid')}</span>
       <div class="bd-footer-actions">
-        <a href="https://klbq.idreamsky.com/balanceData" target="_blank" rel="noopener noreferrer" class="bd-footer-source">数据来源 <iconify-icon icon="lucide:arrow-up-right" aria-hidden="true"></iconify-icon></a>
+        <a href="https://klbq.idreamsky.com/balanceData" target="_blank" rel="noopener noreferrer" class="bd-footer-source">{$t('dataSource')} <iconify-icon icon="lucide:arrow-up-right" aria-hidden="true"></iconify-icon></a>
         <CsvExport disabled={settingsLoading || balanceStatus !== 'ready' || comparisonMalformed}
-          options={[{ title: '当前筛选排名', rows: activeList.length, columns: exportScope.header.length,
+          options={[{ title: $t('csvRank'), rows: activeList.length, columns: exportScope.header.length,
             description: exportScope.description, download: exportRanking }]}
-          note="包含排名、角色、胜率、选取率、K/D、回合均伤和表现分。缺失数据留空。" />
-        <button type="button" class="bd-text-button" disabled={settingsLoading || balanceStatus === 'loading' || balanceStatus === 'idle'} onclick={onRefresh} aria-label="刷新平衡数据"><iconify-icon icon="lucide:rotate-cw" aria-hidden="true"></iconify-icon>刷新</button>
+          note={$t('csvHelp')} />
+        <button type="button" class="bd-text-button" disabled={settingsLoading || balanceStatus === 'loading' || balanceStatus === 'idle'} onclick={onRefresh} aria-label={$t('refreshStats')}><iconify-icon icon="lucide:rotate-cw" aria-hidden="true"></iconify-icon>{$t('refresh')}</button>
       </div>
     </footer>
   </div>

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -38,11 +40,12 @@ internal fun extractionDropQualityColor(code: Int, label: String? = null): Color
 
 @Composable
 internal fun ExtractionDropQualityBadge(label: String, code: Int) {
+    val texts = LocalResources.current
     val color = extractionDropQualityColor(code, label)
     val colors = MaterialTheme.colorScheme
     val tint = color.copy(alpha = 0.10f)
     TacticalBadge(
-        text = label.ifBlank { if (code > 0) "Q$code" else "品质未标注" },
+        text = label.ifBlank { if (code > 0) "Q$code" else texts.getString(R.string.combat_unknown_rarity) },
         tabular = true,
         dotColor = catalogQualityMark(code, tint.compositeOver(colors.surfaceContainerLow), label = label),
         containerColor = tint,

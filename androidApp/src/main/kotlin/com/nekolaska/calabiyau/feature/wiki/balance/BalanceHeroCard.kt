@@ -1,5 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.R
+import android.content.res.Resources
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +68,7 @@ internal fun BalanceHeroCard(
     seasonCode: String,
     compareSeasonCode: String?
 ) {
+    val strings = LocalResources.current
     fun baselineValue(metric: BalanceMetric): Double? =
         compareSeasonCode?.let { compareHero?.valueFor(metric, it) }
 
@@ -87,19 +92,19 @@ internal fun BalanceHeroCard(
     ) { metric, tileModifier ->
         val current = hero.valueFor(metric, seasonCode)
         val previous = baselineValue(metric)
-        val difference = metric.difference(current, previous)
+        val difference = metric.difference(current, previous).localizedDelta(strings)
         val value = metric.format(current)
         val baseline = metric.format(previous).takeIf { hasCompare }
         val highlighted = highlightField == metric
         TacticalSpecTile(
             modifier = tileModifier.clearAndSetSemantics {
-                contentDescription = balanceMetricReading(metric, value, baseline, difference)
+                contentDescription = balanceMetricReading(strings, metric, value, baseline, difference)
             },
-            label = metric.label,
+            label = metric.displayName(strings),
             value = value,
             highlighted = highlighted,
             tabular = true,
-            supportingText = baseline?.let { "对比 $it" },
+            supportingText = baseline?.let { strings.getString(R.string.page_vs, it) },
             deltaText = difference?.replace(" pp", "\u00A0pp"),
             deltaColor = balanceDeltaColor(difference, highlightedTile = highlighted)
         )
@@ -228,6 +233,7 @@ private fun HeroIdentity(
     topRank: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val frameShape = TacticalStyle.iconFrameShape
     val frameBorder = BorderStroke(
@@ -245,7 +251,7 @@ private fun HeroIdentity(
         ) {
             // Always visible under Coil while a portrait loads or if its CDN fails.
             Text(
-                hero.heroName.take(1),
+                gameName(hero.heroName).take(1),
                 modifier = Modifier.clearAndSetSemantics {},
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
@@ -262,7 +268,7 @@ private fun HeroIdentity(
         }
     }) {
         Text(
-            meta?.name ?: hero.heroName,
+            gameName(meta?.name ?: hero.heroName),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
@@ -272,11 +278,11 @@ private fun HeroIdentity(
         ) {
             TacticalBadge(
                 text = "#$rank",
-                modifier = Modifier.clearAndSetSemantics { contentDescription = "第 $rank 名" },
+                modifier = Modifier.clearAndSetSemantics { contentDescription = strings.getString(R.string.page_rank_num, rank) },
                 highlighted = topRank,
                 tabular = true
             )
-            TacticalBadge(text = positionName.ifBlank { "超弦体" })
+            TacticalBadge(text = gameName(positionName).ifBlank { strings.getString(R.string.page_agent) })
         }
     }
 }
@@ -302,17 +308,18 @@ private fun BalancePrimaryMetric(
     isHighlight: Boolean,
     alignment: Alignment.Horizontal
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
-    val difference = field.difference(current, baseline)
+    val difference = field.difference(current, baseline).localizedDelta(strings)
     val value = field.format(current)
     val compareValue = field.format(baseline).takeIf { hasCompare }
     Column(
-        Modifier.clearAndSetSemantics { contentDescription = balanceMetricReading(field, value, compareValue, difference) },
+        Modifier.clearAndSetSemantics { contentDescription = balanceMetricReading(strings, field, value, compareValue, difference) },
         horizontalAlignment = alignment,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text(
-            field.label,
+            field.displayName(strings),
             style = MaterialTheme.typography.labelSmall,
             color = if (isHighlight) colors.primary else colors.onSurfaceVariant,
             fontWeight = if (isHighlight) FontWeight.SemiBold else FontWeight.Normal
@@ -326,7 +333,7 @@ private fun BalancePrimaryMetric(
         if (compareValue != null) {
             BalancePrimaryComparisonRow(alignment) {
                 Text(
-                    "对比 $compareValue",
+                    strings.getString(R.string.page_vs, compareValue),
                     style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                     color = colors.onSurfaceVariant
                 )
@@ -351,13 +358,16 @@ private fun BalancePrimaryComparisonRow(alignment: Alignment.Horizontal, content
     ) { content() }
 }
 
-private fun balanceMetricReading(metric: BalanceMetric, value: String, baseline: String?, difference: String?): String = buildString {
-    append("${metric.label} ${value.asBalanceReading()}")
-    if (baseline != null) append("，对比赛季 ${baseline.asBalanceReading()}")
-    if (difference != null) append("，${difference.asBalanceReading()}")
+private fun balanceMetricReading(strings: Resources, metric: BalanceMetric, value: String, baseline: String?, difference: String?): String = buildString {
+    append(strings.getString(R.string.page_rank_read, metric.displayName(strings), value.asBalanceReading(strings)))
+    if (baseline != null) append(strings.getString(R.string.page_previous_read, baseline.asBalanceReading(strings)))
+    if (difference != null) append(strings.getString(R.string.page_delta_read, difference.asBalanceReading(strings)))
 }
 
-internal fun String.asBalanceReading(): String = if (this == "—") "暂无数据" else replace(" pp", " 个百分点")
+internal fun String?.localizedDelta(strings: Resources): String? =
+    if (this == "持平") strings.getString(R.string.page_unchanged) else this
+
+internal fun String.asBalanceReading(strings: Resources): String = if (this == "—") strings.getString(R.string.page_missing) else replace(" pp", strings.getString(R.string.page_points))
 
 @Composable
 internal fun balanceDeltaColor(difference: String?, highlightedTile: Boolean = false): Color {

@@ -71,7 +71,7 @@ internal data class BalanceTrendSelection(val slots: List<BalanceTrendHero?> = e
         fun restore(values: List<Any>): BalanceTrendSelection? {
             if (values.isEmpty()) return BalanceTrendSelection()
             if (values.size != MAX_TREND_HEROES * 2) return null
-            val slots = values.chunked(2).map { (savedId, savedName) ->
+            val slots = values.chunked(2).map { [savedId, savedName] ->
                 val id = savedId as? Int ?: return null
                 val name = savedName as? String ?: return null
                 if (id == 0) null else BalanceTrendHero(id, name)

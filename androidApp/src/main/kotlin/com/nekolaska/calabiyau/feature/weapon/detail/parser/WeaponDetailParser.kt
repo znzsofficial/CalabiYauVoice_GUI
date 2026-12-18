@@ -52,7 +52,7 @@ internal object WeaponDetailParser {
         val sections = body.sections
         val profile = WeaponDamageParser(weaponParams, damageParams)
             .parse(sections, melee = matchedTemplate == "武器-近战武器")
-        val subPages = visible.wikiTemplates("页顶导航").firstOrNull()?.arguments?.wikiNamedArguments()?.mapNotNull { (pageTitle, displayName) ->
+        val subPages = visible.wikiTemplates("页顶导航").firstOrNull()?.arguments?.wikiNamedArguments()?.mapNotNull { [pageTitle, displayName] ->
             displayName.takeIf { it.isNotBlank() }?.let {
                 SubPage(pageTitle, it, "https://wiki.biligame.com/klbq/${pageTitle.wikiPathEncode()}")
             }

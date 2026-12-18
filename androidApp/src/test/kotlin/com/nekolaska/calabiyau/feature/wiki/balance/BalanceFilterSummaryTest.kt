@@ -5,9 +5,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class BalanceFilterSummaryTest {
+    private val labels = ScopeLabels("全地图", "全段位", { "$it 个段位" }, { "对比 $it" })
+
     @Test
     fun defaultsProvideIndependentLabels() {
         val summary = balanceFilterSummary(
+            labels = labels,
             mode = "排位爆破",
             season = "敕魂命途",
             map = null,
@@ -22,6 +25,7 @@ class BalanceFilterSummaryTest {
     @Test
     fun namedMapAndSeveralRanksCollapseInsteadOfListingEveryChip() {
         val summary = balanceFilterSummary(
+            labels = labels,
             mode = "排位爆破",
             season = "敕魂命途",
             map = "404基地",

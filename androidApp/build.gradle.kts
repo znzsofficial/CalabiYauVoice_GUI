@@ -44,6 +44,7 @@ dependencies {
     implementation(libs.material.kolor)
 
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.appcompat)
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
@@ -60,15 +61,22 @@ android {
         version = release(libs.versions.android.compileSdk.get().toInt()) { minorApiLevel = 2 }
     }
     buildFeatures { buildConfig = true }
-    sourceSets.getByName("main").assets.directories.add("../downloadPage/public/data/weapons")
+    androidResources {
+        // Keep dependency translations aligned with locales_config.xml, including legacy zh-CN.
+        localeFilters += listOf("en", "b+zh+Hans", "zh-rCN")
+    }
+    sourceSets.getByName("main").assets.directories.apply {
+        add("../downloadPage/public/data/weapons")
+        add("../downloadPage/src/i18n/data")
+    }
 
     defaultConfig {
         applicationId = "com.nekolaska.calabiyau"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 78
-        versionName = "2.5.2"
+        versionCode = 79
+        versionName = "2.6.0"
     }
 
     val localProps = Properties()

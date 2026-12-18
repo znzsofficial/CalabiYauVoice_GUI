@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.oath
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,8 +24,8 @@ import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.oath.api.OathApi
 import com.nekolaska.calabiyau.feature.wiki.oath.model.*
 
-private enum class OathTab(val label: String) {
-    OVERVIEW("概览"), LEVELS("等级"), GIFTS("礼物"), BONDS("羁绊")
+private enum class OathTab(val label: Int) {
+    OVERVIEW(R.string.extras_overview), LEVELS(R.string.extras_level), GIFTS(R.string.extras_gifts), BONDS(R.string.extras_bonds)
 }
 
 private const val ALL_GIFT_SOURCES = "全部礼物"
@@ -34,6 +36,7 @@ fun OathScreen(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val state = rememberLoadState(
         initial = OathPage(
             title = "誓约",
@@ -97,7 +100,7 @@ fun OathScreen(
                     containerColor = MaterialTheme.colorScheme.surface,
                     scrolledContainerColor = MaterialTheme.colorScheme.surface
                 ),
-                title = "誓约", onBack = onBack,
+                title = strings.getString(R.string.quick_oath), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl
             )
@@ -116,7 +119,7 @@ fun OathScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    WikiListTabs(OathTab.entries.map { it.label }, selectedTab.ordinal, MaterialTheme.colorScheme.surface) {
+                    WikiListTabs(OathTab.entries.map { strings.getString(it.label) }, selectedTab.ordinal, MaterialTheme.colorScheme.surface) {
                         selectedTab = OathTab.entries[it]
                     }
                 }
@@ -128,9 +131,9 @@ fun OathScreen(
                             onClear = { keyword = "" },
                             isSearching = false,
                             placeholder = when (selectedTab) {
-                                OathTab.GIFTS -> "搜索礼物、简介或角色"
-                                OathTab.BONDS -> "搜索羁绊之物或简介"
-                                else -> "搜索"
+                                OathTab.GIFTS -> strings.getString(R.string.extras_gift_search)
+                                OathTab.BONDS -> strings.getString(R.string.extras_bond_search)
+                                else -> strings.getString(R.string.extras_search)
                             }
                         )
                     }
@@ -154,10 +157,10 @@ fun OathScreen(
                             )
                         }
                         if (page.birthdayGifts.isEmpty() && page.favorGifts.isEmpty()) {
-                            item { CatalogEmptyResults(message = "暂无礼物资料") }
+                            item { CatalogEmptyResults(message = strings.getString(R.string.extras_no_gift)) }
                         } else if (filteredBirthdayGifts.isEmpty() && filteredFavorGifts.isEmpty()) {
                             item {
-                                CatalogEmptyResults(message = "没有匹配的礼物", onClear = {
+                                CatalogEmptyResults(message = strings.getString(R.string.extras_miss_gift), onClear = {
                                     keyword = ""
                                     selectedCharacter = "全部角色"
                                     selectedGiftSource = ALL_GIFT_SOURCES
@@ -165,7 +168,7 @@ fun OathScreen(
                             }
                         }
                         if (filteredBirthdayGifts.isNotEmpty()) {
-                            item { SectionTitle("角色生日专属礼物", filteredBirthdayGifts.size) }
+                            item { SectionTitle(strings.getString(R.string.extras_birthday_agents), filteredBirthdayGifts.size) }
                             items(filteredBirthdayGifts, key = { "birthday-${it.character}-${it.name}" }) { gift ->
                                 BirthdayGiftCard(
                                     gift = gift,
@@ -174,7 +177,7 @@ fun OathScreen(
                             }
                         }
                         if (filteredFavorGifts.isNotEmpty()) {
-                            item { SectionTitle("礼物好感表", filteredFavorGifts.size) }
+                            item { SectionTitle(strings.getString(R.string.extras_favor), filteredFavorGifts.size) }
                             items(filteredFavorGifts, key = { "favor-${it.source}-${it.name}" }) { gift ->
                                 FavorGiftCard(
                                     gift = gift,
@@ -186,10 +189,10 @@ fun OathScreen(
                     }
                     OathTab.BONDS -> {
                         if (page.bondSections.isEmpty()) {
-                            item { CatalogEmptyResults(message = "暂无羁绊之物资料") }
+                            item { CatalogEmptyResults(message = strings.getString(R.string.extras_no_bond)) }
                         } else if (filteredBondSections.isEmpty()) {
                             item {
-                                CatalogEmptyResults(message = "没有匹配的羁绊之物", onClear = {
+                                CatalogEmptyResults(message = strings.getString(R.string.extras_miss_bond), onClear = {
                                     keyword = ""
                                     selectedCharacter = "全部角色"
                                 })
@@ -219,12 +222,13 @@ fun OathScreen(
 
 @Composable
 private fun OathSkeleton(modifier: Modifier) = ShimmerGroup {
+    val strings = LocalResources.current
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
     val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
     val bodyHeight = with(density) { typography.bodyMedium.lineHeight.toDp() }
     LazyColumn(
-        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载誓约资料" },
+        modifier = modifier.fillMaxSize().semantics { contentDescription = strings.getString(R.string.extras_load_oath) },
         userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -263,6 +267,7 @@ private fun OathSkeleton(modifier: Modifier) = ShimmerGroup {
 
 @Composable
 private fun OathOverview(page: OathPage) {
+    val strings = LocalResources.current
     Card(
         shape = AppShapes.card,
         modifier = Modifier.fillMaxWidth(),
@@ -274,9 +279,9 @@ private fun OathOverview(page: OathPage) {
                 Text(page.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatPill("等级", page.levels.size.toString())
-                StatPill("礼物", (page.birthdayGifts.size + page.favorGifts.size).toString())
-                StatPill("羁绊", page.bondSections.sumOf { it.items.size }.toString())
+                StatPill(strings.getString(R.string.extras_level), page.levels.size.toString())
+                StatPill(strings.getString(R.string.extras_gifts), (page.birthdayGifts.size + page.favorGifts.size).toString())
+                StatPill(strings.getString(R.string.extras_bonds), page.bondSections.sumOf { it.items.size }.toString())
             }
         }
     }
@@ -294,6 +299,7 @@ private fun StatPill(label: String, value: String) {
 
 @Composable
 private fun OathLevelCard(level: OathLevel) {
+    val strings = LocalResources.current
     Card(shape = AppShapes.card, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -309,8 +315,8 @@ private fun OathLevelCard(level: OathLevel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    TacticalSpecTile("升级所需好感度", level.requiredFavor, Modifier.weight(1f))
-                    TacticalSpecTile("累计所需好感度", level.totalFavor, Modifier.weight(1f))
+                    TacticalSpecTile(strings.getString(R.string.extras_required), level.requiredFavor, Modifier.weight(1f))
+                    TacticalSpecTile(strings.getString(R.string.extras_total), level.totalFavor, Modifier.weight(1f))
                 }
             }
         }
@@ -319,9 +325,10 @@ private fun OathLevelCard(level: OathLevel) {
 
 @Composable
 private fun BirthdayGiftCard(gift: OathBirthdayGift, onPreviewImage: (String, String) -> Unit) {
+    val strings = LocalResources.current
     InfoCard(title = gift.name, subtitle = gift.character, icon = Icons.Outlined.CardGiftcard, imageUrl = gift.imageUrl, onPreviewImage = onPreviewImage) {
         Text(gift.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DetailField(label = "效果", value = gift.effect)
+        DetailField(label = strings.getString(R.string.extras_effect), value = gift.effect)
     }
 }
 
@@ -336,14 +343,14 @@ private fun FavorGiftCard(
     }
     InfoCard(
         title = gift.name,
-        subtitle = listOf(gift.source, gift.rarity).filter { it.isNotBlank() }.joinToString(" · "),
+        subtitle = listOf(gift.source, gift.rarity).filter { it.isNotBlank() }.joinToString(", "),
         icon = Icons.Outlined.CardGiftcard,
         imageUrl = gift.imageUrl,
         onPreviewImage = onPreviewImage
     ) {
         Text(gift.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            gift.favorByCharacter.forEach { (character, favor) ->
+            gift.favorByCharacter.forEach { [character, favor] ->
                 if (selectedCharacter == "全部角色" || selectedCharacter == character) {
                     AssistPill(
                         text = "$character +$favor",
@@ -420,6 +427,7 @@ private fun InfoCard(
 
 @Composable
 private fun SectionTitle(title: String, count: Int) {
+    val strings = LocalResources.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
             shape = smoothCornerShape(12.dp),
@@ -431,27 +439,35 @@ private fun SectionTitle(title: String, count: Int) {
         Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Surface(shape = smoothCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.getString(R.string.extras_items, count), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 private fun CharacterChips(characters: List<String>, selectedCharacter: String, onSelectedCharacterChange: (String) -> Unit) {
+    val strings = LocalResources.current
     HorizontalFilterChips(
         items = characters,
         selected = selectedCharacter,
-        label = { it },
+        label = { if (it == "全部角色") strings.getString(R.string.all_agents) else it },
         onSelected = onSelectedCharacterChange
     )
 }
 
 @Composable
 private fun GiftSourceChips(sources: List<String>, selectedSource: String, onSelectedSourceChange: (String) -> Unit) {
+    val strings = LocalResources.current
     HorizontalFilterChips(
         items = sources,
         selected = selectedSource,
-        label = { it },
+        label = {
+            when (it) {
+                ALL_GIFT_SOURCES -> strings.getString(R.string.extras_all_gifts)
+                BIRTHDAY_GIFT_SOURCE -> strings.getString(R.string.extras_birthday)
+                else -> it
+            }
+        },
         onSelected = onSelectedSourceChange
     )
 }

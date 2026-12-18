@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -36,6 +39,7 @@ internal fun WorkshopRecipes(
     page: WorkshopPage, query: String, acceptsInput: () -> Boolean, onQuery: (String) -> Unit,
     onNotes: () -> Unit, onRecipe: (RecipeMatch) -> Unit
 ) {
+    val texts = LocalResources.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val results = remember(page.recipes, query) { page.recipes.searchRecipes(query) }
@@ -54,18 +58,18 @@ internal fun WorkshopRecipes(
             onKeywordChange = ::search,
             onClear = { search("") },
             isSearching = false,
-            placeholder = "搜索成品或材料"
+            placeholder = texts.getString(R.string.combat_search_products_or_materials)
         )
         LazyColumn(
             state = listState,
             contentPadding = WorkshopRecipeListPadding,
             verticalArrangement = WorkshopListSpacing
         ) {
-            item("count") { WorkshopListHeader("${results.size} 个配方", WORKSHOP_RECIPE_NOTES_LABEL, onNotes) }
+            item("count") { WorkshopListHeader(texts.getString(R.string.combat_recipes, results.size), WORKSHOP_RECIPE_NOTES_LABEL, onNotes) }
             if (results.isEmpty()) item("empty") {
                 TacticalEmptyResults(
-                    message = if (query.isBlank()) "暂无配方" else "未找到相关配方",
-                    actionLabel = "清除搜索",
+                    message = if (query.isBlank()) texts.getString(R.string.combat_no_recipes_available) else texts.getString(R.string.combat_no_matching_recipes),
+                    actionLabel = texts.getString(R.string.ui_clear_search),
                     onClear = if (query.isNotBlank()) ({ search("") }) else null
                 )
             }
@@ -78,11 +82,12 @@ internal fun WorkshopRecipes(
 
 @Composable
 private fun RecipeCard(match: RecipeMatch, query: String, onClick: () -> Unit) {
+    val texts = LocalResources.current
     val recipe = match.recipe
     TacticalCard(
         modifier = Modifier.semantics {
             role = Role.Button
-            onClick(label = "查看配方", action = null)
+            onClick(label = texts.getString(R.string.combat_view_recipe), action = null)
         },
         onClick = onClick,
         compact = true,
@@ -101,7 +106,7 @@ private fun RecipeCard(match: RecipeMatch, query: String, onClick: () -> Unit) {
             if (match.materialTiers.isNotEmpty()) {
                 val qualities = match.materialTiers.joinToString("、") { it.quality }
                 Text(
-                    "使用该材料的品质档：$qualities",
+                    texts.getString(R.string.combat_rarities_using_this_material, qualities),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -202,10 +207,10 @@ internal fun LazyListScope.workshopRecipeDetails(
     item("recipe-materials") {
         TacticalCard(compact = true) {
             WorkshopInfoCardContent {
-                TacticalSectionHeader("制作材料")
+                TacticalSectionHeader(stringResource(R.string.combat_crafting_materials))
                 when (val cost = tier.cost) {
                     is RecipeCost.Listed -> WorkshopMaterials(cost.materials, query)
-                    RecipeCost.Unspecified -> WorkshopCaption("材料未列出")
+                    RecipeCost.Unspecified -> WorkshopCaption(stringResource(R.string.combat_materials_not_listed))
                 }
             }
         }
@@ -214,6 +219,7 @@ internal fun LazyListScope.workshopRecipeDetails(
 
 @Composable
 private fun RecipeDetailHeader(recipe: WorkshopRecipe, tier: RecipeTier, onPreview: (() -> Unit)? = null) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val image = recipe.image?.takeIf(String::isNotBlank)
     ExtractionDetailHeader(
@@ -223,39 +229,40 @@ private fun RecipeDetailHeader(recipe: WorkshopRecipe, tier: RecipeTier, onPrevi
             RecipeArtwork(
                 url = image,
                 modifier = modifier,
-                contentDescription = "${recipe.name} 成品图",
-                previewLabel = "查看${recipe.name}原图",
+                contentDescription = texts.getString(R.string.combat_product_image_of, recipe.name),
+                previewLabel = texts.getString(R.string.combat_view_original_image_of, recipe.name),
                 onPreview = onPreview
             )
         }
     ) {
         WorkshopLabels {
             TacticalBadge(
-                text = "品质：${tier.quality}",
+                text = texts.getString(R.string.combat_rarity_alt, tier.quality),
                 tabular = true,
                 dotColor = workshopQualityMark(tier.quality, colors.surfaceContainerHigh)
             )
             if (recipe.category.isNotBlank()) TacticalBadge(recipe.category, tabular = true)
         }
-        WorkshopCaption("需要${recipe.room} ${tier.roomLevel}")
+        WorkshopCaption(texts.getString(R.string.combat_requires, recipe.room, tier.roomLevel))
     }
 }
 
 @Composable
 private fun RecipeMetrics(tier: RecipeTier) {
+    val texts = LocalResources.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val minTile = 128.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val tileSemantics = Modifier.semantics(mergeDescendants = true) {}
         val energy = tier.speedupEnergy.toString()
         if (maxWidth >= minTile * 2 + 8.dp) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = WorkshopListSpacing) {
-                TacticalSpecTile("制作耗时", tier.duration, tileSemantics.weight(1f).fillMaxHeight())
-                TacticalSpecTile("加速能量", energy, tileSemantics.weight(1f).fillMaxHeight())
+                TacticalSpecTile(texts.getString(R.string.combat_craft_time), tier.duration, tileSemantics.weight(1f).fillMaxHeight())
+                TacticalSpecTile(texts.getString(R.string.combat_speedup_energy), energy, tileSemantics.weight(1f).fillMaxHeight())
             }
         } else {
             Column(verticalArrangement = WorkshopListSpacing) {
-                TacticalSpecTile("制作耗时", tier.duration, tileSemantics.fillMaxWidth())
-                TacticalSpecTile("加速能量", energy, tileSemantics.fillMaxWidth())
+                TacticalSpecTile(texts.getString(R.string.combat_craft_time), tier.duration, tileSemantics.fillMaxWidth())
+                TacticalSpecTile(texts.getString(R.string.combat_speedup_energy), energy, tileSemantics.fillMaxWidth())
             }
         }
     }

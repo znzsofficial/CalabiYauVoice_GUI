@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.core.export
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,13 +54,15 @@ private inline fun cleanupSnapshot(cleanup: () -> Unit) {
 /** Keep the launcher on the page, independent of the sheet and its data-loading state. */
 @Composable
 internal fun rememberCsvExporter(): CsvExporter {
-    val app = LocalContext.current.applicationContext
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val app = context.applicationContext
     val store by remember(app) { lazy { CsvSnapshotStore(app.noBackupFilesDir) } }
     val preparation = rememberCoroutineScope()
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var activeFile by remember { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
-    fun notifyUser(message: String) = Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
+    fun notifyUser(message: Int) = Toast.makeText(app, resources.getString(message), Toast.LENGTH_SHORT).show()
 
     LaunchedEffect(app) {
         withContext(Dispatchers.IO) { cleanupSnapshot { store.prune() } }
@@ -74,12 +79,12 @@ internal fun rememberCsvExporter(): CsvExporter {
                     store.discard(token)
                 } else {
                     store.consume(token) { checkNotNull(app.contentResolver.openOutputStream(uri, "wt")) }
-                    withContext(Dispatchers.Main) { notifyUser("CSV 已保存") }
+                    withContext(Dispatchers.Main) { notifyUser(R.string.csv_saved) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (uri != null) withContext(Dispatchers.Main) { notifyUser("保存失败，请重新导出") }
+                if (uri != null) withContext(Dispatchers.Main) { notifyUser(R.string.csv_failed) }
             } finally {
                 withContext(Dispatchers.Main) {
                     activeFile = null
@@ -104,9 +109,9 @@ internal fun rememberCsvExporter(): CsvExporter {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: android.content.ActivityNotFoundException) {
-                    notifyUser("系统没有可用的文件保存器")
+                    notifyUser(R.string.csv_picker)
                 } catch (_: Exception) {
-                    notifyUser("无法准备表格，请检查存储空间后重试")
+                    notifyUser(R.string.csv_space)
                 } finally {
                     if (!launched) {
                         pending = null
@@ -127,7 +132,7 @@ internal fun CsvExportButton(option: CsvExportOption, prominent: Boolean, export
     val content: @Composable RowScope.() -> Unit = {
         Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (writing) "保存中…" else option.actionLabel)
+        Text(if (writing) stringResource(R.string.csv_writing) else option.actionLabel)
     }
     val size = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     if (prominent) {

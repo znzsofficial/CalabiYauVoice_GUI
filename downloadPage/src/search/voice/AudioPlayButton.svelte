@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { english } from '../../i18n/locale';
   import { createAudioPreview, idleAudioPreview } from '../preview';
 
   let {
@@ -27,7 +28,7 @@
   const isActive = $derived(playback.url === src && playback.playing);
   const isBuffering = $derived(isActive && playback.buffering);
   const ariaLabel = $derived.by(() => {
-    const action = isBuffering ? '正在缓冲，点击暂停' : isActive ? '暂停' : '播放';
+    const action = $english ? (isBuffering ? 'Buffering, pause' : isActive ? 'Pause' : 'Play') : isBuffering ? '正在缓冲，点击暂停' : isActive ? '暂停' : '播放';
     return label ? `${action} ${label}` : action;
   });
   const C = 2 * Math.PI * 15;

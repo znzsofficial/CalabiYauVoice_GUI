@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { gameName } from '../../i18n/locale';
+  import { transfer } from '../../i18n/transfer';
+  import { t, english } from '../../i18n/locale';
+  const audioLanguages = $derived($english ? { cn: 'Chinese', jp: 'Japanese', en: 'English' } : langLabels);
   import { onMount, tick } from 'svelte';
   import { resolveAudioUrl, type CategoryPage, type VoiceLine } from '../searchApi';
   import { loadVoiceSections, refreshStaleVoiceSections } from './voiceData';
@@ -64,14 +68,14 @@
   let sidebarOpen = $state(true);
   let closed = false;
 
-  const langShort: Record<LangKey, string> = { cn: '中', jp: '日', en: '英' };
+  const langShort: Record<LangKey, string> = $derived($english ? { cn: 'CN', jp: 'JP', en: 'EN' } : { cn: '中', jp: '日', en: '英' });
   const hitLanguages: Partial<Record<VoiceIndexHit['matchField'], LangKey>> = { cnText: 'cn', jpText: 'jp', enText: 'en' };
-  const subtitleModeSummary: Record<SubtitleMode, string> = { merged: '每语言一份', perLine: '每句一份', none: '不导出字幕' };
+  const subtitleModeSummary: Record<SubtitleMode, string> = $derived($english ? { merged: 'By language', perLine: 'By line', none: 'No subtitles' } : { merged: '每语言一份', perLine: '每句一份', none: '不导出字幕' });
 
+  const audioFormatLabel = $derived(exportFormat === 'wav' ? `WAV ${wavBitDepth}-bit` : 'MP3');
   let sidebarSummary = $derived.by(() => {
     const langs = voiceLanguages.filter(lang => downloadLangs.has(lang)).map(lang => langShort[lang]).join('/');
-    const fmt = exportFormat === 'wav' ? `WAV ${wavBitDepth}b` : 'MP3';
-    return `${langs} · ${fmt} · ${subtitleModeSummary[subtitleMode]}`;
+    return [langs, audioFormatLabel, subtitleModeSummary[subtitleMode]].filter(Boolean);
   });
 
   let totalSelectedLines = $derived(
@@ -86,9 +90,9 @@
     fileName: `${character.title}-语音-${new Date().toISOString().slice(0, 10)}.zip`,
     ...buildVoiceZipEntries(sectionGroups, sectionSelections, downloadLangs, exportSettings),
   });
-  let totalAudioFileCount = $derived(zipPlan.clipCount);
+  const selectedClipCount = $derived(zipPlan.clipCount);
   let previewSubtitles = $derived(
-    totalAudioFileCount === 0 && totalSelectedLines > 0
+    selectedClipCount === 0 && totalSelectedLines > 0
       ? buildVoiceSubtitleExport(sectionGroups, sectionSelections, downloadLangs, exportSettings)
       : null
   );
@@ -230,16 +234,16 @@
   function cancelDownload(): void {
     if (!downloadAbortController) return;
     downloadAbortController.abort();
-    downloadProgress = '正在取消...';
+    downloadProgress = ($english ? 'Canceling…' : '正在取消...');
   }
 
   async function handleDownload(onlySubtitles = false): Promise<void> {
     const subtitles = onlySubtitles
       ? (previewSubtitles ?? buildVoiceSubtitleExport(sectionGroups, sectionSelections, downloadLangs, exportSettings))
       : null;
-    if (closed || downloading || metadataLoading || (onlySubtitles ? !subtitles : totalAudioFileCount === 0)) return;
+    if (closed || downloading || metadataLoading || (onlySubtitles ? !subtitles : selectedClipCount === 0)) return;
     downloading = true;
-    downloadProgress = subtitles ? '正在导出字幕...' : '准备下载...';
+    downloadProgress = subtitles ? ($english ? 'Exporting subtitles…' : '正在导出字幕...') : ($english ? 'Preparing download…' : '准备下载...');
     const controller = new AbortController();
     downloadAbortController = controller;
     const signal = controller.signal;
@@ -248,12 +252,12 @@
     try {
       if (subtitles) {
         await saveVoiceSubtitleExport(subtitles, signal);
-        if (downloadAbortController === controller) downloadProgress = `已导出 ${subtitles.textFiles.length} 个字幕文件`;
+        if (downloadAbortController === controller) downloadProgress = `${$english ? "Exported" : "已导出"} ${subtitles.textFiles.length}${$english ? " subtitle files" : " 个字幕文件"}`;
         return;
       }
       await downloadAudioZip(zipPlan, controller, count => transferred = count);
     } catch (err) {
-      if (downloadAbortController === controller) downloadProgress = signal.aborted ? downloadCancelledText(transferred) : toError(err).message || '下载失败';
+      if (downloadAbortController === controller) downloadProgress = signal.aborted ? downloadCancelledText(transferred) : toError(err).message || ($english ? 'Download failed' : '下载失败');
     } finally {
       if (downloadAbortController === controller) {
         downloading = false;
@@ -271,8 +275,8 @@
     const results = await downloadVoiceAudio(names, limit, signal, ({ finished, total, failed }) => {
       if (!isCurrent()) return;
       onDownloaded(finished - failed);
-      downloadProgress = `正在下载 ${finished}/${total}${failed ? `，失败 ${failed}` : ''}`;
-    }, () => { if (isCurrent()) downloadProgress = '正在查询音频地址...'; });
+      downloadProgress = $transfer.downloading(finished, total, failed);
+    }, () => { if (isCurrent()) downloadProgress = ($english ? 'Looking up audio files…' : '正在查询音频地址...'); });
     const zip = await generateZip();
     const failures: Array<{ name: string; error: string; category: string }> = [];
     let clipIndex = 0;
@@ -297,7 +301,7 @@
           let blob = result.blob;
           if (exportFormat === 'wav') {
             try {
-              downloadProgress = `正在转码 WAV ${clipIndex}/${clipCount}`;
+              downloadProgress = `${$english ? "Converting WAV" : "正在转码 WAV"} ${clipIndex}/${clipCount}`;
               blob = await mp3BufferToWavBlob(await result.blob.arrayBuffer(), wavBitDepth, sharedAudioCtx);
             } catch (err) {
               failures.push({ name: clip.audioName, error: toError(err).message || 'WAV 转码失败', category: clip.line.category });
@@ -319,8 +323,8 @@
         }
         if (chunks.length === 0) continue;
         signal.throwIfAborted();
-        const language = lang ? ` ${langLabels[lang]}` : '';
-        downloadProgress = exportFormat === 'wav' ? `正在解码并合并${language} WAV...` : `正在合并${language} MP3...`;
+        const language = lang ? ` ${audioLanguages[lang]}` : '';
+        downloadProgress = exportFormat === 'wav' ? `${$english ? "Decoding and merging" : "正在解码并合并"}${language} WAV...` : `${$english ? "Merging" : "正在合并"}${language} MP3...`;
         const merged = exportFormat === 'wav'
           ? await mergeMp3BuffersToWav(chunks, wavBitDepth, signal)
           : new Blob([mergeMp3Buffers(chunks) as BlobPart], { type: 'audio/mpeg' });
@@ -525,11 +529,11 @@
           <img class="voice-dialog-avatar" src={character.thumbnail} alt="">
         {/if}
         <iconify-icon icon="lucide:volume-2"></iconify-icon>
-        {character.title}
-        <span class="badge voice-dialog-badge">语音字幕</span>
+        {$gameName(character.title)}
+        <span class="badge voice-dialog-badge">{$t('assetVoiceAndSubtitles')}</span>
       </h2>
       <button class="btn outline" type="button" onclick={handleClose}>
-        <iconify-icon icon="lucide:x" aria-hidden="true"></iconify-icon>返回
+        <iconify-icon icon="lucide:x" aria-hidden="true"></iconify-icon>{$english ? "Back" : "返回"}
       </button>
     </div>
 
@@ -549,35 +553,35 @@
             <summary class="voice-sidebar-summary">
               <span class="voice-sidebar-summary-title">
                 <iconify-icon icon="lucide:sliders-horizontal" aria-hidden="true"></iconify-icon>
-                <span>导出与字幕设置</span>
+                <span>{$t('assetExportAndSubtitleSettings')}</span>
               </span>
-              <span class="voice-sidebar-summary-meta">{sidebarSummary}</span>
+              <span class="voice-sidebar-summary-meta">{#each sidebarSummary as field}<span>{field}</span>{/each}</span>
               <iconify-icon class="voice-sidebar-chevron" icon="lucide:chevron-down" aria-hidden="true"></iconify-icon>
             </summary>
             <div class="voice-sidebar-body">
           <div class="voice-sidebar-cols">
           <div class="voice-sidebar-section">
-            <div class="voice-sidebar-heading">导出</div>
+            <div class="voice-sidebar-heading">{$t('assetExport')}</div>
             <div class="voice-sidebar-row">
-              <span class="voice-sidebar-label">语言</span>
+              <span class="voice-sidebar-label">{$t('assetLanguage')}</span>
               <div class="chip-group">
                 {#each voiceLanguages as lang (lang)}
                   <button type="button" class:active={downloadLangs.has(lang)} aria-pressed={downloadLangs.has(lang)} class="chip chip-sm" disabled={downloading} onclick={() => toggleLang(lang)}>
-                    {langLabels[lang]}
+                    {audioLanguages[lang]}
                   </button>
                 {/each}
               </div>
             </div>
             <div class="voice-sidebar-row">
-              <span class="voice-sidebar-label">音频组织</span>
+              <span class="voice-sidebar-label">{$t('assetAudioLayout')}</span>
               <div class="chip-group voice-sidebar-chips-vert">
-                <button type="button" class:active={mergeMode === 'none'} aria-pressed={mergeMode === 'none'} class="chip chip-sm" disabled={downloading} onclick={() => mergeMode = 'none'}>逐条文件</button>
-                <button type="button" class:active={mergeMode === 'byLang'} aria-pressed={mergeMode === 'byLang'} class="chip chip-sm" disabled={downloading} onclick={() => mergeMode = 'byLang'}>每语言合成一条</button>
-                <button type="button" class:active={mergeMode === 'all'} aria-pressed={mergeMode === 'all'} class="chip chip-sm" disabled={downloading} onclick={() => mergeMode = 'all'}>全部合成一条</button>
+                <button type="button" class:active={mergeMode === 'none'} aria-pressed={mergeMode === 'none'} class="chip chip-sm" disabled={downloading} onclick={() => mergeMode = 'none'}>{$t('assetSeparateFiles')}</button>
+                <button type="button" class:active={mergeMode === 'byLang'} aria-pressed={mergeMode === 'byLang'} class="chip chip-sm" disabled={downloading} onclick={() => mergeMode = 'byLang'}>{$t('assetMergeByLanguage')}</button>
+                <button type="button" class:active={mergeMode === 'all'} aria-pressed={mergeMode === 'all'} class="chip chip-sm" disabled={downloading} onclick={() => mergeMode = 'all'}>{$t('assetMergeAll')}</button>
               </div>
             </div>
             <div class="voice-sidebar-row">
-              <span class="voice-sidebar-label">格式</span>
+              <span class="voice-sidebar-label">{$t('assetFormat')}</span>
               <div class="chip-group">
                 <button type="button" class:active={exportFormat === 'mp3'} aria-pressed={exportFormat === 'mp3'} class="chip chip-sm" disabled={downloading} onclick={() => exportFormat = 'mp3'}>MP3</button>
                 <button type="button" class:active={exportFormat === 'wav'} aria-pressed={exportFormat === 'wav'} class="chip chip-sm" disabled={downloading} onclick={() => exportFormat = 'wav'}>WAV</button>
@@ -585,7 +589,7 @@
             </div>
             {#if exportFormat === 'wav'}
               <div class="voice-sidebar-row">
-                <span class="voice-sidebar-label">位深</span>
+                <span class="voice-sidebar-label">{$t('assetBitDepth')}</span>
                 <div class="chip-group">
                   <button type="button" class:active={wavBitDepth === 16} aria-pressed={wavBitDepth === 16} class="chip chip-sm" disabled={downloading} onclick={() => wavBitDepth = 16}>16-bit</button>
                   <button type="button" class:active={wavBitDepth === 24} aria-pressed={wavBitDepth === 24} class="chip chip-sm" disabled={downloading} onclick={() => wavBitDepth = 24}>24-bit</button>
@@ -593,66 +597,66 @@
               </div>
             {/if}
             <div class="voice-sidebar-row">
-              <label class="voice-sidebar-label" for="voice-concurrency-range">并发 <span class="voice-concurrency-num">{downloadConcurrency}</span></label>
+              <label class="voice-sidebar-label" for="voice-concurrency-range">{$english ? "Concurrency" : "并发"} <span class="voice-concurrency-num">{downloadConcurrency}</span></label>
               <input id="voice-concurrency-range" class="voice-concurrency" type="range" min="1" max="12" bind:value={downloadConcurrency} disabled={downloading}>
             </div>
           </div>
 
           <div class="voice-sidebar-section">
-            <div class="voice-sidebar-heading">字幕</div>
+            <div class="voice-sidebar-heading">{$t('assetSubtitles')}</div>
             <div class="voice-sidebar-row">
-              <span class="voice-sidebar-label">模式</span>
+              <span class="voice-sidebar-label">{$t('assetMode')}</span>
               <div class="chip-group voice-sidebar-chips-vert">
-                <button type="button" class:active={subtitleMode === 'merged'} aria-pressed={subtitleMode === 'merged'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleMode = 'merged'}>每语言一份</button>
-                <button type="button" class:active={subtitleMode === 'perLine'} aria-pressed={subtitleMode === 'perLine'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleMode = 'perLine'}>每句一份</button>
-                <button type="button" class:active={subtitleMode === 'none'} aria-pressed={subtitleMode === 'none'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleMode = 'none'}>不导出</button>
+                <button type="button" class:active={subtitleMode === 'merged'} aria-pressed={subtitleMode === 'merged'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleMode = 'merged'}>{$t('assetOnePerLanguage')}</button>
+                <button type="button" class:active={subtitleMode === 'perLine'} aria-pressed={subtitleMode === 'perLine'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleMode = 'perLine'}>{$t('assetOnePerLine')}</button>
+                <button type="button" class:active={subtitleMode === 'none'} aria-pressed={subtitleMode === 'none'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleMode = 'none'}>{$t('assetOff')}</button>
               </div>
             </div>
             {#if subtitleMode !== 'none'}
               <div class="voice-sidebar-row">
-                <span class="voice-sidebar-label">内容</span>
+                <span class="voice-sidebar-label">{$t('assetContent')}</span>
                 <div class="chip-group">
-                  <button type="button" class:active={subtitleFormat === 'full'} aria-pressed={subtitleFormat === 'full'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleFormat = 'full'}>含分类</button>
-                  <button type="button" class:active={subtitleFormat === 'plain'} aria-pressed={subtitleFormat === 'plain'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleFormat = 'plain'}>纯文本</button>
+                  <button type="button" class:active={subtitleFormat === 'full'} aria-pressed={subtitleFormat === 'full'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleFormat = 'full'}>{$t('assetIncludeCategory')}</button>
+                  <button type="button" class:active={subtitleFormat === 'plain'} aria-pressed={subtitleFormat === 'plain'} class="chip chip-sm" disabled={downloading} onclick={() => subtitleFormat = 'plain'}>{$t('assetPlainText')}</button>
                 </div>
               </div>
             {/if}
             <label class="voice-toggle">
               <input type="checkbox" bind:checked={exportDetailFiles} disabled={downloading}>
               <span class="voice-toggle-track"><span class="voice-toggle-thumb"></span></span>
-              <span class="voice-toggle-label">导出详情文件</span>
+              <span class="voice-toggle-label">{$t('assetExportDetails')}</span>
             </label>
           </div>
           </div>
 
           <div class="voice-sidebar-section">
-            <div class="voice-sidebar-heading">文件</div>
+            <div class="voice-sidebar-heading">{$t('assetFiles')}</div>
             {#if mergeMode === 'none'}
               <div class="voice-sidebar-row">
-                <span class="voice-sidebar-label">命名</span>
+                <span class="voice-sidebar-label">{$t('assetNaming')}</span>
                 <div class="chip-group">
-                  <button type="button" class:active={namingMode === 'both'} aria-pressed={namingMode === 'both'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'both'}>分类_台词</button>
-                  <button type="button" class:active={namingMode === 'category'} aria-pressed={namingMode === 'category'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'category'}>分类_编号</button>
-                  <button type="button" class:active={namingMode === 'subtitle'} aria-pressed={namingMode === 'subtitle'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'subtitle'}>仅台词</button>
-                  <button type="button" class:active={namingMode === 'original'} aria-pressed={namingMode === 'original'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'original'}>原始文件名</button>
-                  <button type="button" class:active={namingMode === 'template'} aria-pressed={namingMode === 'template'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'template'}>自定义模板</button>
+                  <button type="button" class:active={namingMode === 'both'} aria-pressed={namingMode === 'both'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'both'}>{$t('assetCategoryLine')}</button>
+                  <button type="button" class:active={namingMode === 'category'} aria-pressed={namingMode === 'category'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'category'}>{$t('assetCategoryNumber')}</button>
+                  <button type="button" class:active={namingMode === 'subtitle'} aria-pressed={namingMode === 'subtitle'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'subtitle'}>{$t('assetLineOnly')}</button>
+                  <button type="button" class:active={namingMode === 'original'} aria-pressed={namingMode === 'original'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'original'}>{$t('assetOriginalFileName')}</button>
+                  <button type="button" class:active={namingMode === 'template'} aria-pressed={namingMode === 'template'} class="chip chip-sm" disabled={downloading} onclick={() => namingMode = 'template'}>{$t('assetCustomTemplate')}</button>
                 </div>
               </div>
               {#if namingMode === 'template'}
                 <div class="voice-sidebar-row">
-                  <input class="voice-template-input" type="text" aria-label="自定义文件名模板" bind:value={namingTemplate} spellcheck="false" autocomplete="off" placeholder={'{category}_{text}'} disabled={downloading}>
-                  <p class="voice-sidebar-hint">{'{category} · {text} · {lang} · {index} · {original}'}</p>
+                  <input class="voice-template-input" type="text" aria-label={$t('assetCustomFileNameTemplate')} bind:value={namingTemplate} spellcheck="false" autocomplete="off" placeholder={'{category}_{text}'} disabled={downloading}>
+                  <p class="voice-sidebar-hint metadata-row">{#each ['{category}', '{text}', '{lang}', '{index}', '{original}'] as token}<code>{token}</code>{/each}</p>
                 </div>
               {/if}
             {/if}
             <div class="voice-sidebar-row">
-              <span class="voice-sidebar-label">目录</span>
+              <span class="voice-sidebar-label">{$t('assetFolders')}</span>
               <div class="chip-group">
-                <button type="button" class:active={folderMode === 'none'} aria-pressed={folderMode === 'none'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'none'}>不建目录</button>
-                <button type="button" class:active={folderMode === 'lang'} aria-pressed={folderMode === 'lang'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'lang'}>按语言</button>
-                <button type="button" class:active={folderMode === 'category'} aria-pressed={folderMode === 'category'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'category'}>按分类</button>
-                <button type="button" class:active={folderMode === 'chapter'} aria-pressed={folderMode === 'chapter'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'chapter'}>按章节</button>
-                <button type="button" class:active={folderMode === 'both'} aria-pressed={folderMode === 'both'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'both'}>语言 / 分类</button>
+                <button type="button" class:active={folderMode === 'none'} aria-pressed={folderMode === 'none'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'none'}>{$t('assetNoFolders')}</button>
+                <button type="button" class:active={folderMode === 'lang'} aria-pressed={folderMode === 'lang'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'lang'}>{$t('assetByLanguage')}</button>
+                <button type="button" class:active={folderMode === 'category'} aria-pressed={folderMode === 'category'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'category'}>{$t('assetByCategory')}</button>
+                <button type="button" class:active={folderMode === 'chapter'} aria-pressed={folderMode === 'chapter'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'chapter'}>{$t('assetByChapter')}</button>
+                <button type="button" class:active={folderMode === 'both'} aria-pressed={folderMode === 'both'} class="chip chip-sm" disabled={downloading} onclick={() => folderMode = 'both'}>{$t('assetLanguageCategory')}</button>
               </div>
             </div>
           </div>
@@ -661,15 +665,18 @@
             <div class="zip-preview">
               <div class="zip-preview-head">
                 <iconify-icon icon={previewSubtitles?.format === 'txt' ? 'lucide:file-text' : 'lucide:archive'} aria-hidden="true"></iconify-icon>
-                <span>{previewSubtitles ? '字幕预览' : '压缩包预览'}</span>
+                <span>{previewSubtitles ? $t('assetSubtitlePreview') : $t('assetArchivePreview')}</span>
                 {#if previewSubtitles}
-                  <span class="zip-preview-meta">{previewSubtitles.textFiles.length} 个字幕文件</span>
+                  <span class="zip-preview-meta">{$english ? `Subtitles: ${previewSubtitles.textFiles.length}` : `${previewSubtitles.textFiles.length} 个字幕文件`}</span>
                 {:else if zipPlan.audioFiles.length > 0}
-                  <span class="zip-preview-meta">{zipPlan.audioFiles.length} 音频 · {zipPlan.textFiles.length} 附属</span>
+                  <span class="zip-preview-meta metadata-row">
+                    <span>{$english ? 'Audio' : '音频'} {zipPlan.audioFiles.length}</span>
+                    <span>{$english ? 'Other files' : '附属文件'} {zipPlan.textFiles.length}</span>
+                  </span>
                 {/if}
               </div>
               {#if zipPreviewRows.length === 0}
-                <div class="zip-preview-empty">暂无文件预览</div>
+                <div class="zip-preview-empty">{$t('assetNoPreview')}</div>
               {:else}
                 <div class="zip-preview-tree">
                   {#each zipPreviewRows as row (row.key)}
@@ -691,7 +698,7 @@
       <!-- Main -->
       <div class="voice-main">
         {#if sectionGroups.length > 1 && status === 'ready'}
-          <div class="voice-section-tabs" role="tablist" aria-label="语音章节">
+          <div class="voice-section-tabs" role="tablist" aria-label={$t('assetChapters')}>
             {#each sectionGroups as group, i (i)}
               {@const selectedCount = sectionSelections[i]?.size ?? 0}
               <button type="button" role="tab" aria-selected={activeSectionIdx === i} class:active={activeSectionIdx === i} class="voice-section-tab" onclick={() => selectSection(i)}>
@@ -709,25 +716,25 @@
           <div class="voice-search-bar">
             <div class="voice-search-input-wrap">
               <iconify-icon icon="lucide:search" class="voice-search-icon" aria-hidden="true"></iconify-icon>
-              <input class="voice-search-input" type="text" aria-label="搜索台词、分类或文件名" placeholder="搜索台词、分类或文件名..." bind:value={searchQuery} />
+              <input class="voice-search-input" type="text" aria-label={$t('assetSearchLinesCategoriesOrFiles')} placeholder={$t('assetSearchLinesCategoriesOrFileNames')} bind:value={searchQuery} />
               {#if searchQuery}
-                <button type="button" class="voice-search-clear" onclick={() => searchQuery = ''} aria-label="清除搜索词">
+                <button type="button" class="voice-search-clear" onclick={() => searchQuery = ''} aria-label={$t('assetClearQuery')}>
                   <iconify-icon icon="lucide:x" aria-hidden="true"></iconify-icon>
                 </button>
               {/if}
             </div>
             <div class="voice-search-controls">
-              <div class="voice-filter-chips" role="group" aria-label="按语言筛选">
+              <div class="voice-filter-chips" role="group" aria-label={$t('assetFilterByLanguage')}>
                 <iconify-icon icon="lucide:filter" class="voice-filter-icon" aria-hidden="true"></iconify-icon>
-                <button type="button" class:active={filterLanguage === 'all'} aria-pressed={filterLanguage === 'all'} class="chip chip-sm" onclick={() => filterLanguage = 'all'}>全部</button>
+                <button type="button" class:active={filterLanguage === 'all'} aria-pressed={filterLanguage === 'all'} class="chip chip-sm" onclick={() => filterLanguage = 'all'}>{$t('assetAll')}</button>
                 {#each voiceLanguages as lang (lang)}
                   <button type="button" class:active={filterLanguage === lang} aria-pressed={filterLanguage === lang} class="chip chip-sm" onclick={() => filterLanguage = filterLanguage === lang ? 'all' : lang}>
-                    {langLabels[lang]}
+                    {audioLanguages[lang]}
                   </button>
                 {/each}
               </div>
               {#if searchQuery || filterLanguage !== 'all'}
-                <span class="voice-search-info">匹配 {voiceMatchedCount} / {voiceLines.length} 条</span>
+                <span class="voice-search-info">{$english ? `Matches: ${voiceMatchedCount} / ${voiceLines.length}` : `匹配 ${voiceMatchedCount} / ${voiceLines.length} 条`}</span>
               {/if}
             </div>
           </div>
@@ -736,11 +743,11 @@
         <div class="voice-dialog-body">
 
           {#if indexedHitMissing}
-            <p class="voice-sidebar-hint" role="status">当前语音台词中找不到这条索引结果。</p>
+            <p class="voice-sidebar-hint" role="status">{$t('assetThisIndexedLineIsNoLonger')}</p>
           {/if}
           {#if status === 'ready' && (metadataStale || errorMessage)}
-            <p class="voice-sidebar-hint" role="status">{errorMessage || '正在显示上次成功读取的台词'}
-              <button class="btn outline search-action" type="button" disabled={metadataLoading || downloading} onclick={() => loadMetadata(true)}>重试</button>
+            <p class="voice-sidebar-hint" role="status">{errorMessage || $t('assetShowingSavedVoiceLines')}
+              <button class="btn outline search-action" type="button" disabled={metadataLoading || downloading} onclick={() => loadMetadata(true)}>{$t('assetRetry')}</button>
             </p>
           {/if}
 
@@ -758,17 +765,17 @@
             <div class="voice-placeholder">
               <iconify-icon icon="lucide:alert-circle"></iconify-icon>
               <p>{errorMessage}</p>
-              <button class="btn outline search-action" type="button" onclick={() => loadMetadata(true)}>重试</button>
+              <button class="btn outline search-action" type="button" onclick={() => loadMetadata(true)}>{$t('assetRetry')}</button>
             </div>
           {:else if voiceLines.length === 0}
             <div class="voice-placeholder">
               <iconify-icon icon="lucide:mic-off"></iconify-icon>
-              <p>{sectionGroups.length > 0 ? '该章节暂无语音台词数据' : '暂无语音台词数据'}</p>
+              <p>{sectionGroups.length > 0 ? $t('assetNoVoiceLinesInThisChapter') : $t('assetNoVoiceLinesAvailable')}</p>
             </div>
           {:else if groupedVoiceLines.length === 0}
             <div class="voice-placeholder">
               <iconify-icon icon="lucide:search-x"></iconify-icon>
-              <p>无匹配结果</p>
+              <p>{$t('assetNoMatches')}</p>
             </div>
           {:else}
             {#each renderedVoiceView.groups as group, i (i)}
@@ -785,19 +792,19 @@
                   {@const selectable = hasExportableContent(line)}
                   <div class:selected={selectedIndices.has(globalIndex)} class:voice-line-muted={!selectable} class:voice-line-highlighted={highlightedLine?.sectionIndex === activeSectionIdx && highlightedLine.lineIndex === globalIndex} class="voice-line" data-voice-line={globalIndex}>
                     {#if selectable}
-                      <button class="voice-line-check" data-search-tour="voice-line" disabled={downloading} onclick={() => toggleSelection([globalIndex])} aria-label="选择" aria-pressed={selectedIndices.has(globalIndex)}>
+                      <button class="voice-line-check" data-search-tour="voice-line" disabled={downloading} onclick={() => toggleSelection([globalIndex])} aria-label={$t('assetSelect')} aria-pressed={selectedIndices.has(globalIndex)}>
                         <iconify-icon icon={selectedIndices.has(globalIndex) ? 'lucide:check-square' : 'lucide:square'}></iconify-icon>
                       </button>
                     {:else}
-                      <span class="voice-line-check voice-line-check-disabled" title="所选语言无音频或字幕">
+                      <span class="voice-line-check voice-line-check-disabled" title={$t('assetNoAudioOrSubtitlesInThis')}>
                         <iconify-icon icon="lucide:circle-slash"></iconify-icon>
                       </span>
                     {/if}
-                    <div class="voice-line-tabs" role="group" aria-label="切换台词语言">
+                    <div class="voice-line-tabs" role="group" aria-label={$t('assetSwitchLanguage')}>
                       {#each voiceLanguages as lang (lang)}
                         {@const text = getText(line, lang)}
                         {#if text || getAudio(line, lang) || lang === 'cn'}
-                          <button type="button" class:active={activeLang === lang} aria-pressed={activeLang === lang} class="voice-tab" onclick={() => setTabLang(globalIndex, lang)} aria-label={`切换为${langLabels[lang]}`} title={langLabels[lang]}>
+                          <button type="button" class:active={activeLang === lang} aria-pressed={activeLang === lang} class="voice-tab" onclick={() => setTabLang(globalIndex, lang)} aria-label={$english ? `Switch to ${audioLanguages[lang]}` : `切换为${audioLanguages[lang]}`} title={audioLanguages[lang]}>
                             {langShort[lang]}
                           </button>
                         {:else}
@@ -809,10 +816,10 @@
                       {#if getText(line, activeLang)}
                         {getText(line, activeLang)}
                       {:else}
-                        <span class="text-muted">（无文本）</span>
+                        <span class="text-muted">{$t('assetNoText')}</span>
                       {/if}
                     </div>
-                    <AudioPlayButton src={resolvePlaySrc(line, activeLang)} label={`${group.category} ${langLabels[activeLang]}`} />
+                    <AudioPlayButton src={resolvePlaySrc(line, activeLang)} label={`${group.category} ${audioLanguages[activeLang]}`} />
                   </div>
                 {/each}
               </div>
@@ -832,32 +839,44 @@
           <div class="voice-footer">
             <button class="btn outline" type="button" disabled={downloading || visibleSelectable.length === 0} onclick={() => toggleSelection(visibleSelectable)}>
               <iconify-icon icon={allVisibleSelected ? 'lucide:square' : 'lucide:check-square'} aria-hidden="true"></iconify-icon>
-              {allVisibleSelected ? '取消全选' : '全选'}
+              {allVisibleSelected ? $t('assetDeselectAll') : $t('assetSelectAll')}
             </button>
             <span class="voice-footer-info">
               {#if totalSelectedLines === 0}
-                未选择台词
-              {:else if totalAudioFileCount === 0}
-                {totalSelectedLines} 条 · 无可下载音频
-              {:else if mergeMode === 'byLang'}
-                {totalSelectedLines} 条 · 按语言合并 · {totalAudioFileCount} 段 · {exportFormat === 'wav' ? `WAV ${wavBitDepth}-bit` : 'MP3'}
-              {:else if mergeMode === 'all'}
-                {totalSelectedLines} 条 · 全部合并 · {totalAudioFileCount} 段 · {exportFormat === 'wav' ? `WAV ${wavBitDepth}-bit` : 'MP3'}
+                <span>{$english ? 'No lines selected' : '未选择台词'}</span>
               {:else}
-                {totalSelectedLines} 条 · {totalAudioFileCount} 个{exportFormat === 'wav' ? ` WAV ${wavBitDepth}-bit` : ' 文件'}
+                <strong>{$english ? `Lines: ${totalSelectedLines}` : `已选 ${totalSelectedLines} 条台词`}</strong>
+                {#if selectedClipCount}
+                  {#if mergeMode !== 'none'}
+                    <span>{$english ? `Clips: ${selectedClipCount}` : `${selectedClipCount} 段音频`}</span>
+                  {/if}
+                  <span>{$english ? `Audio files: ${zipPlan.audioFiles.length}` : `${zipPlan.audioFiles.length} 个音频文件`}</span>
+                  {#if mergeMode === 'byLang'}
+                    <span>{$english ? 'Merge by language' : '按语言合并'}</span>
+                  {:else if mergeMode === 'all'}
+                    <span>{$english ? 'Merge all' : '全部合并'}</span>
+                  {:else}
+                    <span>{$english ? 'Separate files' : '分别导出'}</span>
+                  {/if}
+                  <span>{audioFormatLabel}</span>
+                {:else}
+                  <span>{$english ? 'No audio available' : '无可下载音频'}</span>
+                {/if}
               {/if}
-              {#if subtitleSummary} · 字幕 {subtitleSummary.count} 个文件（{subtitleSummary.format.toUpperCase()}）{/if}
-              <span class="voice-footer-progress" role="status">{downloadProgress ? ` · ${downloadProgress}` : ''}</span>
+              {#if subtitleSummary}
+                <span>{$english ? `Subtitle files: ${subtitleSummary.count}` : `${subtitleSummary.count} 个字幕文件`} {subtitleSummary.format.toUpperCase()}</span>
+              {/if}
+              <span class="voice-footer-progress" role="status">{downloadProgress || ''}</span>
             </span>
             {#if downloading}
-              <button class="btn outline search-action" type="button" onclick={cancelDownload}>取消</button>
+              <button class="btn outline search-action" type="button" onclick={cancelDownload}>{$t('assetCancel')}</button>
             {:else}
               <button class="btn outline search-action" type="button" disabled={!subtitleSummary} onclick={() => handleDownload(true)}>
-                仅下载字幕
+                {$english ? 'Subtitles only' : '仅下载字幕'}
               </button>
-              <button class="btn primary search-action" type="button" data-search-tour="voice-download" disabled={totalAudioFileCount === 0} onclick={() => handleDownload()}>
+              <button class="btn primary search-action" type="button" data-search-tour="voice-download" disabled={selectedClipCount === 0} onclick={() => handleDownload()}>
                 <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>
-                下载语音 ZIP
+                {$english ? 'Download voice ZIP' : '下载语音 ZIP'}
               </button>
             {/if}
           </div>

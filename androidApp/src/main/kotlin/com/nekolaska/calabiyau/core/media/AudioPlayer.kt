@@ -145,9 +145,9 @@ object AudioPlayerManager {
                     setOnInfoListener { _, what, _ ->
                         synchronized(playerLock) {
                             if (!isActivePlayback(source, token, player)) return@setOnInfoListener false
-                            when (what) {
-                                MediaPlayer.MEDIA_INFO_BUFFERING_START -> isBuffering = true
-                                MediaPlayer.MEDIA_INFO_BUFFERING_END -> isBuffering = false
+                            isBuffering = when (what) {
+                                MediaPlayer.MEDIA_INFO_BUFFERING_START -> true
+                                MediaPlayer.MEDIA_INFO_BUFFERING_END -> false
                                 else -> return@setOnInfoListener false
                             }
                         }

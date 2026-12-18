@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.settings
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import android.app.DownloadManager
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -77,6 +79,7 @@ internal fun UpdateAvailableDialog(
     onDismiss: () -> Unit,
     onOpenBrowser: () -> Unit,
 ) {
+    val strings = LocalResources.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // An installer result (including cancel) only unlocks retry. Cleanup still checks PackageManager.
@@ -100,8 +103,8 @@ internal fun UpdateAvailableDialog(
                 val marker = PendingAppUpdateInstall(info.versionCode, info.versionName, file.absolutePath).encode()
                 val failure = withContext(Dispatchers.IO) {
                     when {
-                        !file.isFile -> "安装包未找到"
-                        !AppPrefs.persistPendingAppUpdateInstall(marker) -> "无法保存安装状态，请重试"
+                        !file.isFile -> strings.getString(R.string.ui_installer_not_found)
+                        !AppPrefs.persistPendingAppUpdateInstall(marker) -> strings.getString(R.string.ui_could_not_save_installation_status_try_again)
                         else -> null
                     }
                 }
@@ -120,7 +123,7 @@ internal fun UpdateAvailableDialog(
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
                     withContext(Dispatchers.IO) { AppPrefs.clearPendingAppUpdateInstall(marker) }
-                    errorText = "无法打开该文件"
+                    errorText = strings.getString(R.string.ui_cannot_open_file)
                     ui = ApkDownloadUi.Failed
                     false
                 }
@@ -153,7 +156,7 @@ internal fun UpdateAvailableDialog(
                 progress = 0f; progressText = ""; errorText = null; pausedReason = null
                 ui = ApkDownloadUi.Idle
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { ui = ApkDownloadUi.Failed; errorText = "无法取消系统下载" }
+            catch (e: Exception) { ui = ApkDownloadUi.Failed; errorText = strings.getString(R.string.ui_cannot_cancel_system_download) }
             finally { reconciling = false }
         }
     }
@@ -166,7 +169,7 @@ internal fun UpdateAvailableDialog(
         val dm = context.getSystemService(DownloadManager::class.java)
         if (dm == null) {
             ui = ApkDownloadUi.Failed
-            errorText = "下载服务不可用"
+            errorText = strings.getString(R.string.ui_download_service_unavailable)
             return@LaunchedEffect
         }
         val query = DownloadManager.Query().setFilterById(downloadId)
@@ -175,32 +178,32 @@ internal fun UpdateAvailableDialog(
             val snapshot = try {
                 awaitDownloadRow(read = { withContext(Dispatchers.IO) { readDownloadSnapshot(dm, query) } })
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { errorText = "无法读取系统下载记录"; ui = ApkDownloadUi.Failed; break }
+            catch (_: Exception) { errorText = strings.getString(R.string.ui_cannot_read_system_download_history); ui = ApkDownloadUi.Failed; break }
             if (snapshot == null) {
-                ui = ApkDownloadUi.Failed; errorText = "系统下载任务已不存在"; downloadId = -1L; downloadFilePath = null
+                ui = ApkDownloadUi.Failed; errorText = strings.getString(R.string.ui_system_download_no_longer_exists); downloadId = -1L; downloadFilePath = null
                 break
             }
             when (snapshot.status) {
                 DownloadManager.STATUS_SUCCESSFUL -> {
                     progress = 1f
-                    progressText = "下载完成"
+                    progressText = strings.getString(R.string.ui_download_complete)
                     val resolved = withContext(Dispatchers.IO) { resolveDownloadedFile(fallbackFile, snapshot.localUri) }
                     apkFilePath = resolved?.absolutePath
                     ui = if (resolved != null) ApkDownloadUi.Ready else {
-                        errorText = "安装包未找到"
+                        errorText = strings.getString(R.string.ui_installer_not_found)
                         ApkDownloadUi.Failed
                     }
                     break
                 }
                 DownloadManager.STATUS_FAILED -> {
                     ui = ApkDownloadUi.Failed
-                    errorText = downloadFailureMessage(snapshot.reason)
+                    errorText = downloadFailureMessage(strings, snapshot.reason)
                     break
                 }
                 DownloadManager.STATUS_PAUSED -> {
                     // 系统暂停（等网络/重试等）：显示原因并解锁弹窗，但继续轮询——
                     // PAUSED_WAITING_TO_RETRY 等状态会自动恢复，恢复后回到 Downloading
-                    pausedReason = downloadPausedMessage(snapshot.reason)
+                    pausedReason = downloadPausedMessage(strings, snapshot.reason)
                     ui = ApkDownloadUi.Paused
                 }
                 else -> {
@@ -211,7 +214,7 @@ internal fun UpdateAvailableDialog(
                         progressText = "${formatBytes(snapshot.soFar)} / ${formatBytes(snapshot.total)} ($percent%)"
                     } else {
                         progress = 0f
-                        progressText = if (snapshot.soFar > 0) formatBytes(snapshot.soFar) else "正在连接…"
+                        progressText = if (snapshot.soFar > 0) formatBytes(snapshot.soFar) else strings.getString(R.string.ui_connecting)
                     }
                 }
             }
@@ -257,12 +260,12 @@ internal fun UpdateAvailableDialog(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "发现新版本",
+                            strings.getString(R.string.ui_update_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "当前版本 $currentVersion",
+                            strings.getString(R.string.ui_current, currentVersion),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -323,7 +326,7 @@ internal fun UpdateAvailableDialog(
                             ) {
                                 Icon(Icons.Outlined.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("安装")
+                                Text(strings.getString(R.string.ui_install))
                             }
                         }
                         ApkDownloadUi.Downloading -> {
@@ -333,12 +336,12 @@ internal fun UpdateAvailableDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = smoothCornerShape(16.dp)
                             ) {
-                                Text("正在下载…")
+                                Text(strings.getString(R.string.ui_downloading))
                             }
                         }
                         ApkDownloadUi.Paused -> {
                             FilledTonalButton(onClick = ::cancelActiveDownload, enabled = !reconciling,
-                                modifier = Modifier.fillMaxWidth(), shape = smoothCornerShape(16.dp)) { Text("取消下载") }
+                                modifier = Modifier.fillMaxWidth(), shape = smoothCornerShape(16.dp)) { Text(strings.getString(R.string.ui_cancel_download)) }
                         }
                         else -> {
                             FilledTonalButton(
@@ -351,7 +354,7 @@ internal fun UpdateAvailableDialog(
                                         pausedReason = null
                                         apkFilePath = null
                                         progress = 0f
-                                        progressText = "正在开始…"
+                                        progressText = strings.getString(R.string.ui_starting)
                                         ui = ApkDownloadUi.Downloading
                                         val started = withContext(Dispatchers.IO) { checkNotNull(UpdateDownloadOwner.resolve(context, info, true)) }
                                         downloadFilePath = started.file.absolutePath
@@ -370,8 +373,8 @@ internal fun UpdateAvailableDialog(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     when (ui) {
-                                        ApkDownloadUi.Failed -> "重试下载"
-                                        else -> "下载安装包"
+                                        ApkDownloadUi.Failed -> strings.getString(R.string.ui_retry_download)
+                                        else -> strings.getString(R.string.ui_download_apk)
                                     }
                                 )
                             }
@@ -386,7 +389,7 @@ internal fun UpdateAvailableDialog(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("浏览器")
+                            Text(strings.getString(R.string.ui_browser))
                         }
                         TextButton(
                             enabled = !install.busy,
@@ -398,7 +401,7 @@ internal fun UpdateAvailableDialog(
                             modifier = Modifier.weight(1f),
                             shape = smoothCornerShape(16.dp)
                         ) {
-                            Text(if (ui == ApkDownloadUi.Downloading) "取消下载" else "稍后")
+                            Text(if (ui == ApkDownloadUi.Downloading) strings.getString(R.string.ui_cancel_download) else strings.getString(R.string.ui_later))
                         }
                     }
                 }
@@ -450,31 +453,32 @@ private fun formatBytes(bytes: Long): String {
     return String.format(Locale.US, "%.1f MB", kb / 1024.0)
 }
 
-private fun downloadFailureMessage(reason: Int): String = when (reason) {
-    DownloadManager.ERROR_CANNOT_RESUME -> "下载中断，请重试"
-    DownloadManager.ERROR_DEVICE_NOT_FOUND -> "存储不可用"
-    DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "安装包已存在"
-    DownloadManager.ERROR_FILE_ERROR -> "无法写入安装包"
-    DownloadManager.ERROR_HTTP_DATA_ERROR -> "网络传输失败"
-    DownloadManager.ERROR_INSUFFICIENT_SPACE -> "存储空间不足"
-    DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "下载地址无效"
-    DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "服务器拒绝下载"
-    else -> "下载失败"
+private fun downloadFailureMessage(strings: android.content.res.Resources, reason: Int): String = when (reason) {
+    DownloadManager.ERROR_CANNOT_RESUME -> strings.getString(R.string.ui_download_interrupted_try_again)
+    DownloadManager.ERROR_DEVICE_NOT_FOUND -> strings.getString(R.string.ui_storage_unavailable)
+    DownloadManager.ERROR_FILE_ALREADY_EXISTS -> strings.getString(R.string.ui_installer_already_exists)
+    DownloadManager.ERROR_FILE_ERROR -> strings.getString(R.string.ui_cannot_write_installer)
+    DownloadManager.ERROR_HTTP_DATA_ERROR -> strings.getString(R.string.ui_network_transfer_failed)
+    DownloadManager.ERROR_INSUFFICIENT_SPACE -> strings.getString(R.string.ui_not_enough_storage)
+    DownloadManager.ERROR_TOO_MANY_REDIRECTS -> strings.getString(R.string.ui_invalid_download_url)
+    DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> strings.getString(R.string.ui_server_refused_download)
+    else -> strings.getString(R.string.ui_download_failed)
 }
 
-private fun downloadPausedMessage(reason: Int): String = when (reason) {
-    DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "等待可用网络（可在系统设置中允许移动数据下载）"
-    DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "等待 Wi-Fi 网络下载"
-    DownloadManager.PAUSED_WAITING_TO_RETRY -> "下载暂停，即将自动重试"
-    DownloadManager.PAUSED_UNKNOWN -> "下载已暂停"
-    else -> "下载已暂停（错误码 $reason）"
+private fun downloadPausedMessage(strings: android.content.res.Resources, reason: Int): String = when (reason) {
+    DownloadManager.PAUSED_WAITING_FOR_NETWORK -> strings.getString(R.string.ui_waiting_for_network_you_can_enable_mobile)
+    DownloadManager.PAUSED_QUEUED_FOR_WIFI -> strings.getString(R.string.ui_waiting_for_wi_fi)
+    DownloadManager.PAUSED_WAITING_TO_RETRY -> strings.getString(R.string.ui_download_paused_retrying_soon)
+    DownloadManager.PAUSED_UNKNOWN -> strings.getString(R.string.ui_download_paused)
+    else -> strings.getString(R.string.ui_pause_reason, reason)
 }
 
 @Composable
 private fun UpdateContent(body: String) {
+    val strings = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "更新内容",
+            strings.getString(R.string.ui_release_notes),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary
@@ -494,7 +498,7 @@ private fun UpdateContent(body: String) {
                 val lines = updateLines(body)
                 if (lines.isEmpty()) {
                     Text(
-                        "现在可以下载新版本。",
+                        strings.getString(R.string.ui_a_new_version_is_ready_to_download),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

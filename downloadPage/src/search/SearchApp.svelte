@@ -59,6 +59,9 @@
 </script>
 
 <script lang="ts">
+  import { transfer } from '../i18n/transfer';
+  import { english, gameName, t } from '../i18n/locale';
+  import LanguagePicker from '../i18n/LanguagePicker.svelte';
   import { onMount } from 'svelte';
   import Pagination from './Pagination.svelte';
   import SearchResults from './SearchResults.svelte';
@@ -127,7 +130,7 @@
   let submittedSearch = $state<SubmittedSearch | null>(null);
   let query = $derived(submittedSearch?.query ?? '');
   let activeProfile = $state<ProfileValue>(initialSearchProfile(initialParams));
-  let guide = $derived(searchGuide(activeProfile));
+  let guide = $derived(searchGuide(activeProfile, $english));
   let searchMain: HTMLElement | undefined = $state();
   let voicePanel: ReturnType<typeof VoiceSubtitlePanel> | undefined = $state();
   let tourOpen = $state(false);
@@ -657,8 +660,8 @@
       status = results.length > 0 ? 'ready' : 'error';
       if (status === 'ready' && requestProfile === 'images') fileDetailsStatus = 'idle';
       errorMessage = error.name === 'AbortError'
-        ? '搜索请求超时，请稍后重试'
-        : error.message || '搜索出错，请稍后重试';
+        ? ($english ? 'Search timed out. Try again.' : '搜索请求超时，请稍后重试')
+        : error.message || ($english ? 'Search failed. Try again.' : '搜索出错，请稍后重试');
     } finally {
       if (searchAbortController === controller) searchAbortController = null;
     }
@@ -942,7 +945,7 @@
     zipDownloading = true;
     const controller = new AbortController();
     zipAbortController = controller;
-    zipProgress = `准备打包 0/${files.length}`;
+    zipProgress = `${$english ? "Preparing ZIP" : "准备打包"} 0/${files.length}`;
     let downloaded = 0;
     try {
       const result = await downloadFilesZip(files, {
@@ -954,14 +957,14 @@
         onProgress: ({ finished, total, failed }) => {
           if (zipAbortController !== controller || controller.signal.aborted) return;
           downloaded = finished - failed;
-          zipProgress = failed > 0 ? `正在下载 ${finished}/${total}，失败 ${failed}` : `正在下载 ${finished}/${total}`;
+          zipProgress = $transfer.downloading(finished, total, failed);
         },
-        onPacking: () => { if (zipAbortController === controller && !controller.signal.aborted) zipProgress = '正在生成 ZIP'; },
+        onPacking: () => { if (zipAbortController === controller && !controller.signal.aborted) zipProgress = ($english ? 'Creating ZIP…' : '正在生成 ZIP'); },
       });
-      if (zipAbortController === controller) zipProgress = `已打包 ${result.downloaded} 个文件${result.failed ? `，${result.failed} 项未能打包` : ''}`;
+      if (zipAbortController === controller) zipProgress = $transfer.packed(result.downloaded, result.failed);
     } catch (error) {
       if (zipAbortController === controller) zipProgress = controller.signal.aborted
-        ? downloadCancelledText(downloaded) : toError(error).message || '打包失败';
+        ? downloadCancelledText(downloaded) : toError(error).message || ($english ? 'Could not create ZIP' : '打包失败');
     } finally {
       if (zipAbortController === controller) {
         zipDownloading = false;
@@ -973,7 +976,7 @@
   function cancelSelectedFilesZip(): void {
     if (!zipAbortController) return;
     zipAbortController.abort();
-    zipProgress = '正在取消...';
+    zipProgress = ($english ? 'Canceling…' : '正在取消...');
   }
 
   async function expandCategoriesWithSubcats(
@@ -999,7 +1002,7 @@
       let subcats = categorySubcats[category];
       const priorError = categorySubcatErrors[category];
       if (!subcats || priorError) {
-        const name = `${categoryDisplayName(category)} · 子分类`;
+        const name = `${categoryDisplayName(category)}${$english ? ' subcategories' : '的子分类'}`;
         if (blocked) {
           failures.push({ name, error: '受上游限制，未检查子分类' });
         } else {
@@ -1039,8 +1042,8 @@
     const controller = new AbortController();
     categoryAbortController = controller;
     categoryStatusText = categoryIncludeSubcats
-      ? `展开子分类 0/${rootCategories.length}`
-      : `准备分类 0/${rootCategories.length}`;
+      ? `${$english ? "Expanding subcategories" : "展开子分类"} 0/${rootCategories.length}`
+      : `${$english ? "Preparing categories" : "准备分类"} 0/${rootCategories.length}`;
     const audioOnly = activeProfile === 'voiceCategory';
     let totalFiles = 0;
     let currentDownloaded = 0;
@@ -1048,13 +1051,13 @@
     try {
       const categories = categoryIncludeSubcats
         ? await expandCategoriesWithSubcats(rootCategories, controller.signal, allFailures, (done, total, name) => {
-          if (categoryAbortController === controller && !controller.signal.aborted) categoryStatusText = `展开子分类 ${done}/${total} · ${name}`;
+          if (categoryAbortController === controller && !controller.signal.aborted) categoryStatusText = `${$english ? "Expanding subcategories" : "展开子分类"} ${done}/${total}${$english ? ': ' : '：'}${name}`;
         })
         : [...new Set(rootCategories.map(normalizeCategoryTitle).filter(Boolean))];
       if (controller.signal.aborted) throw new Error('已取消下载');
-      if (categories.length === 0) throw new Error('没有可打包的分类');
+      if (categories.length === 0) throw new Error(($english ? 'No categories to download' : '没有可打包的分类'));
 
-      categoryStatusText = `准备打包 ${categories.length} 个分类`;
+      categoryStatusText = `${$english ? "Preparing ZIP" : "准备打包"} ${categories.length}${$english ? " categories" : " 个分类"}`;
       const zip = await generateZip();
       const seenFileUrls = new Set<string>();
       const folderNames = new Set<string>();
@@ -1063,7 +1066,7 @@
         controller.signal.throwIfAborted();
         const displayName = categoryDisplayName(category);
         currentDownloaded = 0;
-        categoryStatusText = `正在读取 ${displayName} (${index + 1}/${categories.length})`;
+        categoryStatusText = `${$english ? "Loading" : "正在读取"} ${displayName} (${index + 1}/${categories.length})`;
         const cached = categoryFilesCache[categoryFilesCacheKey(category, audioOnly)];
         if (blocked && !cached) {
           allFailures.push({ name: displayName, error: '受上游限制，未读取分类文件' });
@@ -1087,8 +1090,8 @@
           if (categoryAbortController !== controller || controller.signal.aborted) return;
           currentDownloaded = progress.finished - progress.failed;
           categoryStatusText = progress.failed > 0
-            ? `正在下载 ${displayName} ${progress.finished}/${progress.total}，失败 ${progress.failed}（分类 ${index + 1}/${categories.length}）`
-            : `正在下载 ${displayName} ${progress.finished}/${progress.total}（分类 ${index + 1}/${categories.length}）`;
+            ? `${$english ? "Downloading" : "正在下载"} ${displayName} ${progress.finished}/${progress.total}，失败 ${progress.failed}（分类 ${index + 1}/${categories.length}）`
+            : `${$english ? "Downloading" : "正在下载"} ${displayName} ${progress.finished}/${progress.total}（分类 ${index + 1}/${categories.length}）`;
         }, {
           signal: controller.signal,
           preferDirect: true,
@@ -1107,16 +1110,16 @@
       }
       if (totalFiles === 0) {
         if (allFailures.length > 0) throw new Error(`没有可打包文件，${allFailures.length} 项未完成。${allFailures[0].error}`);
-        throw new Error(audioOnly ? '选中分类里没有可下载音频' : '选中分类里没有可下载文件');
+        throw new Error(audioOnly ? ($english ? 'No downloadable audio in the selected categories' : '选中分类里没有可下载音频') : ($english ? 'No downloadable files in the selected categories' : '选中分类里没有可下载文件'));
       }
       if (allFailures.length > 0) zip.file('_download_failed.txt', downloadFailuresText(allFailures));
-      categoryStatusText = '正在生成 ZIP';
+      categoryStatusText = ($english ? 'Creating ZIP…' : '正在生成 ZIP');
       const archivePrefix = audioOnly ? 'klbq-voice-categories' : 'klbq-categories';
       await saveZip(zip, `${archivePrefix}-${new Date().toISOString().slice(0, 10)}.zip`, controller.signal);
-      if (categoryAbortController === controller) categoryStatusText = `已打包 ${totalFiles} 个文件${allFailures.length ? `，${allFailures.length} 项未能打包` : ''}`;
+      if (categoryAbortController === controller) categoryStatusText = $transfer.packed(totalFiles, allFailures.length);
     } catch (error) {
       if (categoryAbortController === controller) categoryStatusText = controller.signal.aborted
-        ? downloadCancelledText(totalFiles + currentDownloaded) : toError(error).message || '分类打包失败';
+        ? downloadCancelledText(totalFiles + currentDownloaded) : toError(error).message || ($english ? 'Could not create category ZIP' : '分类打包失败');
     } finally {
       if (categoryAbortController === controller) {
         categoryDownloading = false;
@@ -1128,7 +1131,7 @@
   function cancelSelectedCategoriesZip(): void {
     if (!categoryAbortController) return;
     categoryAbortController.abort();
-    categoryStatusText = '正在取消...';
+    categoryStatusText = ($english ? 'Canceling…' : '正在取消...');
   }
 
   function paginationPages(page: number, total: number): Array<number | '...'> {
@@ -1232,7 +1235,7 @@
       const blob = await downloadUrlWithRetry(fetchUrl, { signal: controller.signal }, size);
       if (lightboxDownload === controller) downloadBlob(blob, mediaFileNameFromUrl(src, 'wiki-image'));
     } catch (error) {
-      if (lightboxDownload === controller) lightboxDownloadError = error instanceof Error ? error.message : '图片下载失败';
+      if (lightboxDownload === controller) lightboxDownloadError = error instanceof Error ? error.message : ($english ? 'Image download failed' : '图片下载失败');
     } finally {
       if (lightboxDownload === controller) {
         lightboxDownload = undefined;
@@ -1251,15 +1254,16 @@
 
 <header class="header">
   <div class="header-content">
-    <a href="/" class="header-back" aria-label="返回下载页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></a>
-    <h1 class="header-title"><img src="/icon.svg" alt="" class="header-logo">卡拉彼丘搜索</h1>
+    <a href="/" class="header-back" aria-label={$t('assetBackToDownloads')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></a>
+    <h1 class="header-title"><img src="/icon.svg" alt="" class="header-logo">{$t('searchTitle')}</h1>
     <div class="header-actions">
-      <a class="header-link" href="/nav/" title="前往全站 Wiki 导航目录">
+      <LanguagePicker/>
+      <a class="header-link" href="/nav/" title={$t('assetOpenWikiDirectory')}>
         <iconify-icon icon="lucide:compass" class="ext-icon" aria-hidden="true"></iconify-icon>
-        <span>Wiki 导航</span>
+        <span>{$t('nav')}</span>
       </a>
-      <a class="header-link header-source" href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer" aria-label="访问原站" title="前往哔哩哔哩卡拉彼丘官方BWiki">
-        <span>访问原站</span>
+      <a class="header-link header-source" href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer" aria-label={$t('source')} title={$t('assetOpenTheChineseWiki')}>
+        <span>{$t('source')}</span>
         <iconify-icon icon="lucide:external-link" class="ext-icon" aria-hidden="true"></iconify-icon>
       </a>
     </div>
@@ -1268,11 +1272,11 @@
 
 <main bind:this={searchMain} class="main" class:is-centered={!voiceSubtitleActive && (activeProfile === 'exactFiles' || status === 'idle')}>
   <div class="search-controls-shell">
-    <nav class="search-task-nav" aria-label="搜索模块">
+    <nav class="search-task-nav" aria-label={$t('assetSearchTools')}>
       {#each SEARCH_TASKS as task (task.profile)}
         {@const active = searchTask(activeProfile) === task.profile}
         <button type="button" class:task-active={active} aria-pressed={active} data-search-tour={active ? 'task' : undefined} disabled={downloadBusy} onclick={() => { if (activeProfile !== task.profile) setProfile(task.profile); }}>
-          <iconify-icon icon={task.icon} aria-hidden="true"></iconify-icon><span>{task.title}</span>
+          <iconify-icon icon={task.icon} aria-hidden="true"></iconify-icon><span>{$t(task.profile)}</span>
         </button>
       {/each}
     </nav>
@@ -1289,17 +1293,17 @@
       </div>
       <button class="search-tool" type="button" aria-haspopup="dialog" aria-busy={tourOpen && !SearchTourComp || undefined} onclick={openTour}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.6-2.5 2-2.5 4M12 17h.01"/></svg>
-        {tourOpen && !SearchTourComp ? '正在打开指引…' : '使用指引'}
+        {tourOpen && !SearchTourComp ? $t('assetOpeningGuide') : $t('assetGuide')}
       </button>
     </div>
-    {#if tourLoadFailed}<p class="dialog-load-error" role="alert">使用指引加载失败，刷新页面后可重试。</p>{/if}
+    {#if tourLoadFailed}<p class="dialog-load-error" role="alert">{$t('assetCouldNotLoadTheGuideRefresh')}</p>{/if}
     {#if searchTask(activeProfile) === 'images'}
-      <div class="task-subnav task-file-modes" role="group" aria-label="素材查找方式">
+      <div class="task-subnav task-file-modes" role="group" aria-label={$t('assetFindAssets')}>
         <button class:active={!categorySearchActive} aria-pressed={!categorySearchActive} type="button" disabled={downloadBusy} onclick={() => { if (categorySearchActive) setProfile('images'); }}>
-          <iconify-icon icon="lucide:file-search" aria-hidden="true"></iconify-icon>按关键词找文件
+          <iconify-icon icon="lucide:file-search" aria-hidden="true"></iconify-icon>{$english ? 'By keyword' : '按关键词找文件'}
         </button>
         <button class:active={categorySearchActive} aria-pressed={categorySearchActive} type="button" disabled={downloadBusy} onclick={() => { if (!categorySearchActive) setProfile('categoryDownload'); }}>
-          <iconify-icon icon="lucide:folder-archive" aria-hidden="true"></iconify-icon>按分类下载 ZIP
+          <iconify-icon icon="lucide:folder-archive" aria-hidden="true"></iconify-icon>{$english ? 'By category' : '按分类下载 ZIP'}
         </button>
       </div>
     {/if}
@@ -1325,15 +1329,15 @@
       {#if fileListIntentText}
         <div class="intent-banner" role="status">
           <iconify-icon icon="lucide:file-down" aria-hidden="true"></iconify-icon>
-          <span class="intent-banner-copy">检测到文件名清单</span>
+          <span class="intent-banner-copy">{$t('assetFileListDetected')}</span>
           <button class="btn outline intent-banner-action" type="button" disabled={downloadBusy} onclick={routeToExactFiles}>
-            <span>转到「按文件名下载」并填入</span>
+            <span>{$t('assetUseThisListInFileNames')}</span>
             <iconify-icon icon="lucide:arrow-right" aria-hidden="true"></iconify-icon>
           </button>
         </div>
       {/if}
       {#if !inputValue.trim()}
-        <div class="search-task-examples"><span>快捷搜索：</span>{#each guide.examples as example (example)}<button type="button" disabled={downloadBusy} onclick={() => { if (voiceSubtitleActive) inputValue = example; else submitSearch(example); }}>{example}<iconify-icon icon="lucide:arrow-up-left" aria-hidden="true"></iconify-icon></button>{/each}</div>
+        <div class="search-task-examples"><span>{$t('examples')}</span>{#each guide.examples as example (example)}<button type="button" disabled={downloadBusy} onclick={() => { if (voiceSubtitleActive) inputValue = example; else submitSearch(example); }}>{$gameName(example)}<iconify-icon icon="lucide:arrow-up-left" aria-hidden="true"></iconify-icon></button>{/each}</div>
       {/if}
     {/if}
     <SearchFilters
@@ -1388,7 +1392,7 @@
         if (!downloadBusy) categoryIncludeSubcats = !categoryIncludeSubcats;
       }}
     >
-      {#if categoryDialogLoadFailed}<p class="dialog-load-error" role="alert">分类文件窗口加载失败，刷新页面后可重试。</p>{/if}
+      {#if categoryDialogLoadFailed}<p class="dialog-load-error" role="alert">{$t('assetCouldNotOpenCategoryFilesRefresh')}</p>{/if}
       <SearchResults {status} {query} {errorMessage} {results} {categoryTree} fallback={errorFallback} onRetry={retrySearch} />
       {@render resultPagination()}
     </CategoryDownloadPanel>
@@ -1440,10 +1444,10 @@
 </main>
 
 {#if tourOpen && searchMain && SearchTourComp}
-  <SearchTourComp scope={searchMain} steps={searchTourSteps(activeProfile)} onPrepareCharacter={() => voicePanel?.prepareVoiceDialog()} onDismiss={dismissTour} />
+  <SearchTourComp scope={searchMain} steps={searchTourSteps(activeProfile, $english)} onPrepareCharacter={() => voicePanel?.prepareVoiceDialog()} onDismiss={dismissTour} />
 {/if}
 
-<footer class="footer"><p>数据来源：<a href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer">卡拉彼丘 Wiki<iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon></a></p></footer>
+<footer class="footer"><p>{$t('assetSource')}<a href="https://wiki.biligame.com/klbq/" target="_blank" rel="noopener noreferrer">{$t('assetStrinovaWiki')}<iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon></a></p></footer>
 
 {#if lightboxOpen && LightboxComp}
   <LightboxComp
@@ -1465,8 +1469,8 @@
   <CategoryFileDialogComp
     {previewFailedUrl}
     title={categoryDisplayName(categoryFileDialogTitle)}
-    subtitle={activeProfile === 'voiceCategory' ? '音频文件' : '分类文件'}
-    emptyMessage={activeProfile === 'voiceCategory' ? '该分类下没有可下载音频（可能不是语音分类，或音频未挂到此分类）' : '分类内没有可显示文件'}
+    subtitle={activeProfile === 'voiceCategory' ? $t('assetAudioFiles') : $t('assetCategoryFiles')}
+    emptyMessage={activeProfile === 'voiceCategory' ? $t('assetNoDownloadableAudioInThisCategory') : $t('assetNoFilesInThisCategory')}
     files={categoryFileDialogFiles}
     loading={categoryFileDialogLoading}
     error={categoryFileDialogError}

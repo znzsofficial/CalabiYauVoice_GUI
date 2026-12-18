@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +52,6 @@ import kotlinx.coroutines.launch
 /**
  * Inline download progress surface shown by long-running file operations.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DownloadStatusBar(progress: Float, statusText: String, onCancel: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
@@ -76,7 +77,7 @@ fun DownloadStatusBar(progress: Float, statusText: String, onCancel: (() -> Unit
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
                     itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("下载中", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.core_ui_downloading), style = MaterialTheme.typography.titleSmall)
                     TacticalBadge(
                         text = "${(boundedProgress * 100).toInt()}%",
                         highlighted = true,
@@ -89,7 +90,7 @@ fun DownloadStatusBar(progress: Float, statusText: String, onCancel: (() -> Unit
                         modifier = Modifier.heightIn(min = 48.dp),
                         shape = TacticalStyle.tileShape,
                         contentPadding = PaddingValues(horizontal = AppSpacing.itemGap, vertical = AppSpacing.xSmall)
-                    ) { Text("取消下载") }
+                    ) { Text(stringResource(R.string.core_ui_cancel_download)) }
                 }
             }
             LinearProgressIndicator(
@@ -134,16 +135,16 @@ fun LogsDialog(logs: List<String>, onDismiss: () -> Unit) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("运行日志", style = AppTextStyles.dialogTitle)
+                    Text(stringResource(R.string.core_ui_log), style = AppTextStyles.dialogTitle)
                     FilledTonalIconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "关闭日志", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.core_ui_close_log), modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.height(AppSpacing.large))
 
                 if (logs.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("暂无日志", color = AppTextColors.muted, style = AppTextStyles.bodyMuted)
+                        Text(stringResource(R.string.core_ui_no_logs), color = AppTextColors.muted, style = AppTextStyles.bodyMuted)
                     }
                 } else {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
@@ -177,7 +178,7 @@ fun OfflineBanner(
     ageMs: Long,
     modifier: Modifier = Modifier
 ) {
-    val label = remember(ageMs) { offlineDataLabel(ageMs) }
+    val label = offlineDataLabel(ageMs)
     Surface(
         color = MaterialTheme.colorScheme.tertiaryContainer,
         modifier = modifier.fillMaxWidth()
@@ -198,18 +199,19 @@ fun OfflineBanner(
     }
 }
 
+@Composable
 internal fun offlineDataLabel(ageMs: Long): String {
-    if (ageMs <= 0) return "离线数据"
+    if (ageMs <= 0) return stringResource(R.string.core_ui_offline)
     val minutes = ageMs / 60_000
     val hours = minutes / 60
     val days = hours / 24
     val age = when {
-        days >= 1 -> "$days 天前"
-        hours >= 1 -> "$hours 小时前"
-        minutes >= 1 -> "$minutes 分钟前"
-        else -> "刚刚"
+        days >= 1 -> stringResource(R.string.core_ui_days, days)
+        hours >= 1 -> stringResource(R.string.core_ui_hours, hours)
+        minutes >= 1 -> stringResource(R.string.core_ui_minutes, minutes)
+        else -> stringResource(R.string.core_ui_now)
     }
-    return "离线数据 · $age"
+    return stringResource(R.string.core_ui_offline_age, age)
 }
 
 /**

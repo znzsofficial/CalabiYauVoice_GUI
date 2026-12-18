@@ -55,5 +55,5 @@ internal fun weaponStats(detail: WeaponDetail): List<Pair<String, String>> = bui
         val value = stat.detailValue?.invoke(detail) ?: continue
         if (value.isNotBlank()) add(stat.label to value)
     }
-    detail.extraStats.forEach { (label, value) -> add(label to value) }
+    detail.extraStats.forEach { [label, value] -> add(label to value) }
 }

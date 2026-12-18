@@ -1,5 +1,9 @@
 package com.nekolaska.calabiyau.feature.weapon.list
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -68,6 +72,7 @@ fun WeaponListScreen(
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     isPageActive: Boolean = true
 ) {
+    val texts = LocalResources.current
     val state = loadState ?: rememberGroupedWikiListState(
         initial = emptyList<WeaponListApi.WeaponCategoryData>(),
         isGroupIncomplete = { !it.isComplete },
@@ -96,12 +101,12 @@ fun WeaponListScreen(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         topBar = {
             TopAppBar(
-                title = { Text("武器一览", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.home_weapons), fontWeight = FontWeight.Bold) },
                 actions = {
                     TextButton(enabled = isPageActive, onClick = onOpenRanking) {
                         Icon(Icons.Outlined.Speed, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("理论排行")
+                        Text(stringResource(R.string.ranking_link))
                     }
                 },
                 navigationIcon = {
@@ -149,7 +154,7 @@ fun WeaponListScreen(
                     )
                     isPending -> WeaponGridSkeleton(category)
                     issue == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("该分类暂无武器", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(texts.getString(R.string.combat_no_weapons_in_this_category), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -272,7 +277,7 @@ private fun WeaponCard(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = weapon.name,
+                    text = gameName(weapon.name),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

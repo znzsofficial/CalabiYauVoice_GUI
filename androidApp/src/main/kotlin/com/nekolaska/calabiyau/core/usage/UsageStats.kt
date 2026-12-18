@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.AtomicFile
 import com.nekolaska.calabiyau.BuildConfig
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
+import com.nekolaska.calabiyau.core.util.bestEffort
 import data.ApiResult
 import data.ErrorKind
 import data.SharedJson
@@ -128,7 +129,7 @@ internal object UsageStats {
         val generation = epoch
         if (!attached || !enabled) return
         val date = day()
-        serial.execute { val _ = runCatching {
+        serial.execute { bestEffort {
             if (!enabled || generation != epoch) return@execute
             val state = journal ?: read(date).also {
                 journal = it
@@ -153,7 +154,7 @@ internal object UsageStats {
                 else if (pendingSave == null) pendingSave = serial.schedule({
                     pendingSave = null
                     if (enabled && epoch == generation) {
-                        val _ = runCatching { save(state) }
+                        bestEffort { save(state) }
                     }
                 }, 750, TimeUnit.MILLISECONDS)
             }
@@ -180,9 +181,9 @@ internal object UsageStats {
         val revisions = dirty.mapValues { it.value.seq }
         val body = buildJsonObject {
             put("schema",1); put("install",s.install); put("cohort",s.cohort)
-            putJsonArray("days") { dirty.forEach { (d,r) -> addJsonObject {
+            putJsonArray("days") { dirty.forEach { [d,r] -> addJsonObject {
                 put("day",d); put("version",r.version); put("seq",r.seq); put("active",r.active); put("starts",r.starts)
-                putJsonObject("counts") { r.counts.forEach { (k,v) -> put(k,v) } }
+                putJsonObject("counts") { r.counts.forEach { [k,v] -> put(k,v) } }
             } } }
         }.toString()
         sending = true
@@ -209,7 +210,7 @@ internal object UsageStats {
             serial.execute { if (enabled && generation == epoch) {
                 sending = false
                 if (ok) {
-                    revisions.forEach { (d,seq) -> s.days[d]?.let { it.sent = seq } }
+                    revisions.forEach { [d,seq] -> s.days[d]?.let { it.sent = seq } }
                     s.lastAckMs = System.currentTimeMillis(); s.retryAfterMs = 0; s.retryDelayMs = 0; backoff = INTERVAL
                 }
                 nextSend = SystemClock.elapsedRealtime() + backoff
@@ -219,7 +220,7 @@ internal object UsageStats {
                     backoff = minOf(backoff * 2, MAX_BACKOFF)
                     s.retryDelayMs = backoff
                 }
-                val _ = runCatching { save(s) }
+                bestEffort { save(s) }
                 schedule(generation)
             } }
         }

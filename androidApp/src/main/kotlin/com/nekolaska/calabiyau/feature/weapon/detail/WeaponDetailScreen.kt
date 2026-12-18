@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.weapon.detail
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -186,6 +189,7 @@ fun WeaponDetailScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
+    val texts = LocalResources.current
     val listImageUrl = remember(imageUrl) { weaponImageUrl(imageUrl) }
     val loadedArtwork = remember(weaponName) { mutableStateOf<Painter?>(null) }
     val imageRetry = remember(weaponName) { mutableIntStateOf(0) }
@@ -220,7 +224,7 @@ fun WeaponDetailScreen(
         topBar = {
             WikiPageTopBar(
                 title = weaponName,
-                originalDescription = "在浏览器中打开",
+                originalDescription = texts.getString(R.string.page_browser),
                 onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) },
                 refreshEnabled = !state.isLoading,
@@ -271,7 +275,7 @@ fun WeaponDetailScreen(
     }
 }
 
-internal enum class WeaponSection(val label: String) { OVERVIEW("概览"), DATA("数据"), UPGRADES("增幅"), EXTRACTION("弦溯") }
+internal enum class WeaponSection(val label: Int) { OVERVIEW(R.string.combat_overview_tab), DATA(R.string.combat_data_tab), UPGRADES(R.string.combat_upgrades_tab), EXTRACTION(R.string.combat_extraction_tab) }
 
 @Composable
 private fun WeaponSectionTabs(
@@ -302,11 +306,11 @@ private fun WeaponSectionTabs(
                     if (loading) {
                         // Only 概览 is guaranteed; reserve the tab strip without implying a final tab count.
                         Box {
-                            Text(tab.label, Modifier.alpha(0f))
+                            Text(stringResource(tab.label), Modifier.alpha(0f))
                             ShimmerBox(Modifier.matchParentSize(), AppShapes.capsule)
                         }
                     } else {
-                        Text(tab.label)
+                        Text(stringResource(tab.label))
                     }
                 }
             )
@@ -376,6 +380,7 @@ internal fun WeaponDetailContent(
     onRetryDetail: (() -> Unit)? = null,
     resolvedMainImage: String? = null
 ) {
+    val texts = LocalResources.current
     var previewImage by remember(detail.name) { mutableStateOf<PreviewImage?>(null) }
     val images = remember(detail.imageUrl, detail.imageThumbnailUrl, listImageUrl, resolvedMainImage) {
         weaponDisplayImages(detail, listImageUrl, resolvedMainImage)
@@ -392,7 +397,7 @@ internal fun WeaponDetailContent(
         mapOf(
             "PC" to WeaponDamageCoefficients(detail.baseDamage, detail.headMultiplier, detail.upperMultiplier, detail.lowerMultiplier),
             "移动端" to detail.mobileDamageCoefficients
-        ).mapValues { (_, coefficients) -> coefficients?.displayValues().orEmpty() }
+        ).mapValues { [_, coefficients] -> coefficients?.displayValues().orEmpty() }
     }
     val hasDamage = distanceRows.isNotEmpty() || multipliers.values.any { it.isNotEmpty() }
     val sections = buildList {
@@ -419,7 +424,7 @@ internal fun WeaponDetailContent(
                         WikiErrorCard(
                             message = detail.detailWarning,
                             loading = detailRefreshing,
-                            title = if (detail.showingPreviousDetail) "这次没读全，正在显示上次资料" else "部分武器资料暂未读全",
+                            title = if (detail.showingPreviousDetail) texts.getString(R.string.combat_incomplete_update_showing_previous_data) else texts.getString(R.string.combat_some_weapon_data_is_unavailable),
                             onRetry = onRetryDetail
                         )
                     }
@@ -443,9 +448,9 @@ internal fun WeaponDetailContent(
                                 loadedOriginalUrl = loadedOriginalUrl
                             )
                         }
-                        if (detail.itemEffect.isNotBlank()) item("item_effect") { WeaponDescriptionCard(detail.itemEffect, "道具效果") }
+                        if (detail.itemEffect.isNotBlank()) item("item_effect") { WeaponDescriptionCard(detail.itemEffect, texts.getString(R.string.combat_item_effect)) }
                         if (detail.mechanics.isNotEmpty() || detail.diagrams.isNotEmpty()) item("weapon_mechanics") {
-                            WeaponSupplementaryCard(if (detail.itemEffect.isNotBlank()) "道具数据" else "武器机制", detail.mechanics,
+                            WeaponSupplementaryCard(if (detail.itemEffect.isNotBlank()) texts.getString(R.string.combat_item_stats) else texts.getString(R.string.combat_weapon_mechanics), detail.mechanics,
                                 diagramCount = detail.diagrams.size, useSpecGrid = true, initiallyExpanded = true) {
                                 detail.diagrams.forEach { diagram -> WeaponDiagramPreview(diagram) { previewImage = it } }
                             }
@@ -454,20 +459,20 @@ internal fun WeaponDetailContent(
                             item("artwork_gallery") { WeaponArtworkGalleryEntry(gallery, onOpenWikiUrl) }
                         }
                         if (onOpenSkins != null) item("skins") {
-                            WeaponDetailAction(Icons.Outlined.Palette, "查看武器外观") { onOpenSkins(detail.name) }
+                            WeaponDetailAction(Icons.Outlined.Palette, texts.getString(R.string.combat_view_weapon_skins)) { onOpenSkins(detail.name) }
                         }
                         if (detail.subPages.isNotEmpty()) item("sub_pages") { WeaponSubPagesCard(detail.subPages, onOpenWikiUrl) }
                     }
                     WeaponSection.DATA -> {
                         if (hasDamage) item("damage") { WeaponDamageCard(detail.name, distanceRows, multipliers) }
                         if (simpleRows.isNotEmpty()) item("simple_damage") { WeaponSimpleDamageCard(simpleRows) }
-                        if (detail.damageDescription.isNotBlank()) item("damage_description") { WeaponDescriptionCard(detail.damageDescription, "伤害说明") }
+                        if (detail.damageDescription.isNotBlank()) item("damage_description") { WeaponDescriptionCard(detail.damageDescription, texts.getString(R.string.combat_damage_notes)) }
                         if (detail.cooldowns.isNotEmpty()) item("cooldowns") { WeaponCooldownCard(detail.cooldowns) }
                         if (stats.isNotEmpty()) item("stats") { WeaponStatsCard(stats) }
                         if (detail.performanceData.isNotEmpty()) {
                             item("reference") {
                                 WeaponSupplementaryCard(
-                                    title = "详细性能（Wiki 参考）",
+                                    title = texts.getString(R.string.combat_detailed_stats_wiki_reference),
                                     sections = detail.performanceData,
                                     useSpecGrid = true
                                 )
@@ -520,7 +525,7 @@ internal fun WeaponDetailContent(
                                                                 modifier = Modifier.align(Alignment.CenterVertically)
                                                             ) {
                                                                 Text(
-                                                                    "$cost\u00A0能量点",
+                                                                    texts.getString(R.string.combat_energy, cost),
                                                                     style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                                                                     fontWeight = FontWeight.SemiBold,
                                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
@@ -589,6 +594,7 @@ private fun WeaponHeaderCard(
     loadedArtwork: MutableState<Painter?>,
     loadedOriginalUrl: MutableState<String?>
 ) {
+    val texts = LocalResources.current
     val index = imageIndex.intValue
     val image = images.getOrNull(index)
     val visibleArtwork = loadedArtwork.value
@@ -606,7 +612,7 @@ private fun WeaponHeaderCard(
                     modifier = Modifier.weaponArtworkStage()
                         .let { mod ->
                             if (previewUrl != null) {
-                                mod.clickable(onClickLabel = "查看大图", role = Role.Button) {
+                                mod.clickable(onClickLabel = texts.getString(R.string.page_view), role = Role.Button) {
                                     onPreviewImage(PreviewImage(previewUrl, detail.name))
                                 }
                             } else mod
@@ -663,7 +669,7 @@ private fun WeaponHeaderCard(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    "查看大图",
+                                    texts.getString(R.string.page_view),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -702,11 +708,11 @@ private fun WeaponHeaderCard(
             }
             if (detail.obtainMethod.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text("获取途径：${detail.obtainMethod}", style = MaterialTheme.typography.bodyMedium, color = AppTextColors.muted)
+                Text(texts.getString(R.string.combat_how_to_obtain, detail.obtainMethod), style = MaterialTheme.typography.bodyMedium, color = AppTextColors.muted)
             }
             if (detail.users.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text("使用者", style = AppTextStyles.statLabel, color = AppTextColors.muted)
+                Text(texts.getString(R.string.combat_users), style = AppTextStyles.statLabel, color = AppTextColors.muted)
                 Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -738,7 +744,7 @@ private fun WeaponHeaderCard(
 // ────────────────────────────────────────────
 
 @Composable
-private fun WeaponDescriptionCard(description: String, title: String = "武器介绍") {
+private fun WeaponDescriptionCard(description: String, title: String = stringResource(R.string.combat_weapon_overview)) {
     Card(
         shape = weaponCardShape(),
         colors = weaponCardColors(),
@@ -762,14 +768,15 @@ private fun WeaponDescriptionCard(description: String, title: String = "武器�
 
 @Composable
 private fun WeaponStatsCard(stats: List<Pair<String, String>>) {
+    val texts = LocalResources.current
     Card(
         shape = weaponCardShape(),
         colors = weaponCardColors(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
-            SectionTitle(Icons.Outlined.BarChart, "武器数据")
-            WeaponSpecGrid(stats.map { (label, value) -> label to statValueWithUnit(label, value) })
+            SectionTitle(Icons.Outlined.BarChart, texts.getString(R.string.combat_weapon_stats))
+            WeaponSpecGrid(stats.map { [label, value] -> label to statValueWithUnit(label, value) })
         }
     }
 }
@@ -802,7 +809,7 @@ internal fun WeaponSpecGrid(specs: List<Pair<String, String>>) {
                     Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
                 ) {
-                    row.forEach { (label, value) ->
+                    row.forEach { [label, value] ->
                         TacticalSpecTile(label, value, Modifier.weight(1f).fillMaxHeight())
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -821,6 +828,7 @@ private fun WeaponSupplementaryCard(
     useSpecGrid: Boolean = false,
     diagrams: @Composable () -> Unit = {}
 ) {
+    val texts = LocalResources.current
     var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
     val itemCount = sections.sumOf { it.values.size } + diagramCount
     val chevronRotation by animateFloatAsState(
@@ -840,8 +848,8 @@ private fun WeaponSupplementaryCard(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .clip(AppShapes.chip)
-                    .clickable(role = Role.Button, onClickLabel = if (expanded) "收起" else "展开") { expanded = !expanded }
-                    .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) texts.getString(R.string.page_collapse) else texts.getString(R.string.combat_expand)) { expanded = !expanded }
+                    .semantics { stateDescription = if (expanded) texts.getString(R.string.page_expanded) else texts.getString(R.string.csv_collapsed) }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -859,7 +867,7 @@ private fun WeaponSupplementaryCard(
                         modifier = Modifier.align(Alignment.CenterVertically)
                     ) {
                         Text(
-                            text = "$itemCount\u00A0项",
+                            text = texts.getString(R.string.combat_items, itemCount),
                             style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
@@ -976,9 +984,10 @@ private fun WeaponSupplementaryCard(
 
 @Composable
 private fun WeaponDiagramPreview(diagram: WeaponDiagram, onPreview: (PreviewImage) -> Unit) {
+    val texts = LocalResources.current
     var failed by remember(diagram.previewUrl) { mutableStateOf(false) }
     Surface(
-        onClick = { onPreview(PreviewImage(diagram.previewUrl, "${diagram.title}（PNG 预览）")) },
+        onClick = { onPreview(PreviewImage(diagram.previewUrl, texts.getString(R.string.combat_png_preview, diagram.title))) },
         shape = weaponMediaShape(),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
@@ -997,7 +1006,7 @@ private fun WeaponDiagramPreview(diagram: WeaponDiagram, onPreview: (PreviewImag
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Outlined.ZoomIn, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    if (failed) "打开 PNG 预览" else "放大 PNG 预览",
+                    if (failed) texts.getString(R.string.combat_open_png_preview) else texts.getString(R.string.combat_enlarge_png_preview),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary
@@ -1017,6 +1026,7 @@ private fun WeaponDamageCard(
     distanceRows: List<WeaponDetailApi.DamageRow>,
     multipliers: Map<String, List<Pair<String, String>>>
 ) {
+    val texts = LocalResources.current
     var selectedPlatform by rememberSaveable(weaponName) { mutableStateOf("PC") }
     val groupedTables = remember(distanceRows) {
         distanceRows.groupBy { row ->
@@ -1038,7 +1048,7 @@ private fun WeaponDamageCard(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
                 Box(Modifier.align(Alignment.CenterVertically).semantics(mergeDescendants = true) { heading() }) {
-                    SectionTitle(Icons.Outlined.GpsFixed, "武器伤害")
+                    SectionTitle(Icons.Outlined.GpsFixed, texts.getString(R.string.combat_weapon_damage))
                 }
                 if (platforms.size > 1) {
                     FlowRow(
@@ -1080,16 +1090,17 @@ private fun WeaponDamageCard(
 
 private fun WeaponDamageCoefficients.displayValues(): List<Pair<String, String>> = buildList {
     if (!baseDamage.isMissingDamage()) add("基础伤害" to baseDamage)
-    listOf("头部倍率" to head, "上肢倍率" to upper, "下肢倍率" to lower).forEach { (label, value) ->
+    listOf("头部倍率" to head, "上肢倍率" to upper, "下肢倍率" to lower).forEach { [label, value] ->
         if (!value.isMissingDamage()) add(label to if (BareStatNumber.matches(value)) "×$value" else value)
     }
 }
 
 @Composable
 private fun WeaponDistanceTable(rows: List<WeaponDetailApi.DamageRow>) {
+    val texts = LocalResources.current
     val pelletOnly = rows.all { it.upper.isBlank() && it.lower.isBlank() }
-    val labels = if (pelletOnly) listOf("总弹丸伤害") else listOf("头部", "上肢", "下肢")
-    val (chargedRows, normalRows) = remember(rows) { rows.partition { "蓄力" in it.distance } }
+    val labels = if (pelletOnly) listOf(texts.getString(R.string.combat_total_pellet_damage)) else listOf(texts.getString(R.string.combat_head), texts.getString(R.string.combat_upper), texts.getString(R.string.combat_lower))
+    val [chargedRows, normalRows] = remember(rows) { rows.partition { "蓄力" in it.distance } }
     val hasCharged = chargedRows.isNotEmpty()
     val groupedCharged = normalRows.isNotEmpty() && hasCharged
     val colors = MaterialTheme.colorScheme
@@ -1109,7 +1120,7 @@ private fun WeaponDistanceTable(rows: List<WeaponDetailApi.DamageRow>) {
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = AppSpacing.xSmall),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
                 ) {
-                    Text("距离", Modifier.weight(1.25f), style = headingStyle, color = colors.onSurfaceVariant)
+                    Text(texts.getString(R.string.combat_range), Modifier.weight(1.25f), style = headingStyle, color = colors.onSurfaceVariant)
                     labels.forEach { label ->
                         Text(label, Modifier.weight(1f), style = headingStyle, color = colors.onSurfaceVariant, textAlign = TextAlign.End)
                     }
@@ -1121,7 +1132,7 @@ private fun WeaponDistanceTable(rows: List<WeaponDetailApi.DamageRow>) {
                     WeaponDistanceRow(row, labels, pelletOnly, useColumns, isCharged = false, stripCharged = false)
                 }
                 HorizontalDivider(color = TacticalStyle.dividerColor())
-                TacticalBadge("蓄力", modifier = Modifier.padding(top = AppSpacing.xSmall, bottom = AppSpacing.tiny))
+                TacticalBadge(texts.getString(R.string.combat_charged), modifier = Modifier.padding(top = AppSpacing.xSmall, bottom = AppSpacing.tiny))
                 chargedRows.forEach { row ->
                     WeaponDistanceRow(row, labels, pelletOnly, useColumns, isCharged = true, stripCharged = true)
                 }
@@ -1172,7 +1183,7 @@ private fun WeaponDistanceRow(
     } else {
         Column(rowModifier, verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
             Text(distanceLabel, style = valueStyle, fontWeight = FontWeight.SemiBold)
-            labels.zip(values).forEach { (label, value) ->
+            labels.zip(values).forEach { [label, value] ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                     Text(label, Modifier.weight(1f), style = headingStyle, color = colors.onSurfaceVariant)
                     Text(
@@ -1203,13 +1214,14 @@ private data class SimpleDamageDisplayRow(
 
 @Composable
 private fun WeaponSimpleDamageCard(simpleRows: List<WeaponDetailApi.DamageRow>) {
+    val texts = LocalResources.current
     Card(
         shape = weaponCardShape(),
         colors = weaponCardColors(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(20.dp)) {
-            SectionTitle(Icons.Outlined.Info, "其他伤害数据 / 补充说明")
+            SectionTitle(Icons.Outlined.Info, texts.getString(R.string.combat_other_damage_and_notes))
             Spacer(Modifier.height(12.dp))
 
             val parsedRows = simpleRows.map { row -> parseSimpleDamageRow(row) }
@@ -1279,7 +1291,7 @@ private fun parseSimpleDamageRow(row: WeaponDetailApi.DamageRow): SimpleDamageDi
         parts.size >= 3 -> SimpleDamageDisplayRow(
             sectionTitle = normalizeSimpleSectionTitle(parts[0]),
             groupTitle = parts[1],
-            actionTitle = parts.drop(2).joinToString(" · "),
+            actionTitle = parts.drop(2).joinToString(", "),
             value = row.head
         )
 
@@ -1316,13 +1328,14 @@ private fun WeaponSubPagesCard(
     subPages: List<WeaponDetailApi.SubPage>,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val texts = LocalResources.current
     Card(
         shape = weaponCardShape(),
         colors = weaponCardColors(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(20.dp)) {
-            SectionTitle(Icons.AutoMirrored.Outlined.Article, "更多内容")
+            SectionTitle(Icons.AutoMirrored.Outlined.Article, texts.getString(R.string.page_more))
             Spacer(Modifier.height(8.dp))
 
             subPages.forEachIndexed { index, page ->
@@ -1386,15 +1399,16 @@ private fun WeaponSubPagesCard(
 
 @Composable
 private fun WeaponCooldownCard(cooldowns: Map<String, Int>) {
+    val texts = LocalResources.current
     Card(
         shape = weaponCardShape(),
         colors = weaponCardColors(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
-            SectionTitle(Icons.Outlined.Timer, "冷却时间")
+            SectionTitle(Icons.Outlined.Timer, texts.getString(R.string.combat_cooldown))
             TacticalSpecTileFrame(Modifier.fillMaxWidth(), highlighted = false) {
-                cooldowns.entries.forEachIndexed { index, (mode, seconds) ->
+                cooldowns.entries.forEachIndexed { index, [mode, seconds] ->
                     if (index > 0) HorizontalDivider(color = TacticalStyle.dividerColor())
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = AppSpacing.small),
@@ -1402,7 +1416,7 @@ private fun WeaponCooldownCard(cooldowns: Map<String, Int>) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(mode, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.tacticalTabular())
-                        Text("${seconds}\u2060秒", style = MaterialTheme.typography.titleSmall.tacticalTabular(),
+                        Text(texts.getString(R.string.combat_s, seconds), style = MaterialTheme.typography.titleSmall.tacticalTabular(),
                             fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -1420,6 +1434,7 @@ internal fun WeaponDetailSkeleton(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     loadedArtwork: MutableState<Painter?> = remember(weaponName) { mutableStateOf(null) }
 ) = ShimmerGroup {
+    val texts = LocalResources.current
     val cardShape = weaponCardShape()
     val cardColors = weaponCardColors()
     val stageShape = weaponMediaShape()
@@ -1431,7 +1446,7 @@ internal fun WeaponDetailSkeleton(
         modifier = modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .clearAndSetSemantics { contentDescription = "正在加载武器详情" }
+            .clearAndSetSemantics { contentDescription = texts.getString(R.string.combat_loading_weapon_details) }
     ) {
         WeaponSectionTabs(listOf(WeaponSection.OVERVIEW), WeaponSection.OVERVIEW)
         Box(Modifier.padding(start = WeaponDetailSidePadding, end = WeaponDetailSidePadding, top = WeaponDetailTopPadding)) {

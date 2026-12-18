@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/locale';
   import { categoryDisplayName } from './utils';
   import CategoryTreeNode from './CategoryTreeNode.svelte';
   import type { CategoryTree } from './searchTypes';
@@ -74,7 +75,7 @@
         class:active={expanded}
         type="button"
         onclick={handleExpand}
-        aria-label={`${expanded ? '收起' : '展开'} ${displayName}`}
+        aria-label={`${expanded ? $t('assetCollapse') : $t('assetExpand')} ${displayName}`}
       >
         {#if loading}
           <span class="suggest-spinner tree-spinner" aria-hidden="true"></span>
@@ -103,20 +104,20 @@
       {/if}
     </button>
 
-    <button class="tree-files" type="button" onclick={handleOpenFiles} title="查看文件" aria-label={`查看 ${displayName} 文件`}>
+    <button class="tree-files" type="button" onclick={handleOpenFiles} title={$t('assetViewFiles')} aria-label={`查看 ${displayName} 文件`}>
       <iconify-icon icon="lucide:files" aria-hidden="true"></iconify-icon>
-      <span>文件</span>
+      <span>{$t('assetFiles')}</span>
     </button>
   </div>
 
   {#if expanded}
     <div class="tree-children" role="group">
       {#if loading && !children}
-        <div class="tree-note" role="status"><span class="suggest-spinner" aria-hidden="true"></span><span>加载子分类…</span></div>
+        <div class="tree-note" role="status"><span class="suggest-spinner" aria-hidden="true"></span><span>{$t('assetLoadingSubcategories')}</span></div>
       {:else if error}
         <div class="tree-note error" role="alert">
           <span>{error}</span>
-          <button class="tree-retry" type="button" onclick={handleRetry}>重试</button>
+          <button class="tree-retry" type="button" onclick={handleRetry}>{$t('assetRetry')}</button>
         </div>
       {/if}
       {#if children && children.length > 0}
@@ -124,7 +125,7 @@
           <CategoryTreeNode title={child} ancestors={path} depth={depth + 1} {tree} />
         {/each}
       {:else if children && !loading && !error}
-        <div class="tree-note">没有子分类</div>
+        <div class="tree-note">{$t('assetNoSubcategories')}</div>
       {/if}
     </div>
   {/if}

@@ -22,7 +22,7 @@ object NavigationMenuParsers {
                 val payload = line.drop(depth).trim()
                 if (payload.isBlank()) return@forEach
 
-                val (target, display) = parseTargetAndDisplay(payload)
+                val [target, display] = parseTargetAndDisplay(payload)
                 val pageUrl = target?.let(::toWikiUrl)
 
                 if (depth == 1) {

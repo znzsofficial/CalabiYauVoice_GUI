@@ -84,7 +84,7 @@ internal object ExtractionDropParser {
             }
         }
         // An entire missing row/table is still a partial response when the page announces N stages.
-        declaredStages.forEach { (sectionScope, count) ->
+        declaredStages.forEach { [sectionScope, count] ->
             val inSection = records.filter { it.scope == sectionScope }.map { it.entry }
             for (type in listOf(ExtractionEntryType.DROP_SOURCE, ExtractionEntryType.DROP_STAGE)) {
                 val numbers = inSection.filter { it.type == type }.map { it.name.substringBefore(" · ").removePrefix("阶段 ").toIntOrNull() }
@@ -202,11 +202,11 @@ internal object ExtractionDropParser {
                     if ((items.isEmpty() && expectedCount != 0) || (expectedCount != null && expectedCount != items.size)) {
                         issues += "shared-pool $name: group count mismatch"
                     }
-                    val exclusive = if (difficulty.isLegacy) emptySet() else chips.mapNotNull { (chip, item) ->
+                    val exclusive = if (difficulty.isLegacy) emptySet() else chips.mapNotNull { [chip, item] ->
                         item.takeIf { it.isNotBlank() && chip.isExclusiveDropChip() }
                     }.toSet()
                     groups += ExtractionDropPoolGroup(label, items, qualityCode(label), exclusiveItems = exclusive)
-                    chips.forEach { (chip, itemName) ->
+                    chips.forEach { [chip, itemName] ->
                         if (itemName.isNotBlank()) itemImageUrl(chip)?.let {
                             images += ExtractionDropImage(itemName, label, it)
                         }

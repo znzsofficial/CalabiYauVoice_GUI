@@ -55,7 +55,7 @@ internal object WeaponStatsRepository {
             preferRecentList = true,
             read = { cached?.takeIf { diskVersion != null } },
             network = { try { network() } catch (_: IOException) { null } },
-            validate = { body -> (body === cached?.payload && diskVersion != null) || decode(body, floor) != null },
+            validate = { body -> (body == cached?.payload && diskVersion != null) || decode(body, floor) != null },
             publish = publish
         )
     }

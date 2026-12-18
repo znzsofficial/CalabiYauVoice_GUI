@@ -46,10 +46,10 @@ object MechanicsParser {
             val raw = if (element.tagName() == "script") element.data() else element.attr("src")
             val matches = Regex("bvid=(BV[A-Za-z0-9]{10})&(?:amp;)?p=([1-9][0-9]*)").findAll(raw)
                 .map { it.groupValues[1] to it.groupValues[2] }.distinct().toList()
-            matches.forEach { (bv, part) ->
+            matches.forEach { [bv, part] ->
                 val url = "https://www.bilibili.com/video/$bv?p=$part"
                 if (blocks.filterIsInstance<MechanicsBlock.Video>().none { it.url == url }) {
-                    blocks += MechanicsBlock.Video(id("video", url), url, "$title · P$part")
+                    blocks += MechanicsBlock.Video(id("video", url), url, "$title P$part")
                 }
             }
         }
@@ -153,7 +153,7 @@ object MechanicsParser {
             }
             MechanicsKind.ROLES -> {
                 minimumText("概览", 1)
-                mapOf("突击" to 4, "决斗" to 4, "守护" to 4, "支援" to 3, "先锋" to 4, "控场" to 5).forEach { (role, min) ->
+                mapOf("突击" to 4, "决斗" to 4, "守护" to 4, "支援" to 3, "先锋" to 4, "控场" to 5).forEach { [role, min] ->
                     minimumText(role, 2)
                     if (sections.singleOrNull { it.title == role }?.blocks?.count { it is MechanicsBlock.Character }?.let { it >= min } != true) issues += "$role：角色名单不完整"
                 }
@@ -166,7 +166,7 @@ object MechanicsParser {
                 minimumText("升级项目", 7)
                 minimumText("能量点获得详情", 8)
                 minimumText("更新改动历史", 8)
-                mapOf("爆破模式" to 15, "极限推进模式" to 7, "弦区争夺模式" to 6, "超弦爆破模式" to 13).forEach { (name, min) ->
+                mapOf("爆破模式" to 15, "极限推进模式" to 7, "弦区争夺模式" to 6, "超弦爆破模式" to 13).forEach { [name, min] ->
                     if (counts[name]?.singleOrNull()?.let { it >= min } != true) issues += "$name：能量表不完整"
                 }
             }

@@ -1,7 +1,5 @@
 package com.nekolaska.calabiyau.feature.settings
 
-import com.nekolaska.calabiyau.BuildConfig
-
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -13,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import com.nekolaska.calabiyau.BuildConfig
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
@@ -104,6 +103,7 @@ internal fun rememberAppVersion(): AboutVersionInfo {
 
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
+    val strings = LocalResources.current
     val context = LocalContext.current
     val showSnack = rememberSnackbarLauncher()
     val version = rememberAppVersion()
@@ -136,7 +136,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         contentColor = backBtnProtection.foreground
                     )
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", modifier = Modifier.size(AppSizes.iconMedium))
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, strings.getString(R.string.go_back), modifier = Modifier.size(AppSizes.iconMedium))
                 }
                 Spacer(Modifier.width(AppSpacing.iconGap))
                 Text(
@@ -207,7 +207,7 @@ fun AboutScreen(onBack: () -> Unit) {
                                     ) {
                                         Image(
                                             painter = painterResource(R.drawable.ic_launcher_foreground),
-                                            contentDescription = "应用图标",
+                                            contentDescription = strings.getString(R.string.ui_app_icon),
                                             colorFilter = ColorFilter.tint(iconProtection.foreground),
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -229,7 +229,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "卡拉彼丘 Wiki 助手",
+                                text = strings.getString(R.string.ui_strinova_wiki_helper),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = cardProtection.foreground,
@@ -253,7 +253,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             }
                             Spacer(Modifier.height(AppSpacing.xLarge))
                             Text(
-                                text = "面向《卡拉彼丘》玩家的开源社区工具，整合 Wiki 浏览、角色武器、弦溯掉落、设置装饰图鉴与语音资源下载。",
+                                text = strings.getString(R.string.ui_an_open_source_community_app_for_browsing),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = subtitleProtection.foreground,
                                 lineHeight = MaterialTheme.typography.bodyMedium.lineHeight,
@@ -274,53 +274,53 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
 
                 SettingsGroupHeader(
-                    title = "相关链接",
+                    title = strings.getString(R.string.ui_links),
                     modifier = Modifier.fillMaxWidth(),
                     insetHorizontal = false
                 )
 
                 SettingsCard(insetHorizontal = false) {
                     LinkItem(
-                        title = "发布页",
-                        subtitle = "wiki.nekolaska.vip · 历史版本与安装说明",
+                        title = strings.getString(R.string.ui_releases),
+                        subtitle = strings.getString(R.string.ui_release_domain),
                         icon = Icons.Outlined.Language,
                         onClick = {
                             openExternalUri(
                                 context = context,
                                 uri = "https://wiki.nekolaska.vip/".toUri(),
-                                onError = { showSnack("未找到可用的浏览器") }
+                                onError = { showSnack(strings.getString(R.string.ui_no_browser_available)) }
                             )
                         }
                     )
                     SettingsDivider()
                     LinkItem(
-                        title = "开源仓库",
-                        subtitle = "github.com/znzsofficial/CalabiYauVoice_GUI",
+                        title = strings.getString(R.string.ui_source_code),
+                        subtitle = "github.com",
                         icon = Icons.Outlined.Code,
                         onClick = {
                             openExternalUri(
                                 context = context,
                                 uri = "https://github.com/znzsofficial/CalabiYauVoice_GUI".toUri(),
-                                onError = { showSnack("未找到可用的浏览器") }
+                                onError = { showSnack(strings.getString(R.string.ui_no_browser_available)) }
                             )
                         }
                     )
                     SettingsDivider()
                     LinkItem(
-                        title = "问题反馈",
+                        title = strings.getString(R.string.ui_report_an_issue),
                         subtitle = "GitHub Issues",
                         icon = Icons.Outlined.BugReport,
                         onClick = {
                             openExternalUri(
                                 context = context,
                                 uri = "https://github.com/znzsofficial/CalabiYauVoice_GUI/issues".toUri(),
-                                onError = { showSnack("未找到可用的浏览器") }
+                                onError = { showSnack(strings.getString(R.string.ui_no_browser_available)) }
                             )
                         }
                     )
                     SettingsDivider()
                     LinkItem(
-                        title = "作者 B 站",
+                        title = strings.getString(R.string.ui_developer_on_bilibili),
                         subtitle = "NekoLaska",
                         icon = Icons.Outlined.Person,
                         onClick = {
@@ -334,7 +334,7 @@ fun AboutScreen(onBack: () -> Unit) {
                                 openExternalUri(
                                     context = context,
                                     uri = "https://space.bilibili.com/15544900".toUri(),
-                                    onError = { showSnack("未找到可用的浏览器") }
+                                    onError = { showSnack(strings.getString(R.string.ui_no_browser_available)) }
                                 )
                             }
                         }
@@ -344,7 +344,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(AppSpacing.xxLarge))
 
                 Text(
-                    text = "非官方玩家社区工具 · 资料源自 BWiki\n© 2026 Developed by NekoLaska · Apache-2.0",
+                    text = strings.getString(R.string.ui_unofficial_community_app_data_from_bwiki_n),
                     style = MaterialTheme.typography.bodySmall,
                     color = footerProtection.foreground,
                     textAlign = TextAlign.Center,
@@ -403,11 +403,21 @@ private fun LinkItem(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
         ) {
-            Text(
-                text = title,
-                style = AppTextStyles.settingsItemTitle,
-                color = titleProtection.foreground
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f),
+                    style = AppTextStyles.settingsItemTitle,
+                    color = titleProtection.foreground
+                )
+                Spacer(Modifier.width(AppSpacing.medium))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    tint = subtitleProtection.foreground,
+                    modifier = Modifier.size(AppSizes.iconSmall)
+                )
+            }
             Text(
                 text = subtitle,
                 style = AppTextStyles.settingsItemSubtitle,
@@ -416,13 +426,6 @@ private fun LinkItem(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(AppSpacing.medium))
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-            contentDescription = null,
-            tint = subtitleProtection.foreground,
-            modifier = Modifier.size(AppSizes.iconSmall)
-        )
     }
 }
 

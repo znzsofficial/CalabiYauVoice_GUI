@@ -33,7 +33,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -58,10 +57,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.BackNavButton
@@ -111,7 +112,7 @@ private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit
 
     val categories = remember(allItems) { allItems.map { it.category }.distinct().sorted() }
     val filteredItems = remember(allItems, selectedCategory, selectedQuality, searchQuery) {
-        itemsByKey.entries.filter { (_, item) ->
+        itemsByKey.entries.filter { [_, item] ->
             (selectedCategory == null || item.category == selectedCategory) &&
                     (selectedQuality == null || item.quality == selectedQuality) &&
                     (searchQuery.isBlank() || item.name.contains(searchQuery, ignoreCase = true) ||
@@ -127,7 +128,7 @@ private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(platform.title, fontWeight = FontWeight.Bold) },
+                title = { Text(if (platform == ItemCatalogPlatform.PC) stringResource(R.string.catalog_ui_pc_items) else stringResource(R.string.catalog_ui_mobile_items), fontWeight = FontWeight.Bold) },
                 navigationIcon = { BackNavButton(onClick = onBack) },
                 actions = {
                     if (allItems.isNotEmpty()) {
@@ -175,7 +176,7 @@ private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit
                                 onKeywordChange = { searchQuery = it },
                                 onClear = { searchQuery = "" },
                                 isSearching = false,
-                                placeholder = "搜索道具名称、分类或描述…"
+                                placeholder = stringResource(R.string.catalog_ui_item_hint)
                             )
                             FilledTonalIconButton(
                                 onClick = { showCategorySheet = true },
@@ -198,7 +199,7 @@ private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit
                                 BadgedBox(badge = { if (selectedCategory != null) Badge() }) {
                                     Icon(
                                         Icons.Outlined.Tune,
-                                        contentDescription = "筛选分类，当前${selectedCategory ?: "全部分类"}"
+                                        contentDescription = stringResource(R.string.catalog_ui_category_selected, selectedCategory ?: stringResource(R.string.catalog_ui_categories))
                                     )
                                 }
                             }
@@ -214,12 +215,12 @@ private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit
 
                 if (filteredItems.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        CatalogEmptyResults(message = "没有匹配的道具", onClear = {
+                        CatalogEmptyResults(message = stringResource(R.string.catalog_ui_no_items), onClear = {
                             searchQuery = ""; selectedCategory = null; selectedQualityLevel = null
                         })
                     }
                 } else {
-                    items(filteredItems, key = { it.key }) { (key, item) ->
+                    items(filteredItems, key = { it.key }) { [key, item] ->
                         ItemCard(item = item, onClick = { detailKey = key })
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(16.dp)) }
@@ -235,15 +236,15 @@ private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit
             categories.filter { keyword.isBlank() || it.contains(keyword, ignoreCase = true) }
         }
         WikiSelectionSheet(
-            title = "选择分类",
+            title = stringResource(R.string.catalog_ui_choose_category),
             onDismiss = { showCategorySheet = false },
             query = query,
             onQueryChange = { query = it },
-            searchPlaceholder = "搜索分类"
+            searchPlaceholder = stringResource(R.string.catalog_ui_category_hint)
         ) {
             item(key = "all") {
                 SelectionOptionRow(
-                    label = "全部分类",
+                    label = stringResource(R.string.catalog_ui_categories),
                     selected = selectedCategory == null,
                     onClick = { selectedCategory = null; showCategorySheet = false }
                 )
@@ -371,7 +372,7 @@ private fun ItemCatalogNotice(platform: ItemCatalogPlatform) {
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    "移动端独有道具，双端共有道具收录于 PC 图鉴",
+                    stringResource(R.string.catalog_ui_mobile_items_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -402,7 +403,7 @@ private fun ItemFilterChipsRow(
                 trailingIcon = {
                     Icon(
                         Icons.Outlined.Close,
-                        contentDescription = "清除分类筛选",
+                        contentDescription = stringResource(R.string.catalog_ui_clear_category),
                         modifier = Modifier.size(16.dp)
                     )
                 },
@@ -418,7 +419,7 @@ private fun ItemFilterChipsRow(
             selected = selectedQuality == null,
             onClick = { onQualitySelected(null) },
             shape = AppShapes.capsule,
-            label = { Text("全部稀有度", maxLines = 1) }
+            label = { Text(stringResource(R.string.catalog_ui_all_rarity), maxLines = 1) }
         )
         Quality.entries.sortedByDescending { it.level }.forEach { quality ->
             val qColor = catalogQualityColor(quality.level)
@@ -481,14 +482,14 @@ private fun ItemDetailSheet(item: ItemInfo, onDismiss: () -> Unit) {
             }
         }
     ) {
-        CatalogDetailRow(icon = Icons.Outlined.Category, label = "分类", value = item.category)
+        CatalogDetailRow(icon = Icons.Outlined.Category, label = stringResource(R.string.catalog_ui_category), value = item.category)
         HorizontalDivider(
             modifier = Modifier.padding(vertical = 10.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
         )
         CatalogDetailRow(
             icon = Icons.Outlined.Star,
-            label = "稀有度",
+            label = stringResource(R.string.catalog_ui_rarity),
             value = item.quality?.displayName ?: item.qualityName,
             valueColor = qColor
         )

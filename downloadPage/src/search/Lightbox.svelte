@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { english } from '../i18n/locale';
+  import { t } from '../i18n/locale';
   import { lightboxOffset } from './lightboxTransform';
 
   let {
@@ -259,7 +261,7 @@
 <dialog
   class="lightbox"
   bind:this={dialogEl}
-  aria-label="图片预览"
+  aria-label={$t('assetImagePreview')}
   onclick={handleDialogClick}
   oncancel={handleCancel}
   onkeydown={handleKeydown}
@@ -274,8 +276,8 @@
       <button
         class="lightbox-btn"
         type="button"
-        aria-label="下载图片"
-        title="下载图片"
+        aria-label={$t('assetDownloadImage')}
+        title={$t('assetDownloadImage')}
         disabled={downloading}
         onclick={onDownload}
       >
@@ -286,8 +288,8 @@
       <button
         class="lightbox-btn"
         type="button"
-        aria-label="关闭预览"
-        title="关闭（Esc）"
+        aria-label={$t('assetClosePreview')}
+        title={$t('assetCloseEsc')}
         onclick={onClose}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -316,7 +318,7 @@
         bind:this={imgEl}
         class="lightbox-img"
         {src}
-        alt="预览图片"
+        alt={$t('assetPreviewImage')}
         draggable="false"
         ondblclick={toggleZoom}
         onload={event => { if (event.currentTarget === imgEl) loaded = true; }}
@@ -326,9 +328,9 @@
     {#if !loaded}
       <div class="lightbox-loading" role="status" aria-live="polite">
         {#if loadError}
-          <span class="lightbox-load-error">图片加载失败 <button type="button" onclick={() => attempt++}>重试</button></span>
+          <span class="lightbox-load-error">{$english ? 'Image unavailable' : '图片加载失败'} <button type="button" onclick={() => attempt++}>{$t('assetRetry')}</button></span>
         {:else}
-          <div class="lightbox-spinner" aria-label="图片加载中"></div>
+          <div class="lightbox-spinner" aria-label={$t('assetLoadingImage')}></div>
         {/if}
       </div>
     {/if}
@@ -336,7 +338,7 @@
 
   {#if downloadError}
     <div class="lightbox-load-error download-error" role="alert">
-      {downloadError} <a href={src} target="_blank" rel="noopener noreferrer">打开原图</a>
+      {downloadError} <a href={src} target="_blank" rel="noopener noreferrer">{$t('assetOpenOriginal')}</a>
     </div>
   {/if}
 
@@ -344,8 +346,8 @@
     <button
       class="lightbox-btn lightbox-nav lightbox-prev"
       type="button"
-      aria-label="上一张"
-      title="上一张（←）"
+      aria-label={$t('assetPreviousImage')}
+      title={$t('assetPrevious')}
       onclick={onPrev}
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -357,8 +359,8 @@
     <button
       class="lightbox-btn lightbox-nav lightbox-next"
       type="button"
-      aria-label="下一张"
-      title="下一张（→）"
+      aria-label={$t('assetNextImage')}
+      title={$t('assetNext')}
       onclick={onNext}
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

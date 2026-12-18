@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -70,7 +72,7 @@ fun WikiScrollableSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.
 fun WikiSelectionSheet(
     title: String, onDismiss: () -> Unit,
     query: String? = null, onQueryChange: (String) -> Unit = {},
-    searchPlaceholder: String = "搜索…", controls: @Composable () -> Unit = {},
+    searchPlaceholder: String = stringResource(R.string.core_ui_search), controls: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit
 ) {
     WikiContentSheet(onDismiss) {
@@ -126,7 +128,7 @@ fun SelectionOptionRow(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Outlined.Check,
-                            contentDescription = "已选择",
+                            contentDescription = stringResource(R.string.core_ui_selected),
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(14.dp)
                         )
@@ -158,8 +160,8 @@ fun DetailField(modifier: Modifier = Modifier, label: String, value: String) {
 @Composable
 fun CatalogEmptyResults(
     modifier: Modifier = Modifier,
-    message: String = "没有匹配的条目",
-    actionLabel: String = "清除搜索与筛选",
+    message: String = stringResource(R.string.core_ui_no_match),
+    actionLabel: String = stringResource(R.string.core_ui_clear),
     onClear: (() -> Unit)? = null
 ) {
     Column(

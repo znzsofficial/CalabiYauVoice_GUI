@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,9 +71,11 @@ internal fun VideoToolsPage(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val scope = rememberCoroutineScope()
     val toolJobs = ToolJobCallbacks(
+        strings = strings,
         onBusyChange = onBusyChange,
         onResult = onResult,
         showSnack = showSnack
@@ -138,70 +142,70 @@ internal fun VideoToolsPage(
     }
 
     fun runBilibiliMux() {
-        val video = biliVideoInput ?: run { showSnack("尚未选择 video.m4s"); return }
-        val audioTrack = biliAudioInput ?: run { showSnack("尚未选择 audio.m4s"); return }
+        val video = biliVideoInput ?: run { showSnack(strings.getString(R.string.media_select_video_m4s_first)); return }
+        val audioTrack = biliAudioInput ?: run { showSnack(strings.getString(R.string.media_select_audio_m4s_first)); return }
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "合成失败"
+            errorLabel = strings.getString(R.string.media_merge_failed)
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "视频工具/B站缓存音画合成")
             val result = muxBilibiliM4sCache(context, video, audioTrack, outputDir)
             scanMediaLibrary(context, listOf(result.outputFile))
-            ToolOutput(title = "B站缓存合成完成", message = "已生成 ${result.outputFile.name}", files = listOf(result.outputFile), directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_bilibili_tracks_merged), message = strings.getString(R.string.media_created, result.outputFile.name), files = listOf(result.outputFile), directory = outputDir)
         }
     }
 
     fun runMediaSplit() {
-        val input = splitInput ?: run { showSnack("尚未选择视频"); return }
+        val input = splitInput ?: run { showSnack(strings.getString(R.string.media_select_a_video_first)); return }
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "拆分失败"
+            errorLabel = strings.getString(R.string.media_split_failed)
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "视频工具/音视频拆分")
             val result = splitMediaTracks(context, input, outputDir)
             val files = listOfNotNull(result.videoFile, result.audioFile)
             scanMediaLibrary(context, files)
-            ToolOutput(title = "音视频拆分完成", message = "已生成 ${files.size} 个文件：视频轨 ${result.videoSamples} 帧，音频轨 ${result.audioSamples} 帧", files = files, directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_tracks_separated), message = strings.getString(R.string.media_files_created_video_frames_audio_frames, files.size, result.videoSamples, result.audioSamples), files = files, directory = outputDir)
         }
     }
 
     fun runFrameExport() {
-        val input = frameInput ?: run { showSnack("尚未选择视频"); return }
+        val input = frameInput ?: run { showSnack(strings.getString(R.string.media_select_a_video_first)); return }
         val position = framePositionMs
         val sourceName = frameName?.substringBeforeLast('.') ?: input.file?.nameWithoutExtension ?: "video"
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "帧画面导出失败"
+            errorLabel = strings.getString(R.string.media_frame_export_failed)
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "视频工具/帧画面提取")
             val requested = File(outputDir, "${sanitizeFileName(sourceName)}_${position}ms.png")
-            val bitmap = extractVideoFrameBitmap(context, input, position) ?: throw IllegalStateException("无法读取该时间点画面")
+            val bitmap = extractVideoFrameBitmap(context, input, position) ?: throw IllegalStateException(strings.getString(R.string.media_cannot_read_frame_at_this_position))
             val target = try { publishEncodedImage(requested) { stream ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
             } } finally { bitmap.recycle() }
             scanMediaLibrary(context, listOf(target))
-            ToolOutput(title = "帧画面提取完成", message = "已导出 ${target.name}", files = listOf(target), directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_frame_exported), message = strings.getString(R.string.media_exported, target.name), files = listOf(target), directory = outputDir)
         }
     }
 
     ToolPageColumn {
         ToolCard(
-            title = "提取视频帧",
-            subtitle = "视频画面截图",
+            title = strings.getString(R.string.media_extract_frame),
+            subtitle = strings.getString(R.string.media_save_a_video_frame_as_an_image),
             icon = Icons.Outlined.Image,
             expandedByDefault = true
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
-                VideoPickedFilePanel(label = "源文件", name = frameName ?: "未选择视频文件")
+                VideoPickedFilePanel(label = strings.getString(R.string.media_source), name = frameName ?: strings.getString(R.string.media_no_video_selected))
                 AudioActionButton(
-                    text = frameName?.let { "重新选择视频" } ?: "选择视频文件",
+                    text = frameName?.let { strings.getString(R.string.media_change_video) } ?: strings.getString(R.string.media_select_video),
                     icon = Icons.Outlined.VideoFile,
                     enabled = !isBusy
                 ) {
                     onPickFilesFromFileManager(
                         AppPrefs.savePath,
-                        "选择要提取帧的视频",
-                        "选择 MP4/WebM/M4S 等常见视频文件，可在文件管理中选文件，也可改用系统选择器。",
+                        strings.getString(R.string.media_select_a_video_for_frame_extraction),
+                        strings.getString(R.string.media_choose_an_mp4_webm_m4s_or_another),
                         false,
                         { framePicker.launch("video/*") }
                     ) { paths ->
@@ -216,7 +220,7 @@ internal fun VideoToolsPage(
                 }
                 frameInput?.let { selected ->
                     Text(
-                        text = "当前位置：${formatVideoFrameTime(framePositionMs)} / ${formatVideoFrameTime(frameDurationMs)}",
+                        text = strings.getString(R.string.media_position, formatVideoFrameTime(framePositionMs), formatVideoFrameTime(frameDurationMs)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -244,7 +248,7 @@ internal fun VideoToolsPage(
                                 )
                             } else {
                                 Text(
-                                    "正在读取预览帧...",
+                                    strings.getString(R.string.media_loading_frame),
                                     modifier = Modifier.padding(16.dp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -259,29 +263,29 @@ internal fun VideoToolsPage(
                     ) {
                         Icon(Icons.Outlined.Image, contentDescription = null)
                         Spacer(Modifier.size(8.dp))
-                        Text("导出当前画面")
+                        Text(strings.getString(R.string.media_export_current_frame))
                     }
                 }
             }
         }
 
         ToolCard(
-            title = "B站缓存音画合成",
-            subtitle = "Bilibili 缓存音视频合成",
+            title = strings.getString(R.string.media_merge_bilibili_tracks),
+            subtitle = strings.getString(R.string.media_combine_cached_video_and_audio),
             icon = Icons.Outlined.VideoFile,
             expandedByDefault = false
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                VideoPickedFilePanel(label = "视频轨", name = biliVideoName ?: "未选择 video.m4s")
+                VideoPickedFilePanel(label = strings.getString(R.string.media_video_track), name = biliVideoName ?: strings.getString(R.string.media_no_video_m4s_selected))
                 AudioActionButton(
-                    text = biliVideoName?.let { "重新选择 video.m4s" } ?: "选择 video.m4s",
+                    text = biliVideoName?.let { strings.getString(R.string.media_change_video_m4s) } ?: strings.getString(R.string.media_select_video_m4s),
                     icon = Icons.Outlined.VideoFile,
                     enabled = !isBusy
                 ) {
                     onPickFilesFromFileManager(
                         AppPrefs.savePath,
-                        "选择 video.m4s",
-                        "选择 Bilibili 缓存目录中的 video.m4s，可在文件管理中选文件，也可改用系统选择器。",
+                        strings.getString(R.string.media_select_video_m4s),
+                        strings.getString(R.string.media_choose_video_m4s_from_the_bilibili_cache),
                         false,
                         { biliVideoPicker.launch("*/*") }
                     ) { paths ->
@@ -292,16 +296,16 @@ internal fun VideoToolsPage(
                     }
                 }
 
-                VideoPickedFilePanel(label = "音频轨", name = biliAudioName ?: "未选择 audio.m4s")
+                VideoPickedFilePanel(label = strings.getString(R.string.media_audio_track), name = biliAudioName ?: strings.getString(R.string.media_no_audio_m4s_selected))
                 AudioActionButton(
-                    text = biliAudioName?.let { "重新选择 audio.m4s" } ?: "选择 audio.m4s",
+                    text = biliAudioName?.let { strings.getString(R.string.media_change_audio_m4s) } ?: strings.getString(R.string.media_select_audio_m4s),
                     icon = Icons.Outlined.AudioFile,
                     enabled = !isBusy
                 ) {
                     onPickFilesFromFileManager(
                         AppPrefs.savePath,
-                        "选择 audio.m4s",
-                        "选择 Bilibili 缓存目录中的 audio.m4s，可在文件管理中选文件，也可改用系统选择器。",
+                        strings.getString(R.string.media_select_audio_m4s),
+                        strings.getString(R.string.media_choose_audio_m4s_from_the_bilibili_cache),
                         false,
                         { biliAudioPicker.launch("*/*") }
                     ) { paths ->
@@ -314,7 +318,7 @@ internal fun VideoToolsPage(
 
                 Spacer(Modifier.size(4.dp))
                 AudioActionButton(
-                    text = "开始合成",
+                    text = strings.getString(R.string.media_combine),
                     icon = Icons.Outlined.VideoFile,
                     enabled = !isBusy && biliVideoInput != null && biliAudioInput != null,
                     onClick = { runBilibiliMux() }
@@ -323,21 +327,21 @@ internal fun VideoToolsPage(
         }
 
         ToolCard(
-            title = "音视频拆分",
-            subtitle = "音视频轨道分离",
+            title = strings.getString(R.string.media_split_media),
+            subtitle = strings.getString(R.string.media_separate_audio_and_video_tracks),
             icon = Icons.Outlined.VideoFile
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                VideoPickedFilePanel(label = "源文件", name = splitName ?: "未选择视频文件")
+                VideoPickedFilePanel(label = strings.getString(R.string.media_source), name = splitName ?: strings.getString(R.string.media_no_video_selected))
                 AudioActionButton(
-                    text = splitName?.let { "重新选择视频" } ?: "选择视频文件",
+                    text = splitName?.let { strings.getString(R.string.media_change_video) } ?: strings.getString(R.string.media_select_video),
                     icon = Icons.Outlined.VideoFile,
                     enabled = !isBusy
                 ) {
                     onPickFilesFromFileManager(
                         AppPrefs.savePath,
-                        "选择要拆分的视频",
-                        "选择 MP4/M4S/WebM 等常见音视频文件，可在文件管理中选文件，也可改用系统选择器。",
+                        strings.getString(R.string.media_select_a_video_to_split),
+                        strings.getString(R.string.media_choose_an_mp4_m4s_webm_or_another),
                         false,
                         { splitPicker.launch("*/*") }
                     ) { paths ->
@@ -348,7 +352,7 @@ internal fun VideoToolsPage(
                     }
                 }
                 AudioActionButton(
-                    text = "开始拆分",
+                    text = strings.getString(R.string.media_split_tracks),
                     icon = Icons.Outlined.VideoFile,
                     enabled = !isBusy && splitInput != null,
                     onClick = { runMediaSplit() }
@@ -386,7 +390,7 @@ private fun MediaMetadataRetriever.setDataSource(context: Context, input: Picked
     when {
         input.file != null -> setDataSource(input.file.absolutePath)
         input.uri != null -> setDataSource(context, input.uri)
-        else -> throw IllegalArgumentException("缺少输入文件")
+        else -> throw IllegalArgumentException(context.getString(R.string.media_missing_input_file))
     }
 }
 

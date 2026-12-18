@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.game
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -88,8 +90,8 @@ internal fun MobileGameModesPageLayout(
     if (!LocalInspectionMode.current) BackHandler(enabled = readingChapter && isActive(), onBack = back)
     WikiReadingScaffold(topBar = {
         WikiPageTopBar(
-            title = chapter?.title ?: "移动端战斗模式", onBack = back,
-            backDescription = if (readingChapter) "返回移动端战斗模式" else "返回",
+            title = chapter?.title ?: stringResource(R.string.catalog_ui_mobile_modes), onBack = back,
+            backDescription = if (readingChapter) stringResource(R.string.catalog_ui_back_modes) else stringResource(R.string.catalog_ui_back),
             onRefresh = { if (isActive()) state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
             wikiUrl = MobileGameModes.overviewUrl, onOpenWikiUrl = onOpenWikiUrl,
             colors = wikiReadingTopBarColors()
@@ -123,7 +125,7 @@ private fun MobileModesDirectory(page: MobileGameModesPage, onOpenLink: (String)
         contentPadding = PaddingValues(AppSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
     ) {
-        if (ranked.isNotEmpty()) item("ranking-heading") { MobileModesHeading("排位赛季") }
+        if (ranked.isNotEmpty()) item("ranking-heading") { MobileModesHeading(stringResource(R.string.catalog_ui_ranked)) }
         if (ranked.isNotEmpty()) item("ranking-links") { MobileRankDirectory(ranked, onOpenChapter) }
         items(otherModes, key = { it.title }) { entry ->
             MobileModeGroup(entry, onOpenLink, onOpenChapter)
@@ -182,7 +184,7 @@ private fun MobileModeGroup(chapter: FieldGuideChapter, onOpenLink: (String) -> 
             }
         }
         if (hasOtherContent || links.isEmpty()) {
-            TextButton(onClick = { onOpenChapter(chapter.title) }) { Text("查看模式说明") }
+            TextButton(onClick = { onOpenChapter(chapter.title) }) { Text(stringResource(R.string.catalog_ui_read_mode)) }
         }
     }
 }
@@ -231,7 +233,7 @@ private fun ModeDirectoryRow(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                if (mobileOnly) Text("移动端独有", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                if (mobileOnly) Text(stringResource(R.string.catalog_ui_mobile_only), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp))
         }
@@ -263,8 +265,9 @@ internal fun ModeWikiLink(label: String, url: String, onOpenLink: (String) -> Un
 
 @Composable
 private fun MobileModesSkeleton(modifier: Modifier) {
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_mobile)
     Box(modifier.fillMaxSize().clearAndSetSemantics {
-        contentDescription = "正在加载移动端战斗模式"
+        contentDescription = loadingLabel
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }, contentAlignment = Alignment.TopCenter) {
         ShimmerGroup {

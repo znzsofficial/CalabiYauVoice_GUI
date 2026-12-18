@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.game
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,7 +55,7 @@ internal fun ModeChapterReader(
     pageKey: String,
     chapters: List<FieldGuideChapter>,
     onOpenLink: (String) -> Unit,
-    selectorLabel: String = "章节",
+    selectorLabel: String = stringResource(R.string.catalog_ui_chapter),
     overview: (@Composable () -> Unit)? = null
 ) {
     val hasOverview = overview != null
@@ -69,10 +71,11 @@ internal fun ModeChapterReader(
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (titles.size > 1) {
             var showChapters by remember { mutableStateOf(false) }
-            ModeChapterSelector("$selectorLabel：$current", onClick = { showChapters = true })
-            if (showChapters) WikiSelectionSheet("选择$selectorLabel", onDismiss = { showChapters = false }) {
+            val overviewLabel = stringResource(R.string.catalog_ui_overview)
+            ModeChapterSelector(stringResource(R.string.catalog_ui_chapter_label, selectorLabel, if (hasOverview && current == OVERVIEW_TITLE) overviewLabel else current), onClick = { showChapters = true })
+            if (showChapters) WikiSelectionSheet(stringResource(R.string.catalog_ui_select, selectorLabel), onDismiss = { showChapters = false }) {
                 items(titles, key = { it }) { title ->
-                    SelectionOptionRow(label = title, selected = title == current, onClick = {
+                    SelectionOptionRow(label = if (hasOverview && title == OVERVIEW_TITLE) overviewLabel else title, selected = title == current, onClick = {
                         selection.select(title); showChapters = false
                     })
                 }
@@ -133,10 +136,10 @@ private fun ModeOverview(mode: GameModeDetail, onMap: (String) -> Unit) {
                 }
             }
         }
-        if (mode.tutorial.isNotBlank()) item("tutorial") { ModeOverviewSection("玩法教学", mode.tutorial) }
+        if (mode.tutorial.isNotBlank()) item("tutorial") { ModeOverviewSection(stringResource(R.string.catalog_ui_tutorial), mode.tutorial) }
         if (mode.maps.isNotEmpty()) item("maps") {
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-                ModeSectionHeading("可用地图")
+                ModeSectionHeading(stringResource(R.string.catalog_ui_maps))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
                     mode.maps.forEach { name ->
                         FilledTonalButton(onClick = { onMap(name) }, shape = AppShapes.capsule, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -148,8 +151,8 @@ private fun ModeOverview(mode: GameModeDetail, onMap: (String) -> Unit) {
                 }
             }
         }
-        if (mode.winCondition.isNotBlank()) item("win") { ModeOverviewSection("获胜条件", mode.winCondition) }
-        if (paragraphs.isNotEmpty()) item("settings-title") { ModeSectionHeading("模式设定") }
+        if (mode.winCondition.isNotBlank()) item("win") { ModeOverviewSection(stringResource(R.string.catalog_ui_win), mode.winCondition) }
+        if (paragraphs.isNotEmpty()) item("settings-title") { ModeSectionHeading(stringResource(R.string.catalog_ui_rules)) }
         items(paragraphs.size, key = { "paragraph:$it" }) { index ->
             SelectionContainer { ModeRuleText(paragraphs[index]) }
         }
@@ -191,7 +194,7 @@ internal fun ModeRuleText(text: String) {
 internal fun MobileOnlyBadge() {
     Surface(shape = AppShapes.capsule, color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-        Text("移动端独有", Modifier.padding(horizontal = AppSpacing.medium, vertical = AppSpacing.xSmall),
+        Text(stringResource(R.string.catalog_ui_mobile_only), Modifier.padding(horizontal = AppSpacing.medium, vertical = AppSpacing.xSmall),
             style = MaterialTheme.typography.labelSmall)
     }
 }
@@ -206,11 +209,12 @@ internal fun ModeReaderSkeleton(modifier: Modifier, mode: ModeEntry) = ShimmerGr
     val summaryHeight = with(density) { typography.bodyLarge.lineHeight.toDp() }
     val badgeHeight = with(density) { typography.labelSmall.lineHeight.toDp() } + AppSpacing.xSmall * 2
     val qiuqiu = mode == MobileGameModes.QIUQIU
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_overview)
     Column(modifier.fillMaxSize().clearAndSetSemantics {
-        contentDescription = "正在加载模式介绍"
+        contentDescription = loadingLabel
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }) {
-        if (qiuqiu || mode.pageName == EXTRACTION_MODE_PAGE) ModeChapterSelector(label = "章节：$OVERVIEW_TITLE")
+        if (qiuqiu || mode.pageName == EXTRACTION_MODE_PAGE) ModeChapterSelector(label = stringResource(R.string.catalog_ui_chapter_label, stringResource(R.string.catalog_ui_chapter), stringResource(R.string.catalog_ui_overview)))
         ModeOverviewList(userScrollEnabled = false) {
             item("summary") {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {

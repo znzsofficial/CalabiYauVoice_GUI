@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,16 +39,17 @@ internal val WorkshopDecorationGroups = listOf(WORKSHOP_DECOR_FURNITURE, WORKSHO
 
 @Composable
 internal fun WorkshopRooms(page: WorkshopPage, onNotes: () -> Unit, onRoom: (WorkshopRoom) -> Unit) {
+    val texts = LocalResources.current
     LazyColumn(contentPadding = WorkshopListPadding, verticalArrangement = WorkshopListSpacing) {
-        item("notes") { WorkshopListHeader("${page.rooms.size} 个舱室", WORKSHOP_ROOM_NOTES_LABEL, onNotes) }
-        if (page.rooms.isEmpty()) item("empty") { TacticalEmptyResults("暂无舱室资料") }
+        item("notes") { WorkshopListHeader(texts.getString(R.string.combat_rooms, page.rooms.size), WORKSHOP_ROOM_NOTES_LABEL, onNotes) }
+        if (page.rooms.isEmpty()) item("empty") { TacticalEmptyResults(texts.getString(R.string.combat_no_room_data)) }
         items(page.rooms, key = { "room:${it.overview.name}" }) { room ->
             val card = room.overview
             TacticalCard(
                 onClick = { onRoom(room) },
                 modifier = Modifier.semantics {
                     role = Role.Button
-                    onClick(label = "查看升级详情", action = null)
+                    onClick(label = texts.getString(R.string.combat_view_upgrade_details), action = null)
                 },
                 compact = true
             ) {
@@ -74,6 +77,7 @@ internal fun WorkshopRooms(page: WorkshopPage, onNotes: () -> Unit, onRoom: (Wor
 
 @Composable
 internal fun WorkshopRoomSheet(room: WorkshopRoom, onOriginal: () -> Unit, onDismiss: () -> Unit) {
+    val texts = LocalResources.current
     WorkshopSheet(onOriginal, onDismiss) {
         item("overview") {
             val overview = room.overview
@@ -95,7 +99,7 @@ internal fun WorkshopRoomSheet(room: WorkshopRoom, onOriginal: () -> Unit, onDis
                         if (upgrade.costNote.isNotBlank()) WorkshopCaption(upgrade.costNote)
                     } else {
                         Text(
-                            "升级材料",
+                            texts.getString(R.string.combat_upgrade_materials),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
@@ -110,6 +114,7 @@ internal fun WorkshopRoomSheet(room: WorkshopRoom, onOriginal: () -> Unit, onDis
 
 @Composable
 internal fun WorkshopStaff(page: WorkshopPage, group: String, onSelect: (String) -> Unit) {
+    val texts = LocalResources.current
     val states = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         WorkshopChoices(WorkshopStaffGroups, group, onSelect)
@@ -117,16 +122,16 @@ internal fun WorkshopStaff(page: WorkshopPage, group: String, onSelect: (String)
             LazyColumn(contentPadding = WorkshopListPadding, verticalArrangement = WorkshopListSpacing) {
                 if (page.staffNotes.isNotBlank()) item("notes") { WorkshopNoteCard { WorkshopCaption(page.staffNotes) } }
                 if (group == WORKSHOP_STAFF_ROSTER) {
-                    if (page.staff.isEmpty()) item("empty") { TacticalEmptyResults("暂无派驻角色资料") }
+                    if (page.staff.isEmpty()) item("empty") { TacticalEmptyResults(texts.getString(R.string.combat_no_staff_data)) }
                     items(page.staff, key = { "role:${it.name}" }) { WorkshopInfoCard(it) }
                 } else {
-                    if (page.buffs.isEmpty()) item("empty") { TacticalEmptyResults("暂无派驻增益资料") }
+                    if (page.buffs.isEmpty()) item("empty") { TacticalEmptyResults(texts.getString(R.string.combat_no_staff_bonus_data)) }
                     items(page.buffs, key = { "buff:${it.name}" }) { buff ->
                         TacticalCard(compact = true) {
                             WorkshopInfoCardContent {
                                 WorkshopCardTitle(buff.name)
                                 WorkshopBody(buff.effect)
-                                if (buff.rooms.isNotBlank()) WorkshopCaption("适用舱室：${buff.rooms}")
+                                if (buff.rooms.isNotBlank()) WorkshopCaption(texts.getString(R.string.combat_rooms_alt, buff.rooms))
                             }
                         }
                     }
@@ -138,9 +143,10 @@ internal fun WorkshopStaff(page: WorkshopPage, group: String, onSelect: (String)
 
 @Composable
 internal fun WorkshopDecorations(page: WorkshopPage, selected: String, onSelect: (String) -> Unit) {
+    val texts = LocalResources.current
     val group = page.decorations.find { it.title == selected } ?: page.decorations.firstOrNull()
     if (group == null) {
-        TacticalEmptyResults("暂无装修与收藏资料", Modifier.padding(16.dp))
+        TacticalEmptyResults(texts.getString(R.string.combat_no_decor_or_collection_data), Modifier.padding(16.dp))
         return
     }
     val states = rememberSaveableStateHolder()
@@ -149,7 +155,7 @@ internal fun WorkshopDecorations(page: WorkshopPage, selected: String, onSelect:
         states.SaveableStateProvider(group.title) {
             LazyColumn(contentPadding = WorkshopListPadding, verticalArrangement = WorkshopListSpacing) {
                 if (group.notes.isNotBlank()) item("notes") { WorkshopNoteCard { WorkshopCaption(group.notes) } }
-                if (group.cards.isEmpty()) item("empty") { TacticalEmptyResults("暂无${group.title}资料") }
+                if (group.cards.isEmpty()) item("empty") { TacticalEmptyResults(texts.getString(R.string.combat_no_data_for_alt, group.title)) }
                 items(group.cards, key = { "card:${it.name}" }) { WorkshopInfoCard(it) }
             }
         }

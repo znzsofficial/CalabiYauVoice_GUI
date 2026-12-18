@@ -1,7 +1,9 @@
 import type { Cell } from './csv';
+import builds from './i18n/data/builds.json';
 import { TITLE_ALIASES, SYNONYM_MAP } from './nav/searchAliases';
 
 export type Metric = 'dps' | 'ttk210' | 'ttk230';
+export const englishMetrics = { dps: 'DPS', ttk210: '210 HP TTK', ttk230: '230 HP TTK' };
 export const metrics = { dps: 'DPS', ttk210: '210 血 TTK', ttk230: '230 血 TTK' };
 
 export interface Weapon {
@@ -24,6 +26,11 @@ export function weaponKey(row: Weapon) {
 
 export const isBaseState = (state: string) => state === '无' || state === '无/多重射击';
 
+export function englishBuild(state: string) {
+  const labels: Record<string, string> = builds;
+  return formatWeaponState(state).split(' + ').map(part => labels[part] ?? part).join(' + ');
+}
+
 export function formatWeaponState(state: string) {
   if (state === '无') return '基础';
   if (state === '无/多重射击') return '多重射击';
@@ -34,7 +41,13 @@ export function statesForCharacter(table: WeaponTable, name: string) {
   return table.rows.filter(row => row.name === name);
 }
 
-export function distanceNotice(distance: number, baseOnly: boolean): string | null {
+export function distanceNotice(distance: number, baseOnly: boolean, english = false): string | null {
+  if (english) {
+    if (distance === 15 || distance === 25) return `Only shotgun hip fire is recorded at ${distance} m.`;
+    if (distance !== 40 && distance !== 50) return null;
+    return baseOnly ? 'No shotgun hip fire at this range. Choose All builds for ADS choke and slugs.'
+      : 'Shotgun data at this range only covers ADS choke and slugs.';
+  }
   if (distance === 15 || distance === 25) return distance + ' 米仅收录霰弹枪腰射数据，其余主武器按每 10 米统计。';
   if (distance !== 40 && distance !== 50) return null;
   return distance + (baseOnly
@@ -77,7 +90,8 @@ function nameMatches(name: string, term: string) {
 export function matchesWeapon(row: Weapon, query: string) {
   const term = query.trim().toLowerCase().replace('珐格兰斯', '珐格兰丝');
   return !term || row.name.toLowerCase().includes(term) || row.state.toLowerCase().includes(term)
-    || formatWeaponState(row.state).toLowerCase().includes(term) || nameMatches(row.name, term);
+    || formatWeaponState(row.state).toLowerCase().includes(term) || nameMatches(row.name, term)
+    || (/[a-z]/.test(term) && englishBuild(row.state).toLowerCase().includes(term));
 }
 
 export function isUnlistedWeapon(query: string) {

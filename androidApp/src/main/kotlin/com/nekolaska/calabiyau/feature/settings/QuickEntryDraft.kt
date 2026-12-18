@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.settings
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.saveable.listSaver
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.feature.wiki.hub.QuickEntry
@@ -54,57 +55,60 @@ private data class CandidateText(val id: String, val title: String, val aliases:
 // how a player finds them in the editor; new home entries remain available without metadata.
 private val candidateGroups by lazy {
     val sections = linkedMapOf(
-        "对战资料" to listOf(
+        R.string.ui_group_combat to listOf(
             CandidateText("characters", "角色", "超弦体 晶源体 人物"),
             CandidateText("weapons", "武器一览", "枪械"),
             CandidateText("maps", "地图", "点位 场景"),
             CandidateText("balance_data", "平衡数据", "胜率 选取率 KD")
         ),
-        "玩法与养成" to listOf(
+        R.string.ui_group_gameplay to listOf(
             CandidateText("game_modes", "玩法与养成", "模式"),
             CandidateText("extraction_hub", "弦溯战线", "搜打撤 撤离"),
             CandidateText("bio_cards", "晶源感染卡牌", "生化 卡组"),
             CandidateText("oath", "誓约", "好感 礼物"),
             CandidateText("imprints", "印迹")
         ),
-        "外观与道具" to listOf(
+        R.string.ui_group_cosmetics to listOf(
             CandidateText("costumes", "角色时装", "皮肤 服装"),
             CandidateText("weapon_skins", "武器外观", "武器皮肤 枪械皮肤"),
             CandidateText("decorations", "玩家装饰", "名片 喷漆 勋章"),
             CandidateText("items", "PC 道具图鉴", "功能道具 物品 端游道具"),
             CandidateText("mobile_items", "移动端道具图鉴", "手游道具 手机道具")
         ),
-        "资讯与社区" to listOf(
+        R.string.ui_group_news to listOf(
             CandidateText("announcements", "公告资讯", "更新 新闻"),
             CandidateText("activities", "游戏活动", "限时活动"),
             CandidateText("voting", "投票", "票选"),
             CandidateText("collaborations", "联动", "合作"),
             CandidateText("memes", "梗百科", "社区梗")
         ),
-        "影音与导航" to listOf(
+        R.string.ui_group_media to listOf(
             CandidateText("wallpapers", "壁纸", "图片 视觉图"),
             CandidateText("bgm", "原声音乐 BGM", "OST 专辑 歌曲"),
             CandidateText("extension_hub", "游戏延伸", "实用指南 剧情 历史"),
             CandidateText("navigation", "完整导航", "分类 目录")
         )
     )
-    val groups = sections.mapValuesTo(linkedMapOf()) { (_, texts) ->
+    val groups = sections.mapValuesTo(linkedMapOf()) { [_, texts] ->
         texts.mapNotNull { text ->
             quickEntryById[text.id]?.let { QuickEntryCandidate(it, text.title, text.aliases.split(' ')) }
         }
     }
     val indexed = groups.values.flatten().mapTo(mutableSetOf()) { it.entry.id }
     val additional = allQuickEntries.filterNot { it.id in indexed }
-    if (additional.isNotEmpty()) groups["更多入口"] = additional.map { QuickEntryCandidate(it, it.label, emptyList()) }
+    if (additional.isNotEmpty()) groups[R.string.ui_group_more] = additional.map { QuickEntryCandidate(it, it.label, emptyList()) }
     groups
 }
 
-internal fun quickEntryCandidates(query: String): Map<String, List<QuickEntryCandidate>> {
+internal fun quickEntryCandidates(
+    query: String,
+    localizedLabel: (QuickEntry) -> String = { it.label }
+): Map<Int, List<QuickEntryCandidate>> {
     val needle = query.filterNot(Char::isWhitespace)
     if (needle.isEmpty()) return candidateGroups
-    return candidateGroups.mapValues { (_, entries) ->
+    return candidateGroups.mapValues { [_, entries] ->
         entries.filter { candidate ->
-            (candidate.aliases + candidate.title + candidate.entry.label).any {
+            (candidate.aliases + candidate.title + candidate.entry.label + localizedLabel(candidate.entry)).any {
                 it.filterNot(Char::isWhitespace).contains(needle, ignoreCase = true)
             }
         }

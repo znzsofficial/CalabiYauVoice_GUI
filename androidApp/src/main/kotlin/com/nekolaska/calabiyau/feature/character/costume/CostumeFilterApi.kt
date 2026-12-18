@@ -188,7 +188,7 @@ object CostumeFilterApi : CachedWikiApi<List<CostumeFilterApi.CostumeInfo>>("Cos
     private fun parseLegacyCostumeTable(html: String): List<CostumeInfo> {
         val usedKeys = mutableSetOf<String>()
 
-        return SkinCatalogMarkup.legacyRows(html).map { (fields, body) ->
+        return SkinCatalogMarkup.legacyRows(html).map { [fields, body] ->
             val character = fields.owner
             val info = parseCostumeDetail(body, character)
             val protectedName = uniqueDisplayName(

@@ -22,7 +22,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -96,10 +98,10 @@ private fun findCompatibleCharacterMeta(
     val normalizedName = normalizeSelectorCharacterName(name)
     metaByNormalizedName[normalizedName]?.let { return it }
     return metaByNormalizedName.entries
-        .filter { (normalizedMetaName, _) ->
+        .filter { [normalizedMetaName, _] ->
             normalizedMetaName.contains(normalizedName) || normalizedName.contains(normalizedMetaName)
         }
-        .minByOrNull { (normalizedMetaName, _) -> kotlin.math.abs(normalizedMetaName.length - normalizedName.length) }
+        .minByOrNull { [normalizedMetaName, _] -> kotlin.math.abs(normalizedMetaName.length - normalizedName.length) }
         ?.value
 }
 
@@ -109,12 +111,13 @@ fun CharacterSelector(
     selectedName: String?,
     onSelectedNameChange: (String?) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "角色",
-    allLabel: String = "全部角色",
+    label: String = stringResource(R.string.quick_characters),
+    allLabel: String = stringResource(R.string.all_agents),
     groupMode: CharacterSelectorGroupMode = CharacterSelectorGroupMode.FACTION,
     showAllOption: Boolean = true,
     compact: Boolean = false
 ) {
+    val texts = LocalResources.current
     var showSheet by remember { mutableStateOf(false) }
     val selectedOption = remember(options, selectedName) {
         options.firstOrNull { it.name == selectedName }
@@ -129,7 +132,7 @@ fun CharacterSelector(
             onClick = { showSheet = true },
             modifier = modifier.semantics {
                 role = Role.Button
-                contentDescription = "按${label}筛选：$selection"
+                contentDescription = texts.getString(R.string.combat_filter_by_selected, label, selection)
             },
             shape = AppShapes.capsule,
             color = if (hasFilter) colors.secondaryContainer else colors.surfaceContainer,
@@ -179,7 +182,7 @@ fun CharacterSelector(
                         overflow = TextOverflow.Ellipsis
                     )
                     val meta = selectedOption?.let { option ->
-                        listOf(option.faction, option.positionName).filter { it.isNotBlank() }.joinToString(" · ")
+                        listOf(option.faction, option.positionName).filter { it.isNotBlank() }.joinToString(", ")
                     }.orEmpty()
                     if (meta.isNotBlank()) {
                         Text(
@@ -228,6 +231,7 @@ private fun CharacterSelectorSheet(
     initialGroupMode: CharacterSelectorGroupMode,
     showAllOption: Boolean
 ) {
+    val texts = LocalResources.current
     var query by remember { mutableStateOf("") }
     var groupMode by remember(initialGroupMode) { mutableStateOf(initialGroupMode) }
 
@@ -245,7 +249,7 @@ private fun CharacterSelectorSheet(
     val grouped = remember(filtered, groupMode) { groupCharacterOptions(filtered, groupMode) }
 
     com.nekolaska.calabiyau.core.ui.WikiSelectionSheet(title = title, onDismiss = onDismiss,
-        query = query, onQueryChange = { query = it }, searchPlaceholder = "搜索角色", controls = {
+        query = query, onQueryChange = { query = it }, searchPlaceholder = texts.getString(R.string.page_search_agent), controls = {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -312,7 +316,7 @@ private fun CharacterSelectorSheet(
                     item(key = "__divider") { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) }
                 }
 
-                grouped.forEach { (groupName, groupOptions) ->
+                grouped.forEach { [groupName, groupOptions] ->
                     item(key = "group-$groupName") {
                         Text(
                             groupName,
@@ -348,7 +352,7 @@ private fun CharacterSelectorSheet(
                                 .height(120.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("没有匹配的角色", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(texts.getString(R.string.page_no_agent), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -503,8 +507,8 @@ fun rememberCharacterSelectorOptions(
         val positionsDef = async { CharacterDetailApi.fetchCharacterPositions(metaNames, forceRefresh) }
         val allAvatars = avatarsDef.await()
         val positions = positionsDef.await()
-        val allAvatarsByNormalizedName = allAvatars.entries.associate { (name, url) -> normalizeSelectorCharacterName(name) to url }
-        val positionsByNormalizedName = positions.entries.associate { (name, position) -> normalizeSelectorCharacterName(name) to position }
+        val allAvatarsByNormalizedName = allAvatars.entries.associate { [name, url] -> normalizeSelectorCharacterName(name) to url }
+        val positionsByNormalizedName = positions.entries.associate { [name, position] -> normalizeSelectorCharacterName(name) to position }
 
         options = when (result) {
             is ApiResult.Success -> {

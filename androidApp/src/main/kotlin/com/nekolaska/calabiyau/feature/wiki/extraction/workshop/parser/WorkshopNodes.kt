@@ -58,7 +58,7 @@ internal fun Element.card(requiredDetails: Boolean = false) = WorkshopCard(
 
 private val materialPattern = Regex("""([^×]+)×\s*([0-9]+)""")
 private fun material(value: String): WorkshopMaterial {
-    val (name, count) = materialPattern.matchEntire(value.trim())?.destructured ?: broken("材料数量缺失：$value")
+    val [name, count] = materialPattern.matchEntire(value.trim())?.destructured ?: broken("材料数量缺失：$value")
     val quantity = count.toIntOrNull()?.takeIf { it > 0 } ?: broken("材料数量异常：$value")
     val materialName = name.trim()
     verifyWorkshop(materialName.isNotEmpty() && materialName != "#0", "材料名称缺失：$value")
@@ -71,7 +71,7 @@ internal fun recipeCost(value: String): RecipeCost = if (value.trim() == RecipeC
 
 private val timeAndEnergy = Regex("""(.+?)\s*[·・]\s*加速\s*([0-9]+)""")
 internal fun recipeTiming(value: String, tier: String): Pair<String, Int> {
-    val (time, energy) = timeAndEnergy.matchEntire(value)?.destructured ?: broken("$tier 缺少耗时或加速能量")
+    val [time, energy] = timeAndEnergy.matchEntire(value)?.destructured ?: broken("$tier 缺少耗时或加速能量")
     return time.trim() to (energy.toIntOrNull() ?: broken("$tier 加速能量异常"))
 }
 
@@ -87,7 +87,7 @@ internal fun Element.recipe(room: String, category: String): WorkshopRecipe {
         val quality = tier.field(".sec-ws-card__tiername")
         val level = tier.field(".sec-ws-card__lv").also(::levelNumber)
         val costs = recipeCost(tier.field(".sec-ws-card__cost"))
-        val (time, energy) = recipeTiming(tier.field(".sec-ws-card__time"), "$name 的$quality 档")
+        val [time, energy] = recipeTiming(tier.field(".sec-ws-card__time"), "$name 的$quality 档")
         RecipeTier(quality, level, costs, time, energy)
     }
     val labels = tiers.map { it.quality }
@@ -103,7 +103,7 @@ internal fun Element.upgrade(): RoomUpgrade {
     val level = field(".sec-ws-lv__lv").also(::levelNumber)
     val cost = select(".sec-ws-lv__cost").singleOrNull()?.clone() ?: broken("$level 缺少升级消耗")
     cost.select(".sec-ws-lv__label").remove()
-    val (materials, note) = cost.readUpgradeCost(level)
+    val [materials, note] = cost.readUpgradeCost(level)
     return RoomUpgrade(level, field(".sec-ws-lv__effect"), field(".sec-ws-lv__meta", false), materials, note)
 }
 

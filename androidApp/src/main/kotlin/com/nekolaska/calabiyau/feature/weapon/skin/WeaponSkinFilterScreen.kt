@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.weapon.skin
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +92,7 @@ fun WeaponSkinFilterScreen(
     initialWeapon: String? = null,
     onBack: () -> Unit
 ) {
+    val texts = LocalResources.current
     val state = rememberLoadState(
         initial = emptyList<WeaponSkinInfo>(),
         cachedPrefetchDelayMs = 300L,
@@ -141,7 +144,7 @@ fun WeaponSkinFilterScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("武器外观", fontWeight = FontWeight.Bold) },
+                title = { Text(texts.getString(R.string.page_skins), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     BackNavButton(onClick = onBack)
                 },
@@ -193,7 +196,7 @@ fun WeaponSkinFilterScreen(
                 if (filteredSkins.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         CatalogEmptyResults(
-                            message = "没有匹配的武器外观",
+                            message = texts.getString(R.string.combat_no_matching_weapon_skins),
                             onClear = if (searchQuery.isNotBlank() || selectedWeapon != null || selectedWeaponCategory != null || selectedQualityLevel != null) {
                                 {
                                     searchQuery = ""
@@ -249,13 +252,14 @@ private fun WeaponSkinGrid(
 
 @Composable
 private fun WeaponSkinFilterSkeleton(modifier: Modifier) = ShimmerGroup {
+    val texts = LocalResources.current
     val shape = smoothCornerShape(18.dp)
     val density = LocalDensity.current
     val typography = MaterialTheme.typography
     val searchHeight = with(density) { typography.bodyLarge.lineHeight.toDp() } + 32.dp
     val labelHeight = with(density) { typography.labelMedium.lineHeight.toDp() }
     WeaponSkinGrid(
-        modifier.clearAndSetSemantics { contentDescription = "正在加载武器外观" },
+        modifier.clearAndSetSemantics { contentDescription = texts.getString(R.string.combat_loading_weapon_skins) },
         userScrollEnabled = false
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -282,7 +286,7 @@ private fun WeaponSkinFilterSkeleton(modifier: Modifier) = ShimmerGroup {
                     Modifier.horizontalScroll(rememberScrollState(), enabled = false),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
                 ) {
-                    (listOf("全部品质") + weaponQualityLevels.map { it.second }).forEach { label ->
+                    (listOf(texts.getString(R.string.ui_rarity)) + weaponQualityLevels.map { it.second }).forEach { label ->
                         FilterChip(
                             selected = false, enabled = false, onClick = {}, shape = AppShapes.chip,
                             label = {
@@ -329,6 +333,7 @@ internal fun WeaponSkinFilterBar(
     selectedQuality: Quality?,
     onQualitySelected: (Quality?) -> Unit
 ) {
+    val texts = LocalResources.current
     Column(Modifier.padding(bottom = AppSpacing.xSmall), verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stackControls = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < WeaponFilterInlineMinWidth
@@ -340,7 +345,7 @@ internal fun WeaponSkinFilterBar(
                         onKeywordChange = onSearchQueryChange,
                         onClear = { onSearchQueryChange("") },
                         isSearching = false,
-                        placeholder = "搜索外观"
+                        placeholder = texts.getString(R.string.combat_search_skins)
                     )
                     WeaponSelector(
                         weapons = weaponOptions,
@@ -361,7 +366,7 @@ internal fun WeaponSkinFilterBar(
                         onKeywordChange = onSearchQueryChange,
                         onClear = { onSearchQueryChange("") },
                         isSearching = false,
-                        placeholder = "搜索外观"
+                        placeholder = texts.getString(R.string.combat_search_skins)
                     )
                     WeaponSelector(
                         weapons = weaponOptions,
@@ -410,14 +415,15 @@ private fun WeaponSkinDetailSheet(
     skin: WeaponSkinInfo,
     onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     val qColor = skin.quality?.let { catalogQualityColor(it.level) } ?: MaterialTheme.colorScheme.outline
     val images = buildList {
         val portrait = skin.fullImageUrl ?: skin.thumbnailUrl
         if (!portrait.isNullOrBlank()) {
-            add(CatalogPreviewImage("立绘", portrait))
+            add(CatalogPreviewImage(texts.getString(R.string.ui_artwork), portrait))
         }
         if (!skin.screenshotUrl.isNullOrBlank()) {
-            add(CatalogPreviewImage("游戏截图", skin.screenshotUrl))
+            add(CatalogPreviewImage(texts.getString(R.string.combat_in_game_screenshot), skin.screenshotUrl))
         }
     }
     CatalogDetailSheet(
@@ -434,7 +440,7 @@ private fun WeaponSkinDetailSheet(
         if (skin.sources.isNotEmpty()) {
             CatalogDetailRow(
                 icon = Icons.Outlined.ShoppingBag,
-                label = "获取方式",
+                label = texts.getString(R.string.combat_how_to_obtain_alt),
                 value = skin.sources.joinToString("、")
             )
             hasRow = true
@@ -449,7 +455,7 @@ private fun WeaponSkinDetailSheet(
             CatalogDetailRow(
                 imageUrl = CRYSTAL_ICON_URL,
                 fallbackImageUrl = CRYSTAL_ICON_FALLBACK_URL,
-                label = "巴布洛晶核",
+                label = texts.getString(R.string.combat_bablos_crystals),
                 value = skin.crystalCost
             )
             hasRow = true
@@ -464,7 +470,7 @@ private fun WeaponSkinDetailSheet(
             CatalogDetailRow(
                 imageUrl = BASE_ICON_URL,
                 fallbackImageUrl = BASE_ICON_FALLBACK_URL,
-                label = "基弦",
+                label = texts.getString(R.string.combat_base_strings),
                 value = skin.baseCost
             )
             hasRow = true
@@ -478,7 +484,7 @@ private fun WeaponSkinDetailSheet(
             }
             CatalogDetailRow(
                 icon = Icons.Outlined.Star,
-                label = "品质",
+                label = texts.getString(R.string.combat_rarity),
                 value = skin.quality.displayName,
                 valueColor = qColor
             )

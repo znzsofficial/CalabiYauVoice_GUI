@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -121,13 +123,13 @@ fun ErrorState(
     onRetry: (() -> Unit)? = null,
     kind: ErrorKind = ErrorKind.UNKNOWN
 ) {
-    val (title, icon) = when (kind) {
-        ErrorKind.NETWORK -> "无法连接到服务器" to Icons.Outlined.WifiOff
-        ErrorKind.TIMEOUT -> "请求超时" to Icons.Outlined.Timer
-        ErrorKind.CDN_BLOCKED -> "站点暂时限制访问" to Icons.Outlined.Shield
-        ErrorKind.PARSE -> "资料暂时无法读取" to Icons.Outlined.ErrorOutline
-        ErrorKind.NOT_FOUND -> "未找到所需资料" to Icons.Outlined.SearchOff
-        ErrorKind.UNKNOWN -> "加载失败" to Icons.Outlined.ErrorOutline
+    val [title, icon] = when (kind) {
+        ErrorKind.NETWORK -> stringResource(R.string.core_ui_network) to Icons.Outlined.WifiOff
+        ErrorKind.TIMEOUT -> stringResource(R.string.core_ui_timeout) to Icons.Outlined.Timer
+        ErrorKind.CDN_BLOCKED -> stringResource(R.string.core_ui_restricted) to Icons.Outlined.Shield
+        ErrorKind.PARSE -> stringResource(R.string.core_ui_parse) to Icons.Outlined.ErrorOutline
+        ErrorKind.NOT_FOUND -> stringResource(R.string.core_ui_missing_data) to Icons.Outlined.SearchOff
+        ErrorKind.UNKNOWN -> stringResource(R.string.core_ui_failed) to Icons.Outlined.ErrorOutline
     }
     val colors = MaterialTheme.colorScheme
     Box(
@@ -173,7 +175,7 @@ fun ErrorState(
 @Composable
 fun LoadingState(
     modifier: Modifier = Modifier,
-    message: String = "正在加载…"
+    message: String = stringResource(R.string.core_ui_loading)
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
@@ -140,9 +142,9 @@ internal fun HubPageScope.Render(onOpenDrawer: () -> Unit, showDrawerButton: Boo
         is WikiRoute.Collaborations -> CollaborationScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
         is WikiRoute.Bgm -> BgmScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
         is WikiRoute.Navigation -> NavigationPage()
-        is WikiRoute.Wallpapers -> GalleryScreen(title = "壁纸", pageName = "壁纸", onBack = ::popBackStack)
-        is WikiRoute.Stickers -> GalleryScreen(title = "表情包", pageName = "表情包", onBack = ::popBackStack)
-        is WikiRoute.Comics -> GalleryScreen(title = "四格漫画", pageName = "官方四格漫画", onBack = ::popBackStack)
+        is WikiRoute.Wallpapers -> GalleryScreen(title = stringResource(R.string.quick_wallpapers), pageName = "壁纸", onBack = ::popBackStack)
+        is WikiRoute.Stickers -> GalleryScreen(title = stringResource(R.string.hub_stickers), pageName = "表情包", onBack = ::popBackStack)
+        is WikiRoute.Comics -> GalleryScreen(title = stringResource(R.string.hub_comics), pageName = "官方四格漫画", onBack = ::popBackStack)
         is WikiRoute.MeowLanguage -> MeowLanguageScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
         is WikiRoute.GameTips -> GameTipsScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
         is WikiRoute.PcGameSettings -> PcGameSettingsScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
@@ -155,22 +157,22 @@ internal fun HubPageScope.Render(onOpenDrawer: () -> Unit, showDrawerButton: Boo
             isActive = ::isPageInteractive
         )
 
-        is WikiRoute.Baseplates -> Decoration("基板")
-        is WikiRoute.PersonalCards -> Decoration("个性名片")
-        is WikiRoute.Encasings -> Decoration("封装")
-        is WikiRoute.ChatBubbles -> Decoration("聊天气泡（PC端）", "聊天气泡")
-        is WikiRoute.MobileChatBubbles -> Decoration("聊天气泡（移动端）", "聊天气泡移动端")
-        is WikiRoute.Headgear -> Decoration("头套")
-        is WikiRoute.StringerActions -> Decoration("超弦体动作")
+        is WikiRoute.Baseplates -> Decoration(stringResource(R.string.hub_baseplates), "基板")
+        is WikiRoute.PersonalCards -> Decoration(stringResource(R.string.hub_personal_cards), "个性名片")
+        is WikiRoute.Encasings -> Decoration(stringResource(R.string.hub_encasings), "封装")
+        is WikiRoute.ChatBubbles -> Decoration(stringResource(R.string.hub_chat_bubbles), "聊天气泡")
+        is WikiRoute.MobileChatBubbles -> Decoration(stringResource(R.string.hub_mobile_chat_bubbles), "聊天气泡移动端")
+        is WikiRoute.Headgear -> Decoration(stringResource(R.string.hub_headgear), "头套")
+        is WikiRoute.StringerActions -> Decoration(stringResource(R.string.hub_stringer_actions), "超弦体动作")
         is WikiRoute.StringerTalents -> StringerTalentScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
         is WikiRoute.StringerPushCards -> StringerPushCardScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
-        is WikiRoute.Medals -> Decoration("勋章（PC端）", "勋章")
-        is WikiRoute.MobileMedals -> Decoration("勋章（移动端）", "勋章移动端")
-        is WikiRoute.Sprays -> Decoration("喷漆")
-        is WikiRoute.AvatarFrames -> Decoration("头像框")
-        is WikiRoute.RoomAppearances -> Decoration("房间外观")
-        is WikiRoute.LoungeFigures -> Decoration("休息室手办")
-        is WikiRoute.VehicleSkins -> Decoration("极限推进模式载具外观")
+        is WikiRoute.Medals -> Decoration(stringResource(R.string.hub_medals), "勋章")
+        is WikiRoute.MobileMedals -> Decoration(stringResource(R.string.hub_mobile_medals), "勋章移动端")
+        is WikiRoute.Sprays -> Decoration(stringResource(R.string.hub_sprays), "喷漆")
+        is WikiRoute.AvatarFrames -> Decoration(stringResource(R.string.hub_avatar_frames), "头像框")
+        is WikiRoute.RoomAppearances -> Decoration(stringResource(R.string.hub_room_appearances), "房间外观")
+        is WikiRoute.LoungeFigures -> Decoration(stringResource(R.string.hub_lounge_figures), "休息室手办")
+        is WikiRoute.VehicleSkins -> Decoration(stringResource(R.string.hub_vehicle_skins_hint), "极限推进模式载具外观")
 
         is WikiRoute.Oath -> OathScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
         is WikiRoute.Imprints -> ImprintScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
@@ -189,6 +191,6 @@ internal fun HubPageScope.Render(onOpenDrawer: () -> Unit, showDrawerButton: Boo
 }
 
 @Composable
-private fun HubPageScope.Decoration(title: String, page: String = title) {
+private fun HubPageScope.Decoration(title: String, page: String) {
     PlayerDecorationScreen(title, page, onBack = ::popBackStack, isActive = ::isPageInteractive)
 }

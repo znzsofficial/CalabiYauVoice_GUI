@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, english } from './i18n/locale';
   type ExportOption = {
     title: string;
     rows: number;
@@ -34,13 +35,13 @@
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
     <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
   </svg>
-  导出 CSV
+  {$t('export')}
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
     <path d="m6 9 6 6 6-6" />
   </svg>
 </button>
 
-<div id={panelId} popover="auto" class="csv-panel" bind:this={panel} role="group" aria-label="选择导出范围">
+<div id={panelId} popover="auto" class="csv-panel" bind:this={panel} role="group" aria-label={$t('exportScope')}>
   {#each options as option (option.title)}
     <button type="button" disabled={unavailable || !option.rows} onclick={() => {
       panel.hidePopover();
@@ -48,7 +49,7 @@
     }}>
       <span class="csv-label">
         <strong>{option.title}</strong>
-        <span>{option.rows} 行，{option.columns} 列</span>
+        <span>{$english ? `${option.rows} ${option.rows === 1 ? "row" : "rows"}, ${option.columns} ${option.columns === 1 ? "column" : "columns"}` : `${option.rows} 行，${option.columns} 列`}</span>
       </span>
       {#if option.description}<span class="csv-description">{option.description}</span>{/if}
     </button>

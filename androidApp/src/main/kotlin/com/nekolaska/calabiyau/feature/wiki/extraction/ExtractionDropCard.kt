@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -33,6 +35,7 @@ internal fun ExtractionDropCard(
     artwork: DropArtworkIndex = DropArtworkIndex.Empty, supportingLabel: String? = null,
     identityLabel: String? = null, onClick: () -> Unit
 ) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val groups = sharedPool?.dropPoolGroups ?: entry.dropPoolGroups
     val evidence = remember(entry, query, groups) { extractionDropMatchEvidence(entry, query, groups) }
@@ -45,7 +48,7 @@ internal fun ExtractionDropCard(
         onClick = onClick,
         modifier = modifier.semantics {
             role = Role.Button
-            this.onClick(label = "查看来源详情", action = null)
+            this.onClick(label = texts.getString(R.string.combat_view_source_details), action = null)
         },
         compact = true,
         highlighted = isZero,
@@ -55,22 +58,26 @@ internal fun ExtractionDropCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExtractionDropSourceIconBox(entry)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val titleParts = entry.name.dropLabelParts()
+                    if (titleParts.size > 1) {
+                        Text(titleParts.dropLast(1).joinToString(" "), style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                            color = colors.primary)
+                    }
                     Text(
-                        entry.name,
+                        titleParts.lastOrNull() ?: entry.name,
                         style = MaterialTheme.typography.titleMedium.tacticalTabular(),
                         fontWeight = FontWeight.SemiBold,
                         color = if (evidence?.isNameMatch == true) colors.primary else colors.onSurface
                     )
-                    val subtitle = (listOfNotNull(supportingLabel, identityLabel, poolSummary, entry.category) + entry.tags)
-                        .filter { it.isNotBlank() && it != entry.name }.distinct().joinToString("，")
-                    if (subtitle.isNotBlank()) {
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.bodySmall.tacticalTabular(),
-                            color = colors.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    val metadata = (listOfNotNull(identityLabel, supportingLabel, poolSummary, entry.category) + entry.tags)
+                        .flatMap { it.dropLabelParts() }.filterNot { it in titleParts }.distinct()
+                    if (metadata.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            metadata.forEach { label ->
+                                Text(label, style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                                    color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
                 Icon(
@@ -83,7 +90,7 @@ internal fun ExtractionDropCard(
             if (isZero || (isContainer && entry.dropCountState == DropCountState.UNKNOWN)) DropCountStatus(entry)
             val preview = when {
                 evidence != null -> evidence.captionWithThumbnail(previewItem?.first)
-                previewItem != null -> "候选物品：${previewItem.first.name}（${previewItem.first.qualityLabel}）"
+                previewItem != null -> texts.getString(R.string.combat_possible_item, previewItem.first.name, previewItem.first.qualityLabel)
                 !isContainer -> entry.fields.firstOrNull {
                     it.label in setOf("候选池", "阈值", "必掉物", "掉落材料（按权重抽）", "掉落材料（按概率抽）", "掉落件数")
                 }?.let { "${it.label}：${it.value}" }
@@ -105,7 +112,7 @@ internal fun ExtractionDropCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        previewItem?.let { (item, url) ->
+                        previewItem?.let { [item, url] ->
                             ExtractionDropThumbnail(item.qualityCode ?: -1, url, Modifier.size(36.dp))
                         }
                         Text(
@@ -124,13 +131,14 @@ internal fun ExtractionDropCard(
 
 @Composable
 internal fun DropCountStatus(entry: ExtractionEntry) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val zero = entry.dropCountState == DropCountState.ZERO
     val unknown = entry.dropCountState == DropCountState.UNKNOWN
     val label = when (entry.dropCountState) {
-        DropCountState.ZERO -> "掉落 0 件"
-        DropCountState.UNKNOWN -> "掉落件数未知"
-        DropCountState.POSITIVE -> entry.fields.firstOrNull { it.label == "件数概率" }?.let { "件数概率：${it.value}" } ?: return
+        DropCountState.ZERO -> texts.getString(R.string.combat_zero_drops)
+        DropCountState.UNKNOWN -> texts.getString(R.string.combat_unknown_drop_count)
+        DropCountState.POSITIVE -> entry.fields.firstOrNull { it.label == "件数概率" }?.let { texts.getString(R.string.combat_count_probabilities, it.value) } ?: return
     }
     TacticalBadge(
         text = label,
@@ -204,3 +212,6 @@ private fun dropSourceIcon(entry: ExtractionEntry) = when (entry.type) {
     ExtractionEntryType.DROP_POOL -> Icons.Outlined.Inventory2
     else -> Icons.Outlined.LocationOn
 }
+
+// Only separate fields in Wiki drop labels. Names containing an unspaced middle dot stay intact.
+internal fun String.dropLabelParts(): List<String> = split(" · ").filter { it.isNotBlank() }

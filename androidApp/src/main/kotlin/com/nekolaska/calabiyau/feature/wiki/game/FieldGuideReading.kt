@@ -1,8 +1,20 @@
 package com.nekolaska.calabiyau.feature.wiki.game
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -10,16 +22,33 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.List
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
@@ -83,7 +112,7 @@ internal fun FieldGuideChapterPage(chapter: FieldGuideChapter, onOpenLink: (Stri
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Icon(Icons.AutoMirrored.Outlined.List, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp)); Text("章内目录")
+                Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.catalog_ui_chapter_contents))
             }
         }
         LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(AppSpacing.screen),
@@ -115,7 +144,7 @@ private fun FieldGuideContents(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (activeIndex - 1).coerceAtLeast(0))
     WikiSheetFrame(onDismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
-            Text("章内目录", Modifier.padding(horizontal = AppSpacing.screen).semantics { heading() },
+            Text(stringResource(R.string.catalog_ui_chapter_contents), Modifier.padding(horizontal = AppSpacing.screen).semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f, fill = false),
@@ -147,7 +176,7 @@ private fun FieldGuideContents(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FilledTonalButton(onClick = onDismiss, shape = AppShapes.capsule) {
-                    Text("关闭")
+                    Text(stringResource(R.string.catalog_ui_close))
                 }
             }
         }

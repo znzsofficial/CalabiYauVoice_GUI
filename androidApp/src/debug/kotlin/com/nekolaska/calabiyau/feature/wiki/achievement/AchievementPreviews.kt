@@ -15,7 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.tooling.preview.Preview
 import coil3.annotation.ExperimentalCoilApi
 import coil3.asImage
@@ -66,7 +66,7 @@ private fun AchievementPreview(loading: Boolean, amoledWallpaper: Boolean = fals
         fetch = { ApiResult.Success(samplePage) }
     )
     val shimmerPhase = remember { mutableFloatStateOf(0.35f) }
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     val previewHandler = remember(resources) {
         AsyncImagePreviewHandler {
             BitmapFactory.decodeResource(resources, R.drawable.achievement_preview_medal).asImage()

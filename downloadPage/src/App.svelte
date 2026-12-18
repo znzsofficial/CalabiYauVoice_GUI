@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t, english } from './i18n/locale';
+  import LanguagePicker from './i18n/LanguagePicker.svelte';
   import { onMount } from 'svelte';
   import { toError, formatFileSize as _formatFileSize } from './search/utils';
   import BalanceDialog from './BalanceDialog.svelte';
@@ -10,7 +12,7 @@
     BalanceOption, BalanceStatus, SortField, BalanceSettings, BalanceResult, CompareData
   } from './balanceView';
 
-  const formatFileSize = (bytes: number) => _formatFileSize(bytes, '未知');
+  const formatFileSize = (bytes: number) => _formatFileSize(bytes, '');
 
   type ReleaseInfo = { versionName?: string; version?: string; versionCode?: number; apkUrl?: string; apkSize?: number | string; publishedAt?: string; changelog?: string[] };
   type LatestInfo = ReleaseInfo & { changelog?: string[]; body?: string; releases?: ReleaseInfo[] };
@@ -23,17 +25,19 @@
 
   const bentoNavPortraits = [124, 128, 131, 125] as const;
   const bentoFactions = [
-    { id: 'pus', name: '欧泊' },
-    { id: 'scissors', name: '剪刀手' },
-    { id: 'urbino', name: '乌尔比诺' },
-    { id: 'crystal', name: '晶源体' },
+    { id: 'pus', name: '欧泊', en: 'P.U.S.' },
+    { id: 'scissors', name: '剪刀手', en: 'The Scissors' },
+    { id: 'urbino', name: '乌尔比诺', en: 'Urbino' },
+    { id: 'crystal', name: '晶源体', en: 'Crystalline' },
   ] as const;
 
-  let versionName = $state('正在读取...');
+  let versionName = $state<string | null>(null);
   let publishedAt = $state('-');
-  let apkSize = $state('正在测量...');
+  let releaseError = $state<'timeout' | 'failed' | null>(null);
+  let apkSize = $state<string | null>(null);
+  let sizeTimedOut = $state(false);
   let apkUrl = $state(fallbackApk);
-  let statusText = $state('如果版本信息加载失败，下载按钮仍会使用默认 APK 地址。');
+
   let loadFailed = $state(false);
   let changelog: string[] | null = $state(null);
   let historyReleases = $state([] as HistoryRelease[]);
@@ -41,9 +45,13 @@
   let githubStars = $state(0);
   let qqGroupCopied = $state(false);
 
-  const isVersionLoading = $derived(versionName === '正在读取...');
-  const hasSemanticVersion = $derived(!isVersionLoading && versionName !== '最新版本' && versionName !== '未知版本');
-  const versionLabel = $derived(hasSemanticVersion ? (/^v/i.test(versionName) ? versionName : `v${versionName}`) : versionName);
+  const isVersionLoading = $derived(versionName === null);
+  const versionLabel = $derived(versionName ? (/^v/i.test(versionName) ? versionName : `v${versionName}`)
+    : isVersionLoading ? $t('siteLoading') : releaseError ? $t('siteLatest') : $t('siteUnknownVersion'));
+  const sizeLabel = $derived(apkSize ?? $t('siteMeasuring'));
+  const dateLabel = $derived(publishedAt || (releaseError === 'timeout' ? $t('siteTimeout')
+    : releaseError ? $t('siteFailed') : $t('siteUndated')));
+  const statusText = $derived(releaseError === 'timeout' ? $t('siteReleaseTimeout') : $t('siteReleaseFailed'));
   const cleanedChangelog = $derived((changelog ?? []).filter(Boolean).slice(0, 8).map(item => String(item).replace(/^[-*•]\s*/, '')));
 
   let historyDialogRef: HTMLDialogElement | null = $state(null);
@@ -177,7 +185,8 @@
       apkSize = formatFileSize(Number(response.headers.get('content-length')));
     } catch (error) {
       const err = toError(error);
-      apkSize = err.name === 'AbortError' ? '测量超时' : '未知';
+      sizeTimedOut = err.name === 'AbortError';
+      apkSize = '';
     }
   }
 
@@ -190,8 +199,8 @@
       return [{
         versionName: name,
         apkUrl: resolveUrl(item.apkUrl),
-        apkSize: formatFileSize(size) || '未知',
-        publishedAt: item.publishedAt || '未标注',
+        apkSize: formatFileSize(size),
+        publishedAt: item.publishedAt || '',
       }];
     });
   }
@@ -201,25 +210,24 @@
       const response = await fetchWithTimeout('/downloads/latest.json', { cache: 'no-store' }, 8000);
       const info = await response.json() as LatestInfo;
       const nextApkUrl = resolveUrl(info.apkUrl);
-      const nextVersion = info.versionName || info.version || '未知版本';
+      const nextVersion = info.versionName || info.version || '';
       apkUrl = nextApkUrl;
       versionName = nextVersion;
-      publishedAt = info.publishedAt || '未标注';
+      publishedAt = info.publishedAt || '';
       loadFailed = false;
-      statusText = '已获取最新版本信息。';
-      changelog = Array.isArray(info.changelog) ? info.changelog : String(info.body || '暂无更新日志').split('\n');
+      changelog = Array.isArray(info.changelog) ? info.changelog : String(info.body || '').split('\n');
       historyReleases = parseHistoryReleases(info, nextVersion);
       await measureApkSize(nextApkUrl, Number(info.apkSize));
     } catch (error) {
       const err = toError(error);
-      versionName = '最新版本';
-      publishedAt = err.name === 'AbortError' ? '加载超时' : '读取失败';
-      apkSize = '未知';
+      versionName = '';
+      publishedAt = '';
+      releaseError = err.name === 'AbortError' ? 'timeout' : 'failed';
+      apkSize = '';
       apkUrl = fallbackApk;
       historyReleases = [];
       loadFailed = true;
-      statusText = err.name === 'AbortError' ? '读取 latest.json 超时，已切换到默认 APK 下载地址。' : '暂时无法读取 latest.json，已切换到默认 APK 下载地址。';
-      changelog = ['无法读取在线更新日志，请稍后刷新页面重试。'];
+      changelog = [];
       await measureApkSize(fallbackApk);
     }
   }
@@ -231,7 +239,7 @@
       copied = true;
       setTimeout(() => copied = false, 1500);
     } catch {
-      prompt('请手动复制链接：', url);
+      prompt($t('siteManual'), url);
     }
   }
 
@@ -366,15 +374,16 @@
         <span class="header-brand-name">CalabiYauVoice</span>
       </a>
 
-      <nav class="header-nav" aria-label="快捷入口">
-        <a href="/search/">资源搜索</a>
-        <a href="/nav/">Wiki 导航</a>
-        <button type="button" onclick={openBalance}>平衡数据</button>
-        <button type="button" onclick={() => weapons.open()}>武器排行</button>
-        <a href="#changelog">更新日志</a>
+      <LanguagePicker/>
+      <nav class="header-nav" aria-label={$t('shortcuts')}>
+        <a href="/search/">{$t('search')}</a>
+        <a href="/nav/">{$t('nav')}</a>
+        <button type="button" onclick={openBalance}>{$t('balance')}</button>
+        <button type="button" onclick={() => weapons.open()}>{$t('weapons')}</button>
+        <a href="#changelog">{$t('updates')}</a>
       </nav>
 
-      <a class="header-github" href="https://github.com/znzsofficial/CalabiYauVoice_GUI" target="_blank" rel="noopener noreferrer" title="GitHub 仓库">
+      <a class="header-github" href="https://github.com/znzsofficial/CalabiYauVoice_GUI" target="_blank" rel="noopener noreferrer" title={$t('siteRepo')}>
         <iconify-icon icon="lucide:github"></iconify-icon>
         {#if githubStars > 0}
           <iconify-icon icon="lucide:star" class="header-star-icon"></iconify-icon>
@@ -402,20 +411,20 @@
           </span>
         </div>
 
-        <h1 class="hero-wordmark">卡丘 Wiki 助手</h1>
+        <h1 class="hero-wordmark">{$t('brand')}</h1>
         <p class="hero-subtitle">
-          面向《卡拉彼丘》玩家的开源客户端与在线资料台，整合 Wiki 词条速查、超弦体语音原画检索与官方赛季平衡数据。
+          {$t('intro')}
         </p>
 
         <div class="hero-meta-line tabular">
           <span class="meta-chip">
             <iconify-icon icon="lucide:calendar" aria-hidden="true"></iconify-icon>
-            {publishedAt} 发布
+            {dateLabel}{$english ? '' : ' 发布'}
           </span>
           <span class="meta-dot" aria-hidden="true"></span>
           <span class="meta-chip">
             <iconify-icon icon="lucide:hard-drive" aria-hidden="true"></iconify-icon>
-            {apkSize}
+            {sizeLabel || (sizeTimedOut ? $t('siteSizeTimeout') : $t('siteUnknown'))}
           </span>
           <span class="meta-dot" aria-hidden="true"></span>
           <span class="meta-chip">
@@ -427,11 +436,11 @@
         <div class="hero-actions">
           <a class="btn primary hero-download-btn" href={apkUrl} download>
             <iconify-icon icon="lucide:download" class="download-icon"></iconify-icon>
-            <span>立即下载 APK</span>
+            <span>{$t('apk')}</span>
           </a>
           <button type="button" class:copied class="btn outline copy-switch-btn hero-copy-btn" onclick={copyDownloadLink}>
-            <span class="copy-default"><iconify-icon icon="lucide:copy"></iconify-icon><span>复制直链</span></span>
-            <span class="copy-success"><iconify-icon icon="lucide:check"></iconify-icon><span>已复制</span></span>
+            <span class="copy-default"><iconify-icon icon="lucide:copy"></iconify-icon><span>{$t('copy')}</span></span>
+            <span class="copy-success"><iconify-icon icon="lucide:check"></iconify-icon><span>{$t('copied')}</span></span>
           </button>
           <button
             type="button"
@@ -440,7 +449,7 @@
             disabled={historyReleases.length === 0}
           >
             <iconify-icon icon="lucide:archive" aria-hidden="true"></iconify-icon>
-            <span>历史归档{#if historyReleases.length > 0}<em class="tabular"> ({historyReleases.length})</em>{/if}</span>
+            <span>{$t('archive')}{#if historyReleases.length > 0}<em class="tabular"> ({historyReleases.length})</em>{/if}</span>
           </button>
         </div>
 
@@ -452,7 +461,7 @@
         {/if}
       </div>
 
-      <div class="hero-quick-panel" role="search" aria-label="快捷检索">
+      <div class="hero-quick-panel" role="search" aria-label={$t('siteQuick')}>
         <div class="quick-search-block">
           <form class="quick-search-form" action="/search/" method="get">
             <iconify-icon icon="lucide:search" class="quick-search-icon" aria-hidden="true"></iconify-icon>
@@ -460,31 +469,31 @@
               type="search"
               name="q"
               class="quick-search-input"
-              placeholder="搜索 Wiki 词条、角色、武器或地图…"
-              aria-label="搜索 Wiki 词条"
+              placeholder={$t('siteQuickHint')}
+              aria-label={$t('siteQuickLabel')}
               autocomplete="off"
             >
-            <button type="submit" class="quick-search-submit">搜索</button>
+            <button type="submit" class="quick-search-submit">{$t('find')}</button>
           </form>
         </div>
       </div>
     </section>
 
-    <nav class="eco-bento" aria-label="站内在线工具">
+    <nav class="eco-bento" aria-label={$t('tools')}>
       <a class="bento-card bento-featured" href="/search/">
         <div class="bento-head">
           <span class="bento-icon is-accent" aria-hidden="true"><iconify-icon icon="lucide:search"></iconify-icon></span>
           <div class="bento-titles">
-            <span class="bento-title">Wiki 资源搜索</span>
-            <span class="bento-sub">角色台词、语音、立绘原画与按文件名批量打包下载</span>
+            <span class="bento-title">{$t('assets')}</span>
+            <span class="bento-sub">{$t('assetsIntro')}</span>
           </div>
           <span class="bento-arrow" aria-hidden="true">→</span>
         </div>
         <div class="bento-strip" aria-hidden="true">
-          <span class="bento-tag is-accent">语音台词</span>
-          <span class="bento-tag">分类检索</span>
-          <span class="bento-tag">立绘原画</span>
-          <span class="bento-tag">ZIP 批量导出</span>
+          <span class="bento-tag is-accent">{$t('voices')}</span>
+          <span class="bento-tag">{$t('categories')}</span>
+          <span class="bento-tag">{$t('art')}</span>
+          <span class="bento-tag">{$t('zip')}</span>
         </div>
       </a>
 
@@ -492,8 +501,8 @@
         <div class="bento-head">
           <span class="bento-icon is-opal" aria-hidden="true"><iconify-icon icon="lucide:compass"></iconify-icon></span>
           <div class="bento-titles">
-            <span class="bento-title">Wiki 导航</span>
-            <span class="bento-sub">200+ 词条分区速查目录，支持角色别名直达</span>
+            <span class="bento-title">{$t('nav')}</span>
+            <span class="bento-sub">{$t('navIntro')}</span>
           </div>
           <span class="bento-arrow" aria-hidden="true">→</span>
         </div>
@@ -501,7 +510,7 @@
           {#each bentoFactions as faction (faction.id)}
             <span class={`faction-pill is-${faction.id}`}>
               <i class="faction-dot"></i>
-              <span>{faction.name}</span>
+              <span>{$english ? faction.en : faction.name}</span>
             </span>
           {/each}
           <span class="bento-mini-stack">
@@ -516,39 +525,39 @@
         <span class="bento-head">
           <span class="bento-icon is-warm" aria-hidden="true"><iconify-icon icon="lucide:chart-no-axes-combined"></iconify-icon></span>
           <span class="bento-titles">
-            <span class="bento-title">平衡数据看板</span>
-            <span class="bento-sub">官方赛季胜率、选取率、K/D 与双赛季对照</span>
+            <span class="bento-title">{$t('balanceTitle')}</span>
+            <span class="bento-sub">{$t('balanceIntro')}</span>
           </span>
           <span class="bento-arrow" aria-hidden="true">→</span>
         </span>
         <span class="bento-strip" aria-hidden="true">
-          <span class="faction-pill is-atk"><i class="faction-dot"></i><span>进攻方</span></span>
-          <span class="faction-pill is-def"><i class="faction-dot"></i><span>防守方</span></span>
-          <span class="bento-tag">双赛季对比</span>
+          <span class="faction-pill is-atk"><i class="faction-dot"></i><span>{$t('attack')}</span></span>
+          <span class="faction-pill is-def"><i class="faction-dot"></i><span>{$t('defense')}</span></span>
+          <span class="bento-tag">{$t('seasons')}</span>
         </span>
       </button>
       <button class="bento-card" type="button" onclick={() => weapons.open()}>
         <span class="bento-head">
           <span class="bento-icon is-accent" aria-hidden="true"><iconify-icon icon="lucide:table-2"></iconify-icon></span>
           <span class="bento-titles">
-            <span class="bento-title">武器排行</span>
-            <span class="bento-sub">按距离查看主武器秒伤和击杀时间，对比强化效果</span>
+            <span class="bento-title">{$t('weapons')}</span>
+            <span class="bento-sub">{$t('weaponIntro')}</span>
           </span>
           <span class="bento-arrow" aria-hidden="true">→</span>
         </span>
-        <span class="bento-strip" aria-hidden="true"><span class="bento-tag">DPS</span><span class="bento-tag">TTK</span><span class="bento-tag">CSV 导出</span></span>
+        <span class="bento-strip" aria-hidden="true"><span class="bento-tag">DPS</span><span class="bento-tag">TTK</span><span class="bento-tag">{$t('csv')}</span></span>
       </button>
     </nav>
 
     <section class="release-ledger" id="changelog">
       <div class="ledger-meta">
         <div class="ledger-title-group">
-          <h2 class="ledger-heading">更新日志</h2>
+          <h2 class="ledger-heading">{$t('updates')}</h2>
           <div class="ledger-version tabular" class:loading-pulse={isVersionLoading}>{versionLabel}</div>
           <div class="ledger-facts tabular">
-            <span>{publishedAt} 发布</span>
+            <span>{dateLabel}{$english ? '' : ' 发布'}</span>
             <span class="meta-dot" aria-hidden="true"></span>
-            <span>{apkSize}</span>
+            <span>{sizeLabel || (sizeTimedOut ? $t('siteSizeTimeout') : $t('siteUnknown'))}</span>
           </div>
         </div>
         <button
@@ -558,19 +567,22 @@
           disabled={historyReleases.length === 0}
         >
           <iconify-icon icon="lucide:archive" aria-hidden="true"></iconify-icon>
-          <span>{historyReleases.length > 0 ? `历史版本 (${historyReleases.length})` : '暂无历史版本'}</span>
+          <span>{historyReleases.length > 0 ? `${$english ? "Earlier releases" : "历史版本"} (${historyReleases.length})` : $t('siteEmpty')}</span>
         </button>
       </div>
 
       <div class="ledger-entries">
         <div class="timeline-container">
           {#if changelog}
+            {#if $english && cleanedChangelog.length}<small>Release notes in Chinese</small>{/if}
             {#each cleanedChangelog as item, index (index)}
               <div class="timeline-item">
                 <div class="timeline-dot" class:is-first={index === 0}></div>
                 <span class="timeline-index tabular" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                 <div class="timeline-content">{item}</div>
               </div>
+            {:else}
+              <p>{releaseError ? $t('siteNotesFailed') : $t('siteNoNotes')}</p>
             {/each}
           {:else}
             <div class="skeleton-timeline">
@@ -583,36 +595,36 @@
       </div>
     </section>
 
-    <section class="community-grid" aria-label="交流与开源">
+    <section class="community-grid" aria-label={$t('siteCommunity')}>
       <div class="col-left">
         <div class="panel-card qq-group-card">
           <div class="card-header">
-            <h3 class="card-title"><iconify-icon icon="lucide:messages-square" aria-hidden="true"></iconify-icon>QQ 交流群</h3>
-            <span class="badge">反馈交流</span>
+            <h3 class="card-title"><iconify-icon icon="lucide:messages-square" aria-hidden="true"></iconify-icon>{$t('siteQq')}</h3>
+            <span class="badge">{$t('siteFeedback')}</span>
           </div>
           <div class="card-body">
             <div class="qq-group-row">
-              <img class="qq-group-avatar" src={qqGroupAvatar} alt={`${qqGroupName} 头像`} loading="lazy" width="52" height="52">
+              <img class="qq-group-avatar" src={qqGroupAvatar} alt="" loading="lazy" width="52" height="52">
               <div class="qq-group-meta">
                 <strong class="qq-group-name">{qqGroupName}</strong>
-                <span class="qq-group-id tabular">群号 {qqGroupId}</span>
+                <span class="qq-group-id tabular">{$english ? 'ID' : '群号'} {qqGroupId}</span>
               </div>
               <button
                 class:copied={qqGroupCopied}
                 class="btn outline copy-switch-btn qq-group-copy"
                 type="button"
                 onclick={copyQqGroupId}
-                aria-label="复制群号"
+                aria-label={$t('siteCopyId')}
               >
-                <span class="copy-default"><iconify-icon icon="lucide:copy"></iconify-icon><span>复制群号</span></span>
-                <span class="copy-success"><iconify-icon icon="lucide:check"></iconify-icon><span>已复制</span></span>
+                <span class="copy-default"><iconify-icon icon="lucide:copy"></iconify-icon><span>{$t('siteCopyId')}</span></span>
+                <span class="copy-success"><iconify-icon icon="lucide:check"></iconify-icon><span>{$t('copied')}</span></span>
               </button>
             </div>
           </div>
         </div>
 
         <div class="panel-card tabbed-card">
-          <div class="card-tabs" role="tablist" aria-label="使用提示与项目信息">
+          <div class="card-tabs" role="tablist" aria-label={$t('siteTips')}>
             <button
               type="button"
               role="tab"
@@ -621,7 +633,7 @@
               aria-controls="panel-notice"
               class:active={activeNoticeTab === 'notice'}
               onclick={() => activeNoticeTab = 'notice'}
-            >安装提示</button>
+            >{$t('siteInstall')}</button>
             <button
               type="button"
               role="tab"
@@ -630,18 +642,18 @@
               aria-controls="panel-about"
               class:active={activeNoticeTab === 'about'}
               onclick={() => activeNoticeTab = 'about'}
-            >关于项目</button>
+            >{$t('siteAbout')}</button>
           </div>
           <div class="card-body">
             {#if activeNoticeTab === 'notice'}
               <div class="notice-content text-muted" role="tabpanel" id="panel-notice" aria-labelledby="tab-notice">
-                <p>从浏览器安装 APK 时，Android 可能显示「安装未知应用」的权限提示。</p>
-                <p>如果下载未开始，也可在系统浏览器打开 APK 下载链接。</p>
+                <p>{$t('siteInstallPermission')}</p>
+                <p>{$t('siteInstallBrowser')}</p>
               </div>
             {:else}
               <div class="notice-content text-muted" role="tabpanel" id="panel-about" aria-labelledby="tab-about">
-                <p>卡丘 Wiki 助手 (CalabiYauVoice) 是面向《卡拉彼丘》玩家的社区工具客户端，整合了 Wiki 浏览、角色资料、高清语音与美术资源检索等常用功能。</p>
-                <p>项目由玩家社区自发维护，基于 Compose Multiplatform 构建。我们始终坚持开源与非营利原则。</p>
+                <p>{$t('siteAboutIntro')}</p>
+                <p>{$t('siteAboutTeam')}</p>
               </div>
             {/if}
           </div>
@@ -651,7 +663,7 @@
       <div class="col-right">
         <div class="panel-card">
           <div class="card-header">
-            <h3 class="card-title"><iconify-icon icon="lucide:github" aria-hidden="true"></iconify-icon>开源社区</h3>
+            <h3 class="card-title"><iconify-icon icon="lucide:github" aria-hidden="true"></iconify-icon>{$t('siteOpenSource')}</h3>
             {#if githubStars > 0}
               <span class="badge star-badge tabular"><iconify-icon icon="lucide:star" aria-hidden="true"></iconify-icon>{githubStars.toLocaleString()}</span>
             {:else}
@@ -660,13 +672,13 @@
           </div>
           <div class="card-body">
             <div class="notice-content text-muted">
-              <p>项目完全开放源代码，所有代码和资源透明可查。我们坚持自由软件精神，致力于建设一个互助、友好的玩家社区环境。</p>
+              <p>{$t('siteCommunityIntro')}</p>
               <div class="community-actions">
                 <a class="btn outline" href="https://github.com/znzsofficial/CalabiYauVoice_GUI" target="_blank" rel="noopener noreferrer">
-                  <iconify-icon icon="lucide:code-2" aria-hidden="true"></iconify-icon>GitHub 仓库
+                  <iconify-icon icon="lucide:code-2" aria-hidden="true"></iconify-icon>{$t('siteRepo')}
                 </a>
                 <a class="btn outline" href="https://github.com/znzsofficial/CalabiYauVoice_GUI/issues" target="_blank" rel="noopener noreferrer">
-                  <iconify-icon icon="lucide:message-square-plus" aria-hidden="true"></iconify-icon>反馈问题
+                  <iconify-icon icon="lucide:message-square-plus" aria-hidden="true"></iconify-icon>{$t('siteIssues')}
                 </a>
               </div>
             </div>
@@ -675,27 +687,27 @@
 
         <div class="panel-card resource-card">
           <div class="card-header">
-            <h3 class="card-title"><iconify-icon icon="lucide:link" aria-hidden="true"></iconify-icon>相关资源</h3>
+            <h3 class="card-title"><iconify-icon icon="lucide:link" aria-hidden="true"></iconify-icon>{$t('siteLinks')}</h3>
           </div>
           <div class="resource-list">
             <a class="resource-row" href="https://wiki.biligame.com/klbq/%E9%A6%96%E9%A1%B5" target="_blank" rel="noopener noreferrer">
               <span class="resource-icon" aria-hidden="true"><iconify-icon icon="lucide:book-open"></iconify-icon></span>
-              <span class="resource-text"><strong>Wiki 首页</strong><small>角色、武器、活动资料</small></span>
+              <span class="resource-text"><strong>{$t('siteWiki')}</strong><small>{$t('siteWikiDesc')}</small></span>
               <iconify-icon icon="lucide:external-link" class="resource-ext" aria-hidden="true"></iconify-icon>
             </a>
             <a class="resource-row" href="https://klbq.idreamsky.com/?nav=home" target="_blank" rel="noopener noreferrer">
               <span class="resource-icon" aria-hidden="true"><iconify-icon icon="lucide:globe"></iconify-icon></span>
-              <span class="resource-text"><strong>游戏官网</strong><small>官方最新公告与信息</small></span>
+              <span class="resource-text"><strong>{$t('siteOfficial')}</strong><small>{$t('siteNews')}</small></span>
               <iconify-icon icon="lucide:external-link" class="resource-ext" aria-hidden="true"></iconify-icon>
             </a>
             <a class="resource-row" href="https://kc37ot2vpp.feishu.cn/docx/VWj6dYH37oGEOoxv0xYcU7mcnBh" target="_blank" rel="noopener noreferrer">
               <span class="resource-icon" aria-hidden="true"><iconify-icon icon="lucide:image"></iconify-icon></span>
-              <span class="resource-text"><strong>高清素材库</strong><small>官方美术素材资源</small></span>
+              <span class="resource-text"><strong>{$t('siteArt')}</strong><small>{$t('siteArtDesc')}</small></span>
               <iconify-icon icon="lucide:external-link" class="resource-ext" aria-hidden="true"></iconify-icon>
             </a>
             <a class="resource-row" href="https://creatorcenter.idreamsky.com" target="_blank" rel="noopener noreferrer">
               <span class="resource-icon" aria-hidden="true"><iconify-icon icon="lucide:palette"></iconify-icon></span>
-              <span class="resource-text"><strong>创作者中心</strong><small>官方创作者服务平台，获取创作资源与支持</small></span>
+              <span class="resource-text"><strong>{$t('siteCreators')}</strong><small>{$t('siteCreatorsDesc')}</small></span>
               <iconify-icon icon="lucide:external-link" class="resource-ext" aria-hidden="true"></iconify-icon>
             </a>
           </div>
@@ -706,7 +718,7 @@
 
   <footer class="footer">
     <p>© 2026 CalabiYauVoice GUI Contributors. Released under the Apache License 2.0.</p>
-    <p>本项目为玩家社区工具，非《卡拉彼丘》官方应用；游戏名称、商标与素材版权归其各自权利方所有。</p>
+    <p>{$t('siteDisclaimer')}</p>
   </footer>
 </div>
 
@@ -719,9 +731,9 @@
   <div class="history-dialog-inner">
     <div class="history-dialog-header">
       <h2 class="history-dialog-title" id="history-dialog-title">
-        <iconify-icon icon="lucide:archive" aria-hidden="true"></iconify-icon>历史版本归档
+        <iconify-icon icon="lucide:archive" aria-hidden="true"></iconify-icon>{$t('siteHistory')}
       </h2>
-      <button class="dialog-close-btn" type="button" aria-label="关闭历史版本" onclick={() => historyDialogRef?.close()}>
+      <button class="dialog-close-btn" type="button" aria-label={$t('siteCloseHistory')} onclick={() => historyDialogRef?.close()}>
         <iconify-icon icon="lucide:x"></iconify-icon>
       </button>
     </div>
@@ -731,10 +743,13 @@
           <div class="release-item">
             <div class="release-meta">
               <strong class="tabular">{release.versionName}</strong>
-              <small class="tabular">{release.publishedAt} · {release.apkSize}</small>
+              <small class="tabular">
+                <span>{release.publishedAt || $t('siteUndated')}</span>
+                <span>{release.apkSize || $t('siteUnknown')}</span>
+              </small>
             </div>
             <a class="btn outline release-download" href={release.apkUrl} download>
-              <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>下载
+              <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>{$t('siteDownload')}
             </a>
           </div>
         {/each}
@@ -763,3 +778,9 @@
   onRetry={handleRetry}
   onRefresh={() => void loadBalanceSettings(true)}
 />
+
+<style>
+  :global(html:lang(en)) .hero-wordmark { font-size: clamp(2rem, 6vw, 4.5rem); text-wrap: balance; }
+  :global(html:lang(en)) .hero-actions,
+  :global(html:lang(en)) .header-content { flex-wrap: wrap; }
+</style>

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.weapon.detail
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ internal fun WeaponArtworkGalleryEntry(gallery: WeaponArtworkGallery, onOpenWiki
 
 @Composable
 private fun WeaponArtworkSheet(artworks: List<WeaponArtwork>, onOpenOriginal: () -> Unit, onDismiss: () -> Unit) {
+    val texts = LocalResources.current
     var selectedFile by rememberSaveable { mutableStateOf<String?>(null) }
     WikiSheetFrame(onDismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
@@ -84,11 +87,11 @@ private fun WeaponArtworkSheet(artworks: List<WeaponArtwork>, onOpenOriginal: ()
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpenOriginal, shape = AppShapes.capsule,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text("Wiki 原文")
+                    Text(texts.getString(R.string.combat_chinese_wiki))
                 }
                 FilledTonalButton(onClick = onDismiss, shape = AppShapes.capsule,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text("关闭")
+                    Text(texts.getString(R.string.core_ui_close))
                 }
             }
         }
@@ -100,6 +103,7 @@ private fun WeaponArtworkSheet(artworks: List<WeaponArtwork>, onOpenOriginal: ()
 
 @Composable
 private fun WeaponArtworkCard(artwork: WeaponArtwork, onClick: () -> Unit) {
+    val texts = LocalResources.current
     Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -116,7 +120,7 @@ private fun WeaponArtworkCard(artwork: WeaponArtwork, onClick: () -> Unit) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ZoomIn, contentDescription = "查看原图", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.ZoomIn, contentDescription = texts.getString(R.string.combat_view_original), tint = MaterialTheme.colorScheme.primary)
                 Text(artwork.title, style = MaterialTheme.typography.titleSmall)
             }
         }
@@ -125,6 +129,7 @@ private fun WeaponArtworkCard(artwork: WeaponArtwork, onClick: () -> Unit) {
 
 @Composable
 private fun WeaponArtworkPreview(artwork: WeaponArtwork, onOpenOriginal: () -> Unit, onDismiss: () -> Unit) {
+    val texts = LocalResources.current
     var originalUrl by remember(artwork) { mutableStateOf(artwork.originalUrl) }
     var loading by remember(artwork) { mutableStateOf(artwork.originalUrl == null) }
     if (artwork.originalUrl == null) {
@@ -139,7 +144,7 @@ private fun WeaponArtworkPreview(artwork: WeaponArtwork, onOpenOriginal: () -> U
         ImagePreviewDialog(model = url, contentDescription = artwork.title, onDismiss = onDismiss, bottomContent = {
             FilledTonalButton(onClick = onOpenOriginal, shape = AppShapes.capsule,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).heightIn(min = 48.dp)) {
-                Text("Wiki 原文")
+                Text(texts.getString(R.string.combat_chinese_wiki))
             }
         })
     } else {
@@ -150,11 +155,11 @@ private fun WeaponArtworkPreview(artwork: WeaponArtwork, onOpenOriginal: () -> U
             text = {
                 if (loading) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator()
-                    Text("正在查找原图…")
-                } else Text("未找到原图，可以打开 Wiki 原文查看。")
+                    Text(texts.getString(R.string.combat_finding_original))
+                } else Text(texts.getString(R.string.combat_original_image_unavailable_check_the_chinese_wiki))
             },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-            confirmButton = { TextButton(onClick = onOpenOriginal) { Text("Wiki 原文") } }
+            dismissButton = { TextButton(onClick = onDismiss) { Text(texts.getString(R.string.core_ui_close)) } },
+            confirmButton = { TextButton(onClick = onOpenOriginal) { Text(texts.getString(R.string.combat_chinese_wiki)) } }
         )
     }
 }

@@ -1,3 +1,5 @@
+import { names } from '../i18n/glossary';
+
 /**
  * Wiki 导航与搜索别名 / 模糊近义词映射字典
  * 100% 权威对照 BWiki SMW 数据模型与官方原型代码表
@@ -364,6 +366,13 @@ export const TITLE_ALIASES: Record<string, string[]> = {
   '意识重构模拟器': ['抽卡', '卡池', '抽卡模拟', '重构'],
   '猫娘的百宝箱': ['工具箱', '百宝箱', '生化卡牌', '贴纸生成器', '连连看', '玩家卡拼接', 'gugutalk']
 };
+
+// Keep Wiki titles as the targets, even when the query is an English name.
+for (const [title, name] of names) {
+  const aliases = TITLE_ALIASES[title] ??= [];
+  aliases.push(name);
+  if (name.includes(' ')) aliases.push(name.replaceAll(' ', ''));
+}
 
 export interface HighlightPart {
   text: string;

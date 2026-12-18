@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.character.list
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameName
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -100,6 +103,7 @@ internal fun CharacterListScreen(
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     isPageActive: Boolean = true
 ) {
+    val texts = LocalResources.current
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var showBirthdayDialog by remember { mutableStateOf(false) }
     val selectedIndex = selectedTab.coerceIn(0, CharacterListApi.FACTIONS.lastIndex)
@@ -121,13 +125,13 @@ internal fun CharacterListScreen(
         containerColor = if (hasWallpaper) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("超弦体 & 晶源体", fontWeight = FontWeight.Bold) },
+                title = { Text(texts.getString(R.string.combat_superstrings_crystals), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     BackNavButton(onClick = onBack)
                 },
                 actions = {
                     IconButton(onClick = { showBirthdayDialog = true }) {
-                        Icon(Icons.Outlined.Cake, contentDescription = "角色生日")
+                        Icon(Icons.Outlined.Cake, contentDescription = texts.getString(R.string.combat_character_birthdays))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -175,7 +179,7 @@ internal fun CharacterListScreen(
                     )
                     isPending -> CharacterGridSkeleton()
                     issue == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("该阵营暂无角色", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(texts.getString(R.string.combat_no_characters_in_this_faction), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -189,6 +193,7 @@ internal fun CharacterListScreen(
 
 @Composable
 private fun BirthdayDialog(onDismiss: () -> Unit) {
+    val texts = LocalResources.current
     val today = remember {
         Calendar.getInstance().let { Today(it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH)) }
     }
@@ -205,10 +210,10 @@ private fun BirthdayDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(texts.getString(R.string.core_ui_close)) }
         },
         icon = { Icon(Icons.Outlined.Cake, contentDescription = null) },
-        title = { Text("${today.month}月角色生日") },
+        title = { Text(texts.getString(R.string.combat_birthdays_in_month, today.month)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -217,9 +222,9 @@ private fun BirthdayDialog(onDismiss: () -> Unit) {
                 BirthdayAlert(nearest)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 if (thisMonthBirthdays.isEmpty()) {
-                    Text("本月没有角色过生日喵", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(texts.getString(R.string.combat_no_birthdays_this_month), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    Text("本月寿星", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(texts.getString(R.string.combat_this_month), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         thisMonthBirthdays.forEach { birthday ->
                             BirthdayRow(birthday, today)
@@ -233,6 +238,7 @@ private fun BirthdayDialog(onDismiss: () -> Unit) {
 
 @Composable
 private fun BirthdayAlert(nearest: Pair<CharacterBirthday, Int>?) {
+    val texts = LocalResources.current
     Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -240,13 +246,13 @@ private fun BirthdayAlert(nearest: Pair<CharacterBirthday, Int>?) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (nearest == null) {
-                Text("本月剩下的日子里没有寿星了喵", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(texts.getString(R.string.combat_no_more_birthdays_this_month), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             } else if (nearest.second == 0) {
-                Text("今天!", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("是 ${nearest.first.name} 的生日", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(texts.getString(R.string.combat_today), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(texts.getString(R.string.combat_happy_birthday, nearest.first.name), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             } else {
-                Text("${nearest.second} 天", style = MaterialTheme.typography.headlineSmall.tacticalTabular(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("距离 ${nearest.first.name} (${nearest.first.dateText}) 生日", style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(texts.getString(R.string.combat_days_left, nearest.second), style = MaterialTheme.typography.headlineSmall.tacticalTabular(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(texts.getString(R.string.combat_until_the_birthday_of, nearest.first.name, nearest.first.dateText), style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
     }
@@ -254,11 +260,12 @@ private fun BirthdayAlert(nearest: Pair<CharacterBirthday, Int>?) {
 
 @Composable
 private fun BirthdayRow(birthday: CharacterBirthday, today: Today) {
+    val texts = LocalResources.current
     val diff = birthday.day - today.day
     val status = when {
-        diff < 0 -> "已过"
-        diff == 0 -> "今天"
-        else -> "${diff}天后"
+        diff < 0 -> texts.getString(R.string.combat_past)
+        diff == 0 -> texts.getString(R.string.combat_today_alt)
+        else -> texts.getString(R.string.combat_days_left_alt, diff)
     }
     val color = when {
         diff < 0 -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -400,7 +407,7 @@ private fun CharacterCard(
 
             // 角色名
             Text(
-                text = character.name,
+                text = gameName(character.name),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,

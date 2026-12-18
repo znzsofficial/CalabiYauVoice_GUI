@@ -40,8 +40,9 @@ class WeaponRankingTest {
         assertEquals(10,b.nearestDistance(15))
         assertEquals(30,a.nearestDistance(50))
         assertNull(table.distanceNotice(20,true))
-        assertTrue(table.distanceNotice(25,true)!!.contains("腰射"))
-        assertTrue(table.distanceNotice(50,false)!!.contains("独头弹"))
+        assertEquals(WeaponStats.RangeNotice.HIP_FIRE_ONLY, table.distanceNotice(25, true))
+        assertEquals(WeaponStats.RangeNotice.ADS_AND_SLUGS, table.distanceNotice(50, false))
+        assertEquals(WeaponStats.RangeNotice.NO_HIP_FIRE, table.distanceNotice(40, true))
         val left = requireNotNull(a.sampleAt(10))
         val right = requireNotNull(b.sampleAt(10))
         for (metric in WeaponMetric.entries) {

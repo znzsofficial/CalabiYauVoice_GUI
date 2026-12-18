@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.equipment
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,6 +41,7 @@ internal fun ExtractionEquipmentScreen(
 
 @Composable
 private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit, isActive: () -> Boolean) {
+    val texts = LocalResources.current
     val state = rememberLoadState(
         initial = EquipmentPage.EMPTY,
         cachedPrefetchDelayMs = 300L,
@@ -74,12 +77,12 @@ private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWiki
             add(ExtractionFilterCondition(label) { if (active()) quality = null })
         }
         if (sort != EquipmentSort.DEFAULT) {
-            add(ExtractionFilterCondition("${sort.label}降序") { if (active()) sort = EquipmentSort.DEFAULT })
+            add(ExtractionFilterCondition(texts.getString(R.string.combat_sort_descending, sort.label)) { if (active()) sort = EquipmentSort.DEFAULT })
         }
     }
     val background = MaterialTheme.colorScheme.background
-    val subject = if (kind == EquipmentKind.GUNS) "枪械" else "防具"
-    val unit = if (kind == EquipmentKind.GUNS) "种枪械" else "款防具"
+    val subject = if (kind == EquipmentKind.GUNS) texts.getString(R.string.combat_guns) else texts.getString(R.string.combat_armor)
+    val unit = if (kind == EquipmentKind.GUNS) texts.getString(R.string.combat_guns_alt) else texts.getString(R.string.combat_armor_sets)
     Scaffold(containerColor = background, topBar = {
         WikiPageTopBar(
             title = kind.title, onBack = { if (active()) onBack() },
@@ -106,7 +109,7 @@ private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWiki
                     ExtractionBrowseControls(
                         query = query,
                         onQueryChange = { if (active()) query = it },
-                        placeholder = if (kind == EquipmentKind.GUNS) "搜索枪械、弹药或来源" else "搜索防具或来源",
+                        placeholder = if (kind == EquipmentKind.GUNS) texts.getString(R.string.combat_search_guns_ammo_or_sources) else texts.getString(R.string.combat_search_armor_or_sources),
                         summary = if (rows.size == page.series.size) "${rows.size} $unit" else "${rows.size} / ${page.series.size} $unit",
                         conditions = conditions,
                         onOpenFilters = { if (active()) { leaveSearch(); filtersOpen = true } },
@@ -121,8 +124,8 @@ private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWiki
                         else -> null
                     }
                     TacticalEmptyResults(
-                        message = if (page.series.isEmpty()) "暂无$subject" else "没有符合条件的$subject",
-                        actionLabel = if (hasFilters) "清除筛选" else "清除搜索",
+                        message = if (page.series.isEmpty()) texts.getString(R.string.combat_no_data_for, subject) else texts.getString(R.string.combat_no_matches_for, subject),
+                        actionLabel = if (hasFilters) texts.getString(R.string.combat_clear_filters) else texts.getString(R.string.ui_clear_search),
                         onClear = onClear
                     )
                 }
@@ -172,6 +175,7 @@ internal val equipmentListPadding = PaddingValues(horizontal = 16.dp, vertical =
 
 @Composable
 internal fun EquipmentSeriesCard(kind: EquipmentKind, row: EquipmentRow, sort: EquipmentSort, onClick: () -> Unit) {
+    val texts = LocalResources.current
     val (series, variant) = row
     EquipmentSeriesCardFrame(
         accent = equipmentQualityColor(variant.quality, MaterialTheme.colorScheme.surfaceContainerLow),
@@ -182,20 +186,20 @@ internal fun EquipmentSeriesCard(kind: EquipmentKind, row: EquipmentRow, sort: E
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             EquipmentQualityLabel(variant.quality, asBadge = true)
             if (kind == EquipmentKind.GUNS && series.category.isNotBlank()) TacticalBadge(series.category)
-            TacticalBadge("共 ${series.variants.size} 档", tabular = true)
+            TacticalBadge(texts.getString(R.string.combat_tiers, series.variants.size), tabular = true)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (sort) {
-                EquipmentSort.VALUE -> EquipmentCardStat("价值 ${variant.value ?: "未公布"}")
-                EquipmentSort.RATE -> EquipmentCardStat(variant.lootText.substringBefore('·').trim().ifBlank { "出现率未给出" })
+                EquipmentSort.VALUE -> EquipmentCardStat(texts.getString(R.string.combat_value, variant.value ?: texts.getString(R.string.combat_unpublished)))
+                EquipmentSort.RATE -> EquipmentCardStat(variant.lootText.substringBefore('·').trim().ifBlank { texts.getString(R.string.combat_spawn_rate_unknown) })
                 else -> when (val stats = variant.stats) {
                     is EquipmentStats.Gun -> {
-                        EquipmentCardStat("伤害 ${stats.damage}")
-                        EquipmentCardStat("弹匣 ${stats.magazine}")
+                        EquipmentCardStat(texts.getString(R.string.combat_damage, stats.damage))
+                        EquipmentCardStat(texts.getString(R.string.combat_magazine, stats.magazine))
                     }
                     is EquipmentStats.Armor -> {
-                        EquipmentCardStat("护甲 ${stats.armor}")
-                        EquipmentCardStat("生命 ${stats.health}")
+                        EquipmentCardStat(texts.getString(R.string.combat_armor_alt, stats.armor))
+                        EquipmentCardStat(texts.getString(R.string.combat_hp, stats.health))
                     }
                 }
             }
@@ -237,19 +241,20 @@ internal fun EquipmentFilterPanel(
     onCategory: (String?) -> Unit, onQuality: (Int?) -> Unit, onSort: (EquipmentSort) -> Unit,
     onReset: (() -> Unit)?, onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     ExtractionFilterPanel(onReset, onDismiss) {
         if (page.categories.isNotEmpty()) item("category") {
-            val label = if (kind == EquipmentKind.GUNS) "枪种" else "套装"
+            val label = if (kind == EquipmentKind.GUNS) texts.getString(R.string.combat_gun_type) else texts.getString(R.string.combat_set)
             ExtractionFilterGroup(label) {
-                TacticalFilterChip("全部$label", category == null, onClick = { onCategory(null) })
+                TacticalFilterChip(texts.getString(R.string.combat_all, label), category == null, onClick = { onCategory(null) })
                 page.categories.forEach { value ->
                     TacticalFilterChip(value, category == value, onClick = { onCategory(value.takeUnless { it == category }) })
                 }
             }
         }
         if (page.qualities.isNotEmpty()) item("quality") {
-            ExtractionFilterGroup("品质") {
-                TacticalFilterChip("全部品质", quality == null, onClick = { onQuality(null) })
+            ExtractionFilterGroup(texts.getString(R.string.combat_rarity)) {
+                TacticalFilterChip(texts.getString(R.string.ui_rarity), quality == null, onClick = { onQuality(null) })
                 page.qualities.forEach { option ->
                     val selected = quality == option.code
                     TacticalFilterChip(
@@ -260,7 +265,7 @@ internal fun EquipmentFilterPanel(
             }
         }
         item("sort") {
-            ExtractionFilterGroup("排序") {
+            ExtractionFilterGroup(texts.getString(R.string.combat_sort_by)) {
                 EquipmentSort.entries.filter {
                     when (it) {
                         EquipmentSort.DAMAGE -> kind == EquipmentKind.GUNS
@@ -268,7 +273,7 @@ internal fun EquipmentFilterPanel(
                         else -> true
                     }
                 }.forEach { option ->
-                    val label = if (option == EquipmentSort.DEFAULT) option.label else "${option.label}降序"
+                    val label = if (option == EquipmentSort.DEFAULT) option.label else texts.getString(R.string.combat_sort_descending, option.label)
                     TacticalFilterChip(label, sort == option, onClick = { onSort(option) })
                 }
             }

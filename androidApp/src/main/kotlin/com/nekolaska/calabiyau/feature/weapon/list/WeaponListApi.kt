@@ -330,7 +330,7 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
         val json = SharedJson.parseToJsonElement(body).jsonObject
         val results = json["query"]?.jsonObject?.get("results")?.jsonObject ?: return emptyList()
 
-        return results.entries.map { (weaponName, value) ->
+        return results.entries.map { [weaponName, value] ->
             val obj = value.jsonObject
             val printouts = obj["printouts"]?.jsonObject
 
@@ -383,7 +383,7 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
         // v3 did not record completeness, so it can only supply offline fallback images.
         val legacy = OfflineCache.getEntry(type, "category_images_v3_${category.name}") ?: return null
         val json = runCatching { SharedJson.parseToJsonElement(legacy.content) as? JsonObject }.getOrNull() ?: return null
-        val urls = json.mapNotNull { (name, value) -> weaponImageUrl(value)?.let { name to it } }.toMap()
+        val urls = json.mapNotNull { [name, value] -> weaponImageUrl(value)?.let { name to it } }.toMap()
         if (urls.isEmpty()) return null
         return OfflineCache.CacheResult(encodeWeaponImageBatch(ImageUrlBatch(urls, false)), true, legacy.ageMs)
     }
@@ -413,7 +413,7 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
                 publish = { OfflineCache.put(ticket, it) }
             ) {
                 val batch = WikiEngine.readImageUrls(candidates.values.flatten(), forceRefresh)
-                batch.copy(urls = candidates.mapNotNull { (weapon, names) ->
+                batch.copy(urls = candidates.mapNotNull { [weapon, names] ->
                     names.firstNotNullOfOrNull(batch.urls::get)?.let { weapon to it }
                 }.toMap())
             }
@@ -470,7 +470,7 @@ private fun isCompleteWeaponImagePayload(payload: String): Boolean =
 
 private fun encodeWeaponImageBatch(batch: ImageUrlBatch): String = buildJsonObject {
     put("complete", batch.complete)
-    put("urls", buildJsonObject { batch.urls.forEach { (name, url) -> put(name, url) } })
+    put("urls", buildJsonObject { batch.urls.forEach { [name, url] -> put(name, url) } })
 }.toString()
 
 internal fun decodeWeaponImageBatch(payload: String): ImageUrlBatch? {
@@ -481,7 +481,7 @@ internal fun decodeWeaponImageBatch(payload: String): ImageUrlBatch? {
         else -> return null
     }
     val images = root["urls"] as? JsonObject ?: return null
-    val urls = images.mapValues { (_, value) -> weaponImageUrl(value) ?: return null }
+    val urls = images.mapValues { [_, value] -> weaponImageUrl(value) ?: return null }
     return ImageUrlBatch(urls, complete)
 }
 

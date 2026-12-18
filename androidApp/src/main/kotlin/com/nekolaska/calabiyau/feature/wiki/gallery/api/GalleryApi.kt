@@ -99,7 +99,7 @@ internal suspend fun prepareGallery(
     offline: Boolean,
     readUrls: suspend (List<String>, Boolean) -> Map<String, String>
 ): GalleryPage {
-    val files = raw.flatMap { (_, images) -> images.filter { it.directImageUrl.isNullOrBlank() }.map { it.fileName } }.distinct()
+    val files = raw.flatMap { [_, images] -> images.filter { it.directImageUrl.isNullOrBlank() }.map { it.fileName } }.distinct()
     suspend fun urls(disk: Boolean): Map<String, String> = try {
         readUrls(files, disk)
     } catch (e: CancellationException) {
@@ -107,7 +107,7 @@ internal suspend fun prepareGallery(
     } catch (_: Exception) {
         emptyMap()
     }
-    fun assemble(urls: Map<String, String>) = raw.map { (title, images) ->
+    fun assemble(urls: Map<String, String>) = raw.map { [title, images] ->
         GallerySection(title, images.map { image ->
             val url = image.directImageUrl?.takeIf(String::isNotBlank) ?: urls[image.fileName] ?: urls[image.fileName.replace('_', ' ')]
             GalleryImage(image.fileName, image.caption, url.orEmpty(), image.description, image.obtainMethod)

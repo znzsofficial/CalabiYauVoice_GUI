@@ -34,7 +34,7 @@ internal object SkinCatalogMarkup {
     }
 
     fun legacyRows(html: String): Sequence<Pair<Fields, String>> = legacyRow.findAll(html).map { match ->
-        val (owner, quality, sources, crystal, base, body) = match.destructured
+        val [owner, quality, sources, crystal, base, body] = match.destructured
         fields(owner, quality, sources, crystal, base) to body
     }
 

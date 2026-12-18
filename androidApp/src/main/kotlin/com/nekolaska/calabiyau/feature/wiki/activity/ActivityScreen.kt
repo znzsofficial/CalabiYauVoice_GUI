@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.activity
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -100,7 +102,7 @@ fun ActivityScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("活动", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.catalog_ui_events), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     BackNavButton(onClick = { if (canUseList()) onBack() })
                 },
@@ -108,7 +110,7 @@ fun ActivityScreen(
                     OpenWikiActionButton(
                         wikiUrl = ACTIVITY_PAGE_URL,
                         onOpenWikiUrl = { if (canUseList()) onOpenWikiUrl(it) },
-                        contentDescription = "查看活动列表原文"
+                        contentDescription = stringResource(R.string.catalog_ui_events_source)
                     )
                 }
             )
@@ -195,13 +197,13 @@ private fun ActivityCard(
 
                 TimeInfoRow(
                     icon = Icons.Outlined.EventAvailable,
-                    label = "开始时间",
+                    label = stringResource(R.string.catalog_ui_starts),
                     value = activity.startTime
                 )
                 Spacer(Modifier.height(8.dp))
                 TimeInfoRow(
                     icon = Icons.Outlined.AccessTime,
-                    label = "结束时间",
+                    label = stringResource(R.string.catalog_ui_ends),
                     value = activity.endTime
                 )
 
@@ -223,9 +225,9 @@ private fun ActivityCard(
                         contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text(when {
-                        activity.detailPageTitle != null -> "查看活动详情"
-                        activity.wikiUrl == ACTIVITY_PAGE_URL -> "查看活动列表原文"
-                        else -> "查看活动页"
+                        activity.detailPageTitle != null -> stringResource(R.string.catalog_ui_event_detail)
+                        activity.wikiUrl == ACTIVITY_PAGE_URL -> stringResource(R.string.catalog_ui_events_source)
+                        else -> stringResource(R.string.catalog_ui_event_page)
                     })
                 }
             }
@@ -268,11 +270,12 @@ private fun TimeInfoRow(
 
 @Composable
 private fun ActivitySkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_events)
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .clearAndSetSemantics {
-                contentDescription = "正在加载活动"
+                contentDescription = loadingLabel
                 progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
             },
         userScrollEnabled = false,

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.meow
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
@@ -10,8 +12,9 @@ import com.nekolaska.calabiyau.feature.wiki.tips.RandomQuoteCard
 
 @Composable
 internal fun MeowLanguageSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
-    QuoteReaderList(modifier, loadingDescription = "正在加载喵言喵语") {
-        item { RandomQuoteCard(title = "随机喵言喵语") }
+    val strings = LocalResources.current
+    QuoteReaderList(modifier, loadingDescription = strings.getString(R.string.extras_load_meow)) {
+        item { RandomQuoteCard(title = strings.getString(R.string.extras_random_meow)) }
         item { QuoteSectionHeader("", 0, null) }
         item { QuoteLine(bullet = false) }
         repeat(2) {

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -37,6 +39,7 @@ internal fun LazyListScope.extractionDropPoolSection(
     artwork: DropArtworkIndex = DropArtworkIndex.Empty, exclusiveLabel: String? = null, onToggle: () -> Unit
 ) {
     item(key = "pool-heading:${group.key}", contentType = "pool-heading") {
+        val texts = LocalResources.current
         val colors = MaterialTheme.colorScheme
         val shape = TacticalStyle.compactCardShape
         val canExpand = group.items.size > 8
@@ -45,9 +48,9 @@ internal fun LazyListScope.extractionDropPoolSection(
             modifier = Modifier.dropItemMotion(this).fillMaxWidth().clip(shape).semantics { heading() }
                 .then(if (canExpand) Modifier.clickable(
                     role = Role.Button,
-                    onClickLabel = if (expanded) "收起物品" else "展开全部物品",
+                    onClickLabel = if (expanded) texts.getString(R.string.combat_collapse_items) else texts.getString(R.string.combat_show_all_items),
                     onClick = onToggle
-                ).semantics { stateDescription = if (expanded) "已展开" else "显示前 8 项" } else Modifier),
+                ).semantics { stateDescription = if (expanded) texts.getString(R.string.page_expanded) else texts.getString(R.string.combat_showing_first_8_items) } else Modifier),
             shape = shape,
             color = colors.surfaceContainer,
             border = TacticalStyle.cardBorder()
@@ -61,7 +64,7 @@ internal fun LazyListScope.extractionDropPoolSection(
                     ExtractionDropQualityBadge(label = group.label, code = group.qualityCode ?: -1)
                 }
                 Text(
-                    "${group.items.size} 项候选物品",
+                    texts.getString(R.string.combat_possible_items_alt, group.items.size),
                     Modifier.align(Alignment.CenterVertically).then(if (canExpand) Modifier.padding(end = 8.dp) else Modifier),
                     style = MaterialTheme.typography.titleSmall.tacticalTabular(),
                     fontWeight = FontWeight.SemiBold
@@ -73,7 +76,7 @@ internal fun LazyListScope.extractionDropPoolSection(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            if (expanded) "收起" else "展开全部",
+                            if (expanded) texts.getString(R.string.page_collapse) else texts.getString(R.string.combat_show_all),
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.primary,
                             fontWeight = FontWeight.SemiBold
@@ -115,13 +118,14 @@ internal fun ExtractionDetailItemRow(
     name: String, qualityLabel: String, qualityCode: Int, imageUrl: String?, onClick: (() -> Unit)?,
     modifier: Modifier = Modifier, secondaryBadge: String? = null
 ) {
+    val texts = LocalResources.current
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     TacticalCard(
         modifier = modifier.then(
             if (onClick == null) Modifier else Modifier.semantics {
                 role = Role.Button
-                onClick(label = "查看物品来源", action = null)
+                onClick(label = texts.getString(R.string.combat_view_item_sources), action = null)
             }
         ),
         onClick = onClick?.let { click -> { focus.clearFocus(); click() } },

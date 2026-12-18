@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.download
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,11 +102,12 @@ fun PortraitGrid(
     onToggleFavorite: (String) -> Unit = {},
     onSelectCharacter: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     if (characters.isEmpty()) {
         Box(Modifier.padding(bottom = bottomContentPadding)) {
             EmptyState(
                 icon = Icons.Outlined.Image,
-                message = if (hasSearched) "未找到相关角色" else "输入关键词搜索角色立绘"
+                message = if (hasSearched) strings.getString(R.string.ui_no_matching_agents) else strings.getString(R.string.ui_search_for_agent_artwork)
             )
         }
         return
@@ -148,6 +152,7 @@ private fun PortraitTile(
     onToggleFavorite: () -> Unit,
     onOpen: () -> Unit
 ) {
+    val strings = LocalResources.current
     val shape = smoothCornerShape(PortraitFrameRadius)
     val titleStyle = MaterialTheme.typography.titleSmall
     Card(
@@ -155,7 +160,7 @@ private fun PortraitTile(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
-            .clickable(role = Role.Button, onClickLabel = "查看立绘", onClick = onOpen),
+            .clickable(role = Role.Button, onClickLabel = strings.getString(R.string.ui_view_artwork), onClick = onOpen),
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
@@ -170,7 +175,7 @@ private fun PortraitTile(
                     smoothCornerShape(PortraitFrameRadius - AppSpacing.itemGap),
                     Modifier.fillMaxWidth(0.31f).aspectRatio(1f)
                 )
-                Text(name, modifier = Modifier.weight(1f), style = titleStyle)
+                Text(gameName(name), modifier = Modifier.weight(1f), style = titleStyle)
                 PortraitFavorite(name, favorite, onToggleFavorite)
             }
         } else {
@@ -185,7 +190,7 @@ private fun PortraitTile(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        name,
+                        gameName(name),
                         style = titleStyle,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
@@ -229,11 +234,12 @@ private fun PortraitFavorite(
     modifier: Modifier = Modifier,
     overArtwork: Boolean = false
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     IconButton(onClick = onClick, modifier = modifier.size(48.dp)) {
         Icon(
             if (favorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-            contentDescription = if (favorite) "取消收藏：$name" else "收藏：$name",
+            contentDescription = if (favorite) strings.getString(R.string.ui_unfavorite, name) else strings.getString(R.string.ui_favorite, name),
             tint = when {
                 overArtwork -> Color.White
                 favorite -> colors.primary
@@ -250,7 +256,6 @@ private fun PortraitFavorite(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PortraitDetailContent(
     characterName: String,
@@ -261,6 +266,7 @@ fun PortraitDetailContent(
     onSelectCostume: (PortraitCostume) -> Unit,
     onDownload: (PortraitCostume) -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
@@ -280,7 +286,7 @@ fun PortraitDetailContent(
                 ShimmerBox(
                     Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.itemGap)
                         .size(width = 112.dp, height = 32.dp)
-                        .semantics { contentDescription = "正在读取立绘" },
+                        .semantics { contentDescription = strings.getString(R.string.ui_loading_artwork) },
                     shape = AppShapes.chip
                 )
                 ShimmerBox(
@@ -294,7 +300,7 @@ fun PortraitDetailContent(
 
         val costumes = catalog?.takeIf { it.characterName == characterName }?.costumes.orEmpty()
         if (costumes.isEmpty()) {
-            EmptyState(icon = Icons.Outlined.HideImage, message = "该角色暂无立绘数据")
+            EmptyState(icon = Icons.Outlined.HideImage, message = strings.getString(R.string.ui_no_artwork_available))
             return
         }
 
@@ -364,6 +370,7 @@ private fun PortraitCostume.hasPortraitAssets(): Boolean =
 
 @Composable
 private fun PortraitDownloadAction(enabled: Boolean, onClick: () -> Unit) {
+    val strings = LocalResources.current
     Column(Modifier.fillMaxWidth()) {
         HorizontalDivider(color = TacticalStyle.dividerColor())
         FilledTonalButton(
@@ -377,20 +384,21 @@ private fun PortraitDownloadAction(enabled: Boolean, onClick: () -> Unit) {
         ) {
             Icon(Icons.Default.Download, contentDescription = null)
             Spacer(Modifier.width(AppSpacing.itemGap))
-            Text("下载此装扮资产")
+            Text(strings.getString(R.string.ui_download_outfit_assets))
         }
     }
 }
 
 @Composable
 fun CostumeCard(costume: PortraitCostume) {
+    val strings = LocalResources.current
     val allImages = remember(costume) {
         buildList {
-            costume.illustration?.let { add("立绘" to it) }
-            costume.frontPreview?.let { add("正面预览" to it) }
-            costume.backPreview?.let { add("背面预览" to it) }
+            costume.illustration?.let { add(strings.getString(R.string.ui_artwork) to it) }
+            costume.frontPreview?.let { add(strings.getString(R.string.ui_front) to it) }
+            costume.backPreview?.let { add(strings.getString(R.string.ui_back) to it) }
             costume.extraAssets.forEachIndexed { i, asset ->
-                add("附加 ${i + 1}" to asset)
+                add(strings.getString(R.string.ui_extra, i + 1) to asset)
             }
         }
     }
@@ -402,7 +410,7 @@ fun CostumeCard(costume: PortraitCostume) {
     ) {
         Box(Modifier.fillMaxSize()) {
             if (allImages.isEmpty()) {
-                EmptyState(icon = Icons.Outlined.HideImage, message = "无预览图")
+                EmptyState(icon = Icons.Outlined.HideImage, message = strings.getString(R.string.ui_no_preview))
             } else {
                 // A vertical image pager leaves horizontal swipes for switching outfits.
                 val imagePagerState = rememberPagerState(pageCount = { allImages.size })
@@ -412,7 +420,7 @@ fun CostumeCard(costume: PortraitCostume) {
                     overscrollEffect = null,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
-                    val (label, asset) = allImages[page]
+                    val [label, asset] = allImages[page]
                     ZoomableImage(
                         model = asset.url,
                         contentDescription = label,
@@ -422,7 +430,7 @@ fun CostumeCard(costume: PortraitCostume) {
                 val page = imagePagerState.currentPage.coerceIn(allImages.indices)
                 PortraitImageBadge(allImages[page].first, Modifier.align(Alignment.TopStart))
                 PortraitImageBadge(
-                    text = if (allImages.size > 1) "${page + 1} / ${allImages.size}" else "1 个文件",
+                    text = if (allImages.size > 1) "${page + 1} / ${allImages.size}" else strings.getString(R.string.ui_1_file),
                     modifier = Modifier.align(Alignment.BottomEnd),
                     verticalPager = allImages.size > 1
                 )
@@ -433,6 +441,7 @@ fun CostumeCard(costume: PortraitCostume) {
 
 @Composable
 private fun PortraitImageBadge(text: String, modifier: Modifier, verticalPager: Boolean = false) {
+    val strings = LocalResources.current
     Surface(
         modifier = modifier.padding(AppSpacing.itemGap),
         shape = AppShapes.capsule,
@@ -445,7 +454,7 @@ private fun PortraitImageBadge(text: String, modifier: Modifier, verticalPager: 
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (verticalPager) {
-                Icon(Icons.Outlined.UnfoldMore, contentDescription = "上下滑动切换预览图", modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.UnfoldMore, contentDescription = strings.getString(R.string.ui_swipe_vertically_to_browse), modifier = Modifier.size(16.dp))
             }
             Text(text, style = MaterialTheme.typography.labelSmall.tacticalTabular())
         }

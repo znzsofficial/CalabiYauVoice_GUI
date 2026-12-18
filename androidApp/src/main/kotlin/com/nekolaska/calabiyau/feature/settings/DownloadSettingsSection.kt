@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.settings
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -47,6 +49,7 @@ internal fun DownloadSettingsSection(
     onConcurrencyChange: (Int) -> Unit,
     onOpenStorage: () -> Unit
 ) {
+    val strings = LocalResources.current
     var savePath by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { savePath = withContext(Dispatchers.IO) { AppPrefs.savePath } }
     var barStyle by remember { mutableIntStateOf(AppPrefs.bottomBarStyle) }
@@ -54,17 +57,17 @@ internal fun DownloadSettingsSection(
     var pickerError by rememberSaveable { mutableStateOf<String?>(null) }
     val showSnack = rememberSnackbarLauncher()
     val barStyles = listOf(
-        AppPrefs.BAR_STYLE_DOCKED_TOOLBAR to "悬浮工具栏",
-        AppPrefs.BAR_STYLE_BOTTOM_APP_BAR to "经典导航栏"
+        AppPrefs.BAR_STYLE_DOCKED_TOOLBAR to strings.getString(R.string.ui_floating_toolbar),
+        AppPrefs.BAR_STYLE_BOTTOM_APP_BAR to strings.getString(R.string.ui_classic_navigation)
     )
 
-    SettingsGroupHeader("下载设置", topPadding = AppSpacing.small)
+    SettingsGroupHeader(strings.getString(R.string.ui_download_settings), topPadding = AppSpacing.small)
     SettingsCard {
         SettingsItem(
             icon = Icons.Outlined.Folder,
-            title = "保存位置",
-            subtitle = savePath?.let { downloadDirectorySummary(it) } ?: "正在读取…",
-            compactSubtitle = savePath?.let { downloadDirectorySummary(it, includeParent = false) }
+            title = strings.getString(R.string.ui_save_location),
+            subtitle = savePath?.let { downloadDirectorySummary(it, downloads = strings.getString(R.string.drawer_download), unset = strings.getString(R.string.ui_unset)) } ?: strings.getString(R.string.ui_loading),
+            compactSubtitle = savePath?.let { downloadDirectorySummary(it, includeParent = false, downloads = strings.getString(R.string.drawer_download), unset = strings.getString(R.string.ui_unset)) }
         ) {
             pickerError = null
             option = DownloadOption.PATH
@@ -72,24 +75,24 @@ internal fun DownloadSettingsSection(
         SettingsDivider()
         SettingsItem(
             icon = Icons.Outlined.Speed,
-            title = "同时下载",
-            value = "$concurrency 项",
+            title = strings.getString(R.string.ui_concurrent_downloads),
+            value = strings.getString(R.string.ui_item_count, concurrency),
             tabularValue = true
         ) { option = DownloadOption.CONCURRENCY }
         SettingsDivider()
         SettingsItem(
             icon = Icons.Outlined.ViewDay,
-            title = "下载页底栏",
-            value = barStyles.find { it.first == barStyle }?.second ?: "经典导航栏"
+            title = strings.getString(R.string.ui_download_navigation),
+            value = barStyles.find { it.first == barStyle }?.second ?: strings.getString(R.string.ui_classic_navigation)
         ) { option = DownloadOption.BAR_STYLE }
     }
 
-    SettingsGroupHeader("空间管理")
+    SettingsGroupHeader(strings.getString(R.string.ui_storage_management))
     SettingsCard {
         SettingsItem(
             icon = Icons.Outlined.Storage,
             title = SettingsPage.STORAGE.title,
-            subtitle = "离线资料、下载文件与缓存用量",
+            subtitle = strings.getString(R.string.ui_offline_pages_downloads_and_cache),
             onClick = onOpenStorage
         )
     }
@@ -107,14 +110,14 @@ internal fun DownloadSettingsSection(
                         try {
                             val path = withContext(Dispatchers.IO) { getWritablePathFromTreeUri(uri) }
                             if (option == DownloadOption.PATH) {
-                                if (path != null) draft = path else pickerError = "此目录无法直接写入，需要本机可写目录"
+                                if (path != null) draft = path else pickerError = strings.getString(R.string.ui_choose_a_writable_folder_on_this_device)
                             }
                         } finally { checking = false }
                     }
                 }
             }
             SettingsDialog(
-                title = { Text("保存位置") },
+                title = { Text(strings.getString(R.string.ui_save_location)) },
                 onDismissRequest = { option = null },
                 text = {
                     Column {
@@ -122,8 +125,8 @@ internal fun DownloadSettingsSection(
                             value = draft ?: savePath.orEmpty(),
                             readOnly = checking || !pathReady,
                             onValueChange = { draft = it; pickerError = null },
-                            placeholder = { if (!pathReady) Text("正在读取…") },
-                            label = { Text("目录路径") },
+                            placeholder = { if (!pathReady) Text(strings.getString(R.string.ui_loading)) },
+                            label = { Text(strings.getString(R.string.ui_folder_path)) },
                             modifier = Modifier.fillMaxWidth(),
                             maxLines = 3,
                             shape = SettingsIconFrameShape
@@ -132,7 +135,7 @@ internal fun DownloadSettingsSection(
                         OutlinedButton(
                             enabled = pathReady && !checking,
                             onClick = { pickerError = null; picker.launch(null) }
-                        ) { Text("选择目录…") }
+                        ) { Text(strings.getString(R.string.ui_choose_folder)) }
                         pickerError?.let {
                             Spacer(Modifier.height(AppSpacing.xSmall))
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -154,14 +157,14 @@ internal fun DownloadSettingsSection(
                                         savePath = path
                                         AppPrefs.savePath = path
                                         option = null
-                                        showSnack("已更新保存目录")
-                                    } else pickerError = "请输入本机可写目录的完整路径"
+                                        showSnack(strings.getString(R.string.ui_save_location_updated))
+                                    } else pickerError = strings.getString(R.string.ui_enter_the_full_path_to_a_writable)
                                 } finally { checking = false }
                             }
                         }
-                    ) { Text(if (checking) "验证中…" else "保存") }
+                    ) { Text(if (checking) strings.getString(R.string.ui_checking) else strings.getString(R.string.ui_save)) }
                 },
-                dismissButton = { TextButton(onClick = { option = null }) { Text("取消") } }
+                dismissButton = { TextButton(onClick = { option = null }) { Text(strings.getString(R.string.cancel)) } }
             )
         }
 
@@ -169,12 +172,12 @@ internal fun DownloadSettingsSection(
             var draft by rememberSaveable { mutableStateOf(concurrency.toString()) }
             val validCount = draft.toIntOrNull()?.takeIf { it in 1..32 }
             SettingsDialog(
-                title = { Text("同时下载") },
+                title = { Text(strings.getString(R.string.ui_concurrent_downloads)) },
                 onDismissRequest = { option = null },
                 text = {
                     Column {
                         Text(
-                            "可同时进行的下载数量，范围为 1 到 32。",
+                            strings.getString(R.string.ui_download_between_1_and_32_files_at),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (validCount == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -183,7 +186,7 @@ internal fun DownloadSettingsSection(
                             value = draft,
                             onValueChange = { draft = it },
                             isError = validCount == null,
-                            label = { Text("并发数") },
+                            label = { Text(strings.getString(R.string.ui_concurrent_files)) },
                             textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
@@ -199,14 +202,14 @@ internal fun DownloadSettingsSection(
                             option = null
                         },
                         enabled = validCount != null
-                    ) { Text("确定") }
+                    ) { Text(strings.getString(R.string.ui_ok)) }
                 },
-                dismissButton = { TextButton(onClick = { option = null }) { Text("取消") } }
+                dismissButton = { TextButton(onClick = { option = null }) { Text(strings.getString(R.string.cancel)) } }
             )
         }
 
         DownloadOption.BAR_STYLE -> SettingsSingleChoiceDialog(
-            title = "下载页底栏",
+            title = strings.getString(R.string.ui_download_navigation),
             options = barStyles,
             selectedValue = barStyle,
             onSelect = { barStyle = it; AppPrefs.bottomBarStyle = it; option = null },

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.navigation
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
@@ -18,13 +20,14 @@ import com.nekolaska.calabiyau.core.ui.*
 
 @Composable
 internal fun NavigationMenuSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val strings = LocalResources.current
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
     val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
     val subtitleHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
     LazyColumn(
         modifier = modifier.fillMaxSize().clearAndSetSemantics {
-            contentDescription = "正在加载 Wiki 导航"
+            contentDescription = strings.getString(R.string.extras_load_nav)
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         },
         userScrollEnabled = false,

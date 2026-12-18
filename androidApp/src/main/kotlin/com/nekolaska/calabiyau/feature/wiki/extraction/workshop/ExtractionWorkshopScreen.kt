@@ -1,29 +1,55 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.TacticalCard
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
+import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
+import com.nekolaska.calabiyau.core.ui.rememberLoadState
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionDetailField
 import com.nekolaska.calabiyau.feature.wiki.extraction.ExtractionDetailHeader
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.api.WorkshopApi
-import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.*
+import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.WORKSHOP_PAGE
+import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.WorkshopPage
 
 internal enum class WorkshopTab(val title: String) { RECIPES("配方"), ROOMS("舱室"), STAFF("派驻"), DECOR("装修与收藏") }
 private enum class WorkshopPanel { NOTES, DETAIL }
 
 @Composable
 internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit, isActive: () -> Boolean = { true }) {
+    val texts = LocalResources.current
     val state = rememberLoadState(
         initial = WorkshopPage(),
         cachedPrefetchDelayMs = 300,
@@ -64,7 +90,7 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
     Scaffold(containerColor = colors.background, topBar = {
         Column {
             WikiPageTopBar(
-                title = "工坊", onBack = { if (acceptsInput()) { focus.clearFocus(); onBack() } },
+                title = texts.getString(R.string.combat_workshop), onBack = { if (acceptsInput()) { focus.clearFocus(); onBack() } },
                 onRefresh = { if (acceptsInput()) state.reload(forceRefresh = true) },
                 refreshEnabled = active && !state.isLoading,
                 wikiUrl = wikiUrl, onOpenWikiUrl = { openOriginal() },
@@ -137,6 +163,7 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
 
 @Composable
 internal fun WorkshopTabs(tab: WorkshopTab, onSelect: (WorkshopTab) -> Unit) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     SecondaryTabRow(
         selectedTabIndex = tab.ordinal,
@@ -155,7 +182,7 @@ internal fun WorkshopTabs(tab: WorkshopTab, onSelect: (WorkshopTab) -> Unit) {
                 selected = tab == choice,
                 onClick = { onSelect(choice) },
                 text = {
-                    val label = if (choice == WorkshopTab.DECOR) "装修" else choice.title
+                    val label = if (choice == WorkshopTab.DECOR) texts.getString(R.string.combat_decor) else choice.title
                     Text(
                         label,
                         modifier = Modifier.clearAndSetSemantics { contentDescription = choice.title },
@@ -174,6 +201,7 @@ internal fun WorkshopTabs(tab: WorkshopTab, onSelect: (WorkshopTab) -> Unit) {
 
 @Composable
 private fun WorkshopNotesSheet(page: WorkshopPage, tab: WorkshopTab, onOriginal: () -> Unit, onDismiss: () -> Unit) {
+    val texts = LocalResources.current
     val recipes = tab == WorkshopTab.RECIPES
     val title = if (recipes) WORKSHOP_RECIPE_NOTES_LABEL else WORKSHOP_ROOM_NOTES_LABEL
     val overview = if (recipes) page.recipeNotes else page.intro
@@ -186,8 +214,8 @@ private fun WorkshopNotesSheet(page: WorkshopPage, tab: WorkshopTab, onOriginal:
         if (!recipes && (page.roomNotes.isNotBlank() || page.upgradeNotes.isNotBlank())) item("room-notes") {
             TacticalCard(compact = true) {
                 WorkshopInfoCardContent {
-                    if (page.roomNotes.isNotBlank()) ExtractionDetailField("舱室用途", page.roomNotes)
-                    if (page.upgradeNotes.isNotBlank()) ExtractionDetailField("升级规则", page.upgradeNotes)
+                    if (page.roomNotes.isNotBlank()) ExtractionDetailField(texts.getString(R.string.combat_room_functions), page.roomNotes)
+                    if (page.upgradeNotes.isNotBlank()) ExtractionDetailField(texts.getString(R.string.combat_upgrade_rules), page.upgradeNotes)
                 }
             }
         }

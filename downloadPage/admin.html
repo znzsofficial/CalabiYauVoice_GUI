@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>用户系统管理 · 卡拉彼丘Wiki助手</title>
+    <title>卡拉彼丘 Wiki 助手用户管理</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <style>
       :root {
@@ -723,6 +723,13 @@
         gap: 6px;
       }
 
+      .meta-fields {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 3px 14px;
+        font-variant-numeric: tabular-nums;
+      }
+
       .pager {
         display: flex;
         flex-wrap: wrap;
@@ -1315,7 +1322,7 @@
           <div class="brand-mark"><img src="/icon.svg" alt="" /></div>
           <div>
             <h1>用户系统管理</h1>
-            <p>卡拉彼丘 Wiki 助手 · 管理后台</p>
+            <p>卡拉彼丘 Wiki 助手管理后台</p>
           </div>
         </div>
         <label class="field-label" for="passwordInput">管理密码</label>
@@ -1836,6 +1843,16 @@
 
       const $ = (id) => document.getElementById(id);
 
+      function showFields(id, ...values) {
+        const container = $(id);
+        container.classList.add("meta-fields");
+        container.replaceChildren(...values.map(value => {
+          const field = document.createElement("span");
+          field.textContent = value;
+          return field;
+        }));
+      }
+
       function headers() {
         return { "Content-Type": "application/json", "X-Admin-Password": sessionStorage.getItem(PASSWORD_KEY) || "" };
       }
@@ -2012,7 +2029,7 @@
           const data = await resp.json();
           if (ticket !== profileListVersion) return;
           totalPages = Math.max(1, Math.ceil(data.total / data.size));
-          $("pageInfo").textContent = `共 ${data.total} 条 · 第 ${data.page} / ${totalPages} 页`;
+          showFields("pageInfo", `共 ${data.total} 条`, `第 ${data.page} / ${totalPages} 页`);
           $("prevBtn").disabled = data.page <= 1;
           $("nextBtn").disabled = data.page >= totalPages;
 
@@ -2113,7 +2130,7 @@
         if (!profile) { showError($("listError"), "未找到该档案"); return; }
         editRow = profile;
         editingBid = bid;
-        $("editBidLabel").textContent = `BID：${bid} · WikiID：${editRow.wikiUserId ?? "—"}`;
+        showFields("editBidLabel", `BID：${bid}`, `WikiID：${editRow.wikiUserId ?? "—"}`);
         $("editName").value = editRow.customName || "";
         $("editBadge").value = editRow.badge || "";
         $("editBio").value = editRow.bio || "";
@@ -2280,8 +2297,7 @@
       function updateChartFocus() {
         const d = usageRecentAsc[chartActiveIndex];
         if (!d) return;
-        $("usageChartFocus").textContent =
-          `${d.date} · 日活 ${(d.dau ?? 0).toLocaleString("zh-CN")} · 冷启动 ${(d.starts ?? 0).toLocaleString("zh-CN")} · 新增 ${(d.newInstalls ?? 0).toLocaleString("zh-CN")}`;
+        showFields("usageChartFocus", `${d.date}`, `日活 ${(d.dau ?? 0).toLocaleString("zh-CN")}`, `冷启动 ${(d.starts ?? 0).toLocaleString("zh-CN")}`, `新增 ${(d.newInstalls ?? 0).toLocaleString("zh-CN")}`);
       }
 
       document.querySelectorAll("[data-chart-metric]").forEach((btn) => {
@@ -2480,14 +2496,14 @@
           crashStacksByIndex.length = 0;
           $("crashRows").innerHTML = reports.map((report, idx) => {
             const stack = report.frames.map((frame) => `${frame.className}.${frame.methodName}:${frame.line || "?"}`).join("\n");
-            crashStacksByIndex[idx] = `${report.versionName} (${report.versionCode}) · API ${report.androidApi}\n${report.exception}\n${stack || "未捕获堆栈帧"}`;
+            crashStacksByIndex[idx] = `${report.versionName} (${report.versionCode})\nAndroid API ${report.androidApi}\n${report.exception}\n${stack || "未捕获堆栈帧"}`;
             const countClass = report.reportCount >= 10 ? "pill-danger" : report.reportCount >= 3 ? "pill-warn" : "pill-muted";
             return `<tr>
               <td><span class="mono-chip">${escapeHtml(report.versionName)} (${escapeHtml(report.versionCode)})</span></td>
               <td class="crash-exception">
                 <div class="crash-title">${escapeHtml(report.exception)}</div>
                 <details>
-                  <summary>查看堆栈 · Android API ${escapeHtml(report.androidApi)}（${report.frames.length} 帧）</summary>
+                  <summary>查看堆栈 <span class="num">Android API ${escapeHtml(report.androidApi)}（${report.frames.length} 帧）</span></summary>
                   <div class="crash-stack-wrap">
                     <div class="crash-stack-head">
                       <span>堆栈调用帧</span>
@@ -2504,7 +2520,7 @@
           }).join("") || '<tr class="state-row"><td colspan="5" class="empty">暂无收到的崩溃报告</td></tr>';
           crashPage = current;
           crashPages = pages;
-          $("crashPageInfo").textContent = `共 ${total} 组 · 第 ${current} / ${pages} 页`;
+          showFields("crashPageInfo", `共 ${total} 组`, `第 ${current} / ${pages} 页`);
         } catch (error) {
           if (ticket === crashRequest) {
             showError($("crashError"), error.message || "读取报告失败");
@@ -2577,7 +2593,7 @@
             <td><span class="mono-chip">${escapeHtml(r.target)}</span></td>
             <td>${escapeHtml(r.reason || "—")}</td>
           </tr>`).join("") || '<tr class="state-row"><td colspan="5" class="empty">暂无操作记录</td></tr>';
-          $("auditInfo").textContent = `共 ${data.total} 条 · 第 ${auditPage} / ${auditPages} 页`;
+          showFields("auditInfo", `共 ${data.total} 条`, `第 ${auditPage} / ${auditPages} 页`);
           $("auditPrev").disabled = auditPage <= 1;
           $("auditNext").disabled = !data.nextCursor;
         } catch (error) {
@@ -2647,7 +2663,7 @@
           const data = await resp.json();
           if (ticket !== commentListVersion) return;
           commentTotalPages = Math.max(1, Math.ceil(data.total / data.size));
-          $("commentPageInfo").textContent = `共 ${data.total} 条 · 第 ${data.page} / ${commentTotalPages} 页`;
+          showFields("commentPageInfo", `共 ${data.total} 条`, `第 ${data.page} / ${commentTotalPages} 页`);
           $("commentPrevBtn").disabled = data.page <= 1;
           $("commentNextBtn").disabled = data.page >= commentTotalPages;
           commentPreviewById.clear();
@@ -2665,7 +2681,7 @@
             return `<tr>
               <td>
                 <div>${escapeHtml(c.targetBid === "__public__" ? "站点公共板" : c.targetBid)}</div>
-                <div class="meta-sub">${c.rootId ? `讨论 #${escapeHtml(c.rootId)} · 回复 #${escapeHtml(c.replyToId)}` : `主留言 #${escapeHtml(c.id)}`}</div>
+                <div class="meta-sub">${c.rootId ? `<span class="meta-fields"><span>讨论 #${escapeHtml(c.rootId)}</span><span>回复 #${escapeHtml(c.replyToId)}</span></span>` : `主留言 #${escapeHtml(c.id)}`}</div>
               </td>
               <td>
                 <div>${escapeHtml(c.authorName || c.authorBid)}${c.authorBid === "anon" && c.authorTag ? `<span class="meta-sub"> #${escapeHtml(c.authorTag)}</span>` : ""}</div>

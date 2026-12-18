@@ -60,10 +60,10 @@ internal fun validateDropCatalog(
     // linkDropSharedPools returns one entry per raw record (before variant deduplication).
     val bySection = linked.indices.groupBy { records[it].scope }
     val pools = linked.filter { it.isDropPool }.associateBy { it.id }
-    val sizes = pools.mapValues { (_, pool) -> pool.dropPoolGroups.sumOf { it.items.size } }
+    val sizes = pools.mapValues { [_, pool] -> pool.dropPoolGroups.sumOf { it.items.size } }
     val ordinaryNote = notes[headings.filterValues { it == ordinaryDropSection }.keys.singleOrNull()]?.singleOrNull().orEmpty()
     val omittedPools = mutableSetOf<String>()
-    for ((scope, heading) in headings) {
+    for ([scope, heading] in headings) {
         val indices = bySection[scope].orEmpty()
         val sources = indices.map { linked[it] }.filter { it.type == ExtractionEntryType.DROP_SOURCE }
         val intro = intros[scope].orEmpty()
@@ -128,7 +128,7 @@ internal fun validateDropCatalog(
                     if (redacted && declared != null && declared > actual) {
                         // The source does not tell us how many items each redaction stands for.
                         // The independent difficulty table carries the complete candidates.
-                        omittedPools += checkNotNull(pool).id
+                        omittedPools += pool.id
                     } else {
                         issues += "drop-source ${source.name}: declares ${field.value}, list has $actual items"
                     }

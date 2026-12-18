@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { english } from '../i18n/locale';
+  import { t } from '../i18n/locale';
   import { onMount } from 'svelte';
   import { highlightMatch } from './utils';
   import { WIKI_BASE, type Suggestion } from './searchApi';
@@ -50,11 +52,11 @@
 
   const DEBOUNCE_MS = 650;
   const LOCAL_SUFFICIENT_COUNT = 4;
-  const modes = [['', '全文'], ['intitle:', '标题'], ['insource:', '源码']] as const;
+  const modes = $derived([['', $t('assetFullText')], ['intitle:', $t('assetTitle')], ['insource:', $t('assetSourceCode')]] as const);
   const localCharacters = readVoiceCatalog().characters;
 
   let modeOpen = $state(false);
-  let modeLabel = $derived(modes.find(([prefix]) => prefix === modePrefix)?.[1] ?? '全文');
+  let modeLabel = $derived(modes.find(([prefix]) => prefix === modePrefix)?.[1] ?? $t('assetFullText'));
   let localSuggestions: SuggestionItem[] = $state([]);
   let remoteSuggestions: Suggestion[] = $state([]);
   let remoteStatus = $state<'idle' | 'waiting' | 'loading' | 'ready' | 'error'>('idle');
@@ -118,7 +120,7 @@
       seen.add(key);
       items.push({
         title: c.title,
-        desc: '角色',
+        desc: $t('assetAgent'),
         url: c.url,
         ns: 0,
         pageid: c.pageid,
@@ -134,7 +136,7 @@
       const isAliasMatch = hit.matchedAlias.toLowerCase() !== key;
       items.push({
         title: hit.canonical,
-        desc: isAliasMatch ? '别名' : '词条',
+        desc: isAliasMatch ? $t('assetAlias') : $t('assetArticle'),
         url: WIKI_BASE + encodeURIComponent(hit.canonical.replace(/ /g, '_')),
         ns: 0,
         localKind: 'alias',
@@ -371,13 +373,13 @@
       onkeydown={handleKeydown}
       type="text"
       class="search-input"
-      aria-label={voiceSubtitleActive ? '筛选角色或台词' : categorySearchActive ? '搜索分类名' : '搜索关键词'}
+      aria-label={voiceSubtitleActive ? $t('assetFilterAgentsOrLines') : categorySearchActive ? $t('assetSearchCategories') : $t('assetSearchKeywords')}
       {placeholder}
       autocomplete="off"
       {disabled}
     >
     {#if value || status !== 'idle'}
-      <button class="search-clear" type="button" aria-label="清空搜索" {disabled} onclick={clear}>
+      <button class="search-clear" type="button" aria-label={$t('assetClearSearch')} {disabled} onclick={clear}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
         </svg>
@@ -386,7 +388,7 @@
   </div>
   {#if !voiceSubtitleActive}
     <button class="btn primary search-action task-search-submit" type="button" disabled={disabled || !value.trim()} onclick={submit}>
-      {categorySearchActive ? '查找分类' : '搜索'}
+      {categorySearchActive ? $t('assetFindCategory') : $t('assetSearch')}
     </button>
   {/if}
   {#if showSuggestDropdown}
@@ -406,7 +408,7 @@
               <span class="suggest-meta">
                 <span class="suggest-ns" class:is-local={!!suggestion.localKind}>{suggestion.desc}</span>
                 {#if suggestion.aliasHint}
-                  <span>匹配「{suggestion.aliasHint}」</span>
+                  <span>{$english ? `Matched “${suggestion.aliasHint}”` : `匹配「${suggestion.aliasHint}」`}</span>
                 {:else}
                   <span>{suggestionPath(suggestion.title)}</span>
                 {/if}
@@ -416,12 +418,12 @@
           </button>
         {/each}
         {#if remoteStatus === 'loading'}
-          <div class="suggest-state suggest-state-inline"><span class="suggest-spinner"></span><span>正在补充更多 Wiki 建议…</span></div>
+          <div class="suggest-state suggest-state-inline"><span class="suggest-spinner"></span><span>{$t('assetLoadingMoreWikiSuggestions')}</span></div>
         {/if}
       {:else if remoteStatus === 'loading'}
-        <div class="suggest-state"><span class="suggest-spinner"></span><span>正在查找建议…</span></div>
+        <div class="suggest-state"><span class="suggest-spinner"></span><span>{$t('assetFindingSuggestions')}</span></div>
       {:else}
-        <div class="suggest-state">{remoteStatus === 'error' ? '实时建议暂不可用' : '暂无实时建议'}</div>
+        <div class="suggest-state">{remoteStatus === 'error' ? $t('assetSuggestionsUnavailable') : $t('assetNoSuggestions')}</div>
       {/if}
     </div>
   {/if}

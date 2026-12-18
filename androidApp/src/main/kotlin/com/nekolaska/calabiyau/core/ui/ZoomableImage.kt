@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -76,7 +78,7 @@ fun ZoomableImage(
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text("正在加载图片…")
+                        Text(stringResource(R.string.core_ui_image_loading))
                     }
                 }
             }
@@ -86,8 +88,8 @@ fun ZoomableImage(
             Box(contentAlignment = Alignment.Center) {
                 Surface(shape = AppShapes.card) {
                     Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("图片加载失败")
-                        TextButton(onClick = retry) { Text("重新加载") }
+                        Text(stringResource(R.string.core_ui_image_error))
+                        TextButton(onClick = retry) { Text(stringResource(R.string.core_ui_reload)) }
                     }
                 }
             }
@@ -109,7 +111,7 @@ private fun Modifier.zoomGestures(image: IntSize, onClick: (() -> Unit)?, onLong
 
     /** 限制平移范围，防止图片拖出可视区域 */
     fun clampOffset(newOffset: Offset, newScale: Float): Offset {
-        val (maxX, maxY) = zoomPanLimits(containerSize, image, newScale)
+        val [maxX, maxY] = zoomPanLimits(containerSize, image, newScale)
         return Offset(
             x = newOffset.x.coerceIn(-maxX, maxX),
             y = newOffset.y.coerceIn(-maxY, maxY)

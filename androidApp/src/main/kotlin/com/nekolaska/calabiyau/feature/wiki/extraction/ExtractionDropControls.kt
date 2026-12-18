@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -43,6 +45,7 @@ internal fun DropFilterBar(
     enabled: Boolean = true,
     conditions: List<ExtractionFilterCondition> = emptyList()
 ) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val selected = conditions.isNotEmpty()
     val ink = when {
@@ -69,7 +72,7 @@ internal fun DropFilterBar(
                 .minimumInteractiveComponentSize()
                 .semantics {
                     role = Role.Button
-                    this.onClick(label = "查看筛选选项", action = null)
+                    this.onClick(label = texts.getString(R.string.combat_view_filter_options), action = null)
                 },
             shape = TacticalStyle.badgeShape,
             color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
@@ -124,15 +127,16 @@ internal fun DropFilterSheetBody(
     includeZero: Boolean? = null,
     onIncludeZero: (Boolean) -> Unit = {}
 ) {
+    val texts = LocalResources.current
     val hasFilters = selected != null || includeZero == true
     ExtractionSheetBody(footer = {
-        ExtractionSheetFooter(label = "完成", onClick = onDismiss, secondary = {
+        ExtractionSheetFooter(label = texts.getString(R.string.page_done), onClick = onDismiss, secondary = {
             TextButton(
                 onClick = { onSelect(null); if (includeZero == true) onIncludeZero(false) },
                 modifier = Modifier.heightIn(min = 48.dp),
                 enabled = hasFilters,
                 shape = TacticalStyle.tileShape
-            ) { Text("重置") }
+            ) { Text(texts.getString(R.string.combat_reset)) }
         })
     }) {
         item("title") {
@@ -141,7 +145,7 @@ internal fun DropFilterSheetBody(
         }
         if (includeZero != null) item("zero-count") {
             TacticalSelectionRow(
-                title = "显示零掉落来源",
+                title = texts.getString(R.string.combat_show_zero_drop_sources),
                 selected = includeZero,
                 multiple = true,
                 onClick = { onIncludeZero(!includeZero) }
@@ -152,7 +156,7 @@ internal fun DropFilterSheetBody(
         }
         items(options, key = { "option:$it" }) { option ->
             TacticalSelectionRow(
-                title = option.ifBlank { "品质未标注" },
+                title = option.ifBlank { texts.getString(R.string.combat_unknown_rarity) },
                 selected = option == selected,
                 colorDot = qualityDot(option, option == selected),
                 onClick = { onSelect(option) }

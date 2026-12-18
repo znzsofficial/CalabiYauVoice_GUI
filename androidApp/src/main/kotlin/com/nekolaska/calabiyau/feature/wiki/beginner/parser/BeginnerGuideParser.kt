@@ -73,7 +73,7 @@ object BeginnerGuideParser {
                         if (identities.size < schema.minRows || identities.distinct().size != identities.size) {
                             issues += "$title/$subsection：表格条目不足或重复"
                         }
-                        parsed.forEach { (name, fields) -> blocks += GuideBlock.Record(id("row", name.text), name, fields) }
+                        parsed.forEach { [name, fields] -> blocks += GuideBlock.Record(id("row", name.text), name, fields) }
                     }
                 }
                 element.hasClass("alert") -> paragraph(element, notice = true)
@@ -147,7 +147,7 @@ object BeginnerGuideParser {
         val result = mutableListOf<Pair<GuideText, List<GuideField>>>()
         rows.drop(1).forEachIndexed { rowIndex, row ->
             val occupied = mutableMapOf<Int, Cell>()
-            pending.filterValues { it.end >= rowIndex }.forEach { (column, carry) -> occupied[column] = carry.cell }
+            pending.filterValues { it.end >= rowIndex }.forEach { [column, carry] -> occupied[column] = carry.cell }
             pending.entries.removeAll { it.value.end <= rowIndex }
             var column = 0
             row.children().filter { it.tagName() in setOf("td", "th") }.forEach { cell ->

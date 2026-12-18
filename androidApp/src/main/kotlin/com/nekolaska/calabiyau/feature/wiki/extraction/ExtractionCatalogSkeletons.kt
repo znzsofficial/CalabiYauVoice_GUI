@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -35,8 +37,9 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKi
 /** Mirror the catalog header and cards; category/rarity filters remain in their sheet. */
 @Composable
 internal fun ExtractionCatalogSkeleton(kind: ExtractionCatalogKind, modifier: Modifier = Modifier) = ShimmerGroup {
+    val texts = LocalResources.current
     val loading = modifier.clearAndSetSemantics {
-        contentDescription = "正在加载${kind.title}"
+        contentDescription = texts.getString(R.string.combat_loading, kind.title)
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }
     LazyVerticalGrid(

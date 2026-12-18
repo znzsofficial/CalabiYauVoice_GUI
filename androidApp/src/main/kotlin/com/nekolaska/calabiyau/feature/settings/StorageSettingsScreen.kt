@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,20 +61,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.SingletonImageLoader
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -104,17 +106,18 @@ private data class StorageSegment(
 )
 
 enum class CacheCategory(
-    val title: String,
-    val subtitle: String,
+    val titleRes: Int,
+    val subtitleRes: Int,
     val icon: ImageVector
 ) {
-    OFFLINE("离线数据", "Wiki 页面与角色台词缓存", Icons.Outlined.Cached),
-    IMAGE("图片缓存", "Coil 磁盘缓存", Icons.Outlined.Image),
-    WEBVIEW("网页缓存", "WebView 页面与脚本缓存", Icons.Outlined.Language),
+    OFFLINE(R.string.ui_offline_data, R.string.ui_wiki_pages_and_voice_lines, Icons.Outlined.Cached),
+    IMAGE(R.string.ui_image_cache, R.string.ui_coil_disk_cache, Icons.Outlined.Image),
+    WEBVIEW(R.string.ui_web_cache, R.string.ui_webview_pages_and_scripts, Icons.Outlined.Language),
 }
 
 @Composable
 internal fun StorageSettingsScreen(onBack: () -> Unit) {
+    val strings = LocalResources.current
     val context = LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
     var download by remember(revision) { mutableStateOf<DownloadStorageInfo?>(null) }
@@ -166,7 +169,7 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                "缓存操作失败"
+                strings.getString(R.string.ui_cache_operation_failed)
             } finally {
                 activeMaterial = null
                 removing = false
@@ -185,14 +188,14 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
     fun clearCategory(category: CacheCategory) = changeCache {
         clearingCategory = category
         clearCache(context, category)
-        if (category == CacheCategory.WEBVIEW) "网页缓存已清除"
-        else "${category.title}已清除"
+        if (category == CacheCategory.WEBVIEW) strings.getString(R.string.ui_web_cache_cleared)
+        else strings.getString(R.string.ui_cleared, strings.getString(category.titleRes))
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("存储空间", style = AppTextStyles.topBarTitle) },
+                title = { Text(strings.getString(R.string.settings_space), style = AppTextStyles.topBarTitle) },
                 navigationIcon = { BackNavButton(onClick = onBack) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = colors.background
@@ -215,7 +218,7 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                     .verticalScroll(rememberScrollState())
                     .padding(top = AppSpacing.small, bottom = AppSpacing.xxxLarge)
             ) {
-                SettingsGroupHeader("总览", topPadding = AppSpacing.small)
+                SettingsGroupHeader(strings.getString(R.string.ui_overview), topPadding = AppSpacing.small)
                 SettingsCard(highlighted = true, accentTopBar = true) {
                     Column(
                         modifier = Modifier.padding(AppSpacing.screen),
@@ -236,7 +239,7 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
                             ) {
                                 Text(
-                                    text = "已用空间",
+                                    text = strings.getString(R.string.ui_space_used),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = 0.4.sp
@@ -246,10 +249,10 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                                 val current = snapshot
                                 Text(
                                     text = when {
-                                        current == null -> if (inspectionFailed) "用量未知" else "计算中…"
+                                        current == null -> if (inspectionFailed) strings.getString(R.string.ui_usage_unknown) else strings.getString(R.string.ui_calculating)
                                         current.download.coverage == ScanCoverage.Complete -> formatFileSize(current.knownSize)
-                                        current.knownSize > 0 -> "已统计 ${formatFileSize(current.knownSize)}"
-                                        else -> "用量未知"
+                                        current.knownSize > 0 -> strings.getString(R.string.ui_size, formatFileSize(current.knownSize))
+                                        else -> strings.getString(R.string.ui_usage_unknown)
                                     },
                                     style = MaterialTheme.typography.headlineSmall.tacticalTabular().copy(
                                         fontWeight = FontWeight.Bold
@@ -258,9 +261,9 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                                 )
                                 Text(
                                     text = when (current?.download?.coverage) {
-                                        ScanCoverage.RootUnavailable -> "仅统计应用缓存，下载目录无法读取"
-                                        ScanCoverage.Partial -> "仅统计可读取的下载内容与应用缓存"
-                                        else -> "下载目录与应用缓存合计"
+                                        ScanCoverage.RootUnavailable -> strings.getString(R.string.ui_app_cache_only_downloads_unavailable)
+                                        ScanCoverage.Partial -> strings.getString(R.string.ui_includes_readable_downloads_and_app_cache)
+                                        else -> strings.getString(R.string.ui_downloads_and_app_cache)
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant
@@ -278,12 +281,12 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                     }
                 }
 
-                SettingsGroupHeader("下载目录")
+                SettingsGroupHeader(strings.getString(R.string.ui_downloads))
                 SettingsCard {
                     StorageStatisticsCard(download, onRetry = { revision++ })
                 }
 
-                SettingsGroupHeader("缓存")
+                SettingsGroupHeader(strings.getString(R.string.ui_cache))
                 SettingsCard {
                     OfflineMaterialsItem(entries, activeMaterial, removing, inspectionFailed, inspecting) {
                         materialFeedback = null
@@ -292,8 +295,8 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                     SettingsDivider()
                     SettingsToggleItem(
                         icon = Icons.Outlined.EventRepeat,
-                        title = "离线缓存不自动过期",
-                        subtitle = if (offlineCacheNeverExpire) "仅手动清除" else "按有效期自动清理",
+                        title = strings.getString(R.string.ui_offline_pages_do_not_expire_automatically),
+                        subtitle = if (offlineCacheNeverExpire) strings.getString(R.string.ui_clear_manually) else strings.getString(R.string.ui_clear_expired_data_automatically),
                         checked = offlineCacheNeverExpire,
                         onCheckedChange = {
                             offlineCacheNeverExpire = it
@@ -338,7 +341,7 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                                 )
                                 Spacer(Modifier.width(AppSpacing.itemGap))
                             }
-                            Text("清除所有缓存")
+                            Text(strings.getString(R.string.ui_clear_all_caches))
                         }
                     }
                 }
@@ -352,7 +355,7 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
             OfflineMaterialsContent(
                 entries = entries, enabled = !busy && !inspecting, active = activeMaterial,
                 removing = removing, inspectionFailed = inspectionFailed,
-                feedback = if (inspecting) "正在读取缓存信息…" else materialFeedback,
+                feedback = if (inspecting) strings.getString(R.string.ui_reading_cache_information) else materialFeedback,
                 failedUpdates = failedUpdates,
                 onInspect = { materialFeedback = null; inspecting = true; cacheRevision++ },
                 onUpdate = { items ->
@@ -362,10 +365,10 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                         failedUpdates = failedUpdates + failed
                         val single = items.singleOrNull()
                         when {
-                            single != null && failed.isNotEmpty() -> "「${single.title}」更新失败"
-                            single != null -> if (entries[single]?.readable == true) "「${single.title}」已更新" else "「${single.title}」已缓存"
-                            failed.isEmpty() -> "全部资料已缓存"
-                            else -> "${failed.size} 项更新失败"
+                            single != null && failed.isNotEmpty() -> strings.getString(R.string.ui_item_failed, single.displayTitle(strings))
+                            single != null -> if (entries[single]?.readable == true) strings.getString(R.string.ui_item_updated, single.displayTitle(strings)) else strings.getString(R.string.ui_item_saved, single.displayTitle(strings))
+                            failed.isEmpty() -> strings.getString(R.string.ui_all_pages_saved_offline)
+                            else -> strings.getString(R.string.ui_failed_updates, failed.size)
                         }
                     }
                 },
@@ -375,8 +378,8 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                         removing = true
                         if (OfflineCache.removeEntry(item.type, item.key)) {
                             failedUpdates = failedUpdates - item
-                            "已删除「${item.title}」的缓存"
-                        } else "无法删除「${item.title}」的缓存"
+                            strings.getString(R.string.ui_cache_deleted, item.displayTitle(strings))
+                        } else strings.getString(R.string.ui_cache_failed, item.displayTitle(strings))
                     }
                 },
                 onDismiss = dismiss
@@ -387,15 +390,15 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
     if (showClearOfflineConfirm) {
         SettingsDialog(
             onDismissRequest = { if (!busy) showClearOfflineConfirm = false },
-            title = { Text("清除全部离线数据？") },
-            text = { Text("将删除离线资料、其他 Wiki 页面缓存和角色台词缓存。") },
+            title = { Text(strings.getString(R.string.ui_clear_all_offline_data)) },
+            text = { Text(strings.getString(R.string.ui_this_removes_offline_pages_other_cached_wiki)) },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = { clearCategory(CacheCategory.OFFLINE) }) {
-                    Text("确认清除", color = colors.error)
+                    Text(strings.getString(R.string.ui_clear), color = colors.error)
                 }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { showClearOfflineConfirm = false }) { Text("取消") }
+                TextButton(enabled = !busy, onClick = { showClearOfflineConfirm = false }) { Text(strings.getString(R.string.cancel)) }
             }
         )
     }
@@ -404,8 +407,8 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
         SettingsDialog(
             onDismissRequest = { if (!isClearingAll) showClearAllConfirm = false },
             icon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
-            title = { Text("清除所有缓存？") },
-            text = { Text("将清除离线数据、图片缓存和网页缓存。已下载到保存目录的文件不会被删除。") },
+            title = { Text(strings.getString(R.string.ui_clear_all_prompt)) },
+            text = { Text(strings.getString(R.string.ui_offline_data_images_and_web_caches_will)) },
             shape = AppShapes.dialog,
             confirmButton = {
                 FilledTonalButton(
@@ -420,11 +423,11 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                                 } catch (error: CancellationException) {
                                     throw error
                                 } catch (_: Exception) {
-                                    failures += category.title
+                                    failures += strings.getString(category.titleRes)
                                 }
                             }
-                            if (failures.isEmpty()) "缓存已清除"
-                            else "清除失败：${failures.joinToString("、")}"
+                            if (failures.isEmpty()) strings.getString(R.string.ui_cache_cleared)
+                            else strings.getString(R.string.ui_failed_cleanup, failures.joinToString(strings.getString(R.string.page_separator)))
                         }
                     },
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -440,14 +443,14 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
                         )
                         Spacer(Modifier.width(AppSpacing.itemGap))
                     }
-                    Text("确认清除")
+                    Text(strings.getString(R.string.ui_clear))
                 }
             },
             dismissButton = {
                 TextButton(
                     enabled = !isClearingAll,
                     onClick = { showClearAllConfirm = false }
-                ) { Text("取消") }
+                ) { Text(strings.getString(R.string.cancel)) }
             }
         )
     }
@@ -455,11 +458,12 @@ internal fun StorageSettingsScreen(onBack: () -> Unit) {
 
 @Composable
 private fun StorageUsageChart(segments: List<StorageSegment>) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val visibleSegments = segments.filter { it.size > 0L }
     if (visibleSegments.isEmpty()) {
         Text(
-            "暂无可展示的数据",
+            strings.getString(R.string.ui_no_data_available),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant
         )
@@ -540,16 +544,18 @@ private fun StorageUsageChart(segments: List<StorageSegment>) {
 
 @Composable
 private fun buildStorageSegments(snapshot: StorageSnapshot): List<StorageSegment> {
+    val strings = LocalResources.current
     return listOf(
-        StorageSegment("下载目录", snapshot.download.totalSize, MaterialTheme.colorScheme.primary),
-        StorageSegment(CacheCategory.OFFLINE.title, snapshot.cacheSizes[CacheCategory.OFFLINE] ?: 0L, MaterialTheme.colorScheme.secondary),
-        StorageSegment(CacheCategory.IMAGE.title, snapshot.cacheSizes[CacheCategory.IMAGE] ?: 0L, MaterialTheme.colorScheme.tertiary),
-        StorageSegment(CacheCategory.WEBVIEW.title, snapshot.cacheSizes[CacheCategory.WEBVIEW] ?: 0L, MaterialTheme.colorScheme.outline)
+        StorageSegment(strings.getString(R.string.ui_downloads), snapshot.download.totalSize, MaterialTheme.colorScheme.primary),
+        StorageSegment(strings.getString(CacheCategory.OFFLINE.titleRes), snapshot.cacheSizes[CacheCategory.OFFLINE] ?: 0L, MaterialTheme.colorScheme.secondary),
+        StorageSegment(strings.getString(CacheCategory.IMAGE.titleRes), snapshot.cacheSizes[CacheCategory.IMAGE] ?: 0L, MaterialTheme.colorScheme.tertiary),
+        StorageSegment(strings.getString(CacheCategory.WEBVIEW.titleRes), snapshot.cacheSizes[CacheCategory.WEBVIEW] ?: 0L, MaterialTheme.colorScheme.outline)
     )
 }
 
 @Composable
 private fun StorageStatisticsCard(download: DownloadStorageInfo?, onRetry: () -> Unit) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
@@ -567,26 +573,31 @@ private fun StorageStatisticsCard(download: DownloadStorageInfo?, onRetry: () ->
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
             ) {
                 Text(
-                    text = "已用空间",
+                    text = strings.getString(R.string.ui_space_used),
                     style = AppTextStyles.settingsItemTitle,
                     color = colors.onSurface
                 )
-                Text(
-                    text = when (download?.coverage) {
-                        null -> "计算中…"
-                        ScanCoverage.RootUnavailable -> "无法读取下载目录，请检查保存位置或访问权限"
-                        ScanCoverage.Partial -> if (download.fileCount == 0) "部分内容无法读取，用量未知"
-                            else "部分内容无法读取，已统计 ${formatFileSize(download.totalSize)} · ${download.fileCount} 个文件"
-                        ScanCoverage.Complete -> "${formatFileSize(download.totalSize)} · ${download.fileCount} 个文件"
-                    },
-                    style = MaterialTheme.typography.bodySmall.tacticalTabular(),
-                    color = colors.onSurfaceVariant
-                )
+                val usage = when (download?.coverage) {
+                    null -> strings.getString(R.string.ui_calculating)
+                    ScanCoverage.RootUnavailable -> strings.getString(R.string.ui_cannot_read_downloads_check_the_folder_and)
+                    ScanCoverage.Partial -> if (download.fileCount == 0) strings.getString(R.string.ui_some_files_could_not_be_read_usage)
+                        else strings.getString(R.string.ui_size_partial, download.fileCount)
+                    ScanCoverage.Complete -> strings.getString(R.string.ui_file_count, download.fileCount)
+                }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(usage, Modifier.padding(end = AppSpacing.small), style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                        color = colors.onSurfaceVariant)
+                    if (download != null && (download.coverage == ScanCoverage.Complete ||
+                            (download.coverage == ScanCoverage.Partial && download.fileCount > 0))) {
+                        Text(formatFileSize(download.totalSize), style = MaterialTheme.typography.titleSmall.tacticalTabular(),
+                            color = colors.primary)
+                    }
+                }
             }
             if (download == null) {
                 CircularProgressIndicator(Modifier.size(AppSizes.iconMedium), strokeWidth = 2.dp)
             } else if (download.coverage != ScanCoverage.Complete) {
-                TextButton(onClick = onRetry) { Text("重试") }
+                TextButton(onClick = onRetry) { Text(strings.getString(R.string.ui_retry)) }
             }
         }
 
@@ -623,8 +634,8 @@ private fun StorageStatisticsCard(download: DownloadStorageInfo?, onRetry: () ->
                         Text(
                             text = when {
                                 !dirInfo.incomplete -> formatFileSize(dirInfo.size)
-                                dirInfo.size > 0 -> "已统计 ${formatFileSize(dirInfo.size)}"
-                                else -> "用量未知"
+                                dirInfo.size > 0 -> strings.getString(R.string.ui_size, formatFileSize(dirInfo.size))
+                                else -> strings.getString(R.string.ui_usage_unknown)
                             },
                             style = MaterialTheme.typography.bodySmall.tacticalTabular().copy(
                                 fontWeight = FontWeight.Medium
@@ -647,6 +658,7 @@ private fun CacheCategoryRow(
     enabled: Boolean,
     onClear: () -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
@@ -667,12 +679,12 @@ private fun CacheCategoryRow(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
         ) {
             Text(
-                text = category.title,
+                text = strings.getString(category.titleRes),
                 style = AppTextStyles.settingsItemTitle,
                 color = colors.onSurface
             )
             Text(
-                text = category.subtitle,
+                text = strings.getString(category.subtitleRes),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
@@ -700,7 +712,7 @@ private fun CacheCategoryRow(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Delete,
-                    contentDescription = "清除${category.title}",
+                    contentDescription = strings.getString(R.string.ui_remove_cache, strings.getString(category.titleRes)),
                     modifier = Modifier.size(AppSizes.iconSmall),
                     tint = colors.error.copy(
                         alpha = if (enabled && size > 0) 1f else 0.3f

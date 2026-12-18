@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -89,13 +91,13 @@ fun ImagePreviewDialog(
             onClick = onDismiss,
             modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
             colors = controls
-        ) { Icon(Icons.Outlined.Close, contentDescription = "关闭") }
+        ) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.core_ui_close)) }
         IconButton(
             onClick = saveImage,
             enabled = ready,
             modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
             colors = controls
-        ) { Icon(Icons.Outlined.SaveAlt, contentDescription = "保存") }
+        ) { Icon(Icons.Outlined.SaveAlt, contentDescription = stringResource(R.string.core_ui_save)) }
         bottomContent?.invoke(this)
         if (confirming && saveConfirmationLabel != null) {
             ConfirmImageSaveDialog(label = saveConfirmationLabel, onDismiss = { confirming = false },
@@ -155,7 +157,7 @@ private fun savePreviewImage(
         is String -> model.takeIf { it.isNotBlank() }?.toUri()
         else -> null
     } ?: run {
-        showSnack("无法保存此图片")
+        showSnack(context.getString(R.string.core_ui_cannot_save))
         return
     }
 

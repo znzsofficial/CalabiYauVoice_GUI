@@ -29,8 +29,7 @@ internal class BalanceQuerySelection(
     fun rankingExport(result: BalanceResult?, rows: List<HeroBalanceData>): BalanceExport? {
         if (query == null || season == null || rows.isEmpty() || result == null || result.comparisonMalformed) return null
         if (applied.compareSeason != null && (comparison == null || result.compareData == null)) return null
-        val sort = filters.sortField.label + if (filters.sortOrder == BalanceSortOrder.DESC) "降序" else "升序"
-        return scope.rankingExport(season, sort, rows, comparison, result.compareData)
+        return scope.rankingExport(season, filters.sortField, filters.sortOrder, rows, comparison, result.compareData)
     }
 
     fun trendExport(projection: BalanceTrendProjection): BalanceExport? =

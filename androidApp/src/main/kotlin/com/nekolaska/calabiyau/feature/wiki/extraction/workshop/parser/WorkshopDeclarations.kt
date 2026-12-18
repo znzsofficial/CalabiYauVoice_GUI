@@ -31,7 +31,7 @@ internal fun checkWorkshopDeclarations(wikitext: String, page: WorkshopPage, all
         fun field(key: String) = params[key]?.takeIf(String::isNotBlank) ?: broken("工坊源条目缺少$key")
         if (template == "升级行" && h2 == "舱室升级") {
             val level = field("等级")
-            val (materials) = Jsoup.parseBodyFragment(field("消耗")).body().readUpgradeCost(level)
+            val [materials] = Jsoup.parseBodyFragment(field("消耗")).body().readUpgradeCost(level)
             return Declaration("升级", h3, "", level, upgradeMaterials = materials, subtitle = !params["数值"].isNullOrBlank())
         }
         val type = field("类型"); val name = field("名称")
@@ -82,7 +82,7 @@ internal fun checkWorkshopDeclarations(wikitext: String, page: WorkshopPage, all
         } else when (line) {
             "{{弦溯战线工坊卡" -> template = "卡"
             "{{弦溯战线工坊升级行" -> template = "升级行"
-            else -> heading.matchEntire(line)?.destructured?.let { (marks, title) ->
+            else -> heading.matchEntire(line)?.destructured?.let { [marks, title] ->
                 when (marks.length) { 2 -> { h2 = title; h3 = ""; h4 = "" }; 3 -> { h3 = title; h4 = "" }; 4 -> h4 = title }
             }
         }

@@ -1,5 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.balance
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameTerms
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,6 +100,7 @@ internal fun BalanceTrendPanel(
     settingsError: ApiResult.Error? = null,
     initialSeasonCode: String? = null
 ) {
+    val strings = LocalResources.current
     var selectedSeason by rememberSaveable { mutableStateOf(initialSeasonCode) }
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var pickerDraft by rememberSaveable(stateSaver = BalanceTrendSelectionSaver) {
@@ -151,29 +156,29 @@ internal fun BalanceTrendPanel(
         ) {
             TrendMenuFilter(
                 selected = chartMetric,
-                actionLabel = "趋势指标：${chartMetric.label}",
+                actionLabel = strings.getString(R.string.page_trend_metric, chartMetric.displayName(strings)),
                 highlighted = true,
                 enabled = !scopeLoading,
                 options = BalanceMetric.entries.filter { it != BalanceMetric.SCORE || scoreAvailable },
-                optionLabel = BalanceMetric::label,
+                optionLabel = { it.displayName(strings) },
                 onPick = onMetricChange
             )
             TrendFilterButton(
-                label = "选择角色 ${selectedHeroes.size}/$MAX_TREND_HEROES",
+                label = strings.getString(R.string.page_choose_count, selectedHeroes.size, MAX_TREND_HEROES),
                 enabled = !scopeLoading && candidateNames.isNotEmpty(),
                 onClick = { showPicker = true },
-                actionLabel = "选择角色，已选 ${selectedHeroes.size} 名，最多 $MAX_TREND_HEROES 名"
+                actionLabel = strings.getString(R.string.page_choose_desc, selectedHeroes.size, MAX_TREND_HEROES)
             )
         }
 
         if (seasons.isEmpty() && !scopeLoading) {
-            TacticalEmptyResults(message = "当前范围暂无可查询的赛季。")
+            TacticalEmptyResults(message = strings.getString(R.string.page_no_seasons))
         } else if (!allSeasonsUnavailable && !showChartSkeleton && scale == null) {
             TacticalEmptyResults(message = when {
-                unmatched != null -> "官网平衡数据中未找到「$unmatched」，可手动选择角色。"
-                selectionCleared -> "请选择角色查看趋势。"
-                series.isEmpty() -> "当前范围暂无${chartMetric.label}数据。"
-                else -> "所选角色暂无${chartMetric.label}数据。"
+                unmatched != null -> strings.getString(R.string.page_unknown_agent, unmatched)
+                selectionCleared -> strings.getString(R.string.page_select_trend)
+                series.isEmpty() -> strings.getString(R.string.page_no_metric, chartMetric.displayName(strings))
+                else -> strings.getString(R.string.page_no_selected, chartMetric.displayName(strings))
             })
         } else if (!allSeasonsUnavailable) {
             val baseline = chartMetric.referenceBaseline?.takeIf { ref ->
@@ -207,13 +212,13 @@ internal fun BalanceTrendPanel(
                                 val seasonName = currentSeason.trendSeasonLabel()
                                 TrendMenuFilter(
                                     selected = currentSeason,
-                                    actionLabel = "选择赛季，当前为 $seasonName",
+                                    actionLabel = strings.getString(R.string.page_season_select, seasonName),
                                     options = seasons.asReversed(),
                                     optionLabel = FilterOption::trendSeasonLabel,
                                     onPick = { selectedSeason = it.code }
                                 )
                                 Text(
-                                    baseline?.let { "基准线 ${chartMetric.format(it)}" } ?: "${seasons.size} 个赛季",
+                                    baseline?.let { strings.getString(R.string.page_baseline_value, chartMetric.format(it)) } ?: strings.getString(R.string.page_season_count, seasons.size),
                                     Modifier.align(Alignment.CenterVertically),
                                     style = MaterialTheme.typography.labelSmall.tacticalTabular(),
                                     color = colors.onSurfaceVariant
@@ -285,10 +290,11 @@ internal fun BalanceTrendHeroPickerContent(
     onCancel: () -> Unit,
     onDone: () -> Unit
 ) {
+    val strings = LocalResources.current
     var search by rememberSaveable { mutableStateOf("") }
     val names = remember(candidateNames, selection) { selection.candidateNames(candidateNames) }
     val query = search.trim()
-    val candidates = remember(names, query) { names.entries.filter { (_, name) -> name.contains(query, ignoreCase = true) } }
+    val candidates = remember(names, query) { names.entries.filter { [_, name] -> gameTerms.matches(name, query) } }
     val selectedCount = selection.slots.count { it != null }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
@@ -301,22 +307,22 @@ internal fun BalanceTrendHeroPickerContent(
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "选择对比角色", Modifier.weight(1f),
+                            strings.getString(R.string.page_select_agents), Modifier.weight(1f),
                             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
                         )
-                        IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, contentDescription = "取消选择") }
+                        IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, contentDescription = strings.getString(R.string.page_cancel_select)) }
                     }
                     SearchBar(
                         keyword = search,
                         onKeywordChange = { search = it },
                         onClear = { search = "" },
                         isSearching = false,
-                        placeholder = "搜索角色"
+                        placeholder = strings.getString(R.string.page_search_agent)
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TacticalBadge("已选 $selectedCount/$MAX_TREND_HEROES", highlighted = selectedCount > 0, tabular = true)
+                        TacticalBadge(strings.getString(R.string.page_selected_count, selectedCount, MAX_TREND_HEROES), highlighted = selectedCount > 0, tabular = true)
                         Text(
-                            "${candidates.size} 名角色",
+                            strings.getString(R.string.page_agent_count, candidates.size),
                             Modifier.align(Alignment.CenterVertically),
                             style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                             color = colors.onSurfaceVariant
@@ -327,17 +333,17 @@ internal fun BalanceTrendHeroPickerContent(
             if (candidates.isEmpty()) {
                 item(key = "empty") {
                     TacticalEmptyResults(
-                        message = "没有匹配的角色",
-                        actionLabel = "清空搜索",
+                        message = strings.getString(R.string.page_no_agent),
+                        actionLabel = strings.getString(R.string.clear_search),
                         onClear = if (search.isEmpty()) null else ({ search = "" })
                     )
                 }
             }
-            items(candidates, key = { it.key }) { (id, name) ->
+            items(candidates, key = { it.key }) { [id, name] ->
                 val slot = selection.slots.indexOfFirst { it?.id == id }
                 val selected = slot >= 0
                 TacticalSelectionRow(
-                    title = name,
+                    title = gameName(name),
                     selected = selected,
                     onClick = { onSelectionChange(selection.toggle(BalanceTrendHero(id, name))) },
                     enabled = selected || selectedCount < MAX_TREND_HEROES,
@@ -361,12 +367,12 @@ internal fun BalanceTrendHeroPickerContent(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 shape = TacticalStyle.tileShape,
                 border = TacticalStyle.tileBorder()
-            ) { Text("清空已选") }
+            ) { Text(strings.getString(R.string.page_clear_selected)) }
             FilledTonalButton(
                 onClick = onDone,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 shape = TacticalStyle.tileShape
-            ) { Text("完成") }
+            ) { Text(strings.getString(R.string.page_done)) }
         }
     }
 }
@@ -379,32 +385,35 @@ private fun TrendLoadNotice(
     isLoading: Boolean,
     onRetry: (Boolean, Boolean) -> Unit
 ) {
+    val strings = LocalResources.current
     val retrySettings = settingsError != null
     val retrySeasons = failures.isNotEmpty()
-    val (retained, unavailable) = failures.partition { results[it.code]?.data != null }
+    val [retained, unavailable] = failures.partition { results[it.code]?.data != null }
     val summary = listOfNotNull(
-        "筛选设置仍为上次加载的版本。".takeIf { retrySettings },
+        strings.getString(R.string.page_stale_options).takeIf { retrySettings },
         retained.takeIf { it.isNotEmpty() }?.joinToString("、") { "S${it.code}" }
-            ?.let { "$it 仍显示上次结果。" },
+            ?.let { strings.getString(R.string.page_old_result, it) },
         unavailable.takeIf { it.isNotEmpty() }?.joinToString("、") { "S${it.code}" }
-            ?.let { "$it 暂无结果。" }
+            ?.let { strings.getString(R.string.page_no_result, it) }
     )
     WikiErrorCard(
         title = when {
-            retrySettings && retrySeasons -> "筛选设置和赛季数据未能更新"
-            retrySettings -> "筛选设置未能更新"
-            else -> "赛季数据未能更新"
+            retrySettings && retrySeasons -> strings.getString(R.string.page_failed_both)
+            retrySettings -> strings.getString(R.string.page_failed_settings)
+            else -> strings.getString(R.string.page_failed_seasons)
         },
         supportingText = summary.joinToString("\n"),
         message = buildList {
-            if (settingsError != null) add("筛选设置：${settingsError.message}")
+            if (settingsError != null) add(strings.getString(R.string.page_settings_error,
+                settingsError.message
+            ))
             failures.forEach { add("S${it.code}：${results[it.code]?.error?.message.orEmpty()}") }
         }.joinToString("\n"),
         loading = isLoading,
         retryLabel = when {
-            retrySettings && retrySeasons -> "重试设置与赛季"
-            retrySettings -> "重试设置"
-            else -> "重试失败赛季"
+            retrySettings && retrySeasons -> strings.getString(R.string.page_retry_both)
+            retrySettings -> strings.getString(R.string.page_retry_options)
+            else -> strings.getString(R.string.page_retry_seasons)
         },
         tactical = true,
         onRetry = { onRetry(retrySettings, retrySeasons) }
@@ -499,6 +508,7 @@ private fun TrendReadout(
     announceLoading: Boolean,
     showDifference: Boolean
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val nameStyle = type.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
@@ -509,10 +519,10 @@ private fun TrendReadout(
     val readings = remember(series, selected, previous, metric) {
         series.map { line ->
             val current = line.values.getOrNull(selected)
-            metric.format(current) to metric.difference(current, previous?.let { line.values.getOrNull(it) })
+            metric.format(current) to metric.difference(current, previous?.let { line.values.getOrNull(it) }).localizedDelta(strings)
         }
     }
-    val (valueWidth, deltaWidth) = remember(readings, valueStyle, deltaStyle, measurer, density) {
+    val [valueWidth, deltaWidth] = remember(readings, valueStyle, deltaStyle, measurer, density) {
         fun columnWidth(samples: List<String>, style: TextStyle, reservedWidth: Int) = with(density) {
             val widest = samples.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
             maxOf(reservedWidth.dp * fontScale, (widest ?: 0).toDp() + 1.dp)
@@ -524,7 +534,7 @@ private fun TrendReadout(
     val loadingSemantics = if (loading) {
         Modifier.clearAndSetSemantics {
             if (announceLoading) {
-                contentDescription = "正在加载本赛季数据"
+                contentDescription = strings.getString(R.string.page_loading_current)
                 liveRegion = LiveRegionMode.Polite
             }
         }
@@ -540,7 +550,7 @@ private fun TrendReadout(
                         BalanceSkeletonLabel(if (metric.isPercent) 88.dp else 38.dp, type.labelSmall)
                     } else {
                         Text(
-                            if (metric.isPercent) "较上季（百分点）" else "较上季",
+                            if (metric.isPercent) strings.getString(R.string.page_prev_pp) else strings.getString(R.string.page_prev),
                             color = colors.onSurfaceVariant,
                             style = type.labelSmall,
                             textAlign = TextAlign.End
@@ -550,7 +560,8 @@ private fun TrendReadout(
             }
             repeat(series.size.coerceAtLeast(1)) { index ->
                 val line = series.getOrNull(index)
-                val (value, difference) = readings.getOrNull(index) ?: ("—" to null)
+                val displayName = gameName(line?.name.orEmpty())
+                val [value, difference] = readings.getOrNull(index) ?: ("—" to null)
                 val valueContent: @Composable (Modifier) -> Unit = { modifier ->
                     if (loading) BalanceSkeletonLabel(43.dp, valueStyle, modifier)
                     else Text(value, modifier, style = valueStyle, textAlign = TextAlign.End)
@@ -562,9 +573,9 @@ private fun TrendReadout(
                 }
                 val rowSemantics = if (loading) Modifier else Modifier.clearAndSetSemantics {
                     contentDescription = buildString {
-                        append("${line?.name.orEmpty()}，${metric.label} ${value.asBalanceReading()}")
-                        if (difference != null) append("，较上一季 ${difference.asBalanceReading()}")
-                        else if (showDifference) append("，无上一季对比")
+                        append(strings.getString(R.string.page_trend_read, displayName, metric.displayName(strings), value.asBalanceReading(strings)))
+                        if (difference != null) append(strings.getString(R.string.page_change_read, difference.asBalanceReading(strings)))
+                        else if (showDifference) append(strings.getString(R.string.page_no_previous))
                     }
                 }
                 Row(
@@ -574,7 +585,7 @@ private fun TrendReadout(
                 ) {
                     if (line != null) {
                         TrendLegendMarker(line.marker, colors.onSurfaceVariant)
-                        Text(line.name, Modifier.weight(1f), style = nameStyle)
+                        Text(displayName, Modifier.weight(1f), style = nameStyle)
                     } else {
                         ShimmerBox(Modifier.size(10.dp), shape = TacticalStyle.pillShape)
                         Box(Modifier.weight(1f)) { BalanceSkeletonLabel(62.dp, nameStyle) }

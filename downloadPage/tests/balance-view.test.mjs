@@ -13,6 +13,9 @@ test('search and position filtering preserve valid rows and stable numeric order
   assert.deepEqual(filterBalanceHeroes(rows, meta, '', '', 'winRate', true).map(x => x.id), [2, 3]);
   assert.deepEqual(filterBalanceHeroes(rows, meta, ' 星绘 ', 'support', 'winRate', false).map(x => x.id), [3]);
   assert.equal(filterBalanceHeroes(rows, meta, '不存在', '', 'winRate', true).length, 0);
+  const alternate = name => name === '白墨' ? 'Bai Mo' : name;
+  assert.deepEqual(filterBalanceHeroes(rows, meta, ' BAI-mo ', '', 'winRate', true, alternate), [rows[1]]);
+  assert.deepEqual(filterBalanceHeroes(rows, meta, 'Bai Mo', 'support', 'winRate', true, alternate), []);
   assert.equal(rows[0].id, 3, 'does not mutate response');
 });
 

@@ -72,7 +72,7 @@ object WikiUserAgent {
     }
 
     private fun desktopProfile(random: Random, chromeVersion: String): WikiBrowserProfile {
-        val (platform, secPlatform) = desktopPlatforms.random(random)
+        val [platform, secPlatform] = desktopPlatforms.random(random)
         val majorVersion = chromeVersion.substringBefore('.')
         val chromeUa = "Mozilla/5.0 ($platform) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/$chromeVersion Safari/537.36"

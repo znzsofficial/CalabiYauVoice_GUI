@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { english } from '../../i18n/locale';
+  import { t, gameName } from '../../i18n/locale';
   import { onDestroy, onMount } from 'svelte';
   import type { CategoryPage } from '../searchApi';
   import NoticeCard from '../NoticeCard.svelte';
@@ -394,12 +396,12 @@
 </script>
 
 <div class="voice-char-section" data-search-tour="character-list-region">
-  {#if voiceDialogLoadFailed}<p class="dialog-load-error" role="alert">角色详情加载失败，刷新页面后可重试。</p>{/if}
+  {#if voiceDialogLoadFailed}<p class="dialog-load-error" role="alert">{$t('assetCouldNotOpenAgentDetailsRefresh')}</p>{/if}
   {#if voiceCharacters.length > 0}
     <div class="voice-workbench">
       <section class="voice-character-pane">
         <div class="voice-pane-header">
-          <strong data-search-tour="character-list">角色列表</strong>
+          <strong data-search-tour="character-list">{$t('assetAgentList')}</strong>
           <span>{voiceFilterResult.characters.length} / {voiceCharacters.length}</span>
         </div>
         {#if voiceFilterResult.characters.length > 0}
@@ -407,7 +409,7 @@
             {#each voiceFilterResult.characters as character (character.pageid)}
               {@const state = characterIndexState(character.title)}
               {@const aliasHint = voiceFilterResult.aliasHints.get(character.title)}
-              <button aria-label={`${character.title}：语音与字幕`} data-search-tour={state === 'no-voice' ? undefined : 'character'} class:is-failed={state === 'failed'} class:is-no-voice={state === 'no-voice'} class:is-pending={state === 'pending' && voiceIndexAttempted} class="voice-char-item" onclick={() => openVoiceDialog(character)}>
+              <button aria-label={`${$gameName(character.title)} ${$t('assetVoiceAndSubtitles')}`} data-search-tour={state === 'no-voice' ? undefined : 'character'} class:is-failed={state === 'failed'} class:is-no-voice={state === 'no-voice'} class:is-pending={state === 'pending' && voiceIndexAttempted} class="voice-char-item" onclick={() => openVoiceDialog(character)}>
                 <div class="voice-char-avatar">
                   {#if character.thumbnail}
                     <img src={character.thumbnail} alt="" loading="lazy" decoding="async" width="48" height="48">
@@ -415,16 +417,16 @@
                     <span class="hero-avatar-fallback">{character.title.charAt(0)}</span>
                   {/if}
                   {#if state === 'failed'}
-                    <span class="voice-char-badge failed" title="索引失败">!</span>
+                    <span class="voice-char-badge failed" title={$t('assetIndexFailed')}>!</span>
                   {:else if state === 'no-voice'}
-                    <span class="voice-char-badge muted" title="暂无语音">–</span>
+                    <span class="voice-char-badge muted" title={$t('assetNoVoiceLines')}>–</span>
                   {:else if state === 'pending' && voiceIndexAttempted}
-                    <span class="voice-char-badge pending" title="台词索引构建中">…</span>
+                    <span class="voice-char-badge pending" title={$t('assetIndexingBadge')}>…</span>
                   {/if}
                 </div>
-                <span class="voice-char-name">{character.title}</span>
+                <span class="voice-char-name">{$gameName(character.title)}</span>
                 {#if aliasHint}
-                  <span class="voice-char-alias" title={`别名匹配：${aliasHint}`}>别名 · {aliasHint}</span>
+                  <span class="voice-char-alias" title={$english ? `Matched alias: ${aliasHint}` : `别名匹配：${aliasHint}`}>{$english ? 'Alias: ' : '别名：'}{aliasHint}</span>
                 {/if}
               </button>
             {/each}
@@ -434,26 +436,26 @@
             <div class="voice-pane-empty-copy">
               <iconify-icon icon="lucide:text-search" aria-hidden="true"></iconify-icon>
               <div>
-                <strong>未找到同名角色——要按台词内容跨角色检索吗？</strong>
-                <p>启用台词搜索后，可直接在全角色中、日、英语音台词里查找「{voiceSearchQuery}」。</p>
+                <strong>{$t('assetNoAgentFoundSearchVoiceLines')}</strong>
+                <p>{$english ? `Search Chinese, Japanese and English voice lines for “${voiceSearchQuery}”.` : `启用台词搜索后，可直接在全角色中、日、英语音台词里查找「${voiceSearchQuery}」。`}</p>
               </div>
             </div>
             <button class="btn primary search-action" type="button" onclick={resumeIndexBuild}>
               <iconify-icon icon="lucide:sparkles" aria-hidden="true"></iconify-icon>
-              <span>立即启用台词搜索</span>
+              <span>{$t('assetEnableVoiceSearch')}</span>
             </button>
           </div>
         {:else}
           <div class="voice-pane-empty">
             <iconify-icon icon="lucide:users-round"></iconify-icon>
-            <span>无匹配角色</span>
+            <span>{$t('assetNoMatchingAgents')}</span>
           </div>
         {/if}
       </section>
 
       <aside class={`voice-hit-pane ${voiceSearchQuery === query.trim() && (voiceFilterResult.hits?.length || 0) > 0 ? 'has-query' : ''}`}>
         <div class="voice-pane-header">
-          <strong>台词检索</strong>
+          <strong>{$t('assetSearchVoiceLines')}</strong>
           {#if voiceSearchQuery && voiceSearchQuery === query.trim() && voiceFilterResult.hits}
             <span>
               {voiceFilterResult.hitTotal > VOICE_HIT_LIMIT
@@ -474,7 +476,7 @@
                   {/if}
                 </div>
                 <div class="voice-hit-body">
-                  <span class="voice-hit-name">{hit.character.title}</span>
+                  <span class="voice-hit-name">{$gameName(hit.character.title)}</span>
                   {#if hit.sectionTitle}
                     <span class="voice-hit-section">{hit.sectionTitle}</span>
                   {/if}
@@ -490,15 +492,15 @@
         {:else if voiceSearchQuery && voiceSearchQuery === query.trim() && voiceIndexReady}
           <div class="voice-pane-empty">
             <iconify-icon icon="lucide:search-x"></iconify-icon>
-            <span>{voiceIndexPending || voiceIndexFailed || voiceIndexError ? '已索引的台词中无匹配' : '无匹配台词'}</span>
+            <span>{voiceIndexPending || voiceIndexFailed || voiceIndexError ? $t('assetNoMatchesInIndexedLines') : $t('assetNoMatchingLines')}</span>
           </div>
         {/if}
 
         {#if voiceIndexLoading}
-          <NoticeCard tone="loading" title={voiceIndexFromCache || voiceIndexReady ? '正在更新索引' : '正在构建台词索引'} desc={`已同步 ${voiceIndexDone}/${voiceIndexTotal || '…'} 个角色数据`}>
+          <NoticeCard tone="loading" title={voiceIndexFromCache || voiceIndexReady ? $t('assetUpdatingIndex') : $t('assetIndexingVoiceLines')} desc={`已同步 ${voiceIndexDone}/${voiceIndexTotal || '…'} 个角色数据`}>
             {#snippet iconSnippet()}<span class="suggest-spinner"></span>{/snippet}
             {#snippet actions()}
-              <button class="btn outline" type="button" onclick={cancelIndexBuild}>取消</button>
+              <button class="btn outline" type="button" onclick={cancelIndexBuild}>{$t('assetCancel')}</button>
             {/snippet}
           </NoticeCard>
         {:else if voiceIndexReady}
@@ -508,44 +510,44 @@
                 <iconify-icon icon={voiceIndexFromCache ? 'lucide:database' : 'lucide:check-circle-2'}></iconify-icon>
               </span>
               <span class="notice-card-copy">
-                <strong class="notice-card-title">{voiceIndexPending || voiceIndexFailed || voiceIndexError ? '台词索引未完成' : voiceIndexFromCache ? '已载入本地索引' : '台词索引已就绪'}</strong>
-                <small class="notice-card-desc">
-                  已读取 {voiceSearchIndex.size} 个角色
-                  {#if voiceIndexBuiltLabel} · {voiceIndexBuiltLabel}{/if}
-                  {#if voiceIndexPending > 0} · 未索引 {voiceIndexPending}{/if}
+                <strong class="notice-card-title">{voiceIndexPending || voiceIndexFailed || voiceIndexError ? $t('assetPartialVoiceIndex') : voiceIndexFromCache ? $t('assetLocalIndexLoaded') : $t('assetVoiceIndexReady')}</strong>
+                <small class="notice-card-desc metadata-row">
+                  <span>{$english ? `Indexed agents: ${voiceSearchIndex.size}` : `已索引 ${voiceSearchIndex.size} 个角色`}</span>
+                  {#if voiceIndexBuiltLabel}<span>{voiceIndexBuiltLabel}</span>{/if}
+                  {#if voiceIndexPending > 0}<span>{$english ? 'Pending' : '未索引'} {voiceIndexPending}</span>{/if}
                 </small>
               </span>
               <button
                 class="btn outline notice-refresh-btn"
                 type="button"
                 onclick={rebuildVoiceIndex}
-                aria-label="重新构建台词索引"
-                title="刷新全部角色台词数据"
+                aria-label={$t('assetRebuildVoiceIndex')}
+                title={$t('assetRefreshAllVoiceLines')}
               >
                 <iconify-icon icon="lucide:refresh-cw" aria-hidden="true"></iconify-icon>
-                <span>刷新</span>
+                <span>{$t('assetRefresh')}</span>
               </button>
             </div>
             {#if voiceIndexPending > 0}
               <div class="notice-card-actions">
                 <button class="btn outline" type="button" onclick={indexMissingCharacters}>
                   <iconify-icon icon="lucide:list-plus" aria-hidden="true"></iconify-icon>
-                  补齐待查台词（{voiceIndexPending}）
+                  {$english ? `Index remaining agents (${voiceIndexPending})` : `补齐待查台词（${voiceIndexPending}）`}
                 </button>
               </div>
             {/if}
           </div>
 
           {#if voiceIndexError}
-            <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title="索引未完成" desc={voiceIndexError} />
+            <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title={$t('assetPartialIndex')} desc={voiceIndexError} />
           {/if}
 
           {#if voiceIndexFailed > 0}
-            <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title={`${voiceIndexFailed} 个角色索引失败`} desc="网络异常或上游限制，可逐个或批量重试">
+            <NoticeCard icon="lucide:alert-circle" tone="error" role="alert" title={`${voiceIndexFailed} 个角色索引失败`} desc={$english ? 'Retry individual agents or all failed requests.' : '网络异常或上游限制，可逐个或批量重试'}>
               {#snippet actions()}
-                <button class="btn outline" type="button" onclick={retryFailedVoiceIndex}>重试全部失败</button>
+                <button class="btn outline" type="button" onclick={retryFailedVoiceIndex}>{$t('assetRetryFailedItems')}</button>
                 <button class="btn outline" type="button" onclick={() => voiceFailedListOpen = !voiceFailedListOpen}>
-                  {voiceFailedListOpen ? '收起列表' : '查看失败项'}
+                  {voiceFailedListOpen ? $t('assetHideList') : $t('assetViewFailures')}
                 </button>
               {/snippet}
               {#if voiceFailedListOpen}
@@ -554,9 +556,10 @@
                     <li class="voice-failed-item">
                       <div class="voice-failed-meta">
                         <strong>{item.title}</strong>
-                        <small>{item.error}{item.attempts > 1 ? ` · 已试 ${item.attempts} 次` : ''}</small>
+                        <small>{item.error}</small>
+                        {#if item.attempts > 1}<small>{$english ? `Attempts: ${item.attempts}` : `已尝试 ${item.attempts} 次`}</small>{/if}
                       </div>
-                      <button class="btn outline" type="button" onclick={() => retryOneFailedVoiceIndex(item.title)}>重试</button>
+                      <button class="btn outline" type="button" onclick={() => retryOneFailedVoiceIndex(item.title)}>{$t('assetRetry')}</button>
                     </li>
                   {/each}
                 </ul>
@@ -565,7 +568,7 @@
           {/if}
 
           {#if voiceIndexNoVoice > 0}
-            <NoticeCard icon="lucide:mic-off" tone="warn" title={`${voiceIndexNoVoice} 个角色暂无语音`} desc="这些角色目前没有可检索的台词页" />
+            <NoticeCard icon="lucide:mic-off" tone="warn" title={`${voiceIndexNoVoice} 个角色暂无语音`} desc={$english ? 'No searchable voice pages are available for these agents.' : '这些角色目前没有可检索的台词页'} />
           {/if}
         {:else if voiceCharacters.length > 0 && voiceIndexAttempted}
           <!-- 未就绪且未在构建：取消后的死态 / 首次构建失败，都给出重启入口 -->
@@ -573,18 +576,18 @@
             icon={voiceIndexError ? 'lucide:alert-circle' : 'lucide:database-zap'}
             tone={voiceIndexError ? 'error' : 'muted'}
             role={voiceIndexError ? 'alert' : 'status'}
-            title={voiceIndexError ? '索引构建失败' : '台词索引未完成'}
-            desc={voiceIndexError || '索引尚未完整构建，已缓存部分依然有效'}
+            title={voiceIndexError ? $t('assetIndexingFailed') : $t('assetPartialVoiceIndex')}
+            desc={voiceIndexError || $t('assetIndexingIncompleteCachedEntriesAreAvailable')}
           >
             {#snippet actions()}
               <button class="btn outline" type="button" onclick={resumeIndexBuild}>
-                {voiceIndexError ? '重试构建' : '继续构建'}
+                {voiceIndexError ? $t('assetRetryIndexing') : $t('assetResumeIndexing')}
               </button>
             {/snippet}
           </NoticeCard>
         {:else if voiceCharacters.length > 0}
-          <NoticeCard icon="lucide:text-search" tone="muted" title="台词数据尚未加载" desc="跨角色查找台词与出处。">
-            {#snippet actions()}<button class="btn outline" type="button" onclick={resumeIndexBuild}>启用台词搜索</button>{/snippet}
+          <NoticeCard icon="lucide:text-search" tone="muted" title={$t('assetVoiceLinesNotLoaded')} desc={$english ? 'Find voice lines across agents.' : '跨角色查找台词与出处。'}>
+            {#snippet actions()}<button class="btn outline" type="button" onclick={resumeIndexBuild}>{$t('assetEnableVoiceIndex')}</button>{/snippet}
           </NoticeCard>
         {/if}
       </aside>
@@ -594,7 +597,7 @@
       <div class="empty-icon" aria-hidden="true">
         <iconify-icon icon="lucide:users"></iconify-icon>
       </div>
-      <p class="text-muted">暂无角色数据</p>
+      <p class="text-muted">{$t('assetNoAgentsAvailable')}</p>
     </div>
   {/if}
 </div>

@@ -53,7 +53,7 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi", OfflineCache
     /** A mode picker selection never populates the all-modes memory cache. */
     internal suspend fun fetchSelected(index: Int, forceRefresh: Boolean): ApiResult<GameModeData> =
         ioApiCall("获取地图列表失败") {
-            val (display, template) = GAME_MODES[index]
+            val [display, template] = GAME_MODES[index]
             fetchMode(display, template, forceRefresh, cacheOnly = false)
         }
 
@@ -90,7 +90,7 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi", OfflineCache
             // 避免一次性打满连接触发 EdgeOne 频率拦截（567），导致整批模式图缺失。
             val semaphore = Semaphore(4)
             val results = coroutineScope {
-                GAME_MODES.map { (display, template) ->
+                GAME_MODES.map { [display, template] ->
                     async {
                         semaphore.withPermit { fetchMode(display, template, forceRefresh, cacheOnly) }
                     }
@@ -113,7 +113,7 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi", OfflineCache
                 when (result) {
                     is ApiResult.Success -> result.value
                     is ApiResult.Error -> {
-                        val (display, template) = GAME_MODES[index]
+                        val [display, template] = GAME_MODES[index]
                         GameModeData(display, template, emptyList(), loadError = result.message)
                     }
                 }

@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -50,7 +53,7 @@ internal fun extractionQualityMark(code: Int?, background: Color): Color {
         val luminance = mark.luminance()
         return (maxOf(luminance, backgroundLuminance) + 0.05f) / (minOf(luminance, backgroundLuminance) + 0.05f)
     }
-    code?.let { lightAndDarkQualityMarks[it] }?.let { (onLight, onDark) ->
+    code?.let { lightAndDarkQualityMarks[it] }?.let { [onLight, onDark] ->
         val lightContrast = contrast(onLight)
         val darkContrast = contrast(onDark)
         if (lightContrast >= 3f && lightContrast >= darkContrast) return onLight
@@ -101,12 +104,13 @@ internal fun ExtractionBrowseControls(
     onOpenFilters: () -> Unit,
     filtersEnabled: Boolean = true,
 ) {
+    val texts = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SearchBar(keyword = query, onKeywordChange = onQueryChange, onClear = { onQueryChange("") },
             isSearching = false, placeholder = placeholder)
         DropFilterBar(
             summary = summary,
-            label = "筛选与排序",
+            label = texts.getString(R.string.combat_filter_and_sort),
             onClick = onOpenFilters,
             enabled = filtersEnabled,
             conditions = conditions
@@ -116,12 +120,13 @@ internal fun ExtractionBrowseControls(
 
 @Composable
 internal fun ExtractionActiveFilter(label: String, onRemove: () -> Unit) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onRemove,
         modifier = Modifier.minimumInteractiveComponentSize().semantics {
             role = Role.Button
-            onClick(label = "移除筛选：$label", action = null)
+            onClick(label = texts.getString(R.string.combat_remove_filter, label), action = null)
         },
         shape = TacticalStyle.badgeShape,
         color = colors.primaryContainer,
@@ -180,7 +185,7 @@ internal fun ExtractionSheetFooter(
 }
 
 @Composable
-internal fun ExtractionOriginalButton(onClick: () -> Unit, label: String = "Wiki 原文") {
+internal fun ExtractionOriginalButton(onClick: () -> Unit, label: String = stringResource(R.string.combat_chinese_wiki)) {
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier.heightIn(min = 48.dp),
@@ -235,9 +240,10 @@ internal fun ExtractionArtworkFrame(
     showZoom: Boolean = onPreview != null,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val preview = if (onPreview == null) Modifier else Modifier.clickable(
-        role = Role.Button, onClickLabel = previewLabel ?: "查看原图", onClick = onPreview
+        role = Role.Button, onClickLabel = previewLabel ?: texts.getString(R.string.combat_view_original), onClick = onPreview
     )
     Surface(modifier, shape = TacticalStyle.badgeShape, color = colors.surfaceContainerHigh,
         border = TacticalStyle.tileBorder()) {

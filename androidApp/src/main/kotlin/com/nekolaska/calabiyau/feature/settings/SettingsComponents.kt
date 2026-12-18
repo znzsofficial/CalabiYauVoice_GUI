@@ -217,7 +217,7 @@ internal fun SettingsSingleChoiceDialog(
                 modifier = Modifier.selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
             ) {
-                options.forEach { (value, label) ->
+                options.forEach { [value, label] ->
                     val selected = selectedValue == value
                     val colors = MaterialTheme.colorScheme
                     Row(
@@ -529,7 +529,7 @@ internal fun SettingsDebugItem(
     SettingsItem(
         icon = Icons.Outlined.BugReport,
         title = "调试信息",
-        subtitle = "版本 $currentVersion · API ${Build.VERSION.SDK_INT}",
+        subtitle = "版本 $currentVersion",
         tabularSubtitle = true,
         onClick = { showDebugMenu = true }
     )

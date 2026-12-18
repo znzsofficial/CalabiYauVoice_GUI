@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.interactionitem
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,6 +83,8 @@ fun InteractionItemScreen(
     var selectedQuality by remember { mutableStateOf(FILTER_ALL) }
 
     val items = state.data
+    val allLabel = stringResource(R.string.catalog_ui_all)
+    val otherLabel = stringResource(R.string.catalog_ui_other)
     val qualityFilters = remember(items) {
         listOf(FILTER_ALL) + items.map { it.qualityName.ifBlank { "其他" } }.distinct()
     }
@@ -103,7 +107,7 @@ fun InteractionItemScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = "互动道具", onBack = onBack,
+                title = stringResource(R.string.catalog_ui_interact), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = INTERACTION_ITEM_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl
             )
@@ -128,19 +132,19 @@ fun InteractionItemScreen(
                             onKeywordChange = { keyword = it },
                             onClear = { keyword = "" },
                             isSearching = false,
-                            placeholder = "搜索道具、简介或来源"
+                            placeholder = stringResource(R.string.catalog_ui_interact_hint)
                         )
                         HorizontalFilterChips(
                             items = qualityFilters,
                             selected = selectedQuality,
-                            label = { it },
+                            label = { when (it) { FILTER_ALL -> allLabel; "其他" -> otherLabel; else -> it } },
                             onSelected = { selectedQuality = it }
                         )
                     }
                 }
                 if (filteredItems.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        CatalogEmptyResults(message = "没有匹配的互动道具", onClear = {
+                        CatalogEmptyResults(message = stringResource(R.string.catalog_ui_no_interact), onClear = {
                             keyword = ""
                             selectedQuality = FILTER_ALL
                         })
@@ -163,9 +167,10 @@ private fun InteractionItemSkeleton(modifier: Modifier) = ShimmerGroup {
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
     val bodyHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_interact)
     LazyVerticalGrid(
         columns = interactionItemColumns(),
-        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载互动道具" },
+        modifier = modifier.fillMaxSize().semantics { contentDescription = loadingLabel },
         userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -220,7 +225,7 @@ private fun InteractionItemCard(item: InteractionItemInfo) {
                 if (!loaded) {
                     Icon(
                         Icons.Outlined.CardGiftcard,
-                        contentDescription = if (failed) "图片暂不可用" else "图片加载中",
+                        contentDescription = if (failed) stringResource(R.string.catalog_ui_image_missing) else stringResource(R.string.catalog_ui_image_loading),
                         modifier = Modifier.size(42.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -249,7 +254,7 @@ private fun InteractionItemCard(item: InteractionItemInfo) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    item.description.ifBlank { "暂无简介" },
+                    item.description.ifBlank { stringResource(R.string.catalog_ui_no_description) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -262,14 +267,14 @@ private fun InteractionItemCard(item: InteractionItemInfo) {
                             Icon(Icons.Outlined.Inventory2, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                "获得方式",
+                                stringResource(R.string.catalog_ui_obtain_method),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                         Text(
-                            item.obtainMethod.ifBlank { "未知" },
+                            item.obtainMethod.ifBlank { stringResource(R.string.catalog_ui_unknown) },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.fillMaxWidth()

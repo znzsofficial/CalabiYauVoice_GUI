@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.game
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -75,7 +77,7 @@ fun GameModeScreen(
     WikiReadingScaffold(
         topBar = {
             WikiPageTopBar(
-                title = if (focusedMode == null) "战斗模式" else "模式介绍", onBack = onBack,
+                title = if (focusedMode == null) stringResource(R.string.catalog_ui_modes) else stringResource(R.string.catalog_ui_overview), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) },
                 refreshEnabled = !state.isLoading && !state.isShowingCachedPrefetch,
                 wikiUrl = focusedMode?.articleUrl ?: extractionArticleUrl("战斗模式"),
@@ -105,7 +107,7 @@ fun GameModeScreen(
                             else onOpenWikiUrl(url)
                         })
                     } else {
-                        CatalogEmptyResults(message = "暂无此模式的介绍")
+                        CatalogEmptyResults(message = stringResource(R.string.catalog_ui_no_overview))
                     }
                     return@ApiResourceContent
                 }
@@ -114,7 +116,7 @@ fun GameModeScreen(
                     contentPadding = modeDirectoryPadding,
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
                 ) {
-                    if (modes.isEmpty()) item("empty") { CatalogEmptyResults(message = "暂无战斗模式资料") }
+                    if (modes.isEmpty()) item("empty") { CatalogEmptyResults(message = stringResource(R.string.catalog_ui_no_modes)) }
                     items(modes, key = { it.name }) { mode ->
                         val openDetail = if (mode.name == GameModeApi.EXTRACTION_MODE.displayName) onOpenExtractionMode else null
                         GameModeCard(
@@ -148,8 +150,8 @@ private fun MobileModesDirectoryEntry(onOpen: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Outlined.PhoneAndroid, contentDescription = null)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("移动端战斗模式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("赛季时间、段位奖励与专属玩法", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.catalog_ui_mobile_modes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.catalog_ui_mobile_summary), style = MaterialTheme.typography.bodySmall)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
@@ -168,7 +170,7 @@ private fun GameModeCard(
         ModeCardHeader(
             modifier = Modifier.clickable(
                 role = Role.Button,
-                onClickLabel = if (isExpanded) "收起模式介绍" else "展开模式介绍",
+                onClickLabel = if (isExpanded) stringResource(R.string.catalog_ui_collapse) else stringResource(R.string.catalog_ui_expand),
                 onClick = onToggle
             ),
             icon = {
@@ -208,11 +210,11 @@ private fun GameModeCard(
                 Modifier.padding(start = AppSpacing.screen, end = AppSpacing.screen, bottom = AppSpacing.large),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.sectionGap)
             ) {
-                if (mode.winCondition.isNotBlank()) ModeRuleSummary("获胜条件", mode.winCondition)
-                if (mode.settings.isNotBlank()) ModeRuleSummary("模式设定", mode.settings)
+                if (mode.winCondition.isNotBlank()) ModeRuleSummary(stringResource(R.string.catalog_ui_win), mode.winCondition)
+                if (mode.settings.isNotBlank()) ModeRuleSummary(stringResource(R.string.catalog_ui_rules), mode.settings)
                 if (mode.maps.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-                        ModeSectionHeading("可用地图")
+                        ModeSectionHeading(stringResource(R.string.catalog_ui_maps))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
                             verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
@@ -235,7 +237,7 @@ private fun GameModeCard(
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(AppSpacing.medium))
-                    Text("查看完整说明")
+                    Text(stringResource(R.string.catalog_ui_read_more))
                 }
             }
         }
@@ -277,9 +279,10 @@ private fun ModeDirectorySkeleton(modifier: Modifier) = ShimmerGroup {
     val titleHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
     val summaryHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
     val badgeHeight = with(density) { typography.labelSmall.lineHeight.toDp() } + AppSpacing.xSmall * 2
+    val loadingLabel = stringResource(R.string.catalog_ui_loading_modes)
     LazyColumn(
         modifier = modifier.fillMaxSize().clearAndSetSemantics {
-            contentDescription = "正在加载战斗模式"
+            contentDescription = loadingLabel
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         },
         userScrollEnabled = false,

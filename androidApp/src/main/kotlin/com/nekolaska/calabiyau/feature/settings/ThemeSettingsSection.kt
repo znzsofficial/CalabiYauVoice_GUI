@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.settings
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import android.system.Os
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -112,55 +115,57 @@ import java.io.IOException
 
 private data class ThemeColorSource(
     val value: Int,
-    val label: String,
-    val description: String
+    val labelRes: Int,
+    val descriptionRes: Int
 )
 
 private val THEME_COLOR_SOURCES = listOf(
-    ThemeColorSource(AppPrefs.SEED_WALLPAPER, "跟随壁纸", "根据当前壁纸生成主题色"),
-    ThemeColorSource(0, "系统", "使用系统强调色"),
+    ThemeColorSource(AppPrefs.SEED_WALLPAPER, R.string.ui_wallpaper, R.string.ui_use_colors_from_your_current_wallpaper),
+    ThemeColorSource(0, R.string.drawer_system, R.string.ui_use_system_accent_color),
 )
 
 private val PRESET_SWATCHES = listOf(
-    0xFF4285F4.toInt() to "蓝",
-    0xFF0F9D58.toInt() to "绿",
-    0xFFDB4437.toInt() to "红",
-    0xFFF4B400.toInt() to "琥珀",
-    0xFF9C27B0.toInt() to "紫",
-    0xFF00BCD4.toInt() to "青",
-    0xFFFF5722.toInt() to "橙",
-    0xFF607D8B.toInt() to "蓝灰",
-    0xFFE91E63.toInt() to "粉",
-    0xFF3F51B5.toInt() to "靛蓝",
-    0xFF009688.toInt() to "蓝绿",
-    0xFF795548.toInt() to "棕",
+    0xFF4285F4.toInt() to R.string.ui_blue,
+    0xFF0F9D58.toInt() to R.string.ui_green,
+    0xFFDB4437.toInt() to R.string.ui_red,
+    0xFFF4B400.toInt() to R.string.ui_amber,
+    0xFF9C27B0.toInt() to R.string.ui_purple,
+    0xFF00BCD4.toInt() to R.string.ui_cyan,
+    0xFFFF5722.toInt() to R.string.ui_orange,
+    0xFF607D8B.toInt() to R.string.ui_blue_gray,
+    0xFFE91E63.toInt() to R.string.ui_pink,
+    0xFF3F51B5.toInt() to R.string.ui_indigo,
+    0xFF009688.toInt() to R.string.ui_teal,
+    0xFF795548.toInt() to R.string.ui_brown,
 )
 
+@Composable
 internal fun themeModeLabel(mode: Int): String = when (mode) {
-    AppPrefs.THEME_LIGHT -> "浅色"
-    AppPrefs.THEME_DARK -> "深色"
-    else -> "跟随系统"
+    AppPrefs.THEME_LIGHT -> stringResource(R.string.theme_light)
+    AppPrefs.THEME_DARK -> stringResource(R.string.theme_dark)
+    else -> stringResource(R.string.language_system)
 }
 
 @Composable
 internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
+    val strings = LocalResources.current
     var themeMode by LocalThemeMode.current
     var amoledDark by LocalAmoledDark.current
     var liquidGlassEnabled by LocalLiquidGlassEnabled.current
     var highReadabilityDrawer by LocalHighReadabilityDrawer.current
     var launcherIconTheme by remember { mutableIntStateOf(AppPrefs.launcherIconTheme) }
 
-    SettingsGroupHeader("主题", topPadding = AppSpacing.small)
+    SettingsGroupHeader(strings.getString(R.string.ui_theme), topPadding = AppSpacing.small)
     SettingsCard {
         var showThemeDialog by remember { mutableStateOf(false) }
         SettingsItem(
             icon = Icons.Outlined.Contrast,
-            title = "主题模式",
+            title = strings.getString(R.string.ui_theme_mode),
             value = themeModeLabel(themeMode)
         ) { showThemeDialog = true }
         if (showThemeDialog) {
             SettingsSingleChoiceDialog(
-                title = "主题模式",
+                title = strings.getString(R.string.ui_theme_mode),
                 options = listOf(AppPrefs.THEME_SYSTEM, AppPrefs.THEME_LIGHT, AppPrefs.THEME_DARK)
                     .map { it to themeModeLabel(it) },
                 selectedValue = themeMode,
@@ -171,8 +176,8 @@ internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
         SettingsDivider()
         SettingsToggleItem(
             icon = Icons.Outlined.DarkMode,
-            title = "纯黑模式",
-            subtitle = "深色外观下使用纯黑背景",
+            title = strings.getString(R.string.ui_pure_black),
+            subtitle = strings.getString(R.string.ui_use_a_black_background_in_dark_mode),
             checked = amoledDark
         ) {
             amoledDark = it
@@ -182,21 +187,21 @@ internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
         SettingsItem(
             icon = Icons.Outlined.ColorLens,
             title = SettingsPage.COLORS.title,
-            value = themeColorName(LocalSeedColor.current.intValue),
+            value = strings.getString(themeColorName(LocalSeedColor.current.intValue)),
             onClick = onOpenColors
         )
     }
 
-    SettingsGroupHeader("视觉效果")
+    SettingsGroupHeader(strings.getString(R.string.ui_visual_effects))
     SettingsCard {
         var showLauncherIconDialog by remember { mutableStateOf(false) }
         val launcherIconName = when (launcherIconTheme) {
-            AppPrefs.LAUNCHER_ICON_SYSTEM -> "系统强调色"
-            else -> "品牌深色"
+            AppPrefs.LAUNCHER_ICON_SYSTEM -> strings.getString(R.string.ui_system_accent)
+            else -> strings.getString(R.string.ui_dark_brand_icon)
         }
         SettingsItem(
             icon = Icons.Outlined.AppShortcut,
-            title = "图标",
+            title = strings.getString(R.string.ui_launcher_icon),
             value = launcherIconName,
             onClick = { showLauncherIconDialog = true }
         )
@@ -204,11 +209,11 @@ internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
             val context = LocalContext.current
             SettingsDialog(
                 onDismissRequest = { showLauncherIconDialog = false },
-                title = { Text("图标") },
+                title = { Text(strings.getString(R.string.ui_launcher_icon)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
                         Text(
-                            "更改后，主屏幕图标可能需要片刻才会更新。",
+                            strings.getString(R.string.ui_the_launcher_may_take_a_moment_to),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -217,9 +222,9 @@ internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
                         ) {
                             listOf(
-                                AppPrefs.LAUNCHER_ICON_BRAND to "品牌深色",
-                                AppPrefs.LAUNCHER_ICON_SYSTEM to "系统强调色"
-                            ).forEach { (theme, label) ->
+                                AppPrefs.LAUNCHER_ICON_BRAND to strings.getString(R.string.ui_dark_brand_icon),
+                                AppPrefs.LAUNCHER_ICON_SYSTEM to strings.getString(R.string.ui_system_accent)
+                            ).forEach { [theme, label] ->
                                 val selected = launcherIconTheme == theme
                                 val colors = MaterialTheme.colorScheme
                                 Row(
@@ -259,7 +264,7 @@ internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
                 },
                 shape = AppShapes.dialog,
                 confirmButton = {
-                    TextButton(onClick = { showLauncherIconDialog = false }) { Text("关闭") }
+                    TextButton(onClick = { showLauncherIconDialog = false }) { Text(strings.getString(R.string.core_ui_close)) }
                 }
             )
         }
@@ -267,8 +272,8 @@ internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
         SettingsDivider()
         SettingsToggleItem(
             icon = Icons.Outlined.BlurOn,
-            title = "液态玻璃",
-            subtitle = "需要 Android 12 或更高版本",
+            title = strings.getString(R.string.ui_liquid_glass),
+            subtitle = strings.getString(R.string.ui_requires_android_12_or_newer),
             checked = liquidGlassEnabled,
             onCheckedChange = {
                 liquidGlassEnabled = it
@@ -279,8 +284,8 @@ internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
         SettingsDivider()
         SettingsToggleItem(
             icon = Icons.Outlined.Visibility,
-            title = "提高侧栏对比度",
-            subtitle = "增强液态玻璃侧栏中的文字可读性",
+            title = strings.getString(R.string.ui_increase_drawer_contrast),
+            subtitle = strings.getString(R.string.ui_make_text_easier_to_read_on_glass),
             checked = highReadabilityDrawer,
             onCheckedChange = {
                 highReadabilityDrawer = it
@@ -292,12 +297,13 @@ internal fun AppearanceSettingsSection(onOpenColors: () -> Unit) {
 
 @Composable
 internal fun ColorSettingsSection() {
+    val strings = LocalResources.current
     var seedColor by LocalSeedColor.current
     var paletteStyle by LocalPaletteStyle.current
     var contrast by LocalContrastLevel.current
     var colorSpec2025 by LocalColorSpec2025.current
 
-    SettingsGroupHeader("配色参数", topPadding = AppSpacing.small)
+    SettingsGroupHeader(strings.getString(R.string.ui_color_settings), topPadding = AppSpacing.small)
     SettingsCard {
         ThemeColorPicker(seedColor) { seedColor = it; AppPrefs.customSeedColor = it }
         SettingsDivider()
@@ -307,8 +313,8 @@ internal fun ColorSettingsSection() {
         SettingsDivider()
         SettingsToggleItem(
             icon = Icons.Outlined.AutoAwesome,
-            title = "动态配色",
-            subtitle = if (colorSpec2025) "2025 规范" else "2021 规范",
+            title = strings.getString(R.string.ui_dynamic_colors),
+            subtitle = if (colorSpec2025) strings.getString(R.string.ui_2025_style) else strings.getString(R.string.ui_2021_style),
             checked = colorSpec2025,
             tabularSubtitle = true
         ) {
@@ -320,8 +326,8 @@ internal fun ColorSettingsSection() {
 
 // ─────────────────────── 主题色选择器 ───────────────────────
 
-private fun themeColorName(color: Int): String = THEME_COLOR_SOURCES.firstOrNull { it.value == color }?.label
-    ?: PRESET_SWATCHES.firstOrNull { it.first == color }?.second ?: "自定义"
+private fun themeColorName(color: Int): Int = THEME_COLOR_SOURCES.firstOrNull { it.value == color }?.labelRes
+    ?: PRESET_SWATCHES.firstOrNull { it.first == color }?.second ?: R.string.ui_custom
 
 // Choose the higher WCAG contrast of black and white on the opaque color swatch.
 private fun swatchInk(background: Color) = if (background.luminance() > 0.179f) Color.Black else Color.White
@@ -331,6 +337,7 @@ private fun ThemeColorPicker(
     currentSeedColor: Int,
     onColorSelected: (Int) -> Unit
 ) {
+    val strings = LocalResources.current
     var showDialog by remember { mutableStateOf(false) }
     val wallpaperSeed = LocalWallpaperSeedColor.current
     val explicitArgb = explicitSeedArgb(currentSeedColor)
@@ -342,8 +349,8 @@ private fun ThemeColorPicker(
 
     SettingsItem(
         icon = Icons.Outlined.ColorLens,
-        title = "主题色",
-        value = themeColorName(currentSeedColor),
+        title = strings.getString(R.string.ui_theme_color),
+        value = strings.getString(themeColorName(currentSeedColor)),
         trailing = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -396,7 +403,7 @@ private fun ThemeColorPicker(
 
         SettingsDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text("选择主题色") },
+            title = { Text(strings.getString(R.string.ui_choose_theme_color)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     THEME_COLOR_SOURCES.forEach { source ->
@@ -407,8 +414,8 @@ private fun ThemeColorPicker(
                             else -> MaterialTheme.colorScheme.primary
                         }
                         ThemeColorSourceRow(
-                            label = source.label,
-                            description = source.description,
+                            label = strings.getString(source.labelRes),
+                            description = strings.getString(source.descriptionRes),
                             swatch = swatch,
                             selected = isSelected,
                             onClick = {
@@ -423,7 +430,7 @@ private fun ThemeColorPicker(
                     }
 
                     Text(
-                        "预设颜色",
+                        strings.getString(R.string.ui_presets),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
@@ -433,7 +440,7 @@ private fun ThemeColorPicker(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            row.forEach { (argb, label) ->
+                            row.forEach { [argb, label] ->
                                 val isSelected = argb == currentSeedColor && !showCustomPicker
                                 val swatchColor = Color(argb)
                                 Box(
@@ -463,7 +470,7 @@ private fun ThemeColorPicker(
                                     if (isSelected) {
                                         Icon(
                                             Icons.Default.Check,
-                                            contentDescription = label,
+                                            contentDescription = strings.getString(label),
                                             tint = swatchInk(swatchColor),
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -493,7 +500,7 @@ private fun ThemeColorPicker(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "自定义颜色",
+                            strings.getString(R.string.ui_custom_color),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -530,7 +537,7 @@ private fun ThemeColorPicker(
                                 )
                             }
                             ColorChannelSlider(
-                                label = "色相",
+                                label = strings.getString(R.string.ui_hue),
                                 value = hue,
                                 valueRange = 0f..360f,
                                 onValueChange = { hue = it },
@@ -547,7 +554,7 @@ private fun ThemeColorPicker(
                                 )
                             )
                             ColorChannelSlider(
-                                label = "饱和度",
+                                label = strings.getString(R.string.ui_saturation),
                                 value = saturation,
                                 valueRange = 0f..1f,
                                 onValueChange = { saturation = it },
@@ -556,7 +563,7 @@ private fun ThemeColorPicker(
                                 )
                             )
                             ColorChannelSlider(
-                                label = "明度",
+                                label = strings.getString(R.string.ui_brightness),
                                 value = value,
                                 valueRange = 0f..1f,
                                 onValueChange = { value = it },
@@ -575,18 +582,18 @@ private fun ThemeColorPicker(
                         onColorSelected(encodeCustomSeed(customColor.toArgb()))
                         showDialog = false
                     }) {
-                        Text("应用")
+                        Text(strings.getString(R.string.ui_apply))
                     }
                 } else {
                     TextButton(onClick = { showDialog = false }) {
-                        Text("关闭")
+                        Text(strings.getString(R.string.core_ui_close))
                     }
                 }
             },
             dismissButton = if (showCustomPicker) {
                 {
                     TextButton(onClick = { showDialog = false }) {
-                        Text("取消")
+                        Text(stringResource(R.string.cancel))
                     }
                 }
             } else null
@@ -695,6 +702,7 @@ internal fun WallpaperSettingsSection(
     wallpaperAutoRefresh: Boolean,
     onAutoRefreshChange: (Boolean) -> Unit
 ) {
+    val strings = LocalResources.current
     val scope = rememberCoroutineScope()
     val wallpaperUrl by AppPrefs.wallpaperUrlState.collectAsState()
     val followsWallpaperColor = LocalSeedColor.current.intValue == AppPrefs.SEED_WALLPAPER
@@ -704,7 +712,7 @@ internal fun WallpaperSettingsSection(
     var saveMessage by remember(wallpaperUrl) { mutableStateOf<String?>(null) }
     var showImagePreview by remember(wallpaperUrl) { mutableStateOf(false) }
 
-    SettingsGroupHeader("当前壁纸", topPadding = AppSpacing.small)
+    SettingsGroupHeader(strings.getString(R.string.ui_current_wallpaper), topPadding = AppSpacing.small)
     WallpaperPreviewCard(
         wallpaperUrl = wallpaperUrl,
         wallpaperAutoRefresh = wallpaperAutoRefresh,
@@ -713,12 +721,12 @@ internal fun WallpaperSettingsSection(
         onPreview = { showImagePreview = true }
     )
 
-    SettingsGroupHeader("壁纸设置")
+    SettingsGroupHeader(strings.getString(R.string.ui_wallpaper_settings))
     SettingsCard {
         SettingsToggleItem(
             icon = Icons.Outlined.Autorenew,
-            title = "自动更换",
-            subtitle = "启动时随机更换壁纸",
+            title = strings.getString(R.string.ui_shuffle_automatically),
+            subtitle = strings.getString(R.string.ui_choose_a_random_wallpaper_on_launch),
             checked = wallpaperAutoRefresh,
             onCheckedChange = onAutoRefreshChange
         )
@@ -726,8 +734,8 @@ internal fun WallpaperSettingsSection(
         SettingsDivider()
         SettingsItem(
             icon = Icons.Outlined.Refresh,
-            title = "立即更换",
-            subtitle = if (isRefreshing) "正在获取…" else wallpaperMessage ?: "随机更换一张壁纸",
+            title = strings.getString(R.string.ui_shuffle_now),
+            subtitle = if (isRefreshing) strings.getString(R.string.ui_fetching_wallpaper) else wallpaperMessage ?: strings.getString(R.string.ui_pick_a_random_wallpaper),
             enabled = !isRefreshing,
             showChevron = false,
             trailing = if (isRefreshing) {
@@ -745,9 +753,9 @@ internal fun WallpaperSettingsSection(
                 scope.launch {
                     try {
                         wallpaperMessage = when (WallpaperApi.refresh(manual = true)) {
-                            WallpaperRefresh.UPDATED -> "已更换"
-                            WallpaperRefresh.RETAINED -> "沿用当前壁纸"
-                            WallpaperRefresh.UNAVAILABLE -> "获取失败"
+                            WallpaperRefresh.UPDATED -> strings.getString(R.string.ui_updated)
+                            WallpaperRefresh.RETAINED -> strings.getString(R.string.ui_keeping_current_wallpaper)
+                            WallpaperRefresh.UNAVAILABLE -> strings.getString(R.string.ui_could_not_load_wallpaper)
                         }
                     } finally {
                         isRefreshing = false
@@ -759,8 +767,8 @@ internal fun WallpaperSettingsSection(
         SettingsDivider()
         SettingsItem(
             icon = Icons.Outlined.SaveAlt,
-            title = "存储到“下载”",
-            subtitle = if (isSaving) "正在存储…" else saveMessage ?: "将当前壁纸存储到下载目录",
+            title = strings.getString(R.string.ui_save_to_downloads),
+            subtitle = if (isSaving) strings.getString(R.string.ui_saving) else saveMessage ?: strings.getString(R.string.ui_save_wallpaper_to_downloads),
             enabled = !isSaving,
             showChevron = false,
             trailing = if (isSaving) {
@@ -775,7 +783,7 @@ internal fun WallpaperSettingsSection(
                 if (isSaving) return@SettingsItem
                 val currentUrl = wallpaperUrl
                 if (currentUrl.isNullOrBlank()) {
-                    saveMessage = "暂无壁纸，可先点“立即更换”"
+                    saveMessage = strings.getString(R.string.ui_shuffle_to_load_a_wallpaper_first)
                     return@SettingsItem
                 }
                 isSaving = true
@@ -790,11 +798,11 @@ internal fun WallpaperSettingsSection(
                             saveWallpaperFile(currentUrl, File(saveDir, fileName))
                             saveDir.absolutePath
                         }
-                        saveMessage = "已保存到 $path"
+                        saveMessage = strings.getString(R.string.ui_saved_path, path)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        saveMessage = "保存失败"
+                        saveMessage = strings.getString(R.string.ui_save_failed)
                     } finally {
                         isSaving = false
                     }
@@ -806,7 +814,7 @@ internal fun WallpaperSettingsSection(
     if (showImagePreview && !wallpaperUrl.isNullOrBlank()) {
         ImagePreviewDialog(
             model = wallpaperUrl,
-            contentDescription = "当前壁纸",
+            contentDescription = strings.getString(R.string.ui_current_wallpaper),
             onDismiss = { showImagePreview = false }
         )
     }
@@ -820,12 +828,13 @@ private fun WallpaperPreviewCard(
     isRefreshing: Boolean,
     onPreview: () -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val isPreview = LocalInspectionMode.current
     val hasWallpaper = !wallpaperUrl.isNullOrBlank()
     val statusSummary = buildString {
-        append(if (wallpaperAutoRefresh) "启动时随机更换" else "手动更换")
-        if (followsWallpaperColor) append(" · 跟随取色")
+        append(if (wallpaperAutoRefresh) strings.getString(R.string.wall_auto) else strings.getString(R.string.wall_manual))
+        if (followsWallpaperColor) append(strings.getString(R.string.ui_wallpaper_colors))
     }
 
     Surface(
@@ -870,7 +879,7 @@ private fun WallpaperPreviewCard(
                         iconSize = 24.dp
                     )
                     Text(
-                        text = if (hasWallpaper && !isPreview) "正在加载壁纸…" else "暂无壁纸，点下方“立即更换”即可获取",
+                        text = if (hasWallpaper && !isPreview) strings.getString(R.string.ui_loading_wallpaper) else strings.getString(R.string.ui_no_wallpaper_yet_tap_shuffle_now_to),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onPrimaryContainer,
                         textAlign = TextAlign.Center
@@ -880,7 +889,7 @@ private fun WallpaperPreviewCard(
                 if (hasWallpaper && !isPreview) {
                     AsyncImage(
                         model = wallpaperUrl,
-                        contentDescription = "当前壁纸",
+                        contentDescription = strings.getString(R.string.ui_current_wallpaper),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -947,7 +956,7 @@ private fun WallpaperPreviewCard(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "点按预览",
+                                        text = strings.getString(R.string.ui_tap_to_preview),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                         maxLines = 1
@@ -980,21 +989,21 @@ private suspend fun saveWallpaperFile(url: String, target: File) {
 
 private data class PaletteStyleInfo(
     val index: Int,
-    val label: String,
-    val description: String
+    val labelRes: Int,
+    val descriptionRes: Int
 )
 
 private data class ContrastLevelInfo(
     val index: Int,
-    val label: String,
-    val description: String
+    val labelRes: Int,
+    val descriptionRes: Int
 )
 
 private val CONTRAST_LEVEL_OPTIONS = listOf(
-    ContrastLevelInfo(AppPrefs.CONTRAST_DEFAULT, "默认", "标准对比度"),
-    ContrastLevelInfo(AppPrefs.CONTRAST_MEDIUM, "中", "提高对比度"),
-    ContrastLevelInfo(AppPrefs.CONTRAST_HIGH, "高", "最大对比度"),
-    ContrastLevelInfo(AppPrefs.CONTRAST_REDUCED, "降低", "降低对比度"),
+    ContrastLevelInfo(AppPrefs.CONTRAST_DEFAULT, R.string.ui_default, R.string.ui_standard_contrast),
+    ContrastLevelInfo(AppPrefs.CONTRAST_MEDIUM, R.string.ui_medium, R.string.ui_increase_contrast),
+    ContrastLevelInfo(AppPrefs.CONTRAST_HIGH, R.string.ui_high, R.string.ui_maximum_contrast),
+    ContrastLevelInfo(AppPrefs.CONTRAST_REDUCED, R.string.ui_reduced, R.string.ui_lower_contrast),
 )
 
 @Composable
@@ -1002,21 +1011,22 @@ private fun ContrastLevelPicker(
     currentIndex: Int,
     onSelected: (Int) -> Unit
 ) {
+    val strings = LocalResources.current
     var showDialog by remember { mutableStateOf(false) }
     val currentInfo = CONTRAST_LEVEL_OPTIONS.firstOrNull { it.index == currentIndex }
         ?: CONTRAST_LEVEL_OPTIONS.first()
 
     SettingsItem(
         icon = Icons.Outlined.Contrast,
-        title = "对比度",
-        value = currentInfo.label,
+        title = strings.getString(R.string.ui_contrast),
+        value = strings.getString(currentInfo.labelRes),
         onClick = { showDialog = true }
     )
 
     if (showDialog) {
         SettingsDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text("选择对比度") },
+            title = { Text(strings.getString(R.string.ui_choose_contrast)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
                     CONTRAST_LEVEL_OPTIONS.forEach { info ->
@@ -1051,7 +1061,7 @@ private fun ContrastLevelPicker(
                                     if (isSelected) {
                                         Icon(
                                             Icons.Default.Check,
-                                            contentDescription = "已选",
+                                            contentDescription = strings.getString(R.string.ui_selected),
                                             modifier = Modifier.size(16.dp),
                                             tint = colors.onPrimaryContainer
                                         )
@@ -1061,13 +1071,13 @@ private fun ContrastLevelPicker(
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    info.label,
+                                    strings.getString(info.labelRes),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) colors.primary else colors.onSurface
                                 )
                                 Text(
-                                    info.description,
+                                    strings.getString(info.descriptionRes),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant
                                 )
@@ -1079,7 +1089,7 @@ private fun ContrastLevelPicker(
             shape = AppShapes.dialog,
             confirmButton = {
                 TextButton(onClick = { showDialog = false }) {
-                    Text("关闭")
+                    Text(strings.getString(R.string.core_ui_close))
                 }
             }
         )
@@ -1087,15 +1097,15 @@ private fun ContrastLevelPicker(
 }
 
 private val PALETTE_STYLE_OPTIONS = listOf(
-    PaletteStyleInfo(0, "柔和", "均衡的默认风格"),
-    PaletteStyleInfo(1, "中性", "降低饱和度"),
-    PaletteStyleInfo(2, "鲜艳", "提高饱和度"),
-    PaletteStyleInfo(3, "表现", "更丰富的色彩"),
-    PaletteStyleInfo(4, "彩虹", "使用多种色相"),
-    PaletteStyleInfo(5, "缤纷", "提高色彩对比"),
-    PaletteStyleInfo(6, "单色", "接近灰度"),
-    PaletteStyleInfo(7, "保真", "更接近主题色"),
-    PaletteStyleInfo(8, "内容", "适合阅读界面"),
+    PaletteStyleInfo(0, R.string.ui_tonal_spot, R.string.ui_balanced_default_style),
+    PaletteStyleInfo(1, R.string.ui_neutral, R.string.ui_less_saturated),
+    PaletteStyleInfo(2, R.string.ui_vibrant, R.string.ui_more_saturated),
+    PaletteStyleInfo(3, R.string.ui_expressive, R.string.ui_rich_color_combinations),
+    PaletteStyleInfo(4, R.string.ui_rainbow, R.string.ui_multiple_hues),
+    PaletteStyleInfo(5, R.string.ui_fruit_salad, R.string.ui_stronger_color_contrast),
+    PaletteStyleInfo(6, R.string.ui_monochrome, R.string.ui_grayscale),
+    PaletteStyleInfo(7, R.string.ui_fidelity, R.string.ui_closer_to_the_theme_color),
+    PaletteStyleInfo(8, R.string.ui_content, R.string.ui_for_reading),
 )
 
 @Composable
@@ -1103,24 +1113,25 @@ private fun PaletteStylePicker(
     currentIndex: Int,
     onStyleSelected: (Int) -> Unit
 ) {
+    val strings = LocalResources.current
     var showDialog by remember { mutableStateOf(false) }
     val currentInfo = PALETTE_STYLE_OPTIONS.getOrNull(currentIndex) ?: PALETTE_STYLE_OPTIONS[0]
 
     SettingsItem(
         icon = Icons.Outlined.Tune,
-        title = "配色风格",
-        value = currentInfo.label,
+        title = strings.getString(R.string.ui_palette_style),
+        value = strings.getString(currentInfo.labelRes),
         onClick = { showDialog = true }
     )
 
     if (showDialog) {
         SettingsDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text("选择配色风格") },
+            title = { Text(strings.getString(R.string.ui_choose_palette_style)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
                     Text(
-                        "选择主题色生成配色的方式。",
+                        strings.getString(R.string.ui_choose_how_the_theme_color_generates_your),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1158,7 +1169,7 @@ private fun PaletteStylePicker(
                                     if (isSelected) {
                                         Icon(
                                             Icons.Default.Check,
-                                            contentDescription = "已选",
+                                            contentDescription = strings.getString(R.string.ui_selected),
                                             modifier = Modifier.size(16.dp),
                                             tint = colors.onPrimaryContainer
                                         )
@@ -1174,13 +1185,13 @@ private fun PaletteStylePicker(
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    info.label,
+                                    strings.getString(info.labelRes),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) colors.primary else colors.onSurface
                                 )
                                 Text(
-                                    info.description,
+                                    strings.getString(info.descriptionRes),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant
                                 )
@@ -1192,7 +1203,7 @@ private fun PaletteStylePicker(
             shape = AppShapes.dialog,
             confirmButton = {
                 TextButton(onClick = { showDialog = false }) {
-                    Text("关闭")
+                    Text(strings.getString(R.string.core_ui_close))
                 }
             }
         )

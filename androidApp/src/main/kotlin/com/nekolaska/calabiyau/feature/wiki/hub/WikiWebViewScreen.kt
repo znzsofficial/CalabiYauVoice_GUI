@@ -87,7 +87,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -106,6 +105,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,9 +114,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.util.bestEffort
 import com.nekolaska.calabiyau.core.util.enqueueDownload
 import com.nekolaska.calabiyau.core.wiki.WikiUserAgent
 import com.nekolaska.calabiyau.feature.tools.openFile
@@ -148,13 +150,13 @@ private val noopWebViewClient = object : WebViewClient() {
 private fun destroyWikiWebView(webView: WebView?, rendererGone: Boolean = false) {
     webView ?: return
     if (!rendererGone) {
-        val _ = runCatching { webView.stopLoading() }
-        val _ = runCatching { webView.webViewClient = noopWebViewClient }
-        val _ = runCatching { webView.webChromeClient = null }
+        bestEffort { webView.stopLoading() }
+        bestEffort { webView.webViewClient = noopWebViewClient }
+        bestEffort { webView.webChromeClient = null }
     }
-    val _ = runCatching { (webView.parent as? ViewGroup)?.removeView(webView) }
-    val _ = runCatching { webView.removeAllViews() }
-    val _ = runCatching { webView.destroy() }
+    bestEffort { (webView.parent as? ViewGroup)?.removeView(webView) }
+    bestEffort { webView.removeAllViews() }
+    bestEffort { webView.destroy() }
 }
 
 private fun PendingApkDownload.withCompletedDownload(
@@ -497,7 +499,7 @@ internal fun reserveUniqueDownloadFile(directory: File, fileName: String): Pair<
 }
 
 private fun saveWikiDownloadBytes(fileName: String, data: ByteArray): String? {
-    val (file, safeFileName) = reserveUniqueDownloadFile(ensureWikiSaveDirectory(), fileName) ?: return null
+    val [file, safeFileName] = reserveUniqueDownloadFile(ensureWikiSaveDirectory(), fileName) ?: return null
     return try {
         file.outputStream().use { it.write(data) }
         safeFileName
@@ -576,9 +578,9 @@ private fun String.isHttpOrHttpsUrl(): Boolean {
     return startsWith("https://", ignoreCase = true) || startsWith("http://", ignoreCase = true)
 }
 
-private fun isWikiLoginCompletionHost(host: String): Boolean {
-    return host.equals("m.bilibili.com", ignoreCase = true)
-}
+private fun isWikiLoginCompletionHost(host: String, loginMode: WikiLoginMode?): Boolean =
+    host.equals("m.bilibili.com", ignoreCase = true) ||
+        (loginMode != null && (host.equals("www.bilibili.com", true) || host.equals("bilibili.com", true)))
 
 private fun handleWikiNavigation(
     context: Context,
@@ -588,11 +590,11 @@ private fun handleWikiNavigation(
     when (val navigation = WikiNavigationPolicy.classify(url)) {
         is WikiNavigation.Internal -> loadInWebView(navigation.url)
         is WikiNavigation.External -> {
-            val _ = runCatching {
+            bestEffort {
                 if (navigation.intent) {
                     val parsed = Intent.parseUri(navigation.url, Intent.URI_INTENT_SCHEME)
-                    val data = parsed.data ?: return@runCatching
-                    if (WikiNavigationPolicy.classify(data.toString()) is WikiNavigation.Blocked) return@runCatching
+                    val data = parsed.data ?: return@bestEffort
+                    if (WikiNavigationPolicy.classify(data.toString()) is WikiNavigation.Blocked) return@bestEffort
                     context.startActivity(Intent(Intent.ACTION_VIEW, data).addCategory(Intent.CATEGORY_BROWSABLE))
                 } else context.startActivity(Intent(Intent.ACTION_VIEW, navigation.url.toUri()))
             }
@@ -687,14 +689,16 @@ fun hasWikiLoginCookie(): Boolean {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WikiWebViewScreen(
+internal fun WikiWebViewScreen(
     onExitWiki: (() -> Unit)? = null,
     initialUrl: String = WIKI_HOME_URL,
     onInitialUrlConsumed: (() -> Unit)? = null,
-    showLoginHintOnOpen: Boolean = false,
+    loginMode: WikiLoginMode? = null,
+    onChangeLoginMode: (WikiLoginMode) -> Unit = {},
     useTopBarMode: Boolean = false
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val allowedInitialUrl = remember(initialUrl) { WikiNavigationPolicy.documentUrl(initialUrl) }
     if (allowedInitialUrl == null) {
         LaunchedEffect(initialUrl) {
@@ -741,7 +745,7 @@ fun WikiWebViewScreen(
     LaunchedEffect(actionOwner, article) {
         if (article != null && articleVisible()) library.visit(article)
     }
-    val (canGoBack, canGoForward) = actionOwner?.historyControls ?: (false to false)
+    val [canGoBack, canGoForward] = actionOwner?.historyControls ?: (false to false)
     val isLoading = pageLoad.isLoading || (actionOwner == null && recoveryProblem == null)
     val pageAction = if (isLoading) WikiWebPageAction.STOP else pageLoad.action(canGoBack)
     val networkError = (pageLoad.problem as? WikiWebProblem.Network)?.error
@@ -770,7 +774,7 @@ fun WikiWebViewScreen(
     }
     val copyText = rememberPlainTextClipboardCopier { showSnack("链接已复制") }
     val copyError = rememberPlainTextClipboardCopier { showSnack("错误信息已复制") }
-    val showInstallPrompt: (PendingApkDownload) -> Unit = remember(context, snackbarScope, snackbarHostState) {
+    val showInstallPrompt: (PendingApkDownload) -> Unit = remember(resources, snackbarScope, snackbarHostState) {
         { pending ->
             snackbarScope.launch {
                 val result = snackbarHostState.showSnackbar(
@@ -822,28 +826,28 @@ fun WikiWebViewScreen(
             ContextCompat.RECEIVER_EXPORTED
         )
         onDispose {
-            val _ = runCatching { context.unregisterReceiver(receiver) }
+            bestEffort { context.unregisterReceiver(receiver) }
             pendingApkDownloads.clear()
         }
     }
-    val showLoginReturnSnack: () -> Unit = remember(snackbarScope, snackbarHostState) {
+    val showLoginReturnSnack: () -> Unit = remember(resources, snackbarScope, snackbarHostState) {
         {
             snackbarScope.launch {
                 val result = snackbarHostState.showSnackbar(
-                    message = "登录后可返回 Wiki 首页",
-                    actionLabel = "返回首页",
+                    message = resources.getString(R.string.signin_return_hint),
+                    actionLabel = resources.getString(R.string.signin_return),
                     withDismissAction = true,
                     duration = SnackbarDuration.Indefinite
                 )
                 if (result == SnackbarResult.ActionPerformed) {
-                    webView?.takeIf(viewLifetime::isMain)?.loadWikiUrl(WIKI_HOME_URL, latestCurrentUrl.value)
+                    webView?.takeIf(viewLifetime::isMain)?.loadWikiUrl(WIKI_HOME_URL, null)
                 }
             }
         }
     }
-    LaunchedEffect(showLoginHintOnOpen) {
-        if (showLoginHintOnOpen) {
-            snackbarHostState.showSnackbar("点击网页右上角的通知按钮完成 Wiki 登录")
+    LaunchedEffect(loginMode) {
+        if (loginMode == WikiLoginMode.Wiki) {
+            snackbarHostState.showSnackbar(resources.getString(R.string.drawer_login_hint))
         }
     }
     // 长按图片保存
@@ -918,7 +922,11 @@ fun WikiWebViewScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
-                    Row(
+                    if (loginMode != null) {
+                        WikiLoginBar(loginMode, onChangeLoginMode, { onExitWiki?.invoke() }) {
+                            webView?.takeIf(viewLifetime::isMain)?.loadWikiUrl(WIKI_HOME_URL, null)
+                        }
+                    } else Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
@@ -1082,6 +1090,7 @@ fun WikiWebViewScreen(
                                 context = ctx,
                                 lifetime = viewLifetime,
                                 initialTextZoom = textZoomLevel,
+                                loginMode = loginMode,
                                 backgroundColor = webViewBackgroundColor,
                                 onPageUrlChanged = { url -> currentUrl = url },
                                 onDocumentInvalidated = { owner ->
@@ -1261,7 +1270,7 @@ fun WikiWebViewScreen(
                                     }
                                 }
                             }
-                            blockedNavigationUrl?.takeIf { WikiNavigationPolicy.classify(it) is WikiNavigation.External }?.let { url ->
+                            blockedNavigationUrl?.takeIf { loginMode == null && WikiNavigationPolicy.classify(it) is WikiNavigation.External }?.let { url ->
                                 TextButton(onClick = { handleWikiNavigation(context, url) {} }) { Text("在系统浏览器中打开") }
                             }
                         }
@@ -1534,6 +1543,7 @@ private fun createWikiWebView(
     context: Context,
     lifetime: WikiWebViewLifetime<WebView>,
     initialTextZoom: Int,
+    loginMode: WikiLoginMode?,
     backgroundColor: Int,
     onPageUrlChanged: (String) -> Unit,
     onDocumentInvalidated: (WebView) -> Unit,
@@ -1571,6 +1581,7 @@ private fun createWikiWebView(
         setBackgroundColor(backgroundColor)
 
         // ── Settings ──
+        val desktopMode = loginMode?.desktop ?: AppPrefs.wikiDesktopMode
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -1591,7 +1602,7 @@ private fun createWikiWebView(
             displayZoomControls = false
 
             // User-Agent
-            userAgentString = WikiUserAgent.randomProfile(AppPrefs.wikiDesktopMode).userAgent
+            userAgentString = WikiUserAgent.randomProfile(desktopMode).userAgent
 
             // 支持多窗口（处理 target=_blank）
             setSupportMultipleWindows(true)
@@ -1653,7 +1664,7 @@ private fun createWikiWebView(
 
         // ── 下载监听 ──
         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            if (!lifetime.isMain(this) || !isAllowedWebViewUrl(this.url.orEmpty())) return@setDownloadListener
+            if (loginMode != null || !lifetime.isMain(this) || !isAllowedWebViewUrl(this.url.orEmpty())) return@setDownloadListener
             // blob: URL 通过 JS 读取内容后传回 native 保存
             if (url.startsWith("blob:")) {
                 val guessedName = URLUtil.guessFileName(url, contentDisposition, mimeType)
@@ -1764,7 +1775,7 @@ private fun createWikiWebView(
         // ── WebViewClient ──
         val pageView = this
         webViewClient = object : WebViewClient() {
-            private var passportHintShown = false
+            private var awaitingPassportReturn = false
 
             override fun onRenderProcessGone(
                 view: WebView?,
@@ -1775,17 +1786,20 @@ private fun createWikiWebView(
                 return true
             }
 
-            private fun maybeRedirectLoginCompletion(url: String): Boolean {
+            private fun consumeLoginReturn(url: String): Boolean {
+                if (!awaitingPassportReturn || !isAllowedWebViewUrl(url)) return false
                 val host = url.toUri().host ?: return false
-                if (!passportHintShown || !isWikiLoginCompletionHost(host)) {
-                    return false
-                }
+                if (!isWikiLoginCompletionHost(host, loginMode)) return false
+                awaitingPassportReturn = false
+                return true
+            }
 
-                passportHintShown = false
+            private fun maybeRedirectLoginCompletion(url: String): Boolean {
+                if (!consumeLoginReturn(url)) return false
                 val version = pageView.navigationVersion
                 mainHandler.post {
                     if (lifetime.isMain(pageView) && version == pageView.navigationVersion) {
-                        pageView.loadWikiUrl(WIKI_HOME_URL, url)
+                        pageView.loadWikiUrl(WIKI_HOME_URL, null)
                     }
                 }
                 return true
@@ -1810,10 +1824,10 @@ private fun createWikiWebView(
                         "passport.bilibili.com",
                         ignoreCase = true
                     )
-                    && !passportHintShown
+                    && !awaitingPassportReturn
                 ) {
-                    passportHintShown = true
-                    onPassportDetected()
+                    awaitingPassportReturn = true
+                    if (loginMode == null) onPassportDetected()
                 }
             }
 
@@ -1843,7 +1857,7 @@ private fun createWikiWebView(
                 CookieManager.getInstance().flush()
 
                 // 桌面模式：强制 viewport 宽度为 1280px，欺骗 CSS @media 查询
-                if (AppPrefs.wikiDesktopMode) {
+                if (desktopMode) {
                     view?.evaluateJavascript(
                         """
                         (function() {
@@ -1856,6 +1870,7 @@ private fun createWikiWebView(
                 }
 
                 // 注入 CSS 优化体验（隐藏不必要的广告/侧栏等）
+                if (!url.toUri().host.equals("wiki.biligame.com", ignoreCase = true)) return
                 view?.evaluateJavascript(
                     """
                     (function() {
@@ -1884,13 +1899,14 @@ private fun createWikiWebView(
             ): Boolean {
                 val url = request?.url?.toString() ?: return false
                 if (!lifetime.isMain(view)) return true
-                if (!request.isForMainFrame) return WikiNavigationPolicy.classify(url) is WikiNavigation.Blocked
+                // Login stays in the embedded browser, including app links and intent: redirects.
+                val navigation = WikiNavigationPolicy.classify(url)
+                if (loginMode != null && navigation is WikiNavigation.External) return true
+                if (!request.isForMainFrame) return navigation is WikiNavigation.Blocked
                 if (pageView.pageLoad.problem != null && pageView.pageLoad.attempt == null) return true
-                val host = url.toUri().host ?: ""
 
-                if (passportHintShown && isWikiLoginCompletionHost(host)) {
-                    passportHintShown = false
-                    pageView.loadWikiUrl(WIKI_HOME_URL, url)
+                if (consumeLoginReturn(url)) {
+                    pageView.loadWikiUrl(WIKI_HOME_URL, null)
                     return true
                 }
 
@@ -1901,7 +1917,7 @@ private fun createWikiWebView(
                     return false
                 }
 
-                if (request.isRedirect && WikiNavigationPolicy.classify(url) !is WikiNavigation.Internal) {
+                if (request.isRedirect && navigation !is WikiNavigation.Internal) {
                     pageView.cancelPageLoad()
                 }
                 return handleWikiNavigation(context, url) { navigatedUrl ->
@@ -2007,6 +2023,10 @@ private fun createWikiWebView(
                         val url = request?.url?.toString() ?: return false
                         if (!lifetime.isPopup(tempWebView) || !lifetime.isMain(parentWebView)) return true
                         if (url == "about:blank") return false
+                        if (loginMode != null && WikiNavigationPolicy.classify(url) is WikiNavigation.External) {
+                            lifetime.closePopup(tempWebView)
+                            return true
+                        }
                         if (!request.isForMainFrame) return WikiNavigationPolicy.classify(url) is WikiNavigation.Blocked
                         return try {
                             handleWikiNavigation(parentWebView.context, url) { navigatedUrl ->

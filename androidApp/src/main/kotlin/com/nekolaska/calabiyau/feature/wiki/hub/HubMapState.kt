@@ -22,7 +22,7 @@ internal class HubMapState(
     private val readNames: suspend (Boolean) -> ApiResult<List<String>> = MapListApi::fetchSearchNames,
     private val now: () -> Long = System::currentTimeMillis
 ) {
-    var modes by mutableStateOf(restored ?: MapListApi.GAME_MODES.map { (name, template) ->
+    var modes by mutableStateOf(restored ?: MapListApi.GAME_MODES.map { [name, template] ->
         GameModeData(name, template, emptyList())
     })
         private set

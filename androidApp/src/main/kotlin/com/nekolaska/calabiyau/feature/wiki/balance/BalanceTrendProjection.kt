@@ -30,7 +30,7 @@ internal class BalanceTrendProjection(
     val unmatched = unmatchedName.takeIf { savedSelection.slots.isEmpty() }
     init {
         val names = buildMap {
-            characters.forEach { (id, hero) ->
+            characters.forEach { [id, hero] ->
                 if (id != 0 && hero.name.isNotBlank()) put(id, hero.name.trim())
             }
             bySeason.forEach { heroes ->

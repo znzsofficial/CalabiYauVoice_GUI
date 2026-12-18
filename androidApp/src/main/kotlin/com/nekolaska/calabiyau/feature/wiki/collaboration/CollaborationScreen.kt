@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.collaboration
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,6 +41,8 @@ fun CollaborationScreen(
     var selectedFilter by remember { mutableStateOf(FILTER_ALL) }
     var previewImage by remember { mutableStateOf<String?>(null) }
 
+    val labels = mapOf(FILTER_ALL to stringResource(R.string.catalog_ui_all),
+        FILTER_TIMELINE to stringResource(R.string.catalog_ui_timeline), FILTER_DETAIL to stringResource(R.string.catalog_ui_collab_details))
     val page = state.data
     val timeline = remember(page.timelineYears) {
         catalogKeys(page.timelineYears, CollaborationTimelineYear::year).zip(page.timelineYears)
@@ -47,7 +51,7 @@ fun CollaborationScreen(
         catalogKeys(page.events) { "${it.title}:${it.sectionTitle}" }.zip(page.events)
     }
     val filteredTimeline = remember(timeline, keyword, selectedFilter) {
-        if (selectedFilter == FILTER_DETAIL) emptyList() else timeline.mapNotNull { (key, year) ->
+        if (selectedFilter == FILTER_DETAIL) emptyList() else timeline.mapNotNull { [key, year] ->
             val items = year.items.filter { item ->
                 keyword.isBlank() || year.year.contains(keyword, true) || item.date.contains(keyword, true) || item.title.contains(keyword, true)
             }
@@ -55,7 +59,7 @@ fun CollaborationScreen(
         }
     }
     val filteredEvents = remember(events, keyword, selectedFilter) {
-        if (selectedFilter == FILTER_TIMELINE) emptyList() else events.filter { (_, event) ->
+        if (selectedFilter == FILTER_TIMELINE) emptyList() else events.filter { [_, event] ->
             keyword.isBlank() || event.title.contains(keyword, true) ||
                 event.sectionTitle.orEmpty().contains(keyword, true) ||
                 event.date.orEmpty().contains(keyword, true) ||
@@ -67,7 +71,7 @@ fun CollaborationScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = "联动", onBack = onBack,
+                title = stringResource(R.string.catalog_ui_collab), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
                 wikiUrl = COLLABORATION_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl
             )
@@ -91,34 +95,34 @@ fun CollaborationScreen(
                         onKeywordChange = { keyword = it },
                         onClear = { keyword = "" },
                         isSearching = false,
-                        placeholder = "搜索联动、日期或主题"
+                        placeholder = stringResource(R.string.catalog_ui_collab_hint)
                     )
                 }
                 item {
                     HorizontalFilterChips(
                         items = listOf(FILTER_ALL, FILTER_TIMELINE, FILTER_DETAIL),
                         selected = selectedFilter,
-                        label = { it },
+                        label = { labels.getValue(it) },
                         onSelected = { selectedFilter = it }
                     )
                 }
                 if (filteredTimeline.isEmpty() && filteredEvents.isEmpty()) {
                     item {
-                        CatalogEmptyResults(message = "没有匹配的联动", onClear = {
+                        CatalogEmptyResults(message = stringResource(R.string.catalog_ui_no_collab), onClear = {
                             keyword = ""
                             selectedFilter = FILTER_ALL
                         })
                     }
                 }
                 if (filteredTimeline.isNotEmpty()) {
-                    item { SectionTitle("时间轴", filteredTimeline.sumOf { it.second.items.size }, Icons.Outlined.Schedule) }
-                    items(filteredTimeline, key = { "year:${it.first}" }) { (_, year) ->
+                    item { SectionTitle(stringResource(R.string.catalog_ui_timeline), filteredTimeline.sumOf { it.second.items.size }, Icons.Outlined.Schedule) }
+                    items(filteredTimeline, key = { "year:${it.first}" }) { [_, year] ->
                         TimelineYearCard(year)
                     }
                 }
                 if (filteredEvents.isNotEmpty()) {
-                    item { SectionTitle("联动详情", filteredEvents.size, Icons.Outlined.Handshake) }
-                    items(filteredEvents, key = { "event:${it.first}" }) { (_, event) ->
+                    item { SectionTitle(stringResource(R.string.catalog_ui_collab_details), filteredEvents.size, Icons.Outlined.Handshake) }
+                    items(filteredEvents, key = { "event:${it.first}" }) { [_, event] ->
                         CollaborationEventCard(event = event, onPreviewImage = { previewImage = it })
                     }
                 }
@@ -130,7 +134,7 @@ fun CollaborationScreen(
     previewImage?.let { imageUrl ->
         ImagePreviewDialog(
             model = imageUrl,
-            contentDescription = "联动图片",
+            contentDescription = stringResource(R.string.catalog_ui_collab_image),
             onDismiss = { previewImage = null }
         )
     }
@@ -152,7 +156,7 @@ private fun SectionTitle(title: String, count: Int, icon: androidx.compose.ui.gr
         }
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Text("$count 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.catalog_ui_items, count.toString()), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -172,7 +176,7 @@ private fun TimelineYearCard(year: CollaborationTimelineYear) {
                 Spacer(Modifier.width(12.dp))
                 Text(year.year, style = MaterialTheme.typography.titleMedium.tacticalTabular(), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Text("${year.items.size} 项", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.catalog_ui_items, year.items.size.toString()), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             year.items.forEachIndexed { index, item ->
@@ -188,7 +192,7 @@ private fun TimelineItemRow(item: CollaborationTimelineItem) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.secondaryContainer) {
             Text(
-                item.date.ifBlank { "时间待补充" },
+                item.date.ifBlank { stringResource(R.string.catalog_ui_date_missing) },
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                 fontWeight = FontWeight.Bold,
@@ -291,7 +295,7 @@ private fun EventImage(imageUrl: String, onClick: () -> Unit) {
             FrostedOverlayPill(modifier = Modifier.padding(10.dp)) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("查看图片", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.catalog_ui_view_image), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

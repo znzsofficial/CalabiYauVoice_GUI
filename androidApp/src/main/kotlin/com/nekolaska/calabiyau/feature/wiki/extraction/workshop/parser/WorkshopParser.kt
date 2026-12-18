@@ -15,7 +15,7 @@ internal object WorkshopParser {
         val root = Jsoup.parse(html, "https://wiki.biligame.com/klbq/").select(".mw-parser-output").singleOrNull()
             ?: broken("缺少工坊正文")
         verifyWorkshop(root.select(".redirectMsg, .redirectText, .error, .scribunto-error").isEmpty(), "工坊页面异常")
-        val (intro, sections) = WorkshopSection("工坊", root.children().toList()).split("h2")
+        val [intro, sections] = WorkshopSection("工坊", root.children().toList()).split("h2")
         val byTitle = sections.associateBy { it.title }
         verifyWorkshop(byTitle.keys == sectionTitles, "工坊章节不完整")
 
@@ -25,7 +25,7 @@ internal object WorkshopParser {
         verifyWorkshop(roomNames.size == roomCards.size, "舱室重复")
         checkCount(overview, publishedRoomCount, roomNames.size, required = true)
 
-        val (recipeIntro, stations) = byTitle.getValue("建造配方").split("h3")
+        val [recipeIntro, stations] = byTitle.getValue("建造配方").split("h3")
         verifyWorkshop(stations.isNotEmpty() && stations.all { it.title in roomNames }, "配方舱室不完整")
         val recipes = stations.flatMap { station ->
             val categories = station.split("h4").second
@@ -34,7 +34,7 @@ internal object WorkshopParser {
         }
         verifyWorkshop(recipes.distinctBy { it.id }.size == recipes.size, "配方重复")
 
-        val (upgradeIntro, ladders) = byTitle.getValue("舱室升级").split("h3")
+        val [upgradeIntro, ladders] = byTitle.getValue("舱室升级").split("h3")
         verifyWorkshop(ladders.map { it.title }.toSet() == roomNames, "升级表和舱室总览不符")
         val upgrades = ladders.associate { ladder ->
             val rows = ladder.rows("sec-ws-ladder", "sec-ws-lv").map { it.upgrade() }
@@ -46,7 +46,7 @@ internal object WorkshopParser {
             verifyWorkshop(tiers.all { levelNumber(it.roomLevel) in levels }, "$name 的所需等级不在舱室升级表")
         }
 
-        val (roster, bonusSections) = byTitle.getValue("派驻角色").split("h3")
+        val [roster, bonusSections] = byTitle.getValue("派驻角色").split("h3")
         val staff = roster.cards().map { it.card(requiredDetails = true) }
         verifyWorkshop(staff.distinctBy { it.name }.size == staff.size, "派驻角色重复")
         val bonus = bonusSections.singleOrNull()?.takeIf { it.title == "派驻增益" } ?: broken("缺少派驻增益")

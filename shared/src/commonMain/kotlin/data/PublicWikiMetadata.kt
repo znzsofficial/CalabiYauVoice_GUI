@@ -98,7 +98,11 @@ class PublicWikiMetadata(
         val remaining = cooldown?.let { (it.probeAfter - now).coerceAtLeast(0L) }
         val expiry = if (remaining == null) 0L else deadline(wallClockMillis(), remaining)
         // A storage failure must not disable the in-process gate or discard the response.
-        val _ = runCatching { store.saveUntilMillis(expiry) }
+        try {
+            store.saveUntilMillis(expiry)
+        } catch (_: Exception) {
+            // The in-memory cooldown still applies if persistence fails.
+        }
     }
 
     private class Cooldown(val until: Long, var probeAfter: Long = until)

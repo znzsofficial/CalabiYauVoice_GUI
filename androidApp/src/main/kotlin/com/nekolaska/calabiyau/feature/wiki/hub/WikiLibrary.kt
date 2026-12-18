@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,7 +21,7 @@ private const val ARTICLE_ROOT = "https://wiki.biligame.com/klbq/"
 internal data class WikiLibraryEntry(
     val key: String,
     val title: String,
-    val category: String,
+    val category: Int,
     val route: WikiRoute?
 ) {
     val articleUrl: String? get() = if (route == null) ARTICLE_ROOT + title.split('/').joinToString("/") {
@@ -42,7 +43,7 @@ private fun wikiOriginal(title: String): WikiLibraryEntry? {
             segment.isBlank() || segment.trim().lowercase() in excludedSegments ||
                 segment.endsWith(".php", ignoreCase = true)
         }) return null
-    return WikiLibraryEntry("web|$title", title, "Wiki 原文", null)
+    return WikiLibraryEntry("web|$title", title, R.string.hub_wiki_source, null)
 }
 
 internal fun WikiWebLoadState.libraryEntry(): WikiLibraryEntry? =
@@ -58,14 +59,14 @@ internal fun wikiOriginalEntry(url: String): WikiLibraryEntry? {
 
 private fun namedEntry(type: String, name: String): WikiLibraryEntry? {
     if (!name.validLibraryName()) return null
-    val (category, route) = when (type) {
-        "character" -> "角色" to WikiRoute.CharDetail(name, null)
-        "weapon" -> "武器" to WikiRoute.WeaponDetail(name)
-        "map" -> "地图" to WikiRoute.MapDetail(name, null)
-        "mode" -> "模式地图" to WikiRoute.ModeMaps(name)
-        "costume" -> "时装" to WikiRoute.Costumes(name)
-        "skin" -> "武器外观" to WikiRoute.WeaponSkins(name)
-        "trend" -> "平衡趋势" to WikiRoute.BalanceTrend(name)
+    val [category, route] = when (type) {
+        "character" -> R.string.quick_characters to WikiRoute.CharDetail(name, null)
+        "weapon" -> R.string.quick_weapons to WikiRoute.WeaponDetail(name)
+        "map" -> R.string.page_map to WikiRoute.MapDetail(name, null)
+        "mode" -> R.string.hub_maps_by_mode to WikiRoute.ModeMaps(name)
+        "costume" -> R.string.quick_costumes to WikiRoute.Costumes(name)
+        "skin" -> R.string.page_skins to WikiRoute.WeaponSkins(name)
+        "trend" -> R.string.hub_trend to WikiRoute.BalanceTrend(name)
         else -> return null
     }
     return WikiLibraryEntry("$type|$name", name, category, route)
@@ -141,7 +142,7 @@ internal fun WikiRoute.libraryEntry(): WikiLibraryEntry? {
         WikiRoute.PlayerLevels -> "玩家等级"
         WikiRoute.InteractionItems -> "互动道具"
     }
-    return WikiLibraryEntry("page|${encode()}", title, "Wiki 资料", this)
+    return WikiLibraryEntry("page|${encode()}", title, R.string.hub_wiki_page, this)
 }
 
 private fun restoreEntry(key: String): WikiLibraryEntry? {

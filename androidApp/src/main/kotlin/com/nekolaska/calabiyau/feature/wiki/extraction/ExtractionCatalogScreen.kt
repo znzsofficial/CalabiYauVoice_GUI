@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -38,6 +40,7 @@ fun ExtractionCatalogScreen(
     isActive: () -> Boolean = { true },
     difficulty: DropDifficulty = DropDifficulty.BASE
 ) {
+    val texts = LocalResources.current
     if (kind == ExtractionCatalogKind.DROPS) {
         ExtractionDropsScreen(onBack, onOpenWikiUrl, isActive = isActive, initialDifficulty = difficulty)
         return
@@ -105,11 +108,11 @@ fun ExtractionCatalogScreen(
         }
         materialTag?.let { add(ExtractionFilterCondition(it) { if (active()) materialTag = null }) }
         if (sort != ExtractionSort.DEFAULT) {
-            add(ExtractionFilterCondition("${sort.label}${if (descending) "降序" else "升序"}") { if (active()) resetSort() })
+            add(ExtractionFilterCondition(texts.getString(R.string.combat_sort_order, sort.label, if (descending) texts.getString(R.string.combat_descending) else texts.getString(R.string.combat_ascending))) { if (active()) resetSort() })
         }
     }
     val wikiUrl = extractionArticleUrl(kind.pageName)
-    val subject = if (kind == ExtractionCatalogKind.LOOT) "物资" else "配件"
+    val subject = if (kind == ExtractionCatalogKind.LOOT) texts.getString(R.string.combat_supplies) else texts.getString(R.string.combat_attachments)
     val background = MaterialTheme.colorScheme.background
     Scaffold(containerColor = background, topBar = {
         WikiPageTopBar(
@@ -137,9 +140,9 @@ fun ExtractionCatalogScreen(
                     ExtractionBrowseControls(
                         query = query,
                         onQueryChange = { if (active()) query = it },
-                        placeholder = "搜索$subject",
-                        summary = if (filtered.size == entries.size) "${entries.size} 项$subject"
-                            else "${filtered.size} / ${entries.size} 项$subject",
+                        placeholder = texts.getString(R.string.combat_search, subject),
+                        summary = if (filtered.size == entries.size) texts.getString(R.string.combat_catalog_total, entries.size, subject)
+                            else texts.getString(R.string.combat_catalog_matches, filtered.size, entries.size, subject),
                         conditions = conditions,
                         onOpenFilters = { if (active()) { leaveSearch(); showFilters = true } },
                         filtersEnabled = entries.isNotEmpty()
@@ -153,8 +156,8 @@ fun ExtractionCatalogScreen(
                         else -> null
                     }
                     TacticalEmptyResults(
-                        message = if (entries.isEmpty()) "暂无$subject" else "没有符合条件的$subject",
-                        actionLabel = if (hasFilters) "清除筛选" else "清除搜索",
+                        message = if (entries.isEmpty()) texts.getString(R.string.combat_no_data_for, subject) else texts.getString(R.string.combat_no_matches_for, subject),
+                        actionLabel = if (hasFilters) texts.getString(R.string.combat_clear_filters) else texts.getString(R.string.ui_clear_search),
                         onClear = onClear
                     )
                 }
@@ -234,6 +237,7 @@ internal fun ExtractionCatalogQualityBadge(label: String, code: Int?) {
 
 @Composable
 internal fun ExtractionItemCard(kind: ExtractionCatalogKind, entry: ExtractionEntry, onClick: () -> Unit) {
+    val texts = LocalResources.current
     ExtractionItemCardFrame(
         accent = catalogQualityMark(entry.quality, MaterialTheme.colorScheme.surfaceContainerLow),
         artwork = { ExtractionCatalogArtwork(entry, Modifier.fillMaxSize().padding(8.dp)) },
@@ -246,7 +250,7 @@ internal fun ExtractionItemCard(kind: ExtractionCatalogKind, entry: ExtractionEn
             if (entry.category.isNotBlank()) TacticalBadge(entry.category, tabular = true)
         } else {
             val value = entry.fields.firstOrNull { it.label == "价值" && it.value.isNotBlank() }?.value
-            Text("价值 ${value ?: "未公布"}", style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+            Text(texts.getString(R.string.combat_value, value ?: texts.getString(R.string.combat_unpublished)), style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

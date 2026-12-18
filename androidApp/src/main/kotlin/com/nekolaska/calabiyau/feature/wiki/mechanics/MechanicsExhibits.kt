@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.mechanics
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -160,17 +162,19 @@ internal fun MechanicsCharacterLayout(
 
 @Composable
 internal fun MechanicsVideoCard(block: MechanicsBlock.Video, open: (String) -> Unit) {
+    val strings = LocalResources.current
     MechanicsMediaLayout(
         onClick = { open(block.url) },
         leading = { MechanicsMediaIcon(Icons.Outlined.PlayCircle) },
         trailing = { MechanicsExternalArrow() }
     ) {
-        MechanicsMediaCaption(block.label, "在哔哩哔哩观看")
+        MechanicsMediaCaption(block.label, strings.getString(R.string.extras_watch))
     }
 }
 
 @Composable
 internal fun MechanicsImageCard(block: MechanicsBlock.Image, onOpenWikiUrl: (String) -> Unit) {
+    val strings = LocalResources.current
     // The illustration is only a thumbnail; opening the card still targets the source file page.
     val thumbnail = block.thumbnail
     MechanicsMediaLayout(
@@ -181,7 +185,7 @@ internal fun MechanicsImageCard(block: MechanicsBlock.Image, onOpenWikiUrl: (Str
         leading = { MechanicsMediaIcon(Icons.Outlined.Image) },
         trailing = { if (block.fileUrl != null) MechanicsExternalArrow() }
     ) {
-        MechanicsMediaCaption(block.label, "在 Wiki 查看图片".takeIf { block.fileUrl != null })
+        MechanicsMediaCaption(block.label, strings.getString(R.string.extras_image).takeIf { block.fileUrl != null })
     }
 }
 

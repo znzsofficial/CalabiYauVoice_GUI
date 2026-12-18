@@ -108,7 +108,7 @@ internal class ActivitySectionReader(private val title: String, private val anch
         val contents = panes.map { pane -> read(pane.children())?.takeIf { it.isNotEmpty() } ?: return false }
         // One original-section action for complex conversations / image tables, not one per tab.
         if (contents.any { wiki in it }) return link(out)
-        for ((i, body) in contents.withIndex()) {
+        for ([i, body] in contents.withIndex()) {
             labels.getOrNull(i)?.let { out += Heading(it) }
             out += body
         }

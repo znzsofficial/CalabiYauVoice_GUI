@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import android.system.ErrnoException
 import android.system.OsConstants
@@ -122,7 +124,7 @@ import java.io.File
 data class FileManagerDirectoryPickerConfig(
     val title: String,
     val description: String,
-    val actionLabel: String = "选择当前目录",
+    val actionLabel: String? = null,
     val pickMode: FileManagerPickerMode = FileManagerPickerMode.DIRECTORY,
     val allowMultiSelect: Boolean = true,
     val systemPickerLabel: String? = null,
@@ -159,6 +161,7 @@ fun FileManagerScreen(
     onDirectoryPicked: ((File) -> Unit)? = null,
     onFilesPicked: ((List<File>) -> Unit)? = null
 ) {
+    val strings = LocalResources.current
     val context = LocalContext.current
     val showSnack = rememberSnackbarLauncher()
     val rootDir = remember(rootPath) { File(rootPath).absoluteFile.normalize() }
@@ -232,7 +235,7 @@ fun FileManagerScreen(
                 val rows = readManagedDirectory(rootDir, readRequest.directory)
                 val apks = rows.filter { !it.directory && it.file.isApkFile() }
                     .mapNotNull { row -> readApkFileInfo(context, row.file)?.let { row.file.absolutePath to it } }.toMap()
-                rows to rows.associate { it.file.absolutePath to fileMetaText(it, apks[it.file.absolutePath]) }
+                rows to rows.associate { it.file.absolutePath to fileMetaText(strings, it, apks[it.file.absolutePath]) }
             }
             if (!ownsRead(readRequest)) return@LaunchedEffect
             entries = snapshot.first
@@ -260,7 +263,7 @@ fun FileManagerScreen(
             selectedFiles = emptySet(); isSelectionMode = false
             selectedFile = null
             showRenameDialog = false; showDeleteDialog = false; showBatchDeleteDialog = false
-            loadError = DirectoryReadFailure(readRequest, fileOperationFailureMessage(e.javaClass.simpleName, e))
+            loadError = DirectoryReadFailure(readRequest, fileOperationFailureMessage(e.javaClass.simpleName, e, strings))
         }
     }
 
@@ -285,7 +288,7 @@ fun FileManagerScreen(
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (hasCurrentSnapshot()) {
-                    showSnack(fileOperationFailureMessage("所选文件不可用", e))
+                    showSnack(fileOperationFailureMessage(strings.getString(R.string.ui_selected_file_unavailable), e, strings))
                     refreshCounter++
                 }
             }
@@ -337,11 +340,11 @@ fun FileManagerScreen(
             if (isSelectionMode) {
                 TopAppBar(
                     title = {
-                        Text("已选 ${selectedFiles.size} 项", style = AppTextStyles.topBarTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(strings.getString(R.string.ui_items_selected, selectedFiles.size), style = AppTextStyles.topBarTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     },
                     navigationIcon = {
                         FilledTonalIconButton(onClick = { clearSelection() }) {
-                            Icon(Icons.Default.Close, "退出多选")
+                            Icon(Icons.Default.Close, strings.getString(R.string.ui_exit_selection))
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -353,7 +356,7 @@ fun FileManagerScreen(
                         ) {
                             Icon(
                                 if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
-                                if (allSelected) "取消全选" else "全选"
+                                if (allSelected) strings.getString(R.string.ui_deselect_all) else strings.getString(R.string.ui_select_all)
                             )
                         }
                         if (!isPickerMode) {
@@ -363,14 +366,14 @@ fun FileManagerScreen(
                                 onClick = { shareFiles(context, shareableFiles, showSnack) },
                                 enabled = shareableFiles.isNotEmpty() && !isMutating
                             ) {
-                                Icon(Icons.Outlined.Share, "批量分享")
+                                Icon(Icons.Outlined.Share, strings.getString(R.string.ui_share_selected))
                             }
                             IconButton(
                                 onClick = { showBatchDeleteDialog = true },
                                 enabled = selectedFiles.isNotEmpty() && !isMutating
                             ) {
                                 Icon(
-                                    Icons.Outlined.Delete, "批量删除",
+                                    Icons.Outlined.Delete, strings.getString(R.string.ui_delete_selected),
                                     tint = if (selectedFiles.isNotEmpty() && !isMutating) MaterialTheme.colorScheme.error
                                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                                 )
@@ -394,7 +397,7 @@ fun FileManagerScreen(
                             Text(
                                 text = when {
                                     pickerConfig != null && isAtRoot -> pickerConfig.title
-                                    isAtRoot -> "文件管理"
+                                    isAtRoot -> strings.getString(R.string.drawer_files)
                                     else -> currentDir.name
                                 },
                                 style = AppTextStyles.topBarTitle,
@@ -403,10 +406,10 @@ fun FileManagerScreen(
                             )
                             Text(
                                 text = (when {
-                                    directoryError != null -> "读取失败"
-                                    isLoading -> "读取中…"
-                                    else -> "${files.size} 项"
-                                }) + if (!isAtRoot) " · ${
+                                    directoryError != null -> strings.getString(R.string.ui_could_not_read_files)
+                                    isLoading -> strings.getString(R.string.ui_reading_folder)
+                                    else -> strings.getString(R.string.ui_item_count, files.size)
+                                }) + if (!isAtRoot) ", ${
                                     currentDir.relativePathWithin(rootDir).orEmpty()
                                 }" else "",
                                 style = AppTextStyles.topBarSubtitle,
@@ -418,7 +421,7 @@ fun FileManagerScreen(
                     },
                     actions = {
                         IconButton(onClick = { refreshCounter++ }, enabled = !isLoading && !isMutating) {
-                            Icon(Icons.Default.Refresh, "刷新文件列表")
+                            Icon(Icons.Default.Refresh, strings.getString(R.string.ui_refresh_files))
                         }
                     }
                 )
@@ -446,14 +449,14 @@ fun FileManagerScreen(
                             scope.launch {
                                 try {
                                     val directory = withContext(Dispatchers.IO) {
-                                        require(pickedDirectory.isDirectory && pickedDirectory.isWithinManagedRoot(rootDir)) { "当前目录不可用" }
+                                        require(pickedDirectory.isDirectory && pickedDirectory.isWithinManagedRoot(rootDir)) { strings.getString(R.string.ui_folder_unavailable) }
                                         pickedDirectory
                                     }
                                     if (hasCurrentSnapshot()) pickDirectory?.invoke(directory)
                                 } catch (e: CancellationException) { throw e }
                                 catch (e: Exception) {
                                     if (hasCurrentSnapshot()) {
-                                        showSnack(fileOperationFailureMessage("目录不可用", e))
+                                        showSnack(fileOperationFailureMessage(strings.getString(R.string.ui_folder_error), e, strings))
                                         refreshCounter++
                                     }
                                 }
@@ -473,11 +476,11 @@ fun FileManagerScreen(
                     WikiErrorCard(
                         message = directoryError.message,
                         loading = false,
-                        title = "无法读取当前目录",
-                        supportingText = "请检查目录是否还在，以及应用是否有权访问。",
+                        title = strings.getString(R.string.ui_cannot_read_this_folder),
+                        supportingText = strings.getString(R.string.ui_check_that_the_folder_exists_and_the),
                         modifier = Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
                             .padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
-                        retryLabel = "重试读取",
+                        retryLabel = strings.getString(R.string.ui_retry_folder),
                         onRetry = {
                             if (loadError === directoryError && ownsRead(directoryError.request) && !isMutating) {
                                 refreshCounter++
@@ -503,7 +506,7 @@ fun FileManagerScreen(
                             }
                             Spacer(Modifier.height(AppSpacing.sectionGap))
                             Text(
-                                "文件夹为空",
+                                strings.getString(R.string.ui_empty_folder),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyLarge
                             )
@@ -529,13 +532,13 @@ fun FileManagerScreen(
                                     if (isMutating || !hasCurrentSnapshot()) return@FileListItem
                                     if (isSelectionMode) {
                                         // 多选模式下：点击切换选中
-                                        if (isPickerMode && entry.directory) showSnack("文件夹不能作为文件选择")
+                                        if (isPickerMode && entry.directory) showSnack(strings.getString(R.string.ui_select_a_file_instead_of_a_folder))
                                         else toggleSelectedPath(file.absolutePath, isSelected)
                                     } else {
                                         if (entry.directory) {
                                             navigateTo(file)
                                         } else if (pickerMode == FileManagerPickerMode.DIRECTORY && isPickerMode) {
-                                            showSnack("当前正在选择保存目录")
+                                            showSnack(strings.getString(R.string.ui_selecting_a_save_folder))
                                         } else if (canPickFiles) {
                                             if (pickerConfig?.allowMultiSelect == true) {
                                                 toggleSelectedPath(file.absolutePath, isSelected)
@@ -567,7 +570,7 @@ fun FileManagerScreen(
                                             submitPickedFiles(listOf(file))
                                         }
                                     } else if (isPickerMode) {
-                                        showSnack("当前正在选择保存目录")
+                                        showSnack(strings.getString(R.string.ui_selecting_a_save_folder))
                                     } else if (!isSelectionMode) {
                                         // 长按进入多选模式并选中当前项
                                         enterSelectionWith(file.absolutePath)
@@ -638,7 +641,7 @@ fun FileManagerScreen(
                 if (!directory) {
                     FileActionItem(
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                        label = "打开",
+                        label = strings.getString(R.string.ui_open),
                         onClick = {
                             openFile(context, file, showSnack)
                             selectedFile = null
@@ -650,7 +653,7 @@ fun FileManagerScreen(
                 if (!directory && file.isImageFile()) {
                     FileActionItem(
                         icon = Icons.Outlined.Image,
-                        label = "预览",
+                        label = strings.getString(R.string.ui_preview_action),
                         onClick = {
                             val images = managedGalleryFiles(entries)
                             galleryImages = images
@@ -667,7 +670,7 @@ fun FileManagerScreen(
                             AudioPlayerManager.isPlaying.value
                     FileActionItem(
                         icon = if (isThisPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                        label = if (isThisPlaying) "停止播放" else "播放",
+                        label = if (isThisPlaying) strings.getString(R.string.ui_stop_playback) else strings.getString(R.string.ui_play),
                         onClick = {
                             if (isThisPlaying) {
                                 AudioPlayerManager.stop()
@@ -683,7 +686,7 @@ fun FileManagerScreen(
                 if (!directory) {
                     FileActionItem(
                         icon = Icons.Outlined.Share,
-                        label = "分享",
+                        label = strings.getString(R.string.ui_share),
                         onClick = {
                             shareFile(context, file, showSnack)
                             selectedFile = null
@@ -694,7 +697,7 @@ fun FileManagerScreen(
                 // 重命名
                 FileActionItem(
                     icon = Icons.Outlined.Edit,
-                    label = "重命名",
+                    label = strings.getString(R.string.ui_rename),
                     onClick = {
                         showRenameDialog = true
                     }
@@ -703,7 +706,7 @@ fun FileManagerScreen(
                 // 删除
                 FileActionItem(
                     icon = Icons.Outlined.Delete,
-                    label = "删除",
+                    label = strings.getString(R.string.ui_delete),
                     tint = MaterialTheme.colorScheme.error,
                     onClick = {
                         showDeleteDialog = true
@@ -719,19 +722,19 @@ fun FileManagerScreen(
         var newName by remember(file.absolutePath) { mutableStateOf(file.name) }
         var renameError by remember(file.absolutePath) { mutableStateOf<String?>(null) }
         val nameError = when {
-            newName.isBlank() -> "请输入名称"
-            !validManagedFileName(newName) -> "名称不能为 .、..，也不能包含斜线或控制字符"
+            newName.isBlank() -> strings.getString(R.string.ui_enter_a_name)
+            !validManagedFileName(newName) -> strings.getString(R.string.ui_names_cannot_be_or_or_contain_slashes)
             else -> renameError
         }
         val dismissRename = { if (!isMutating) showRenameDialog = false }
         AlertDialog(
             onDismissRequest = dismissRename,
-            title = { Text("重命名") },
+            title = { Text(strings.getString(R.string.ui_rename)) },
             text = {
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it; renameError = null },
-                    label = { Text("新名称") },
+                    label = { Text(strings.getString(R.string.ui_new_name)) },
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     singleLine = true,
                     isError = nameError != null,
@@ -751,19 +754,19 @@ fun FileManagerScreen(
                             scope.launch {
                                 try {
                                     withContext(Dispatchers.IO) { renameManagedFile(rootDir, file, requestedName) }
-                                    showSnack("已重命名")
+                                    showSnack(strings.getString(R.string.ui_renamed))
                                     selectedFile = null; showRenameDialog = false
                                 } catch (e: CancellationException) { throw e }
-                                catch (e: Exception) { renameError = fileMutationFailureMessage("重命名失败", e) }
+                                catch (e: Exception) { renameError = fileMutationFailureMessage(strings, strings.getString(R.string.ui_rename_failed), e) }
                                 finally { isMutating = false; refreshCounter++ }
                             }
                         }
                     },
                     enabled = validManagedFileName(newName) && newName != file.name && !isMutating && hasCurrentSnapshot()
-                ) { Text(if (isMutating) "处理中…" else "确定") }
+                ) { Text(if (isMutating) strings.getString(R.string.ui_working) else strings.getString(R.string.ui_ok)) }
             },
             dismissButton = {
-                TextButton(onClick = dismissRename, enabled = !isMutating) { Text("取消") }
+                TextButton(onClick = dismissRename, enabled = !isMutating) { Text(strings.getString(R.string.cancel)) }
             }
         )
     }
@@ -773,11 +776,11 @@ fun FileManagerScreen(
         val file = selectedFile!!
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("删除确认") },
+            title = { Text(strings.getString(R.string.ui_delete_item)) },
             text = {
                 Text(
-                    if (entries.any { it.file == file && it.directory }) "确定要删除文件夹「${file.name}」及其所有内容吗？"
-                    else "确定要删除「${file.name}」吗？",
+                    if (entries.any { it.file == file && it.directory }) strings.getString(R.string.ui_delete_folder, file.name)
+                    else strings.getString(R.string.ui_delete_file, file.name),
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
@@ -792,9 +795,9 @@ fun FileManagerScreen(
                         scope.launch {
                             try {
                                 val success = withContext(Dispatchers.IO) { deleteManagedFile(rootDir, file, ::isAndroidFileLink) }
-                                showSnack(if (success) "已删除" else "删除未完成，请检查文件列表和存储权限")
+                                showSnack(if (success) strings.getString(R.string.ui_deleted) else strings.getString(R.string.ui_deletion_incomplete_check_the_file_list_and))
                             } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { showSnack(fileMutationFailureMessage("删除未完成", e)) }
+                            catch (e: Exception) { showSnack(fileMutationFailureMessage(strings, strings.getString(R.string.ui_deletion_incomplete), e)) }
                             finally { isMutating = false; refreshCounter++ }
                         }
                     },
@@ -803,10 +806,10 @@ fun FileManagerScreen(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
-                ) { Text("删除") }
+                ) { Text(strings.getString(R.string.ui_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("取消") }
+                TextButton(onClick = { showDeleteDialog = false }) { Text(strings.getString(R.string.cancel)) }
             }
         )
     }
@@ -815,20 +818,14 @@ fun FileManagerScreen(
     if (showBatchDeleteDialog && selectedFiles.isNotEmpty()) {
         val count = selectedFiles.size
         val folderCount = entries.count { it.directory && it.file.absolutePath in selectedFiles }
-        val fileCount = count - folderCount
         AlertDialog(
             onDismissRequest = { showBatchDeleteDialog = false },
-            title = { Text("批量删除确认") },
+            title = { Text(strings.getString(R.string.ui_delete_selected_items)) },
             text = {
                 Text(
                     buildString {
-                        append("确定要删除选中的 $count 项")
-                        val parts = mutableListOf<String>()
-                        if (folderCount > 0) parts.add("$folderCount 个文件夹")
-                        if (fileCount > 0) parts.add("$fileCount 个文件")
-                        if (parts.isNotEmpty()) append("（${parts.joinToString("、")}）")
-                        append("吗？")
-                        if (folderCount > 0) append("\n\n⚠️ 文件夹将连同其中所有内容一起删除！")
+                        append(strings.getString(R.string.ui_delete_many, count, folderCount, count - folderCount))
+                        if (folderCount > 0) append("\n\n").append(strings.getString(R.string.ui_folder_warning))
                     },
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
@@ -857,8 +854,8 @@ fun FileManagerScreen(
                                     }
                                 }
                                 val msg = buildString {
-                                    append("已删除 $successCount 项")
-                                    if (failCount > 0) append("，$failCount 项未完成")
+                                    append(strings.getString(R.string.ui_items_deleted, successCount))
+                                    if (failCount > 0) append(strings.getString(R.string.ui_failed_count, failCount))
                                 }
                                 showSnack(msg)
                             } finally { isMutating = false; refreshCounter++ }
@@ -869,10 +866,10 @@ fun FileManagerScreen(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
-                ) { Text("删除 $count 项") }
+                ) { Text(strings.getString(R.string.ui_delete_count, count)) }
             },
             dismissButton = {
-                TextButton(onClick = { showBatchDeleteDialog = false }) { Text("取消") }
+                TextButton(onClick = { showBatchDeleteDialog = false }) { Text(strings.getString(R.string.cancel)) }
             }
         )
     }
@@ -917,11 +914,11 @@ fun FileManagerScreen(
                         Row {
                             if (currentFile != null) {
                                 IconButton(onClick = { shareFile(context, currentFile, galleryMessage) }) {
-                                    Icon(Icons.Outlined.Share, "分享", modifier = Modifier.size(AppSizes.iconMedium))
+                                    Icon(Icons.Outlined.Share, strings.getString(R.string.ui_share), modifier = Modifier.size(AppSizes.iconMedium))
                                 }
                             }
                             IconButton(onClick = { showGallery = false }) {
-                                Icon(Icons.Default.Close, "关闭", modifier = Modifier.size(AppSizes.iconMedium))
+                                Icon(Icons.Default.Close, strings.getString(R.string.core_ui_close), modifier = Modifier.size(AppSizes.iconMedium))
                             }
                         }
                     }
@@ -970,6 +967,7 @@ private fun DirectoryPickerBanner(
     onPickCurrentDirectory: () -> Unit,
     onPickSelectedFiles: () -> Unit
 ) {
+    val strings = LocalResources.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1008,7 +1006,7 @@ private fun DirectoryPickerBanner(
             }
             if (config.pickMode == FileManagerPickerMode.FILES && config.allowMultiSelect) {
                 Text(
-                    text = if (selectedFiles.isEmpty()) "尚未选择文件" else "已选择 ${selectedFiles.size} 个文件",
+                    text = if (selectedFiles.isEmpty()) strings.getString(R.string.ui_no_files_selected) else strings.getString(R.string.ui_files_chosen, selectedFiles.size),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1025,7 +1023,7 @@ private fun DirectoryPickerBanner(
                             shape = AppShapes.capsule,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(config.actionLabel)
+                            Text(config.actionLabel ?: strings.getString(R.string.ui_use_this_folder))
                         }
                         config.systemPickerLabel?.let { label ->
                             OutlinedButton(
@@ -1052,9 +1050,9 @@ private fun DirectoryPickerBanner(
                         ) {
                             Text(
                                 if (config.allowMultiSelect) {
-                                    "确认所选（${selectedFiles.size}）"
+                                    strings.getString(R.string.ui_confirm_files, selectedFiles.size)
                                 } else {
-                                    config.actionLabel
+                                    config.actionLabel ?: strings.getString(R.string.ui_use_this_folder)
                                 }
                             )
                         }
@@ -1079,6 +1077,7 @@ private fun DirectoryPickerBanner(
 
 @Composable
 private fun LocalAudioMiniBar() {
+    val strings = LocalResources.current
     val source by AudioPlayerManager.playingSource
     val isPlaying by AudioPlayerManager.isPlaying
     val localFile = source?.let(::File)?.takeIf { it.isAbsolute } ?: return
@@ -1092,7 +1091,7 @@ private fun LocalAudioMiniBar() {
             Icon(Icons.Outlined.AudioFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (isPlaying) "正在播放" else "本地音频",
+                    if (isPlaying) strings.getString(R.string.ui_playing) else strings.getString(R.string.ui_local_audio),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1101,7 +1100,7 @@ private fun LocalAudioMiniBar() {
             TextButton(onClick = { AudioPlayerManager.stop() }) {
                 Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
                 Spacer(Modifier.width(AppSpacing.xSmall))
-                Text("停止")
+                Text(strings.getString(R.string.ui_stop))
             }
         }
     }
@@ -1145,6 +1144,7 @@ private fun FileListItem(
     onLongClick: () -> Unit,
     onMoreClick: () -> Unit = {}
 ) {
+    val strings = LocalResources.current
     val isAudio = !directory && file.isAudioFile()
     val isThisPlaying by remember {
         derivedStateOf {
@@ -1208,7 +1208,7 @@ private fun FileListItem(
             if (!isSelectionMode && showMore) {
                 IconButton(onClick = onMoreClick) {
                     Icon(
-                        Icons.Default.MoreVert, "操作",
+                        Icons.Default.MoreVert, strings.getString(R.string.ui_actions),
                         modifier = Modifier.size(AppSizes.iconSmall),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1300,29 +1300,37 @@ private fun FileActionItem(
 
 // ─────────────────────── 工具函数 ───────────────────────
 
-private fun fileMutationFailureMessage(fallback: String, error: Exception): String {
+private fun fileMutationFailureMessage(strings: android.content.res.Resources, fallback: String, error: Exception): String {
     val errno = error.fileErrno()
     Log.w("FileManager", "$fallback (${error.javaClass.simpleName}${errno?.let { ", errno=$it" }.orEmpty()})")
-    return fileOperationFailureMessage(fallback, error)
+    return fileOperationFailureMessage(fallback, error, strings)
 }
 
 private fun Exception.fileErrno(): Int? = generateSequence<Throwable>(this) { it.cause }
     .take(16).filterIsInstance<ErrnoException>().firstOrNull()?.errno
 
 /** Only app-defined reasons and known system codes may be displayed or copied. */
-internal fun fileOperationFailureMessage(fallback: String, error: Exception): String {
-    if (error is SecurityException) return "$fallback：没有存储权限"
+internal fun fileOperationFailureMessage(fallback: String, error: Exception, strings: android.content.res.Resources? = null): String {
+    if (error is SecurityException) return strings?.getString(R.string.ui_error_permission, fallback) ?: "$fallback：没有存储权限"
     return when (error.fileErrno()) {
-        OsConstants.EACCES, OsConstants.EPERM -> "$fallback：没有存储权限"
-        OsConstants.ENOSPC -> "$fallback：存储空间不足"
-        OsConstants.EROFS -> "$fallback：目录只读"
+        OsConstants.EACCES, OsConstants.EPERM -> strings?.getString(R.string.ui_error_permission, fallback) ?: "$fallback：没有存储权限"
+        OsConstants.ENOSPC -> strings?.getString(R.string.ui_error_space, fallback) ?: "$fallback：存储空间不足"
+        OsConstants.EROFS -> strings?.getString(R.string.ui_error_readonly, fallback) ?: "$fallback：目录只读"
         else -> when (val message = error.message) {
-            "同名文件已存在", "重命名失败，请检查文件状态和存储权限",
-            "名称不能为 .、..，也不能包含斜线或控制字符", "无法重命名根目录",
-            "文件不在允许的范围内", "目标必须在原目录内", "目录不在允许的范围内",
-            "目录不存在或已被移走", "无法读取目录，请检查存储权限", "当前目录不可用",
-            "请选择一个文件", "请选择至少一个文件", "所选文件已不存在或不在允许的范围内",
-            "不能删除管理根目录或范围外文件" -> message
+            "同名文件已存在" -> strings?.getString(R.string.ui_file_exists) ?: message
+            "重命名失败，请检查文件状态和存储权限" -> strings?.getString(R.string.ui_file_rename) ?: message
+            "名称不能为 .、..，也不能包含斜线或控制字符" -> strings?.getString(R.string.ui_file_name) ?: message
+            "无法重命名根目录" -> strings?.getString(R.string.ui_file_rename_root) ?: message
+            "文件不在允许的范围内" -> strings?.getString(R.string.ui_file_file_boundary) ?: message
+            "目标必须在原目录内" -> strings?.getString(R.string.ui_file_destination) ?: message
+            "目录不在允许的范围内" -> strings?.getString(R.string.ui_file_folder_boundary) ?: message
+            "目录不存在或已被移走" -> strings?.getString(R.string.ui_file_moved) ?: message
+            "无法读取目录，请检查存储权限" -> strings?.getString(R.string.ui_file_read) ?: message
+            "当前目录不可用" -> strings?.getString(R.string.ui_file_unavailable) ?: message
+            "请选择一个文件" -> strings?.getString(R.string.ui_file_choose) ?: message
+            "请选择至少一个文件" -> strings?.getString(R.string.ui_file_multiple) ?: message
+            "所选文件已不存在或不在允许的范围内" -> strings?.getString(R.string.ui_file_missing) ?: message
+            "不能删除管理根目录或范围外文件" -> strings?.getString(R.string.ui_file_delete_boundary) ?: message
             else -> fallback
         }
     }
@@ -1361,15 +1369,15 @@ private fun File.isVideoFile(): Boolean {
 
 private fun File.isApkFile(): Boolean = extension.equals("apk", ignoreCase = true)
 
-private fun fileMetaText(entry: ManagedFileEntry, apkInfo: ApkFileInfo? = null): String {
+private fun fileMetaText(strings: android.content.res.Resources, entry: ManagedFileEntry, apkInfo: ApkFileInfo? = null): String {
     val file = entry.file
     return buildString {
         if (entry.directory) {
-            append(entry.childCount?.let { "$it 项" } ?: "无法读取")
+            append(entry.childCount?.let { strings.getString(R.string.ui_item_count, it) } ?: strings.getString(R.string.ui_unreadable))
         } else {
             append(formatFileSize(entry.size))
             if (file.isApkFile()) {
-                append(" · 安装包")
+                append(strings.getString(R.string.ui_apk_type))
                 apkInfo?.versionName?.takeIf { it.isNotBlank() }?.let { versionName ->
                     append(" v")
                     append(versionName.removePrefix("v").removePrefix("V"))
@@ -1379,7 +1387,7 @@ private fun fileMetaText(entry: ManagedFileEntry, apkInfo: ApkFileInfo? = null):
                 }
             }
         }
-        append(" · ")
+        append(", ")
         append(formatDateTime(entry.modified))
     }
 }

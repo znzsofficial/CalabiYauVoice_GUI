@@ -29,7 +29,7 @@ internal object CrystalDossierParser {
             HtmlText.clean(cleanWikitext(params[label])).takeIf { it.isNotBlank() }
 
         val rows = document?.let(::renderedRows).orEmpty()
-        fun renderedValue(label: String): Element? = rows.filter { it.label == label }.singleOrNull()?.value
+        fun renderedValue(label: String): Element? = rows.singleOrNull { it.label == label }?.value
 
         val voice = renderedValue("声优")
         val combatValues = buildList {
@@ -67,7 +67,7 @@ internal object CrystalDossierParser {
     private fun readRow(row: Element, labelTag: String, valueTag: String): RenderedRow? {
         val cells = row.children()
         if (cells.size != 2) return null
-        val (label, value) = cells
+        val [label, value] = cells
         if (label.tagName() != labelTag || value.tagName() != valueTag) return null
         return RenderedRow(label.text(), value)
     }

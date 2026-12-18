@@ -21,9 +21,9 @@ internal object ModeMapMappingParser {
         val candidates = linkedMapOf<String, MutableList<List<String>>>()
         val duplicates = mutableSetOf<String>()
         for (arguments in parameterLists) {
-            val params = arguments.wikiNamedArguments().filter { (key, _) -> navboxParameter.matches(key) }
+            val params = arguments.wikiNamedArguments().filter { [key, _] -> navboxParameter.matches(key) }
                 .groupBy({ it.first }, { it.second })
-            for ((key, groups) in params.filterKeys { it.startsWith("group") }) {
+            for ([key, groups] in params.filterKeys { it.startsWith("group") }) {
                 val lists = params["list" + key.removePrefix("group")] ?: continue
                 val modes = groups.asSequence().flatMap { links(it, source) }
                     .filter { it.startsWith("战斗模式/") }.map { it.removePrefix("战斗模式/") }
@@ -42,7 +42,7 @@ internal object ModeMapMappingParser {
             }
         }
         duplicates.addAll(candidates.filterValues { it.size > 1 }.keys)
-        val mapping = candidates.mapNotNull { (mode, lists) ->
+        val mapping = candidates.mapNotNull { [mode, lists] ->
             lists.distinct().singleOrNull()?.let { mode to it }
         }.toMap()
         return Result(mapping, duplicates)

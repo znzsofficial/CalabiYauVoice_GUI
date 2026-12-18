@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.bgm
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -125,11 +127,13 @@ fun BgmScreen(
                     track.scene.orEmpty().contains(keyword, true))
         }
     }
-    val groupedTracks = remember(filteredTracks, groupMode) {
+    val noAlbum = stringResource(R.string.catalog_ui_no_album)
+    val noCharacter = stringResource(R.string.catalog_ui_no_character)
+    val groupedTracks = remember(filteredTracks, groupMode, noCharacter, noAlbum) {
         filteredTracks.groupBy { track ->
             when (groupMode) {
-                GROUP_CHARACTER -> track.character ?: "非角色音乐"
-                GROUP_ALBUM -> track.album ?: "未归属专辑"
+                GROUP_CHARACTER -> track.character ?: noCharacter
+                GROUP_ALBUM -> track.album ?: noAlbum
                 else -> track.category
             }
         }
@@ -164,7 +168,7 @@ fun BgmScreen(
                             onKeywordChange = { keyword = it },
                             onClear = { keyword = "" },
                             isSearching = false,
-                            placeholder = if (compact) "搜索音乐" else "曲名、分类或场景",
+                            placeholder = if (compact) stringResource(R.string.catalog_ui_search_music) else stringResource(R.string.catalog_ui_music_hint),
                             modifier = Modifier.weight(1f)
                         )
                         FilledTonalIconButton(
@@ -182,15 +186,15 @@ fun BgmScreen(
                                 }
                             )
                         ) {
-                            Icon(Icons.Outlined.Tune, contentDescription = "筛选与分组")
+                            Icon(Icons.Outlined.Tune, contentDescription = stringResource(R.string.catalog_ui_music_filter))
                         }
                     }
                 }
-                item { SectionHeader("音乐库", "${filteredTracks.size} 首 · ${page.albums.size} 张专辑", Icons.Outlined.Album) }
+                item { SectionHeader(stringResource(R.string.catalog_ui_music), stringResource(R.string.catalog_ui_music_total, filteredTracks.size, page.albums.size), Icons.Outlined.Album) }
                 if (filteredTracks.isEmpty()) {
                     item(key = "bgm-empty") {
                         CatalogEmptyResults(
-                            message = "没有匹配的曲目",
+                            message = stringResource(R.string.catalog_ui_no_music),
                             onClear = if (keyword.isNotBlank() || selectedCategory != FILTER_ALL) {
                                 {
                                     keyword = ""
@@ -200,7 +204,7 @@ fun BgmScreen(
                         )
                     }
                 } else {
-                    groupedTracks.forEach { (groupName, tracks) ->
+                    groupedTracks.forEach { [groupName, tracks] ->
                         item(key = "group_$groupMode$groupName") {
                             GroupHeader(groupName, tracks.size)
                         }
@@ -210,7 +214,7 @@ fun BgmScreen(
                     }
                 }
                 if (page.albums.isNotEmpty()) {
-                    item { SectionHeader("专辑表格", "${page.albums.size} 项", Icons.Outlined.LibraryMusic) }
+                    item { SectionHeader(stringResource(R.string.catalog_ui_albums), stringResource(R.string.catalog_ui_items, page.albums.size.toString()), Icons.Outlined.LibraryMusic) }
                     items(page.albums, key = { "album:${it.title}" }) { album ->
                         BgmAlbumCard(album, compact)
                     }
@@ -261,13 +265,13 @@ private fun BgmFilterSheet(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
             ) {
                 Text(
-                    "筛选与分组",
+                    stringResource(R.string.catalog_ui_music_filter),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
                     Text(
-                        "分类",
+                        stringResource(R.string.catalog_ui_category),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -280,7 +284,7 @@ private fun BgmFilterSheet(
                             FilterChip(
                                 selected = selectedCategory == category,
                                 onClick = { onSelectCategory(category) },
-                                label = { Text(category) },
+                                label = { Text(if (category == FILTER_ALL) stringResource(R.string.catalog_ui_all) else category) },
                                 shape = AppShapes.chip
                             )
                         }
@@ -288,7 +292,7 @@ private fun BgmFilterSheet(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
                     Text(
-                        "分组方式",
+                        stringResource(R.string.catalog_ui_group),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -301,7 +305,11 @@ private fun BgmFilterSheet(
                             FilterChip(
                                 selected = groupMode == mode,
                                 onClick = { onSelectGroupMode(mode) },
-                                label = { Text("按$mode") },
+                                label = { Text(stringResource(when (mode) {
+                                    GROUP_CHARACTER -> R.string.catalog_ui_by_character
+                                    GROUP_ALBUM -> R.string.catalog_ui_by_album
+                                    else -> R.string.catalog_ui_by_category
+                                })) },
                                 shape = AppShapes.chip
                             )
                         }
@@ -319,11 +327,11 @@ private fun BgmFilterSheet(
             ) {
                 if (selectedCategory != FILTER_ALL || groupMode != GROUP_CATEGORY) {
                     TextButton(onClick = onReset, shape = AppShapes.capsule) {
-                        Text("重置")
+                        Text(stringResource(R.string.catalog_ui_reset))
                     }
                 }
                 FilledTonalButton(onClick = onDismiss, shape = AppShapes.capsule) {
-                    Text("关闭")
+                    Text(stringResource(R.string.catalog_ui_close))
                 }
             }
         }
@@ -338,8 +346,9 @@ internal fun BgmList(
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val compact = (maxWidth - AppSpacing.screen * 2) / LocalDensity.current.fontScale.coerceAtLeast(1f) < 320.dp
+        val loadingLabel = stringResource(R.string.catalog_ui_loading_music)
         LazyColumn(
-            modifier = Modifier.fillMaxSize().semantics { if (loading) contentDescription = "正在加载 BGM" },
+            modifier = Modifier.fillMaxSize().semantics { if (loading) contentDescription = loadingLabel },
             contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.large),
             userScrollEnabled = !loading
@@ -393,7 +402,7 @@ private fun GroupHeader(title: String, count: Int) {
             itemVerticalAlignment = Alignment.CenterVertically
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp))
-            Text("$count 首", style = MaterialTheme.typography.labelMedium.tacticalTabular())
+            Text(stringResource(R.string.catalog_ui_tracks, count), style = MaterialTheme.typography.labelMedium.tacticalTabular())
         }
     }
 }
@@ -435,7 +444,7 @@ private fun BgmTrackCard(track: BgmTrack, compact: Boolean) {
             TrackMetaLine(track)
             val info = listOf(track.album, track.duration, track.scene).filterNot { it.isNullOrBlank() }
             if (info.isNotEmpty()) {
-                Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                Text(info.joinToString(", "), style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -472,7 +481,7 @@ private fun TrackMetaLine(track: BgmTrack) {
         ) {
             Icon(Icons.Outlined.MusicNote, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             Text(
-                listOf(track.category, track.character ?: track.group, track.section).filterNot { it.isNullOrBlank() }.joinToString(" · "),
+                listOf(track.category, track.character ?: track.group, track.section).filterNot { it.isNullOrBlank() }.joinToString(", "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
@@ -489,7 +498,7 @@ private fun BgmAlbumCard(album: BgmAlbum, compact: Boolean) {
                 CoverImage(album.coverUrl, album.title, compact)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(album.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("${album.tracks.size} 首曲目", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.catalog_ui_album_tracks, album.tracks.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { expanded = !expanded }) {
                     Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)

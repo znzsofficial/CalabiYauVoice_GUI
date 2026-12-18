@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.map
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -86,6 +89,7 @@ fun MapDetailScreen(
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     isActive: () -> Boolean = { true }
 ) {
+    val strings = LocalResources.current
     val sharedElementKey = remember(source, mapName) {
         if (source == "home") "home-map-image-$mapName" else "list-map-image-$mapName"
     }
@@ -102,8 +106,8 @@ fun MapDetailScreen(
     Scaffold(
         topBar = {
             WikiPageTopBar(
-                title = mapName,
-                originalDescription = "在浏览器中打开",
+                title = gameName(mapName),
+                originalDescription = strings.getString(R.string.page_browser),
                 onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) },
                 wikiUrl = wikiUrl,
@@ -147,7 +151,7 @@ fun MapDetailScreen(
                 if (imageUrl != null) {
                     AsyncImage(
                         model = imageUrl,
-                        contentDescription = mapName,
+                        contentDescription = gameName(mapName),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -165,7 +169,7 @@ fun MapDetailScreen(
                 } else {
                     Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
                         Text(
-                            "暂无地图图片",
+                            strings.getString(R.string.page_map_image),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -226,12 +230,14 @@ private fun MapDetailBody(
     onChapter: (String) -> Unit,
     onPreviewImage: (url: String, title: String) -> Unit
 ) {
+    val strings = LocalResources.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = HeaderCardPadding, vertical = HeaderCardVerticalPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        val mapTitle = gameName(detail.name)
         // ── 标题 + 简介 ──
         Card(
             shape = mapCardShape(),
@@ -240,7 +246,7 @@ private fun MapDetailBody(
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    detail.name,
+                    mapTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -259,7 +265,7 @@ private fun MapDetailBody(
 
         if (detail.chapters.isNotEmpty()) Card(shape = mapCardShape(), colors = mapCardColors(), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle(Icons.Outlined.Map, "地图资料")
+                SectionTitle(Icons.Outlined.Map, strings.getString(R.string.page_map_resources))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     detail.chapters.forEach { chapter ->
                         FilledTonalButton(onClick = { onChapter(chapter.title) }, shape = AppShapes.compactCard) { Text(chapter.title) }
@@ -272,7 +278,7 @@ private fun MapDetailBody(
         if (detail.terrainMapUrl != null) {
             MapTerrainCard(
                 terrainMapUrl = detail.terrainMapUrl,
-                onPreview = { onPreviewImage(detail.terrainMapUrl, "${detail.name} 地形图") }
+                onPreview = { onPreviewImage(detail.terrainMapUrl, strings.getString(R.string.page_map_preview, mapTitle)) }
             )
         }
 
@@ -280,7 +286,7 @@ private fun MapDetailBody(
         if (detail.galleryUrls.isNotEmpty()) {
             MapGalleryCard(
                 galleryUrls = detail.galleryUrls,
-                onPreview = { url -> onPreviewImage(url, "${detail.name} 地图概览") }
+                onPreview = { url -> onPreviewImage(url, strings.getString(R.string.page_map_overview, mapTitle)) }
             )
         }
 
@@ -299,19 +305,20 @@ private fun MapDetailBody(
 
 @Composable
 private fun MapInfoCard(detail: MapDetail) {
+    val strings = LocalResources.current
     Card(
         shape = mapCardShape(),
         modifier = Modifier.fillMaxWidth(),
         colors = mapCardColors()
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            SectionTitle(Icons.Outlined.Info, "地图信息")
+            SectionTitle(Icons.Outlined.Info, strings.getString(R.string.page_map_info))
 
             // 支持模式
             if (detail.supportedModes.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "支持模式",
+                        strings.getString(R.string.page_map_modes),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -327,7 +334,7 @@ private fun MapInfoCard(detail: MapDetail) {
                                     color = MaterialTheme.colorScheme.secondaryContainer
                                 ) {
                                     Text(
-                                        trimmed,
+                                        gameName(trimmed),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -347,7 +354,7 @@ private fun MapInfoCard(detail: MapDetail) {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "上线平台",
+                        strings.getString(R.string.page_platforms),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -363,7 +370,7 @@ private fun MapInfoCard(detail: MapDetail) {
                                     color = MaterialTheme.colorScheme.tertiaryContainer
                                 ) {
                                     Text(
-                                        trimmed,
+                                        gameName(trimmed),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -385,6 +392,7 @@ private fun MapInfoCard(detail: MapDetail) {
 
 @Composable
 private fun MapTerrainCard(terrainMapUrl: String, onPreview: () -> Unit) {
+    val strings = LocalResources.current
     val mediaShape = mapMediaShape()
     Card(
         shape = mapCardShape(),
@@ -392,7 +400,7 @@ private fun MapTerrainCard(terrainMapUrl: String, onPreview: () -> Unit) {
         colors = mapCardColors()
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            SectionTitle(Icons.Outlined.Layers, "地形图")
+            SectionTitle(Icons.Outlined.Layers, strings.getString(R.string.page_terrain))
             Surface(
                 onClick = onPreview,
                 shape = mediaShape,
@@ -401,7 +409,7 @@ private fun MapTerrainCard(terrainMapUrl: String, onPreview: () -> Unit) {
                 Box(Modifier.fillMaxWidth()) {
                     AsyncImage(
                         model = terrainMapUrl,
-                        contentDescription = "地形图",
+                        contentDescription = strings.getString(R.string.page_terrain),
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -423,7 +431,7 @@ private fun MapTerrainCard(terrainMapUrl: String, onPreview: () -> Unit) {
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                "放大",
+                                strings.getString(R.string.page_zoom),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium
                             )
@@ -441,6 +449,7 @@ private fun MapTerrainCard(terrainMapUrl: String, onPreview: () -> Unit) {
 
 @Composable
 private fun MapGalleryCard(galleryUrls: List<String>, onPreview: (String) -> Unit) {
+    val strings = LocalResources.current
     val mediaShape = mapMediaShape()
     Card(
         shape = mapCardShape(),
@@ -448,7 +457,7 @@ private fun MapGalleryCard(galleryUrls: List<String>, onPreview: (String) -> Uni
         colors = mapCardColors()
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            SectionTitle(Icons.Outlined.PhotoLibrary, "地图概览")
+            SectionTitle(Icons.Outlined.PhotoLibrary, strings.getString(R.string.page_map_gallery))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val itemWidth = minOf(280.dp, maxWidth * 0.88f)
                 LazyRow(
@@ -463,7 +472,7 @@ private fun MapGalleryCard(galleryUrls: List<String>, onPreview: (String) -> Uni
                         ) {
                             AsyncImage(
                                 model = url,
-                                contentDescription = "地图概览",
+                                contentDescription = strings.getString(R.string.page_map_gallery),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -480,6 +489,7 @@ private fun MapGalleryCard(galleryUrls: List<String>, onPreview: (String) -> Uni
 
 @Composable
 private fun MapUpdateHistoryCard(updateHistory: List<UpdateEntry>) {
+    val strings = LocalResources.current
     var expanded by remember { mutableStateOf(false) }
     val visibleHistory = if (expanded) updateHistory else updateHistory.take(3)
     val bulletTopPadding = with(LocalDensity.current) {
@@ -492,7 +502,7 @@ private fun MapUpdateHistoryCard(updateHistory: List<UpdateEntry>) {
         colors = mapCardColors()
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            SectionTitle(Icons.Outlined.Update, "更新改动历史")
+            SectionTitle(Icons.Outlined.Update, strings.getString(R.string.page_history))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 visibleHistory.forEach { entry ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -536,7 +546,7 @@ private fun MapUpdateHistoryCard(updateHistory: List<UpdateEntry>) {
                     shape = AppShapes.capsule
                 ) {
                     Text(
-                        if (expanded) "收起" else "查看全部 ${updateHistory.size} 条更新",
+                        if (expanded) strings.getString(R.string.page_collapse) else strings.getString(R.string.page_updates, updateHistory.size),
                         style = MaterialTheme.typography.labelLarge.tacticalTabular()
                     )
                 }

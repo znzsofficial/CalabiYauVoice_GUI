@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.navigation
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -59,6 +61,7 @@ fun NavigationMenuScreen(
     onOpenWikiUrl: (String) -> Unit,
     embedded: Boolean = false
 ) {
+    val strings = LocalResources.current
     val state = rememberLoadState(
         initial = emptyList<NavSection>(),
         cachedPrefetchDelayMs = 300L,
@@ -78,7 +81,7 @@ fun NavigationMenuScreen(
             if (!embedded) {
                 TopAppBar(
                     title = {
-                        Text("Wiki 导航", fontWeight = FontWeight.Bold)
+                        Text(strings.getString(R.string.extras_navigation), fontWeight = FontWeight.Bold)
                     },
                     navigationIcon = {
                         BackNavButton(onClick = onBack)
@@ -93,7 +96,7 @@ fun NavigationMenuScreen(
                             }) {
                                 Icon(
                                     if (allExpanded) Icons.Outlined.UnfoldLess else Icons.Outlined.UnfoldMore,
-                                    contentDescription = if (allExpanded) "全部折叠" else "全部展开"
+                                    contentDescription = if (allExpanded) strings.getString(R.string.extras_collapse_all) else strings.getString(R.string.extras_expand_all)
                                 )
                             }
                         }
@@ -110,7 +113,7 @@ fun NavigationMenuScreen(
         ) {
             if (sections.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂无可用导航数据", style = MaterialTheme.typography.bodyMedium)
+                    Text(strings.getString(R.string.extras_no_nav), style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                 LazyColumn(
@@ -149,6 +152,7 @@ private fun NavSectionCard(
     onToggle: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val sectionShape = smoothCornerShape(24.dp)
     val icon = sectionIcon(section.title)
 
@@ -192,14 +196,14 @@ private fun NavSectionCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${section.items.size} 个条目",
+                        text = strings.getString(R.string.extras_entries, section.items.size),
                         style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Icon(
                     if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = if (isExpanded) "折叠" else "展开",
+                    contentDescription = if (isExpanded) strings.getString(R.string.extras_collapse) else strings.getString(R.string.extras_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

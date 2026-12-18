@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.download
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,6 +52,7 @@ fun CategoryGroupList(
     onToggleFavorite: (String) -> Unit = {},
     onSelectGroup: (CharacterGroup) -> Unit
 ) {
+    val strings = LocalResources.current
     val sorted = remember(characterGroups, favorites) {
         characterGroups.sortedByDescending { it.characterName in favorites }
     }
@@ -60,8 +64,8 @@ fun CategoryGroupList(
         if (sorted.isEmpty()) {
             item {
                 TacticalEmptyResults(
-                    message = if (hasSearched) "没有找到匹配的角色分类。试试其他角色名。"
-                    else "输入角色名查找资源分类。"
+                    message = if (hasSearched) strings.getString(R.string.ui_no_matching_categories_try_another_agent)
+                    else strings.getString(R.string.ui_enter_an_agent_name_to_find_asset)
                 )
             }
         }
@@ -85,6 +89,7 @@ fun GroupCard(
     onToggleFavorite: () -> Unit = {},
     onClick: () -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     TacticalCard(compact = true) {
         Row(
@@ -93,7 +98,7 @@ fun GroupCard(
         ) {
             Row(
                 modifier = Modifier.weight(1f).heightIn(min = 60.dp)
-                    .clickable(role = Role.Button, onClickLabel = "查看分类", onClick = onClick)
+                    .clickable(role = Role.Button, onClickLabel = strings.getString(R.string.ui_browse_categories), onClick = onClick)
                     .padding(horizontal = AppSpacing.large, vertical = AppSpacing.medium),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
@@ -128,9 +133,9 @@ fun GroupCard(
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
-                    Text(group.characterName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(gameName(group.characterName), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "${group.subCategories.size} 个分类",
+                        strings.getString(R.string.ui_categories, group.subCategories.size),
                         style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = colors.onSurfaceVariant
                     )
@@ -148,7 +153,7 @@ fun GroupCard(
             ) {
                 Icon(
                     if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    contentDescription = if (isFavorite) "取消收藏：${group.characterName}" else "收藏：${group.characterName}",
+                    contentDescription = if (isFavorite) strings.getString(R.string.ui_unfavorite, group.characterName) else strings.getString(R.string.ui_favorite, group.characterName),
                     modifier = Modifier.size(AppSizes.iconMedium),
                     tint = if (isFavorite) colors.primary else colors.onSurfaceVariant
                 )
@@ -173,6 +178,7 @@ internal fun CategoryDetailContent(
     onOpenFileDialog: (String) -> Unit,
     onDownload: () -> Unit
 ) {
+    val strings = LocalResources.current
     val failure = scanFailure?.takeIf { !isScanning && it.group == group }
     val showCategories = !isScanning && failure == null && subCategories.isNotEmpty()
     val checkedSet = remember(checkedCategories) { checkedCategories.toSet() }
@@ -181,7 +187,7 @@ internal fun CategoryDetailContent(
         footer = if (showCategories) {
             {
                 DownloadSelectionFooter(
-                    label = "下载选中分类 (${checkedCategories.size})",
+                    label = strings.getString(R.string.ui_download_categories, checkedCategories.size),
                     icon = Icons.Filled.Download,
                     enabled = !isDownloading && checkedCategories.isNotEmpty(),
                     onClick = onDownload
@@ -191,32 +197,32 @@ internal fun CategoryDetailContent(
     ) {
         item(key = "category-heading") {
             DownloadSelectionHeader(
-                title = group.characterName,
+                title = gameName(group.characterName),
                 icon = Icons.Outlined.FolderOpen,
-                count = if (showCategories) "已选 ${checkedCategories.size} / ${subCategories.size} 个分类" else null
+                count = if (showCategories) strings.getString(R.string.ui_categories_selected, checkedCategories.size, subCategories.size) else null
             )
         }
         when {
             isScanning -> item {
-                DownloadLookupProgress("正在读取角色分类…")
+                DownloadLookupProgress(strings.getString(R.string.ui_loading_categories))
             }
             failure != null -> item {
                 WikiListGroupError(
                     message = wikiReadFailureDetails(failure.message),
                     loading = false,
-                    title = "角色分类加载失败",
+                    title = strings.getString(R.string.ui_could_not_load_categories),
                     tactical = true,
                     onRetry = { onRetryScan(failure) }
                 )
             }
             subCategories.isEmpty() -> item {
-                TacticalEmptyResults(message = "此角色没有可选的资源分类。")
+                TacticalEmptyResults(message = strings.getString(R.string.ui_no_categories_available_for_this_agent))
             }
             else -> {
                 item(key = "category-actions") {
                     val allSelected = checkedCategories.size == subCategories.size
                     TacticalFilterChip(
-                        label = if (allSelected) "取消全选" else "全选",
+                        label = if (allSelected) strings.getString(R.string.ui_deselect_all) else strings.getString(R.string.ui_select_all),
                         selected = allSelected,
                         onClick = if (allSelected) onUncheckAll else onCheckAll
                     )
@@ -224,7 +230,7 @@ internal fun CategoryDetailContent(
                 items(subCategories, key = { "category:$it" }, contentType = { "category" }) { cat ->
                     val isRoot = cat == group.rootCategory
                     val cleanName = categoryDisplayName(cat)
-                    val displayName = if (isRoot) "根分类" else cleanName.replace(group.characterName, "").trimStart('/', ' ', '-')
+                    val displayName = if (isRoot) strings.getString(R.string.ui_root_category) else cleanName.replace(group.characterName, "").trimStart('/', ' ', '-')
                     val manualFiles = manualSelectionMap[cat]
 
                     CategoryItem(
@@ -250,6 +256,7 @@ fun CategoryItem(
     onCheckedChange: (Boolean) -> Unit,
     onSelectFiles: () -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     TacticalCard(
         compact = true,
@@ -277,7 +284,7 @@ fun CategoryItem(
                     )
                     if (manualCount != null) {
                         Text(
-                            text = "已手动选择 $manualCount 个文件",
+                            text = strings.getString(R.string.ui_manual_files, manualCount),
                             style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                             color = if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant
                         )
@@ -290,7 +297,7 @@ fun CategoryItem(
             ) {
                 Icon(
                     Icons.Outlined.Checklist,
-                    contentDescription = "选择文件：$name",
+                    contentDescription = strings.getString(R.string.ui_pick_files, name),
                     modifier = Modifier.size(AppSizes.iconMedium),
                     tint = if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant
                 )

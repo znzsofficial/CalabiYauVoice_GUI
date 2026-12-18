@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectableGroup
@@ -128,10 +130,11 @@ internal fun WorkshopCaption(text: String) = Text(
 
 @Composable
 internal fun WorkshopSheet(onOriginal: () -> Unit, onDismiss: () -> Unit, content: LazyListScope.() -> Unit) {
+    val texts = LocalResources.current
     ExtractionFixedSheet(
         onDismiss = onDismiss,
         footer = {
-            ExtractionSheetFooter("关闭", onDismiss) {
+            ExtractionSheetFooter(texts.getString(R.string.core_ui_close), onDismiss) {
                 ExtractionOriginalButton(onOriginal)
             }
         },

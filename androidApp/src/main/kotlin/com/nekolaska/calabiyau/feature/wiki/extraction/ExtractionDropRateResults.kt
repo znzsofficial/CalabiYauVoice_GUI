@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -34,7 +36,7 @@ internal fun LazyListScope.dropRateItems(
     val pending = state.isWikiListPending
     item("rate-info") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("单次抽取的命中率，最多显示三位小数。",
+            Text(stringResource(R.string.combat_chance_per_draw_shown_to_three_decimal),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val error = state.error.takeUnless { pending }
             val usingOfflineData = state.isOffline && !state.isShowingCachedPrefetch
@@ -43,26 +45,26 @@ internal fun LazyListScope.dropRateItems(
                 onRefresh != null && error != null -> WikiListGroupError(
                     message = error.message,
                     loading = false,
-                    title = if (selection.rows.isEmpty()) "单件抽中率暂不可用" else retainedWikiPageError(error),
+                    title = if (selection.rows.isEmpty()) stringResource(R.string.combat_per_draw_chances_unavailable) else retainedWikiPageError(error),
                     modifier = Modifier,
-                    retryLabel = "重试单件抽中率",
+                    retryLabel = stringResource(R.string.combat_retry_per_draw_chances),
                     tactical = true,
                     onRetry = { if (state.error === error) onRefresh() }
                 )
                 onRefresh == null && error != null && state.data.isEmpty() -> {
-                    Text("旧版缓存中没有可用的单件抽中率。", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.combat_no_per_draw_chances_in_the_legacy), style = MaterialTheme.typography.bodyMedium)
                 }
                 onRefresh != null && usingOfflineData && !pending -> {
                     TextButton(onClick = { if (state.isOffline && !state.isWikiListPending) onRefresh() },
                         modifier = Modifier.heightIn(min = 48.dp),
-                        shape = TacticalStyle.tileShape) { Text("刷新抽中率") }
+                        shape = TacticalStyle.tileShape) { Text(stringResource(R.string.combat_refresh_chances)) }
                 }
             }
             if (selection.total > 0) {
                 val summary = when {
-                    selection.allBelowThreshold && !showAll -> "均低于 0.005%，显示前 ${selection.rows.size} 条"
-                    selection.rows.size < selection.total -> "${selection.rows.size} 条来源记录，已隐藏低于 0.005% 的记录"
-                    else -> "${selection.total} 条来源记录"
+                    selection.allBelowThreshold && !showAll -> stringResource(R.string.combat_all_below_0_005_showing_the_first, selection.rows.size)
+                    selection.rows.size < selection.total -> stringResource(R.string.combat_source_records_rates_below_0_005_hidden, selection.rows.size)
+                    else -> stringResource(R.string.combat_source_records, selection.total)
                 }
                 val canToggleAll = showAll || selection.rows.size < selection.total
                 FlowRow(
@@ -79,21 +81,21 @@ internal fun LazyListScope.dropRateItems(
                     )
                     if (canToggleAll) {
                         TacticalFilterChip(
-                            label = "显示全部 ${selection.total} 条",
+                            label = stringResource(R.string.combat_show_all_alt, selection.total),
                             selected = showAll,
                             onClick = { onShowAll(!showAll) }
                         )
                     }
                 }
                 if (selection.rows.any { it.rate.percent.signum() == 0 }) {
-                    Text("Wiki 原始数据中的 0% 可能来自取整。",
+                    Text(stringResource(R.string.combat_the_wiki_may_round_small_rates_to),
                         style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else if (!pending && error == null) {
                 TacticalEmptyResults(when {
-                    unresolvedQuality && state.data.isNotEmpty() -> "暂无法核对该品质的单件抽中率。"
-                    state.isOffline -> "缓存中未列出该品质的单件抽中率。"
-                    else -> "Wiki 未列出该品质的单件抽中率。"
+                    unresolvedQuality && state.data.isNotEmpty() -> stringResource(R.string.combat_cannot_verify_per_draw_chances_for_this)
+                    state.isOffline -> stringResource(R.string.combat_no_cached_per_draw_chances_for_this)
+                    else -> stringResource(R.string.combat_the_wiki_lists_no_per_draw_chances)
                 })
             }
         }
@@ -114,7 +116,7 @@ internal fun LazyListScope.dropRateItems(
                         fontWeight = FontWeight.SemiBold, color = colors.primary, softWrap = false)
                 }
             )
-            val grade = qualityLabel.takeIf { rate.quality != null && it.isNotBlank() } ?: "品质未标注"
+            val grade = qualityLabel.takeIf { rate.quality != null && it.isNotBlank() } ?: stringResource(R.string.combat_unknown_rarity)
             Text(listOfNotNull(rate.type, rate.pool, grade, rate.exclusiveLabel).joinToString("，"),
                 style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = colors.onSurfaceVariant)
         }
@@ -148,7 +150,7 @@ private fun DropRateLoadingSkeleton() = com.nekolaska.calabiyau.core.ui.ShimmerG
                 )
             }
         }
-        DropLoadingRows("正在加载单件抽中率") { DropRateCardSkeleton() }
+        DropLoadingRows(stringResource(R.string.combat_loading_per_draw_chances)) { DropRateCardSkeleton() }
     }
 }
 

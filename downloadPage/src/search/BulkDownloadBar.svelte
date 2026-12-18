@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/locale';
   let {
     title = '',
     info = '',
@@ -9,8 +10,8 @@
     downloading = false,
     concurrency = 4,
     selectedCount = 0,
-    downloadLabel = '下载 ZIP',
-    downloadingLabel = '打包中...',
+    downloadLabel,
+    downloadingLabel,
     variant = 'bar' as 'bar' | 'rail',
     includeSubcats = false,
     showIncludeSubcats = false,
@@ -64,7 +65,7 @@
       {#if downloading}
         <span class="bulk-downloading-badge" role="status">
           <span class="suggest-spinner" aria-hidden="true"></span>
-          <span>{downloadingLabel}</span>
+          <span>{downloadingLabel ?? $t('assetCreatingZip')}</span>
         </span>
       {/if}
     </div>
@@ -76,34 +77,34 @@
   </div>
   <div class="bulk-download-actions">
     <div class="bulk-selection-actions">
-      <button class="btn outline" type="button" disabled={downloading || loading} onclick={onToggleAll}>{allSelected ? '取消全选本页' : '全选本页'}</button>
+      <button class="btn outline" type="button" disabled={downloading || loading} onclick={onToggleAll}>{allSelected ? $t('assetDeselectPage') : $t('assetSelectPage')}</button>
       {#if clearAllEnabled}
-        <button class="btn outline" type="button" disabled={downloading || disabled} onclick={onClearAll}>清空全部</button>
+        <button class="btn outline" type="button" disabled={downloading || disabled} onclick={onClearAll}>{$t('assetClearAll')}</button>
       {/if}
     </div>
     {#if showIncludeSubcats}
       <label class="include-subcats">
         <input type="checkbox" checked={includeSubcats} disabled={downloading} onchange={onToggleIncludeSubcats}>
-        <span>含子分类</span>
+        <span>{$t('assetIncludeSubcategories')}</span>
       </label>
     {/if}
     <label class="concurrency-control">
-      <span>同时下载数</span>
+      <span>{$t('assetConcurrentDownloads')}</span>
       {#if variant === 'rail'}
         <div class="concurrency-slider-wrap">
-          <input value={concurrency} type="range" min="1" max="16" step="1" aria-label="同时下载数" disabled={downloading} oninput={handleConcurrencyChange}>
+          <input value={concurrency} type="range" min="1" max="16" step="1" aria-label={$t('assetConcurrentDownloads')} disabled={downloading} oninput={handleConcurrencyChange}>
           <span class="concurrency-value">{concurrency}</span>
         </div>
       {:else}
-        <input value={concurrency} type="number" min="1" max="16" step="1" aria-label="同时下载数" disabled={downloading} onchange={handleConcurrencyChange}>
+        <input value={concurrency} type="number" min="1" max="16" step="1" aria-label={$t('assetConcurrentDownloads')} disabled={downloading} onchange={handleConcurrencyChange}>
       {/if}
     </label>
     <div class="bulk-primary-action">
       {#if downloading}
-        <button class="btn outline search-action" type="button" onclick={onCancel}>取消</button>
+        <button class="btn outline search-action" type="button" onclick={onCancel}>{$t('assetCancel')}</button>
       {:else}
         <button class="btn primary search-action" type="button" disabled={disabled} onclick={onDownload}>
-          <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>{downloadLabel}
+          <iconify-icon icon="lucide:download" aria-hidden="true"></iconify-icon>{downloadLabel ?? $t('assetDownloadZip')}
         </button>
       {/if}
     </div>

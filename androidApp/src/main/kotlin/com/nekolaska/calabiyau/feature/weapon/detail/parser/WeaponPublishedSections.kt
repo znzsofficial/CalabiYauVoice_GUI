@@ -55,10 +55,10 @@ internal class WeaponPublishedSections(private val sections: WeaponArticleSectio
             return WeaponAugmentOption(name, cost, changes)
         }
 
-        return modes.mapNotNull { (mode, declarations) ->
+        return modes.mapNotNull { [mode, declarations] ->
             val params = declarations.singleOrNull() ?: return@mapNotNull null
             val ids = params.filterValues { it.isNotBlank() }.keys.mapNotNull { key ->
-                optionKey.matchEntire(key)?.destructured?.let { (part, index) -> "mc_collapse-${mode}Parts${part}Group${index}Change" }
+                optionKey.matchEntire(key)?.destructured?.let { [part, index] -> "mc_collapse-${mode}Parts${part}Group${index}Change" }
             }.toSet()
             val parsed = groups.mapNotNull group@{ group ->
                 val title = group.select("> .upgrade-top > .upgrade-name").singleOrNull()?.text().orEmpty()

@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.story
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +19,8 @@ import com.nekolaska.calabiyau.feature.wiki.WikiArticleImageSkeleton
 
 @Composable
 internal fun StorySkeleton(modifier: Modifier = Modifier, history: Boolean = false) = ShimmerGroup {
-    val loading = if (history) "正在加载游戏历史" else "正在加载剧情故事"
+    val strings = LocalResources.current
+    val loading = if (history) strings.getString(R.string.extras_load_history) else strings.getString(R.string.extras_load_story)
     val linkHeight = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() } + 32.dp
     StoryIndexLayout(modifier, loadingDescription = loading) { columns ->
         repeat(3) { section ->

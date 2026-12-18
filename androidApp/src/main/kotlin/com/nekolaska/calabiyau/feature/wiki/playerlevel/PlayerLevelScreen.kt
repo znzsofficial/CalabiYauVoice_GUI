@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.playerlevel
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +78,7 @@ fun PlayerLevelScreen(
     onBack: () -> Unit,
     onOpenWikiUrl: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val state = rememberLoadState(
         initial = PlayerLevelPage(
             title = PLAYER_LEVEL_PAGE_NAME,
@@ -103,7 +106,7 @@ fun PlayerLevelScreen(
     }
     val keyedRewards = remember(page.rewards) { catalogKeys(page.rewards) { it.level.toString() }.zip(page.rewards) }
     val filteredRewards = remember(keyedRewards, query) {
-        keyedRewards.filter { (_, reward) ->
+        keyedRewards.filter { [_, reward] ->
             query.isEmpty() || reward.level.toString().contains(query) ||
                 reward.items.any { it.name.contains(query, ignoreCase = true) } ||
                 reward.weapons.any { it.name.contains(query, ignoreCase = true) }
@@ -114,7 +117,7 @@ fun PlayerLevelScreen(
         reference = true,
         topBar = {
             WikiPageTopBar(
-                title = page.title, onBack = onBack,
+                title = strings.getString(R.string.extras_levels), onBack = onBack,
                 onRefresh = { state.reload(forceRefresh = true) },
                 refreshEnabled = !state.isLoading && !state.isShowingCachedPrefetch,
                 wikiUrl = page.wikiUrl, onOpenWikiUrl = onOpenWikiUrl,
@@ -136,29 +139,29 @@ fun PlayerLevelScreen(
             ) {
                 item("search") {
                     SearchBar(
-                        modifier = Modifier.semantics { contentDescription = "搜索等级、经验、奖励或武器" },
+                        modifier = Modifier.semantics { contentDescription = strings.getString(R.string.extras_level_search) },
                         keyword = keyword,
                         onKeywordChange = { keyword = it },
                         onClear = { keyword = "" },
                         isSearching = false,
-                        placeholder = "搜索等级、经验或奖励"
+                        placeholder = strings.getString(R.string.extras_search_xp)
                     )
                 }
                 if (filteredRewards.isEmpty() && levelSegments.isEmpty()) {
                     item("empty") {
                         CatalogEmptyResults(
-                            message = if (query.isEmpty()) "暂无玩家等级资料" else "没有匹配的等级或奖励",
-                            actionLabel = "清除搜索",
+                            message = if (query.isEmpty()) strings.getString(R.string.extras_no_levels) else strings.getString(R.string.extras_miss_levels),
+                            actionLabel = strings.getString(R.string.ui_clear_search),
                             onClear = if (query.isNotEmpty()) { { keyword = "" } } else null
                         )
                     }
                 }
                 if (filteredRewards.isNotEmpty()) item("rewards-heading") {
-                    PlayerLevelHeading("等级奖励", "${filteredRewards.size} 项")
+                    PlayerLevelHeading(strings.getString(R.string.extras_rewards), strings.getString(R.string.extras_items, filteredRewards.size))
                 }
                 if (query.isEmpty() || filteredRewards.isNotEmpty()) {
                     if (page.intro.isNotBlank()) item("intro") { PlayerLevelNote(page.intro) }
-                    items(filteredRewards, key = { (key, _) -> "reward-$key" }) { (_, reward) ->
+                    items(filteredRewards, key = { [key, _] -> "reward-$key" }) { [_, reward] ->
                         RewardCard(
                             reward = reward,
                             onPreviewImage = { url, title -> previewImage = PreviewImage(url, title) }
@@ -167,7 +170,7 @@ fun PlayerLevelScreen(
                     page.note?.takeIf { it.isNotBlank() }?.let { note -> item("note") { PlayerLevelNote(note) } }
                 }
                 if (levelSegments.isNotEmpty()) {
-                    item("levels-heading") { PlayerLevelHeading("等级框与经验", "${levelSegments.size} 组") }
+                    item("levels-heading") { PlayerLevelHeading(strings.getString(R.string.extras_frames), strings.getString(R.string.extras_groups, levelSegments.size)) }
                     items(levelSegments, key = { "level-segment-${it.startLevel}" }) { segment ->
                         LevelSegmentCard(
                             segment = segment,
@@ -227,6 +230,7 @@ private fun RewardCard(
     reward: PlayerLevelReward,
     onPreviewImage: (String, String) -> Unit
 ) {
+    val strings = LocalResources.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = AppShapes.card,
@@ -235,12 +239,12 @@ private fun RewardCard(
         Column(Modifier.padding(AppSpacing.screen), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.large), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
                 Text(
-                    "${reward.level} 级",
+                    strings.getString(R.string.extras_lv, reward.level),
                     modifier = Modifier.align(Alignment.CenterVertically),
                     style = AppTextStyles.cardTitle.tacticalTabular()
                 )
                 Text(
-                    "共 ${reward.items.size + reward.weapons.size} 项奖励",
+                    strings.getString(R.string.extras_rewards_count, reward.items.size + reward.weapons.size),
                     modifier = Modifier.align(Alignment.CenterVertically),
                     style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -248,7 +252,7 @@ private fun RewardCard(
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium), verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
                 reward.items.forEach { item -> RewardItemPill(item, onPreviewImage) }
-                reward.weapons.forEach { weapon -> TextPill("解锁 ${weapon.name}") }
+                reward.weapons.forEach { weapon -> TextPill(strings.getString(R.string.extras_unlock, weapon.name)) }
             }
         }
     }
@@ -256,10 +260,11 @@ private fun RewardCard(
 
 @Composable
 private fun RewardItemPill(item: PlayerLevelRewardItem, onPreviewImage: (String, String) -> Unit) {
+    val strings = LocalResources.current
     val shape = AppShapes.compactCard
     val imageUrl = item.iconUrl?.takeIf { it.isNotBlank() }
     val preview = if (imageUrl == null) Modifier else Modifier.clip(shape)
-        .clickable(role = Role.Button, onClickLabel = "查看大图") { onPreviewImage(imageUrl, item.name) }
+        .clickable(role = Role.Button, onClickLabel = strings.getString(R.string.page_view)) { onPreviewImage(imageUrl, item.name) }
     Surface(
         modifier = preview,
         shape = shape,
@@ -292,10 +297,11 @@ private fun LevelSegmentCard(
     onClick: () -> Unit,
     onPreviewImage: (String, String) -> Unit
 ) {
-    val label = levelRangeLabel(segment.startLevel, segment.endLevel)
+    val strings = LocalResources.current
+    val label = levelRangeLabel(strings, segment.startLevel, segment.endLevel)
     val frameUrl = segment.frameImageUrl?.takeIf { it.isNotBlank() }
     val preview = if (frameUrl == null) Modifier else Modifier.clip(AppShapes.compactCard)
-        .clickable(role = Role.Button, onClickLabel = "查看头像框大图") { onPreviewImage(frameUrl, "$label 头像框") }
+        .clickable(role = Role.Button, onClickLabel = strings.getString(R.string.extras_view_frame)) { onPreviewImage(frameUrl, strings.getString(R.string.extras_frame, label)) }
     Surface(
         onClick = onClick,
         shape = AppShapes.card,
@@ -311,11 +317,11 @@ private fun LevelSegmentCard(
                 fallbackIcon = Icons.Outlined.Grade,
                 size = 52.dp,
                 modifier = preview,
-                contentDescription = if (frameUrl == null) null else "$label 头像框"
+                contentDescription = if (frameUrl == null) null else strings.getString(R.string.extras_frame, label)
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
                 Text(label, style = AppTextStyles.cardTitle.tacticalTabular())
-                Text("查看各等级经验", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(strings.getString(R.string.extras_view_xp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -324,6 +330,7 @@ private fun LevelSegmentCard(
 
 @Composable
 internal fun PlayerLevelExperienceSheetContent(entries: List<PlayerLevelEntry>, onDismiss: () -> Unit) {
+    val strings = LocalResources.current
     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 680.dp)) {
         val rowWidth = maxWidth - AppSpacing.screen * 2
         val readableWidth = rowWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -337,21 +344,21 @@ internal fun PlayerLevelExperienceSheetContent(entries: List<PlayerLevelEntry>, 
                 item("title") {
                     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
                         Text(
-                            "升级经验",
+                            strings.getString(R.string.extras_xp),
                             modifier = Modifier.semantics { heading() },
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
                         entries.firstOrNull()?.let { first ->
                             Text(
-                                levelRangeLabel(first.level, entries.last().level),
+                                levelRangeLabel(strings, first.level, entries.last().level),
                                 style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
-                if (entries.isEmpty()) item("empty") { CatalogEmptyResults(message = "暂无等级经验记录") }
+                if (entries.isEmpty()) item("empty") { CatalogEmptyResults(message = strings.getString(R.string.extras_no_xp)) }
                 items(entries, key = { it.level }) { entry -> LevelExperienceRow(entry, columns) }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -360,7 +367,7 @@ internal fun PlayerLevelExperienceSheetContent(entries: List<PlayerLevelEntry>, 
                 contentAlignment = Alignment.CenterEnd
             ) {
                 FilledTonalButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp), shape = AppShapes.capsule) {
-                    Text("关闭")
+                    Text(strings.getString(R.string.core_ui_close))
                 }
             }
         }
@@ -369,18 +376,19 @@ internal fun PlayerLevelExperienceSheetContent(entries: List<PlayerLevelEntry>, 
 
 @Composable
 private fun LevelExperienceRow(entry: PlayerLevelEntry, columns: Int) {
+    val strings = LocalResources.current
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
         maxItemsInEachRow = columns
     ) {
-        TacticalSpecTile(label = "等级", value = entry.level.toString(), modifier = Modifier.weight(1f))
-        TacticalSpecTile(label = "升级所需经验", value = entry.requiredExp?.toString() ?: "—", modifier = Modifier.weight(1f))
+        TacticalSpecTile(label = strings.getString(R.string.extras_level), value = entry.level.toString(), modifier = Modifier.weight(1f))
+        TacticalSpecTile(label = strings.getString(R.string.extras_required_xp), value = entry.requiredExp?.toString() ?: "—", modifier = Modifier.weight(1f))
     }
 }
 
-private fun levelRangeLabel(start: Int, end: Int) = if (start == end) "$start 级" else "$start–$end 级"
+private fun levelRangeLabel(strings: android.content.res.Resources, start: Int, end: Int) = if (start == end) strings.getString(R.string.extras_lv, start) else strings.getString(R.string.extras_range, start, end)
 
 private data class PlayerLevelSegment(
     val startLevel: Int,

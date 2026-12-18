@@ -10,8 +10,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -62,7 +62,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.Event
@@ -79,6 +78,7 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wallpaper
@@ -104,8 +104,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -116,9 +116,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onVisibilityChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -136,6 +136,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -237,9 +239,9 @@ internal fun WikiHomePage(
                                 val style = MaterialTheme.typography.bodyMedium
                                 // Reserve the leading icon slot and the field's horizontal insets.
                                 val hintWidth = constraints.maxWidth - with(LocalDensity.current) { 72.dp.roundToPx() }
-                                val hint = listOf("搜索入口、角色与已读资料", "搜索角色与资料").firstOrNull {
+                                val hint = listOf(stringResource(R.string.search_hint_full), stringResource(R.string.search_hint)).firstOrNull {
                                     measurer.measure(it, style, softWrap = false).size.width <= hintWidth
-                                } ?: "搜索资料"
+                                } ?: stringResource(R.string.search_short)
                                 HubSearchPanel(
                                     textFieldState = searchField,
                                     placeholder = hint,
@@ -411,6 +413,7 @@ private fun QuickAccessEditPill(
     onCard: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val editDescription = stringResource(R.string.edit_shortcuts)
     val colors = MaterialTheme.colorScheme
     val hasWallpaper = LocalHasWallpaper.current
     val containerColor = remember(colors.secondaryContainer, colors.onSecondaryContainer, onCard, hasWallpaper) {
@@ -430,7 +433,7 @@ private fun QuickAccessEditPill(
                 role = Role.Button,
                 onClick = onClick
             )
-            .semantics { contentDescription = "编辑快捷入口" },
+            .semantics { contentDescription = editDescription },
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -450,7 +453,7 @@ private fun QuickAccessEditPill(
                 tint = colors.onSecondaryContainer
             )
             Text(
-                "编辑",
+                stringResource(R.string.edit),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = colors.onSecondaryContainer
@@ -510,8 +513,8 @@ private fun ExtractionSpotlightCard(
                 contentColor = colors.primary
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("弦溯战线", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("物资、装备、工坊与掉落", style = MaterialTheme.typography.bodySmall, color = subtitleColor)
+                Text(stringResource(R.string.extraction), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.extraction_hint), style = MaterialTheme.typography.bodySmall, color = subtitleColor)
             }
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -528,28 +531,28 @@ private fun ExtractionSpotlightCard(
 // ────────────────────────────────────────────
 
 private data class HomeLink(
-    val title: String,
-    val subtitle: String,
+    val title: Int,
+    val subtitle: Int,
     val icon: ImageVector,
     val route: WikiRoute,
     val tone: HubBadgeTone = HubBadgeTone.Primary
 )
 
 private val dataLinks = listOf(
-    HomeLink("平衡数据", "官网胜率、选取率与 KD", Icons.Outlined.BarChart, WikiRoute.BalanceData, HubBadgeTone.Primary),
-    HomeLink("武器一览", "枪械、近战与战术道具", Icons.Outlined.GpsFixed, WikiRoute.Weapons, HubBadgeTone.Secondary)
+    HomeLink(R.string.home_balance, R.string.home_balance_hint, Icons.Outlined.BarChart, WikiRoute.BalanceData, HubBadgeTone.Primary),
+    HomeLink(R.string.home_weapons, R.string.home_weapons_hint, Icons.Outlined.GpsFixed, WikiRoute.Weapons, HubBadgeTone.Secondary)
 )
 private val categoryLinks = listOf(
-    HomeLink("玩法与养成", "战斗模式与誓约", Icons.Outlined.Extension, WikiRoute.GameplayHub, HubBadgeTone.Primary),
-    HomeLink("外观与图鉴", "道具、时装与枪皮", Icons.Outlined.Inventory2, WikiRoute.CatalogHub, HubBadgeTone.Secondary),
-    HomeLink("玩家装饰", "基板、勋章与喷漆", Icons.Outlined.Palette, WikiRoute.DecorationHub, HubBadgeTone.Tertiary),
-    HomeLink("游戏延伸", "指南、剧情与影音", Icons.Outlined.MoreHoriz, WikiRoute.ExtensionHub, HubBadgeTone.Primary)
+    HomeLink(R.string.home_modes, R.string.home_modes_hint, Icons.Outlined.Extension, WikiRoute.GameplayHub, HubBadgeTone.Primary),
+    HomeLink(R.string.home_cosmetics, R.string.home_cosmetics_hint, Icons.Outlined.Inventory2, WikiRoute.CatalogHub, HubBadgeTone.Secondary),
+    HomeLink(R.string.home_profile, R.string.home_profile_hint, Icons.Outlined.Palette, WikiRoute.DecorationHub, HubBadgeTone.Tertiary),
+    HomeLink(R.string.home_more, R.string.home_more_hint, Icons.Outlined.MoreHoriz, WikiRoute.ExtensionHub, HubBadgeTone.Primary)
 )
 private val directLinks = listOf(
-    HomeLink("生化卡牌", "图鉴与卡组", Icons.Outlined.Style, WikiRoute.BioCards, HubBadgeTone.Primary),
-    HomeLink("活动", "当前与历史", Icons.Outlined.Event, WikiRoute.Activities, HubBadgeTone.Primary),
-    HomeLink("公告资讯", "公告与更新", Icons.Outlined.Campaign, WikiRoute.Announcements, HubBadgeTone.Primary),
-    HomeLink("完整导航", "Wiki 目录", Icons.Outlined.AccountTree, WikiRoute.Navigation, HubBadgeTone.Primary)
+    HomeLink(R.string.home_cards, R.string.home_cards_hint, Icons.Outlined.Style, WikiRoute.BioCards, HubBadgeTone.Primary),
+    HomeLink(R.string.home_events, R.string.home_events_hint, Icons.Outlined.Event, WikiRoute.Activities, HubBadgeTone.Primary),
+    HomeLink(R.string.home_news, R.string.home_news_hint, Icons.Outlined.Campaign, WikiRoute.Announcements, HubBadgeTone.Primary),
+    HomeLink(R.string.home_directory, R.string.home_directory_hint, Icons.Outlined.AccountTree, WikiRoute.Navigation, HubBadgeTone.Primary)
 )
 
 @Composable
@@ -560,8 +563,8 @@ private fun HomeLinkGrid(
     columns: Int,
 ) {
     HomeLinkRows(links, columns) { link, tile ->
-        val (badgeBg, badgeFg) = link.tone.resolveColors(alpha = 0.72f)
-        DirectEntryTile(link.title, link.subtitle, link.icon, { onNavigateTo(link.route) }, tile, backdrop,
+        val [badgeBg, badgeFg] = link.tone.resolveColors(alpha = 0.72f)
+        DirectEntryTile(stringResource(link.title), stringResource(link.subtitle), link.icon, { onNavigateTo(link.route) }, tile, backdrop,
             compactHorizontal = columns == 1, badgeContainerColor = badgeBg, badgeContentColor = badgeFg)
     }
 }
@@ -574,7 +577,7 @@ internal fun HomeCategoryDirectory(onNavigateTo: (WikiRoute) -> Unit, backdrop: 
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        HomeFloatingSectionTitle("更多资料")
+        HomeFloatingSectionTitle(stringResource(R.string.more_pages))
         HomeLinkRows(categoryLinks, columns) { link, tile ->
             HomeCategoryBentoCard(link, columns == 1, { onNavigateTo(link.route) }, backdrop, tile)
         }
@@ -608,7 +611,7 @@ private fun HomeCategoryBentoCard(
     val shape = AppShapes.card
     val colors = MaterialTheme.colorScheme
     val material = rememberHubPanelMaterial(glassAlpha = 0.28f)
-    val (badgeBg, badgeFg) = link.tone.resolveColors(alpha = 0.78f)
+    val [badgeBg, badgeFg] = link.tone.resolveColors(alpha = 0.78f)
     Surface(
         onClick = onClick,
         shape = shape,
@@ -640,13 +643,13 @@ private fun HomeCategoryBentoCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        link.title,
+                        stringResource(link.title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface
                     )
                     Text(
-                        link.subtitle,
+                        stringResource(link.subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -688,13 +691,13 @@ private fun HomeCategoryBentoCard(
                 Spacer(Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        link.title,
+                        stringResource(link.title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface
                     )
                     Text(
-                        link.subtitle,
+                        stringResource(link.subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 2,
@@ -730,35 +733,36 @@ private fun HomeReadingSurface(backdrop: Backdrop, content: @Composable ColumnSc
 internal data class QuickEntry(
     val id: String,
     val label: String,
+    val labelRes: Int,
     val icon: ImageVector,
     val targetRoute: WikiRoute?
 )
 
 internal val allQuickEntries = listOf(
-    QuickEntry("characters", "角色", Icons.Outlined.People, WikiRoute.Characters),
-    QuickEntry("weapons", "武器", Icons.Outlined.GpsFixed, WikiRoute.Weapons),
-    QuickEntry("maps", "地图", Icons.Outlined.Map, WikiRoute.Maps),
-    QuickEntry("items", "PC 图鉴", Icons.Outlined.Inventory2, WikiRoute.Items),
-    QuickEntry("mobile_items", "移动端图鉴", Icons.Outlined.Inventory2, WikiRoute.MobileItems),
-    QuickEntry("voting", "投票", Icons.Outlined.HowToVote, WikiRoute.Voting),
-    QuickEntry("costumes", "时装", Icons.Outlined.Checkroom, WikiRoute.Costumes()),
-    QuickEntry("weapon_skins", "枪皮", Icons.Outlined.Palette, WikiRoute.WeaponSkins()),
-    QuickEntry("bio_cards", "卡牌", Icons.Outlined.Style, WikiRoute.BioCards),
-    QuickEntry("activities", "活动", Icons.Outlined.Event, WikiRoute.Activities),
-    QuickEntry("announcements", "公告", Icons.Outlined.Campaign, WikiRoute.Announcements),
-    QuickEntry("oath", "誓约", Icons.Outlined.FavoriteBorder, WikiRoute.Oath),
-    QuickEntry("imprints", "印迹", Icons.Outlined.MilitaryTech, WikiRoute.Imprints),
-    QuickEntry("memes", "梗百科", Icons.Outlined.AutoAwesome, WikiRoute.Memes),
-    QuickEntry("collaborations", "联动", Icons.Outlined.Handshake, WikiRoute.Collaborations),
-    QuickEntry("bgm", "BGM", Icons.Outlined.MusicNote, WikiRoute.Bgm),
-    QuickEntry("weapon_ranking", "武器排行", Icons.Outlined.Speed, WikiRoute.WeaponRanking),
-    QuickEntry("balance_data", "平衡", Icons.Outlined.BarChart, WikiRoute.BalanceData),
-    QuickEntry("game_modes", "玩法", Icons.Outlined.Extension, WikiRoute.GameplayHub),
-    QuickEntry("extraction_hub", "弦溯战线", Icons.Outlined.Explore, WikiRoute.ExtractionHub),
-    QuickEntry("decorations", "装饰", Icons.Outlined.Palette, WikiRoute.DecorationHub),
-    QuickEntry("extension_hub", "延伸", Icons.Outlined.MoreHoriz, WikiRoute.ExtensionHub),
-    QuickEntry("wallpapers", "壁纸", Icons.Outlined.Wallpaper, WikiRoute.Wallpapers),
-    QuickEntry("navigation", "导航", Icons.Outlined.AccountTree, WikiRoute.Navigation),
+    QuickEntry("characters", "角色", R.string.quick_characters, Icons.Outlined.People, WikiRoute.Characters),
+    QuickEntry("weapons", "武器", R.string.quick_weapons, Icons.Outlined.GpsFixed, WikiRoute.Weapons),
+    QuickEntry("maps", "地图", R.string.quick_maps, Icons.Outlined.Map, WikiRoute.Maps),
+    QuickEntry("items", "PC 图鉴", R.string.quick_items, Icons.Outlined.Inventory2, WikiRoute.Items),
+    QuickEntry("mobile_items", "移动端图鉴", R.string.quick_mobile_items, Icons.Outlined.Inventory2, WikiRoute.MobileItems),
+    QuickEntry("voting", "投票", R.string.quick_voting, Icons.Outlined.HowToVote, WikiRoute.Voting),
+    QuickEntry("costumes", "时装", R.string.quick_costumes, Icons.Outlined.Checkroom, WikiRoute.Costumes()),
+    QuickEntry("weapon_skins", "枪皮", R.string.quick_weapon_skins, Icons.Outlined.Palette, WikiRoute.WeaponSkins()),
+    QuickEntry("bio_cards", "卡牌", R.string.quick_bio_cards, Icons.Outlined.Style, WikiRoute.BioCards),
+    QuickEntry("activities", "活动", R.string.quick_activities, Icons.Outlined.Event, WikiRoute.Activities),
+    QuickEntry("announcements", "公告", R.string.quick_announcements, Icons.Outlined.Campaign, WikiRoute.Announcements),
+    QuickEntry("oath", "誓约", R.string.quick_oath, Icons.Outlined.FavoriteBorder, WikiRoute.Oath),
+    QuickEntry("imprints", "印迹", R.string.quick_imprints, Icons.Outlined.MilitaryTech, WikiRoute.Imprints),
+    QuickEntry("memes", "梗百科", R.string.quick_memes, Icons.Outlined.AutoAwesome, WikiRoute.Memes),
+    QuickEntry("collaborations", "联动", R.string.quick_collaborations, Icons.Outlined.Handshake, WikiRoute.Collaborations),
+    QuickEntry("bgm", "BGM", R.string.quick_bgm, Icons.Outlined.MusicNote, WikiRoute.Bgm),
+    QuickEntry("weapon_ranking", "武器排行", R.string.quick_weapon_ranking, Icons.Outlined.Speed, WikiRoute.WeaponRanking),
+    QuickEntry("balance_data", "平衡", R.string.quick_balance_data, Icons.Outlined.BarChart, WikiRoute.BalanceData),
+    QuickEntry("game_modes", "玩法", R.string.quick_game_modes, Icons.Outlined.Extension, WikiRoute.GameplayHub),
+    QuickEntry("extraction_hub", "弦溯战线", R.string.quick_extraction_hub, Icons.Outlined.Explore, WikiRoute.ExtractionHub),
+    QuickEntry("decorations", "装饰", R.string.quick_decorations, Icons.Outlined.Palette, WikiRoute.DecorationHub),
+    QuickEntry("extension_hub", "延伸", R.string.quick_extension_hub, Icons.Outlined.MoreHoriz, WikiRoute.ExtensionHub),
+    QuickEntry("wallpapers", "壁纸", R.string.quick_wallpapers, Icons.Outlined.Wallpaper, WikiRoute.Wallpapers),
+    QuickEntry("navigation", "导航", R.string.quick_navigation, Icons.Outlined.AccountTree, WikiRoute.Navigation),
 )
 internal val defaultQuickEntryIds = listOf(
     "characters", "weapons", "maps", "voting", "costumes", "bio_cards"
@@ -903,7 +907,7 @@ private fun QuickAccessGrid(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                HomeFloatingSectionTitle("快捷入口")
+                HomeFloatingSectionTitle(stringResource(R.string.quick_entries))
                 QuickAccessEditPill(onClick = edit, onCard = false)
             }
             QuickAccessButtonGrid(quickEntries, columns, onNavigateTo, backdrop)
@@ -961,7 +965,7 @@ private fun QuickAccessGridCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                HomeSectionTitle("快捷入口")
+                HomeSectionTitle(stringResource(R.string.quick_entries))
                 QuickAccessEditPill(onClick = onEdit, onCard = true)
             }
             quickEntryRows.forEach { row ->
@@ -1045,7 +1049,7 @@ private fun QuickAccessButtonGrid(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                entry.label,
+                                stringResource(entry.labelRes),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center,
@@ -1085,7 +1089,7 @@ private fun QuickAccessCell(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            entry.label,
+            stringResource(entry.labelRes),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
@@ -1166,7 +1170,7 @@ internal fun HomePreviewCard(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            if (showMaps) "全部地图" else "全部角色",
+                            if (showMaps) stringResource(R.string.all_maps) else stringResource(R.string.all_agents),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = actionColor,
@@ -1206,12 +1210,12 @@ private fun PreviewModeToggle(
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             PreviewTogglePill(
-                label = "角色",
+                label = stringResource(R.string.characters),
                 selected = !showMaps,
                 onClick = { onShowMapsChanged(false) }
             )
             PreviewTogglePill(
-                label = "地图",
+                label = stringResource(R.string.maps),
                 selected = showMaps,
                 onClick = { onShowMapsChanged(true) }
             )
@@ -1294,7 +1298,7 @@ private fun CharacterPreviewSection(
         } else if (issue != null) {
             PreviewLoadIssue(issue, onRetry)
         } else {
-            PreviewMessage("暂无角色资料")
+            PreviewMessage(stringResource(R.string.hub_no_agent_data_available))
         }
         return
     }
@@ -1365,7 +1369,7 @@ private fun CharacterPreviewSection(
         if (isLoading) ShimmerGroup {
             PreviewArtworkSkeleton(count = 4, width = 94.dp, ratio = 5f / 12f)
         } else if (issue == null) {
-            PreviewMessage("该阵营暂无角色")
+            PreviewMessage(stringResource(R.string.hub_no_agents_in_this_faction))
         }
         return
     }
@@ -1500,7 +1504,7 @@ private fun CharacterPortraitCard(
                 contentAlignment = Alignment.BottomCenter
             ) {
                 Text(
-                    character.name,
+                    gameName(character.name),
                     style = MaterialTheme.typography.labelSmall.copy(shadow = homeCaptionShadow),
                     fontWeight = FontWeight.Medium,
                     color = Color.White,
@@ -1545,7 +1549,7 @@ private fun MapPreviewSection(
         } else if (issue != null) {
             PreviewLoadIssue(issue, onRetry)
         } else {
-            PreviewMessage("暂无地图资料")
+            PreviewMessage(stringResource(R.string.hub_no_map_data_available))
         }
         return
     }
@@ -1556,7 +1560,7 @@ private fun MapPreviewSection(
         if (isLoading) ShimmerGroup {
             PreviewArtworkSkeleton(count = 2, width = 226.dp, ratio = 16f / 9f)
         } else if (issue == null) {
-            PreviewMessage("该模式暂无地图")
+            PreviewMessage(stringResource(R.string.hub_no_maps_for_this_mode))
         }
         return
     }
@@ -1583,7 +1587,9 @@ private fun MapModePickerSkeleton() {
 @Composable
 internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: Boolean, onSelect: (Int) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val mode = modes[selected].displayName
+    val mode = gameName(modes[selected].displayName)
+    val modeDescription = stringResource(R.string.hub_selected_mode, mode)
+    val modeLabel = stringResource(R.string.hub_map_mode)
     val colors = MaterialTheme.colorScheme
     val hasWallpaper = LocalHasWallpaper.current
     val containerColor = remember(colors.surfaceContainerHigh, colors.onSurface, colors.onSurfaceVariant, hasWallpaper) {
@@ -1594,7 +1600,7 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
         onClick = { if (isActive) open = true },
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { role = Role.Button; contentDescription = "地图模式：$mode" },
+            .semantics { role = Role.Button; contentDescription = modeDescription },
         shape = smoothCornerShape(24.dp),
         color = containerColor,
         contentColor = colors.onSurface
@@ -1616,7 +1622,8 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
                 val style = MaterialTheme.typography.bodyMedium
                 val full = buildAnnotatedString {
                     withStyle(SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Normal)) {
-                        append("地图模式 · ")
+                        append(modeLabel)
+                        append(" ")
                     }
                     withStyle(SpanStyle(color = colors.onSurface, fontWeight = FontWeight.SemiBold)) { append(mode) }
                 }
@@ -1638,15 +1645,15 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
         var query by rememberSaveable { mutableStateOf("") }
         val matches = remember(modes, query) { matchingMapModes(modes, query) }
         WikiSelectionSheet(
-            "地图模式",
+            stringResource(R.string.hub_map_mode),
             onDismiss = { open = false },
             query = query,
             onQueryChange = { query = it },
-            searchPlaceholder = "搜索模式"
+            searchPlaceholder = stringResource(R.string.hub_search_modes)
         ) {
-            if (matches.isEmpty()) item { CatalogEmptyResults(message = "没有匹配的模式", onClear = { query = "" }) }
-            items(matches, key = { it.value.templateName }) { (index, mode) ->
-                SelectionOptionRow(label = mode.displayName, selected = index == selected, onClick = {
+            if (matches.isEmpty()) item { CatalogEmptyResults(message = stringResource(R.string.hub_no_matching_modes), onClear = { query = "" }) }
+            items(matches, key = { it.value.templateName }) { [index, mode] ->
+                SelectionOptionRow(label = gameName(mode.displayName), selected = index == selected, onClick = {
                     onSelect(index)
                     open = false
                 })
@@ -1658,7 +1665,7 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
 /** Keep the source index: choosing row 0 of a filtered list need not select mode 0. */
 internal fun matchingMapModes(modes: List<GameModeData>, query: String): List<IndexedValue<GameModeData>> {
     val term = query.trim()
-    return modes.withIndex().filter { (_, mode) -> mode.displayName.contains(term, true) || mode.templateName.contains(term, true) }
+    return modes.withIndex().filter { [_, mode] -> mode.displayName.contains(term, true) || mode.templateName.contains(term, true) }
 }
 
 @Composable
@@ -1696,7 +1703,7 @@ private fun MapCard(
     ) {
         Box {
             MapSharedArtwork(map, "home-map-image-${map.name}", sharedTransitionScope, animatedVisibilityScope, cardShape)
-            MapCaption(map.name, Modifier.align(Alignment.BottomCenter))
+            MapCaption(gameName(map.name), Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -1784,6 +1791,7 @@ internal fun ContentBlockCard(
     backdrop: Backdrop
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(true) }
+    val expandedDescription = stringResource(if (expanded) R.string.csv_expanded else R.string.csv_collapsed)
     val blockCardShape = AppShapes.card
     val clickableShape = smoothCornerShape(14.dp)
     val colors = MaterialTheme.colorScheme
@@ -1801,12 +1809,12 @@ internal fun ContentBlockCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(clickableShape)
-                    .clickable(role = Role.Button, onClickLabel = if (expanded) "收起" else "展开") {
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) stringResource(R.string.page_collapse) else stringResource(R.string.hub_expand)) {
                         expanded = !expanded
                     }
                     .semantics {
                         heading()
-                        stateDescription = if (expanded) "已展开" else "已收起"
+                        stateDescription = expandedDescription
                     }
                     .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1830,7 +1838,7 @@ internal fun ContentBlockCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "${items.size} 项资料",
+                        stringResource(R.string.hub_entry_count, items.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant
                     )
@@ -1853,7 +1861,7 @@ internal fun ContentBlockCard(
 
             // 预计算 URL，避免每次重组都调用 URLEncoder
             val resolvedUrls = remember(items) {
-                items.map { (display, page) ->
+                items.map { [display, page] ->
                     display to if (page.startsWith("http")) page
                     else "$WIKI_BASE${page.wikiPathEncode()}"
                 }
@@ -1871,7 +1879,7 @@ internal fun ContentBlockCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    resolvedUrls.forEach { (display, url) ->
+                    resolvedUrls.forEach { [display, url] ->
                         val nativeAction = nativePages[display]
                         FilledTonalButton(
                             onClick = nativeAction ?: { onOpenWikiUrl(url) },
@@ -1965,7 +1973,7 @@ internal fun ActionCard(
 }
 
 // ────────────────────────────────────────────
-//  地图一览全屏页（从主页"全部地图"或快捷入口进入）
+//  地图一览全屏页（从主页stringResource(R.string.all_maps)或快捷入口进入）
 // ────────────────────────────────────────────
 
 @Composable
@@ -1995,7 +2003,7 @@ internal fun MapListFullScreen(
         containerColor = if (hasWallpaper) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("地图一览", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.hub_all_maps), fontWeight = FontWeight.Bold) },
                 actions = { RefreshActionButton(onClick = onRetry, enabled = isPageActive && !isLoading) },
                 navigationIcon = {
                     BackNavButton(onClick = onBack)
@@ -2057,7 +2065,7 @@ internal fun MapListFullScreen(
                     isLoading -> MapDirectorySkeleton()
                     issue == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            if (currentMode == null) "暂无地图资料" else "该模式暂无地图",
+                            if (currentMode == null) stringResource(R.string.hub_no_map_data_available) else stringResource(R.string.hub_no_maps_for_this_mode),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -2172,7 +2180,7 @@ private fun MapDirectoryCard(
                     )
                 }
                 Text(
-                    map.name,
+                    gameName(map.name),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
@@ -2193,7 +2201,7 @@ private fun MapDirectoryCard(
                     animatedVisibilityScope,
                     clipShape = cardShape
                 )
-                MapCaption(map.name, Modifier.align(Alignment.BottomCenter))
+                MapCaption(gameName(map.name), Modifier.align(Alignment.BottomCenter))
             }
         }
     }

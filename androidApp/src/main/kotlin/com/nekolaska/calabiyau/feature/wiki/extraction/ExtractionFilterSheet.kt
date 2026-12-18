@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -28,21 +30,22 @@ internal fun ExtractionFilterSheet(
     onCategory: (String?) -> Unit, onQuality: (Int?) -> Unit, onMaterialTag: (String?) -> Unit,
     onSort: (ExtractionSort) -> Unit, onDescending: (Boolean) -> Unit, onClear: (() -> Unit)?, onDismiss: () -> Unit
 ) {
+    val texts = LocalResources.current
     WikiSheetFrame(onDismiss) {
         ExtractionFilterPanel(onClear, onDismiss) {
             if (categories.isNotEmpty()) item("category") {
-                val label = if (kind == ExtractionCatalogKind.ATTACHMENTS) "槽位" else "分类"
+                val label = if (kind == ExtractionCatalogKind.ATTACHMENTS) texts.getString(R.string.combat_slot_alt) else texts.getString(R.string.ui_category_tab)
                 ExtractionFilterGroup(label) {
-                    TacticalFilterChip("全部$label", category == null, onClick = { onCategory(null) })
+                    TacticalFilterChip(texts.getString(R.string.combat_all, label), category == null, onClick = { onCategory(null) })
                     categories.forEach { value ->
-                        TacticalFilterChip(value, value == category, onClick = { onCategory(value.takeUnless { it == category }) })
+                        TacticalFilterChip(value.dropLabelParts().joinToString(" "), value == category, onClick = { onCategory(value.takeUnless { it == category }) })
                     }
                 }
             }
             if (qualities.isNotEmpty()) item("quality") {
-                ExtractionFilterGroup("品质") {
-                    TacticalFilterChip("全部品质", quality == null, onClick = { onQuality(null) })
-                    qualities.forEach { (code, label) ->
+                ExtractionFilterGroup(texts.getString(R.string.combat_rarity)) {
+                    TacticalFilterChip(texts.getString(R.string.ui_rarity), quality == null, onClick = { onQuality(null) })
+                    qualities.forEach { [code, label] ->
                         val selected = code == quality
                         TacticalFilterChip(
                             label, selected, onClick = { onQuality(code.takeUnless { selected }) },
@@ -55,14 +58,14 @@ internal fun ExtractionFilterSheet(
                 MaterialTagFilter(materialTags, materialTag, onMaterialTag)
             }
             if (sorts.size > 1) item("sort") {
-                ExtractionFilterGroup("排序") {
+                ExtractionFilterGroup(texts.getString(R.string.combat_sort_by)) {
                     sorts.forEach { TacticalFilterChip(it.label, it == sort, onClick = { onSort(it) }) }
                 }
             }
             if (sort != ExtractionSort.DEFAULT) item("direction") {
-                ExtractionFilterGroup("排序方向") {
-                    TacticalFilterChip("降序", descending, onClick = { onDescending(true) })
-                    TacticalFilterChip("升序", !descending, onClick = { onDescending(false) })
+                ExtractionFilterGroup(texts.getString(R.string.combat_sort_direction)) {
+                    TacticalFilterChip(texts.getString(R.string.combat_descending), descending, onClick = { onDescending(true) })
+                    TacticalFilterChip(texts.getString(R.string.combat_ascending), !descending, onClick = { onDescending(false) })
                 }
             }
         }
@@ -71,14 +74,15 @@ internal fun ExtractionFilterSheet(
 
 @Composable
 internal fun ExtractionFilterPanel(onReset: (() -> Unit)?, onDismiss: () -> Unit, content: LazyListScope.() -> Unit) {
+    val texts = LocalResources.current
     ExtractionSheetBody(footer = {
-        ExtractionSheetFooter("完成", onDismiss) {
+        ExtractionSheetFooter(texts.getString(R.string.page_done), onDismiss) {
             TextButton(onClick = { onReset?.invoke() }, enabled = onReset != null,
-                modifier = Modifier.heightIn(min = 48.dp), shape = TacticalStyle.tileShape) { Text("重置") }
+                modifier = Modifier.heightIn(min = 48.dp), shape = TacticalStyle.tileShape) { Text(texts.getString(R.string.combat_reset)) }
         }
     }) {
         item("filter-title") {
-            Text("筛选与排序", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
+            Text(texts.getString(R.string.combat_filter_and_sort), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold)
         }
         content()
@@ -87,8 +91,9 @@ internal fun ExtractionFilterPanel(onReset: (() -> Unit)?, onDismiss: () -> Unit
 
 @Composable
 internal fun MaterialTagFilter(options: List<String>, selected: String?, onSelect: (String?) -> Unit) {
-    ExtractionFilterGroup("材料标签") {
-        TacticalFilterChip("全部标签", selected == null, onClick = { onSelect(null) })
+    val texts = LocalResources.current
+    ExtractionFilterGroup(texts.getString(R.string.combat_material_tags)) {
+        TacticalFilterChip(texts.getString(R.string.combat_all_tags), selected == null, onClick = { onSelect(null) })
         options.forEach { tag ->
             TacticalFilterChip(tag, selected == tag, onClick = { onSelect(tag.takeUnless { it == selected }) })
         }

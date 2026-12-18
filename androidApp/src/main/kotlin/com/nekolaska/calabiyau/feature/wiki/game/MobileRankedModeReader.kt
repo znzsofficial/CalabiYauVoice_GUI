@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.game
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -25,7 +27,7 @@ import com.nekolaska.calabiyau.feature.wiki.game.model.MobileRankedSeason
 import com.nekolaska.calabiyau.feature.wiki.game.model.MobileRankedSections
 import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
 
-private enum class RankPanel(val title: String) { SEASONS("赛季与奖励"), RULES("排位规则") }
+private enum class RankPanel(val title: Int) { SEASONS(R.string.catalog_ui_seasons), RULES(R.string.catalog_ui_rank_rules) }
 private val rangeSeparator = Regex("\\s*[~～—–]\\s*")
 private val chineseDateTime = Regex("""^(\d{4})年(\d{2})月(\d{2})日\s*(\d{2}:\d{2})$""")
 
@@ -46,7 +48,7 @@ internal fun MobileRankedModeReader(ranked: MobileRankedSections, onOpenLink: (S
                 Tab(
                     selected = item == panel,
                     onClick = { panel = item },
-                    text = { Text(item.title) },
+                    text = { Text(stringResource(item.title)) },
                     selectedContentColor = selectedColor,
                     unselectedContentColor = unselectedColor
                 )
@@ -74,8 +76,8 @@ private fun MobileSeasonList(ranked: MobileRankedSections, onOpenLink: (String) 
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                MobileModesHeading("赛季时间")
-                ranked.rewardsSource?.let { ModeWikiLink("全部奖励", it, onOpenLink) }
+                MobileModesHeading(stringResource(R.string.catalog_ui_season_dates))
+                ranked.rewardsSource?.let { ModeWikiLink(stringResource(R.string.catalog_ui_rewards), it, onOpenLink) }
             }
         }
         itemsIndexed(ranked.seasons, key = { index, season -> "season:$index:${season.title}" }) { index, season ->
@@ -83,7 +85,7 @@ private fun MobileSeasonList(ranked: MobileRankedSections, onOpenLink: (String) 
         }
         if (ranked.rewardNotes.isNotEmpty() || ranked.unmatchedRewards.isNotEmpty()) item("other-rewards") {
             Column(Modifier.padding(top = AppSpacing.medium), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
-                MobileModesHeading("赛季奖励")
+                MobileModesHeading(stringResource(R.string.catalog_ui_season_rewards))
                 ranked.rewardNotes.forEach { block ->
                     val isHeading = block.kind == Kind.HEADING
                     val modifier = if (isHeading) Modifier.semantics { heading() } else Modifier
@@ -93,7 +95,7 @@ private fun MobileSeasonList(ranked: MobileRankedSections, onOpenLink: (String) 
             }
         }
         ranked.dateSource?.let { url ->
-            item("dates-source") { ModeWikiLink("赛季时间原文", url, onOpenLink) }
+            item("dates-source") { ModeWikiLink(stringResource(R.string.catalog_ui_dates_source), url, onOpenLink) }
         }
     }
 }
@@ -120,19 +122,20 @@ private fun SeasonCardContent(season: MobileRankedSeason, onOpenLink: (String) -
                 Text(season.period, style = MaterialTheme.typography.bodyMedium.tacticalTabular())
             } else if (maxWidth >= 376.dp && LocalDensity.current.fontScale <= 1.2f) {
                 Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
-                    SeasonDate("开始", dates[0], Modifier.weight(1f))
-                    SeasonDate("结束", dates[1], Modifier.weight(1f))
+                    SeasonDate(stringResource(R.string.catalog_ui_start), dates[0], Modifier.weight(1f))
+                    SeasonDate(stringResource(R.string.catalog_ui_end), dates[1], Modifier.weight(1f))
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-                    SeasonDate("开始", dates[0])
-                    SeasonDate("结束", dates[1])
+                    SeasonDate(stringResource(R.string.catalog_ui_start), dates[0])
+                    SeasonDate(stringResource(R.string.catalog_ui_end), dates[1])
                 }
             }
         }
         season.rewardUrl?.let { url ->
-            ModeWikiLink("查看段位奖励", url, onOpenLink, modifier = Modifier.semantics {
-                onClick(label = "查看${season.title}段位奖励", action = null)
+            val rewardLabel = stringResource(R.string.catalog_ui_rank_label, season.title)
+            ModeWikiLink(stringResource(R.string.catalog_ui_rank_rewards), url, onOpenLink, modifier = Modifier.semantics {
+                onClick(label = rewardLabel, action = null)
             })
         }
     }
@@ -141,7 +144,7 @@ private fun SeasonCardContent(season: MobileRankedSeason, onOpenLink: (String) -
 @Composable
 private fun SeasonDate(label: String, value: String, modifier: Modifier = Modifier) {
     val display = remember(value) {
-        chineseDateTime.matchEntire(value)?.destructured?.let { (year, month, day, time) -> "$year-$month-$day $time" } ?: value
+        chineseDateTime.matchEntire(value)?.destructured?.let { [year, month, day, time] -> "$year-$month-$day $time" } ?: value
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)

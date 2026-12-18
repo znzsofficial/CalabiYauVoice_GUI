@@ -1,15 +1,21 @@
 package com.nekolaska.calabiyau.feature.settings
 
-internal enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
-    HOME("设置"),
-    QUICK_ENTRIES("首页快捷入口", HOME),
-    APPEARANCE("外观", HOME),
-    WALLPAPER("壁纸", HOME),
-    DOWNLOADS("下载与存储", HOME),
-    WIKI("Wiki 与账号", HOME),
-    ABOUT("关于", HOME),
-    COLORS("配色细节", APPEARANCE),
-    STORAGE("存储空间", DOWNLOADS);
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
+
+internal enum class SettingsPage(private val titleRes: Int, val parent: SettingsPage? = null) {
+    HOME(R.string.settings_home),
+    QUICK_ENTRIES(R.string.settings_shortcuts, HOME),
+    APPEARANCE(R.string.settings_look, HOME),
+    WALLPAPER(R.string.settings_wall, HOME),
+    DOWNLOADS(R.string.settings_storage, HOME),
+    WIKI(R.string.settings_account, HOME),
+    ABOUT(R.string.settings_about, HOME),
+    COLORS(R.string.settings_colors, APPEARANCE),
+    STORAGE(R.string.settings_space, DOWNLOADS);
+
+    val title: String @Composable get() = stringResource(titleRes)
 }
 
 internal class SettingsNavigation private constructor(private val pages: List<SettingsPage>) {

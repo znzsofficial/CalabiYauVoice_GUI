@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,10 +33,11 @@ internal fun BioColorBadge(text: String, color: Color) {
 
 @Composable
 internal fun BioDeckQualitySummary(counts: Map<String, Int>, minimums: Map<String, Int>) {
+    val texts = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TacticalSectionHeader("卡组品质")
+        TacticalSectionHeader(texts.getString(R.string.combat_deck_rarity))
         Text(
-            "含默认卡 · 每种品质最多 $MAX_PER_RARITY 张",
+            texts.getString(R.string.combat_up_to_cards_per_rarity_including_defaults, MAX_PER_RARITY),
             style = MaterialTheme.typography.bodySmall.tacticalTabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -47,15 +50,15 @@ internal fun BioDeckQualitySummary(counts: Map<String, Int>, minimums: Map<Strin
                             val count = counts[quality] ?: 0
                             val minimum = minimums[quality] ?: 0
                             val status = when {
-                                count < minimum -> "还差 ${minimum - count} 张"
-                                count > MAX_PER_RARITY -> "超出 ${count - MAX_PER_RARITY} 张"
-                                else -> "已达要求"
+                                count < minimum -> texts.getString(R.string.combat_needed, minimum - count)
+                                count > MAX_PER_RARITY -> texts.getString(R.string.combat_over_limit_by, count - MAX_PER_RARITY)
+                                else -> texts.getString(R.string.combat_requirement_met)
                             }
                             TacticalSpecTile(
                                 label = quality,
-                                value = "已选 $count 张",
+                                value = texts.getString(R.string.combat_selected, count),
                                 modifier = Modifier.weight(1f),
-                                supportingText = "至少 $minimum 张",
+                                supportingText = texts.getString(R.string.combat_minimum, minimum),
                                 deltaText = status,
                                 deltaColor = if (count in minimum..MAX_PER_RARITY) MaterialTheme.colorScheme.onSurfaceVariant
                                 else MaterialTheme.colorScheme.error

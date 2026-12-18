@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -93,9 +95,11 @@ internal fun TextToolsPage(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val scope = rememberCoroutineScope()
     val toolJobs = ToolJobCallbacks(
+        strings = strings,
         onBusyChange = onBusyChange,
         onResult = onResult,
         showSnack = showSnack
@@ -157,10 +161,10 @@ internal fun TextToolsPage(
     @Composable
     fun HistoryActions() {
         IconButton(onClick = { undo() }, enabled = !isBusy && undoStack.isNotEmpty()) {
-            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销")
+            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = strings.getString(R.string.media_undo))
         }
         IconButton(onClick = { redo() }, enabled = !isBusy && redoStack.isNotEmpty()) {
-            Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做")
+            Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = strings.getString(R.string.media_redo))
         }
     }
 
@@ -207,13 +211,13 @@ internal fun TextToolsPage(
                 viewportStartMs = 0f
                 viewportDurationMs = min(60_000f, max(10_000f, totalDurationMs().toFloat()))
                 showSnack(
-                    if (parsed.truncated) "已导入 ${parsed.clips.size} 条（过大文件已截断）"
-                    else "已导入 ${parsed.clips.size} 条"
+                    if (parsed.truncated) strings.getString(R.string.media_clips_imported_large_file_truncated, parsed.clips.size)
+                    else strings.getString(R.string.media_clips_imported, parsed.clips.size)
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                showSnack("导入失败：${e.message ?: "未知错误"}")
+                showSnack(strings.getString(R.string.media_import_failed, e.mediaMessage(strings)))
             } finally {
                 onBusyChange(false)
             }
@@ -221,18 +225,18 @@ internal fun TextToolsPage(
     }
 
     fun exportTimeline(shiftMs: Int, normalize: Boolean, skipEmptyText: Boolean) {
-        if (clips.isEmpty()) { showSnack("没有可导出的片段"); return }
+        if (clips.isEmpty()) { showSnack(strings.getString(R.string.media_no_clips_to_export)); return }
         val format = exportFormat
         val input = clips.toList()
         scope.launchToolJob(
             callbacks = toolJobs,
-            errorLabel = "导出失败"
+            errorLabel = strings.getString(R.string.media_export_failed)
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "文本工具/时间轴")
             val requested = File(outputDir, "timeline_${System.currentTimeMillis()}.${format.ext}")
             var source = input
             if (skipEmptyText) source = source.filter { it.text.isNotBlank() }
-            if (source.isEmpty()) error("所有片段都为空文本，无法导出")
+            if (source.isEmpty()) error(strings.getString(R.string.media_all_clips_are_empty))
             source = if (normalize) {
                 val sorted = source.sortedBy { it.startMs }
                 var cursor = 0L
@@ -256,7 +260,7 @@ internal fun TextToolsPage(
                 TimelineExportFormat.SSA -> toSsa(shifted)
             }
             val target = publishToolOutput(requested) { it.writeText(content) }
-            ToolOutput(title = "时间轴导出完成", message = "已导出 ${target.name}", files = listOf(target), directory = outputDir)
+            ToolOutput(title = strings.getString(R.string.media_timeline_exported), message = strings.getString(R.string.media_exported, target.name), files = listOf(target), directory = outputDir)
         }
     }
 
@@ -320,8 +324,8 @@ internal fun TextToolsPage(
                         onClick = {
                             onPickFilesFromFileManager(
                                 AppPrefs.savePath,
-                                "导入时间轴文件",
-                                "导入时间轴文件，可在文件管理中选文件，也可改用系统选择器。",
+                                strings.getString(R.string.media_import_timeline),
+                                strings.getString(R.string.media_choose_a_timeline_file_in_the_file),
                                 false,
                                 { picker.launch("*/*") }
                             ) { paths ->
@@ -333,7 +337,7 @@ internal fun TextToolsPage(
                     ) {
                         Icon(Icons.Outlined.FileOpen, contentDescription = null)
                         Spacer(Modifier.size(6.dp))
-                        Text("导入")
+                        Text(strings.getString(R.string.media_import))
                     }
 
                     FilledTonalButton(
@@ -349,14 +353,14 @@ internal fun TextToolsPage(
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null)
                         Spacer(Modifier.size(6.dp))
-                        Text("新增")
+                        Text(strings.getString(R.string.media_add))
                     }
 
                     FilledTonalButton(
                         onClick = { normalizeSort() },
                         enabled = !isBusy,
                         shape = smoothCornerShape(20.dp)
-                    ) { Text("整理") }
+                    ) { Text(strings.getString(R.string.media_sort)) }
                 }
 
                 SplitButtonLayout(
@@ -364,7 +368,7 @@ internal fun TextToolsPage(
                         SplitButtonDefaults.TonalLeadingButton(onClick = { showExportDialog = true }, enabled = !isBusy) {
                             Icon(Icons.Outlined.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("导出 ${exportFormat.label}")
+                            Text(strings.getString(R.string.media_export, exportFormat.label))
                         }
                     },
                     trailingButton = {
@@ -372,7 +376,7 @@ internal fun TextToolsPage(
                             SplitButtonDefaults.TonalTrailingButton(
                                 checked = exportFormatExpanded, onCheckedChange = { exportFormatExpanded = it }, enabled = !isBusy
                             ) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "选择导出格式")
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = strings.getString(R.string.media_select_export_format))
                             }
                             DropdownMenu(expanded = exportFormatExpanded, onDismissRequest = { exportFormatExpanded = false }) {
                                 TimelineExportFormat.entries.forEachIndexed { index, format ->
@@ -420,14 +424,14 @@ internal fun TextToolsPage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "拖动平移，双指缩放；选中后左右滑动调整时间段",
+                        strings.getString(R.string.media_drag_to_pan_and_pinch_to_zoom),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
-                    Text("吸附(ms)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(strings.getString(R.string.media_snap_ms), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     listOf(1, 10, 50, 100).forEach { step ->
                         val selected = snapMs == step
                         FilterChip(
@@ -486,7 +490,7 @@ internal fun TextToolsPage(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("编辑片段", modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(strings.getString(R.string.media_edit_clip), modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Row {
                             HistoryActions()
                             IconButton(
@@ -497,7 +501,7 @@ internal fun TextToolsPage(
                                     selectedId = clips.firstOrNull()?.id ?: -1L
                                 }
                             ) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.getString(R.string.media_delete), tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -517,7 +521,7 @@ internal fun TextToolsPage(
                                 replaceClip(clip.copy(startMs = s, endMs = e))
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("起点 -$snapMs", style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
+                        ) { Text(strings.getString(R.string.media_start_minus, snapMs), style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
                         OutlinedButton(
                             enabled = !isBusy,
                             onClick = {
@@ -526,7 +530,7 @@ internal fun TextToolsPage(
                                 replaceClip(clip.copy(startMs = s, endMs = e))
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("起点 +$snapMs", style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
+                        ) { Text(strings.getString(R.string.media_start_plus, snapMs), style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -536,7 +540,7 @@ internal fun TextToolsPage(
                                 replaceClip(clip.copy(endMs = e))
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("终点 -$snapMs", style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
+                        ) { Text(strings.getString(R.string.media_end_minus, snapMs), style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
                         OutlinedButton(
                             enabled = !isBusy,
                             onClick = {
@@ -544,7 +548,7 @@ internal fun TextToolsPage(
                                 replaceClip(clip.copy(endMs = e))
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("终点 +$snapMs", style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
+                        ) { Text(strings.getString(R.string.media_end_plus, snapMs), style = MaterialTheme.typography.labelLarge.tacticalTabular()) }
                     }
 
                     var text by remember(clip.id, clip.text) { mutableStateOf(clip.text) }
@@ -555,7 +559,7 @@ internal fun TextToolsPage(
                             text = it
                             replaceClip(clip.copy(text = it))
                         },
-                        label = { Text("字幕文本") },
+                        label = { Text(strings.getString(R.string.media_subtitle_text)) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = smoothCornerShape(12.dp),
                         minLines = 2
@@ -590,7 +594,7 @@ internal fun TextToolsPage(
                             style = MaterialTheme.typography.labelMedium.tacticalTabular()
                         )
                         Text(
-                            clip.text.ifBlank { "（空文本）" },
+                            clip.text.ifBlank { strings.getString(R.string.media_empty_label) },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
@@ -796,12 +800,13 @@ private fun ExportTimelineDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit
 ) {
+    val strings = LocalResources.current
     var shiftText by rememberSaveable(initialShiftMs) { mutableStateOf(initialShiftMs.toString()) }
     val shift = shiftText.trim().toIntOrNull()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导出设置") },
+        title = { Text(strings.getString(R.string.media_export_settings)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -811,28 +816,28 @@ private fun ExportTimelineDialog(
                     value = shiftText,
                     textStyle = MaterialTheme.typography.bodyLarge.tacticalTabular(),
                     onValueChange = { shiftText = it },
-                    label = { Text("时间偏移（ms）") },
+                    label = { Text(strings.getString(R.string.media_time_offset_ms)) },
                     isError = shift == null,
                     modifier = Modifier.fillMaxWidth(),
                     shape = smoothCornerShape(12.dp),
                     singleLine = true
                 )
                 Text(
-                    if (shift == null) "时间偏移须为整数，0 表示不偏移" else "正数延后，负数提前。起始时间不早于 0 秒。",
+                    if (shift == null) strings.getString(R.string.media_enter_a_whole_number_use_0_for) else strings.getString(R.string.media_positive_values_delay_subtitles_negative_values_advance),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                     color = if (shift == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                ExportOption("导出前自动整理时间（防重叠）", normalize, onNormalizeChange)
-                ExportOption("忽略空文本片段", skipEmptyText, onSkipEmptyTextChange)
+                ExportOption(strings.getString(R.string.media_prevent_timing_overlaps_on_export), normalize, onNormalizeChange)
+                ExportOption(strings.getString(R.string.media_skip_empty_clips), skipEmptyText, onSkipEmptyTextChange)
             }
         },
         confirmButton = {
             TextButton(onClick = { shift?.let(onConfirm) }, enabled = shift != null) {
-                Text("开始导出")
+                Text(strings.getString(R.string.media_export_label))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
         },
         shape = smoothCornerShape(28.dp)
     )
@@ -871,8 +876,8 @@ private fun parseTimelineFromInput(context: Context, input: PickedInput, startId
 }
 
 internal fun parseTimeline(ext: String, startId: Long, reader: () -> BufferedReader?): ParsedTimeline {
-    fun openReader() = reader() ?: error("无法读取所选文件")
-    val (clips, truncated) = when (ext) {
+    fun openReader() = reader() ?: mediaError(R.string.media_cannot_read_selected_file)
+    val [clips, truncated] = when (ext) {
         "srt", "vtt" -> parseSrtStream(openReader(), startId)
         "lrc" -> parseLrcStream(openReader(), startId)
         "ass", "ssa" -> parseAssStream(openReader(), startId)
@@ -884,7 +889,7 @@ internal fun parseTimeline(ext: String, startId: Long, reader: () -> BufferedRea
             }
         }
     }
-    check(clips.isNotEmpty()) { "未找到有效的字幕时间轴" }
+    mediaCheck(clips.isNotEmpty(), R.string.media_no_valid_subtitle_timeline_found)
     return ParsedTimeline(clips, truncated)
 }
 
@@ -1000,7 +1005,7 @@ private fun parseSrtTime(value: String): Long {
 private val assTime = Regex("""([0-9]{1,2}):([0-5][0-9]):([0-5][0-9])(?:\.([0-9]{1,3}))?""")
 
 private fun parseAssTime(value: String): Long? {
-    val (hours, minutes, seconds, fraction) = assTime.matchEntire(value.trim())?.destructured ?: return null
+    val [hours, minutes, seconds, fraction] = assTime.matchEntire(value.trim())?.destructured ?: return null
     return hours.toLong() * 3_600_000 + minutes.toLong() * 60_000 + seconds.toLong() * 1_000 +
         fraction.padEnd(3, '0').toLong()
 }

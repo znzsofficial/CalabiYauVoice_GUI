@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,7 +88,7 @@ import coil3.compose.AsyncImage
 fun BackNavButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-    contentDescription: String = "返回",
+    contentDescription: String = stringResource(R.string.go_back),
     enabled: Boolean = true
 ) {
     FilledTonalIconButton(
@@ -118,7 +120,7 @@ fun SearchBar(
     onSearch: (() -> Unit)? = null,
     onClear: () -> Unit,
     isSearching: Boolean,
-    placeholder: String = "搜索角色名称..."
+    placeholder: String = stringResource(R.string.ui_search_agents)
 ) {
     TextField(
         value = keyword,
@@ -157,7 +159,7 @@ fun SearchBar(
         trailingIcon = {
             if (keyword.isNotEmpty()) {
                 IconButton(onClick = onClear) {
-                    Icon(Icons.Default.Close, "清空")
+                    Icon(Icons.Default.Close, stringResource(R.string.clear))
                 }
             }
         },
@@ -253,7 +255,7 @@ fun QualityFilterChips(
     levels: List<Pair<Int, String>>,
     onSelectedLevelChange: (Int?) -> Unit,
     modifier: Modifier = Modifier,
-    allLabel: String = "全部品质",
+    allLabel: String = stringResource(R.string.ui_rarity),
     colorForLevel: (@Composable (Int) -> Color)? = null
 ) {
     Row(
@@ -268,7 +270,7 @@ fun QualityFilterChips(
             shape = smoothCornerShape(AppShapes.chipRadius),
             label = { Text(allLabel, maxLines = 1) }
         )
-        levels.forEach { (level, label) ->
+        levels.forEach { [level, label] ->
             FilterChip(
                 selected = selectedLevel == level,
                 onClick = { onSelectedLevelChange(if (selectedLevel == level) null else level) },
@@ -308,8 +310,8 @@ internal fun WikiTonalAction(
 
 @Composable
 fun RefreshActionButton(onClick: () -> Unit, enabled: Boolean = true) {
-    WikiTonalAction(onClick, enabled, label = "刷新") {
-        Icon(Icons.Outlined.Refresh, contentDescription = "刷新")
+    WikiTonalAction(onClick, enabled, label = stringResource(R.string.ui_refresh)) {
+        Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.ui_refresh))
     }
 }
 
@@ -321,7 +323,7 @@ internal val LocalWikiFavoriteAction = staticCompositionLocalOf<@Composable () -
 fun OpenWikiActionButton(
     wikiUrl: String,
     onOpenWikiUrl: (String) -> Unit,
-    contentDescription: String = "打开 Wiki"
+    contentDescription: String = stringResource(R.string.drawer_open_wiki)
 ) {
     LocalWikiFavoriteAction.current()
     OriginalArticleButton(wikiUrl, onOpenWikiUrl, contentDescription)
@@ -347,8 +349,8 @@ internal fun WikiPageTopBar(
     wikiUrl: String,
     onOpenWikiUrl: (String) -> Unit,
     refreshEnabled: Boolean = true,
-    backDescription: String = "返回",
-    originalDescription: String = "查看 Wiki 原文",
+    backDescription: String = stringResource(R.string.go_back),
+    originalDescription: String = stringResource(R.string.ui_original),
     scrollBehavior: TopAppBarScrollBehavior? = null,
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors()
 ) {
@@ -370,8 +372,8 @@ internal fun WikiPageTopBar(
                 AppBarRow(
                     maxItemCount = if (compact) 1 else 2,
                     overflowIndicator = { menu ->
-                        WikiTonalAction(onClick = { menu.show() }, label = "更多操作") {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
+                        WikiTonalAction(onClick = { menu.show() }, label = stringResource(R.string.ui_more_actions)) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ui_more_actions))
                         }
                     }
                 ) {
@@ -379,7 +381,7 @@ internal fun WikiPageTopBar(
                         appbarContent = { RefreshActionButton(onRefresh, refreshEnabled) },
                         menuContent = { menu ->
                             DropdownMenuItem(
-                                text = { Text("刷新") },
+                                text = { Text(stringResource(R.string.ui_refresh)) },
                                 leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
                                 enabled = refreshEnabled,
                                 onClick = { menu.dismiss(); onRefresh() }
@@ -390,7 +392,7 @@ internal fun WikiPageTopBar(
                         appbarContent = { OriginalArticleButton(wikiUrl, onOpenWikiUrl, originalDescription) },
                         menuContent = { menu ->
                             DropdownMenuItem(
-                                text = { Text("查看 Wiki 原文") },
+                                text = { Text(stringResource(R.string.ui_original)) },
                                 leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
                                 enabled = wikiUrl.isNotBlank(),
                                 onClick = { menu.dismiss(); onOpenWikiUrl(wikiUrl) }

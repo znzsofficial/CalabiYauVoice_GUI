@@ -1,8 +1,7 @@
 package com.nekolaska.calabiyau.feature.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +29,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
@@ -93,30 +94,31 @@ private fun SettingsPageLayout(title: String, onBack: () -> Unit, content: @Comp
 
 @Composable
 private fun WikiAccountSettings() {
+    val strings = LocalResources.current
     val desktopMode by AppPrefs.wikiDesktopModeState.collectAsState()
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
-    SettingsGroupHeader("浏览与账号", topPadding = AppSpacing.small)
+    SettingsGroupHeader(strings.getString(R.string.ui_browsing_and_account), topPadding = AppSpacing.small)
     SettingsCard {
         SettingsToggleItem(
             icon = Icons.Outlined.DesktopWindows,
-            title = "桌面版网页",
-            subtitle = if (desktopMode) "默认请求桌面版页面" else "默认请求移动版页面",
+            title = strings.getString(R.string.desktop_site),
+            subtitle = if (desktopMode) strings.getString(R.string.ui_request_desktop_pages_by_default) else strings.getString(R.string.ui_request_mobile_pages_by_default),
             checked = desktopMode,
             onCheckedChange = { AppPrefs.wikiDesktopMode = it }
         )
         SettingsDivider()
         SettingsItem(
             icon = Icons.Outlined.DeleteSweep,
-            title = "退出登录",
-            subtitle = "清除 Wiki 登录信息",
+            title = strings.getString(R.string.ui_sign_out),
+            subtitle = strings.getString(R.string.ui_clear_wiki_credentials),
             iconTint = MaterialTheme.colorScheme.error
         ) { confirmLogout = true }
     }
     if (confirmLogout) {
         SettingsDialog(
             onDismissRequest = { confirmLogout = false },
-            title = { Text("退出登录") },
-            text = { Text("将清除 Wiki 登录信息。之后需要重新登录才能使用投票等功能。") },
+            title = { Text(strings.getString(R.string.ui_sign_out)) },
+            text = { Text(strings.getString(R.string.ui_your_wiki_session_will_be_cleared_sign)) },
             confirmButton = {
                 FilledTonalButton(
                     onClick = {
@@ -127,9 +129,9 @@ private fun WikiAccountSettings() {
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
-                ) { Text("确定清除") }
+                ) { Text(strings.getString(R.string.ui_confirm_logout)) }
             },
-            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(strings.getString(R.string.cancel)) } }
         )
     }
 }

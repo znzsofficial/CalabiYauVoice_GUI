@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.settings
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -47,19 +49,22 @@ internal fun OfflineMaterialsItem(
     inspecting: Boolean,
     onOpen: () -> Unit
 ) {
+    val strings = LocalResources.current
     val count = entries.values.count { it.readable }
     val size = entries.values.sumOf { it.file?.size ?: 0L }
     val summary = when {
-        active != null -> if (removing) "正在删除缓存…" else "正在更新「${active.title}」…"
-        inspecting -> "正在读取…"
-        inspectionFailed -> "无法读取缓存信息"
-        size == 0L && count == 0 -> "未缓存"
-        else -> "已缓存 $count 项 · ${formatFileSize(size).replace(' ', '\u00a0')}"
+        active != null -> if (removing) strings.getString(R.string.ui_removing_cache) else strings.getString(R.string.ui_updating, active.displayTitle(strings))
+        inspecting -> strings.getString(R.string.ui_loading)
+        inspectionFailed -> strings.getString(R.string.ui_cache_information_unavailable)
+        size == 0L && count == 0 -> strings.getString(R.string.ui_not_cached)
+        else -> null
     }
     SettingsItem(
         icon = Icons.Outlined.OfflinePin,
-        title = "离线资料",
-        subtitle = summary,
+        title = strings.getString(R.string.ui_offline_pages),
+        subtitle = summary ?: strings.getString(R.string.ui_cached_page_count, count),
+        value = if (summary == null) formatFileSize(size) else null,
+        tabularValue = true,
         tabularSubtitle = true,
         onClick = onOpen
     )
@@ -79,16 +84,17 @@ internal fun ColumnScope.OfflineMaterialsContent(
     onRemove: (OfflineMaterial) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalResources.current
     var confirm by remember { mutableStateOf<OfflineMaterial?>(null) }
     val colors = MaterialTheme.colorScheme
-    Text("离线资料", Modifier.padding(horizontal = AppSpacing.screen), style = MaterialTheme.typography.titleLarge)
+    Text(strings.getString(R.string.ui_offline_pages), Modifier.padding(horizontal = AppSpacing.screen), style = MaterialTheme.typography.titleLarge)
     LazyColumn(
         modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 560.dp),
         contentPadding = PaddingValues(vertical = AppSpacing.small)
     ) {
         item {
             Text(
-                if (inspectionFailed) "无法读取缓存信息" else "仅缓存正文和目录，不含图片、音视频及链接页面。",
+                if (inspectionFailed) strings.getString(R.string.ui_cache_information_unavailable) else strings.getString(R.string.ui_saves_text_and_indexes_only_images_media),
                 modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant
             )
@@ -103,7 +109,7 @@ internal fun ColumnScope.OfflineMaterialsContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(item.title, style = AppTextStyles.settingsItemTitle, modifier = Modifier.align(Alignment.CenterVertically))
+                    Text(item.displayTitle(strings), style = AppTextStyles.settingsItemTitle, modifier = Modifier.align(Alignment.CenterVertically))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (active == item) {
                             CircularProgressIndicator(Modifier.size(AppSizes.iconSmall), strokeWidth = 2.dp)
@@ -113,37 +119,46 @@ internal fun ColumnScope.OfflineMaterialsContent(
                             onClick = { onUpdate(listOf(item)) }
                         ) {
                             Text(when {
-                                active == item -> if (removing) "删除中" else "更新中"
-                                state?.readable == true -> "更新"
-                                file != null -> "重新缓存"
-                                else -> "缓存"
+                                active == item -> if (removing) strings.getString(R.string.ui_removing) else strings.getString(R.string.ui_updating_now)
+                                state?.readable == true -> strings.getString(R.string.ui_update)
+                                file != null -> strings.getString(R.string.ui_download_again)
+                                else -> strings.getString(R.string.ui_save_offline)
                             })
                         }
                         if (file != null) {
                             IconButton(enabled = enabled, onClick = { confirm = item }) {
-                                Icon(Icons.Outlined.Delete, "删除缓存：${item.title}", modifier = Modifier.size(AppSizes.iconSmall))
+                                Icon(Icons.Outlined.Delete, strings.getString(R.string.ui_cache_remove, item.displayTitle(strings)), modifier = Modifier.size(AppSizes.iconSmall))
                             }
                         }
                     }
                 }
                 val size = file?.let { formatFileSize(it.size).replace(' ', '\u00a0') }
                 val details = when {
-                    state == null -> "正在读取…"
-                    file == null -> "未缓存"
-                    !state.readable -> "缓存不可用 · $size"
-                    file.updatedAt <= 0 -> "更新时间未知 · $size"
-                    else -> "更新于 ${formatDateTime(file.updatedAt)} · $size"
+                    state == null -> strings.getString(R.string.ui_loading)
+                    file == null -> strings.getString(R.string.ui_not_cached)
+                    !state.readable -> strings.getString(R.string.ui_cache_missing)
+                    file.updatedAt <= 0 -> strings.getString(R.string.ui_cache_date_unknown)
+                    else -> strings.getString(R.string.ui_cache_date, formatDateTime(file.updatedAt))
                 }
-                Text(
-                    text = if (item in failedUpdates) "更新失败 · $details" else details,
-                    style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = colors.onSurfaceVariant
-                )
+                if (item in failedUpdates) {
+                    Text(strings.getString(R.string.ui_refresh_failed), style = MaterialTheme.typography.labelMedium, color = colors.error)
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(details, modifier = Modifier.padding(end = AppSpacing.small), style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                        color = colors.onSurfaceVariant)
+                    if (size != null) {
+                        Text(size, style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = colors.onSurface)
+                    }
+                }
             }
         }
     }
     HorizontalDivider()
     val status = when {
-        active != null -> if (removing) "正在删除缓存…" else "正在更新「${active.title}」…"
+        active != null -> if (removing) strings.getString(R.string.ui_removing_cache) else strings.getString(R.string.ui_updating, active.displayTitle(strings))
         inspectionFailed -> null
         else -> feedback
     }
@@ -159,24 +174,37 @@ internal fun ColumnScope.OfflineMaterialsContent(
             enabled = enabled
         ) {
             Text(when {
-                inspectionFailed -> "重试"
-                entries.values.any { it.readable } -> "全部更新"
-                else -> "全部缓存"
+                inspectionFailed -> strings.getString(R.string.ui_retry)
+                entries.values.any { it.readable } -> strings.getString(R.string.ui_update_all)
+                else -> strings.getString(R.string.ui_save_all)
             })
         }
-        FilledTonalButton(onClick = onDismiss, shape = SettingsIconFrameShape) { Text("关闭") }
+        FilledTonalButton(onClick = onDismiss, shape = SettingsIconFrameShape) { Text(strings.getString(R.string.core_ui_close)) }
     }
     confirm?.let { item ->
         SettingsDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("删除离线缓存？") },
-            text = { Text("删除后，「${item.title}」需要联网才能查看。其他离线资料不受影响。") },
+            title = { Text(strings.getString(R.string.ui_remove_offline_copy)) },
+            text = { Text(strings.getString(R.string.ui_remove_copy, item.displayTitle(strings))) },
             confirmButton = {
                 TextButton(enabled = enabled, onClick = { confirm = null; onRemove(item) }) {
-                    Text("删除", color = colors.error)
+                    Text(strings.getString(R.string.ui_delete), color = colors.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(strings.getString(R.string.cancel)) } }
         )
     }
+}
+
+internal fun OfflineMaterial.displayTitle(strings: android.content.res.Resources): String {
+    return strings.getString(when (this) {
+        OfflineMaterial.TIPS -> R.string.ui_offline_tips
+        OfflineMaterial.STORY -> R.string.ui_offline_story
+        OfflineMaterial.HISTORY -> R.string.ui_offline_history
+        OfflineMaterial.BGM -> R.string.ui_offline_bgm
+        OfflineMaterial.GUIDE -> R.string.ui_offline_guide
+        OfflineMaterial.STRINGIFY -> R.string.ui_offline_stringify
+        OfflineMaterial.ROLES -> R.string.ui_offline_roles
+        OfflineMaterial.AUGMENTATION -> R.string.ui_offline_augmentation
+    })
 }

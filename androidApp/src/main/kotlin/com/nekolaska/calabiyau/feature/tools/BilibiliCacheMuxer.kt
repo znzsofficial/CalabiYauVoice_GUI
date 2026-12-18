@@ -1,10 +1,12 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import com.nekolaska.calabiyau.R
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import com.nekolaska.calabiyau.core.util.bestEffort
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -62,14 +64,14 @@ internal fun muxBilibiliM4sCache(
 
 private fun materializeMuxInput(context: Context, input: PickedInput, prefix: String, fallbackExt: String): File {
     input.file?.takeIf { it.exists() }?.let { return it }
-    val uri = input.uri ?: error("未选择${prefix}文件")
+    val uri = input.uri ?: mediaError(R.string.media_no_file_selected, prefix)
     val displayName = context.queryDisplayName(uri) ?: "$prefix.$fallbackExt"
     val ext = displayName.substringAfterLast('.', fallbackExt).ifBlank { fallbackExt }
     val temp = File.createTempFile("bili_${prefix}_", ".$ext", context.cacheDir)
     try {
         context.contentResolver.openInputStream(uri)?.use { inputStream ->
             temp.outputStream().use { output -> inputStream.copyToolBytes(output) }
-        } ?: error("无法读取${displayName}")
+        } ?: mediaError(R.string.media_cannot_read, displayName)
         return temp
     } catch (e: Throwable) { temp.delete(); throw e }
 }
@@ -86,7 +88,7 @@ internal fun splitMediaTracks(
         return ToolOutputBatch().use { batch ->
             val videoSamples = extractSingleTrack(sourceFile, "video/", outputDir, "${baseName}_video", batch)
             val audioSamples = extractSingleTrack(sourceFile, "audio/", outputDir, "${baseName}_audio", batch)
-            if (videoSamples == 0 && audioSamples == 0) error("未找到可拆分的视频或音频轨道")
+            if (videoSamples == 0 && audioSamples == 0) mediaError(R.string.media_no_audio_or_video_tracks_found)
             val published = batch.commit().iterator()
             MediaSplitResult(
                 videoFile = if (videoSamples > 0) published.next() else null,
@@ -108,8 +110,8 @@ private fun muxTracks(videoFile: File, audioFile: File, outputFile: File): Pair<
         videoExtractor.setDataSource(videoFile.absolutePath)
         audioExtractor.setDataSource(audioFile.absolutePath)
 
-        val videoTrack = findTrack(videoExtractor, "video/") ?: error("video.m4s 中未找到视频轨道")
-        val audioTrack = findTrack(audioExtractor, "audio/") ?: error("audio.m4s 中未找到音频轨道")
+        val videoTrack = findTrack(videoExtractor, "video/") ?: mediaError(R.string.media_no_video_track_in_video_m4s)
+        val audioTrack = findTrack(audioExtractor, "audio/") ?: mediaError(R.string.media_no_audio_track_in_audio_m4s)
         val videoFormat = videoExtractor.getTrackFormat(videoTrack)
         val audioFormat = audioExtractor.getTrackFormat(audioTrack)
 
@@ -123,12 +125,12 @@ private fun muxTracks(videoFile: File, audioFile: File, outputFile: File): Pair<
         return writeFinalizedTracks(muxer::stop) {
             val videoSamples = copySamples(videoExtractor, muxer, outVideoTrack)
             val audioSamples = copySamples(audioExtractor, muxer, outAudioTrack)
-            check(videoSamples > 0) { "视频轨道没有可写入数据" }
-            check(audioSamples > 0) { "音频轨道没有可写入数据" }
+            mediaCheck(videoSamples > 0, R.string.media_video_track_has_no_data)
+            mediaCheck(audioSamples > 0, R.string.media_audio_track_has_no_data)
             videoSamples to audioSamples
         }
     } finally {
-        val _ = runCatching { muxer?.release() }
+        bestEffort { muxer?.release() }
         videoExtractor.release()
         audioExtractor.release()
     }
@@ -173,9 +175,9 @@ private fun extractSingleTrack(
                 val outTrack = muxer.addTrack(format)
                 muxer.start()
                 count = writeFinalizedTracks(muxer::stop) {
-                    copySamples(extractor, muxer, outTrack).also { check(it > 0) { "轨道没有可写入数据" } }
+                    copySamples(extractor, muxer, outTrack).also { mediaCheck(it > 0, R.string.media_track_has_no_data) }
                 }
-            } finally { val _ = runCatching { muxer.release() } }
+            } finally { bestEffort { muxer.release() } }
         }
         count
     } finally {

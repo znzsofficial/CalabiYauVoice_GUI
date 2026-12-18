@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.achievement
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +69,7 @@ internal fun AchievementControls(
     onReset: (() -> Unit)? = null
 ) {
     val loading = resultCount == null
-    val placeholder = if (compact) "搜索成就" else "名称、条件或台词"
+    val placeholder = if (compact) stringResource(R.string.catalog_ui_search_achievements) else stringResource(R.string.catalog_ui_achievement_hint)
     val active = category != ALL_CATEGORIES || level != ALL_LEVELS
     val colors = MaterialTheme.colorScheme
     Column(
@@ -85,8 +87,9 @@ internal fun AchievementControls(
                 AchievementSearchSkeleton(field, placeholder)
                 ShimmerBox(filterButton, shape = AppShapes.compactCard)
             } else {
+                val searchDescription = stringResource(R.string.catalog_ui_achievement_search_desc)
                 SearchBar(
-                    modifier = field.semantics { contentDescription = "搜索成就名称、获得方式或台词" },
+                    modifier = field.semantics { contentDescription = searchDescription },
                     keyword = keyword,
                     onKeywordChange = onKeywordChange,
                     onClear = { onKeywordChange("") },
@@ -103,7 +106,7 @@ internal fun AchievementControls(
                     )
                 ) {
                     BadgedBox(badge = { if (active) Badge(containerColor = colors.onPrimaryContainer) }) {
-                        Icon(Icons.Outlined.Tune, contentDescription = "筛选成就")
+                        Icon(Icons.Outlined.Tune, contentDescription = stringResource(R.string.catalog_ui_achievement_filters))
                     }
                 }
             }
@@ -115,14 +118,14 @@ internal fun AchievementControls(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                AchievementSummaryLabel("${resultCount?.toString() ?: "000"} 项成就", loading)
+                AchievementSummaryLabel(stringResource(R.string.catalog_ui_achievement_total, resultCount?.toString() ?: "000"), loading)
                 if (category != ALL_CATEGORIES) AchievementSummaryLabel(category)
                 if (level != ALL_LEVELS) AchievementLevelBadge(level)
                 if (hasUnavailableFilter) {
-                    Text("部分筛选暂不可用", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Text(stringResource(R.string.catalog_ui_limited_filters), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 }
                 if (onReset != null) {
-                    TextButton(onClick = onReset, shape = AppShapes.capsule) { Text("重置") }
+                    TextButton(onClick = onReset, shape = AppShapes.capsule) { Text(stringResource(R.string.catalog_ui_reset)) }
                 }
             }
         }
@@ -187,7 +190,7 @@ internal fun AchievementFilterSheet(
             ) {
                 item("title") {
                     Text(
-                        "筛选成就",
+                        stringResource(R.string.catalog_ui_achievement_filters),
                         Modifier.semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
@@ -195,19 +198,19 @@ internal fun AchievementFilterSheet(
                 }
                 if (hasUnavailableFilter) item("unavailable") {
                     Text(
-                        "部分筛选暂不适用，已保留之前的选择。",
+                        stringResource(R.string.catalog_ui_filters_saved),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
                 }
                 item("category") {
-                    AchievementFilterOptions("分类", categories, category, onCategory)
+                    AchievementFilterOptions(stringResource(R.string.catalog_ui_category), categories, category, onCategory)
                 }
                 if (levels.size > 1) item("level") {
-                    AchievementFilterOptions("等级", levels, level, onLevel, showLevelDots = true)
+                    AchievementFilterOptions(stringResource(R.string.catalog_ui_level), levels, level, onLevel, showLevelDots = true)
                 } else item("no-levels") {
                     Text(
-                        "当前分类没有可筛选的等级",
+                        stringResource(R.string.catalog_ui_no_levels),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
@@ -220,9 +223,9 @@ internal fun AchievementFilterSheet(
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = { onReset?.invoke() }, enabled = onReset != null, shape = AppShapes.capsule) {
-                    Text("重置筛选")
+                    Text(stringResource(R.string.catalog_ui_reset_filters))
                 }
-                FilledTonalButton(onClick = onDismiss, shape = AppShapes.capsule) { Text("完成") }
+                FilledTonalButton(onClick = onDismiss, shape = AppShapes.capsule) { Text(stringResource(R.string.catalog_ui_done)) }
             }
         }
     }
@@ -259,7 +262,7 @@ private fun AchievementFilterOptions(
                     shape = AppShapes.chip,
                     colors = chipColors,
                     border = null,
-                    label = { Text(option, style = MaterialTheme.typography.labelLarge.tacticalTabular()) },
+                    label = { Text(achievementLabel(option), style = MaterialTheme.typography.labelLarge.tacticalTabular()) },
                     leadingIcon = when {
                         isSelected -> {
                             { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(AppSizes.iconXSmall)) }
@@ -273,4 +276,12 @@ private fun AchievementFilterOptions(
             }
         }
     }
+}
+
+@Composable
+internal fun achievementLabel(value: String): String = when (value) {
+    ALL_LEVELS -> stringResource(R.string.catalog_ui_levels)
+    ALL_CATEGORIES -> stringResource(R.string.catalog_ui_categories)
+    "等级1成就", "等级2成就", "等级3成就", "等级4成就" -> stringResource(R.string.catalog_ui_achievement_tier, value[2].toString())
+    else -> value
 }

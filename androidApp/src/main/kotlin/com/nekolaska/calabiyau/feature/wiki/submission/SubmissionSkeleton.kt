@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.submission
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
@@ -16,11 +18,12 @@ import com.nekolaska.calabiyau.core.ui.*
 
 @Composable
 internal fun SubmissionSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val strings = LocalResources.current
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
     val bodyHeight = with(density) { typography.bodyMedium.lineHeight.toDp() }
     LazyColumn(
-        modifier = modifier.fillMaxSize().semantics { contentDescription = "正在加载投稿作品" },
+        modifier = modifier.fillMaxSize().semantics { contentDescription = strings.getString(R.string.extras_load_works) },
         userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.large)

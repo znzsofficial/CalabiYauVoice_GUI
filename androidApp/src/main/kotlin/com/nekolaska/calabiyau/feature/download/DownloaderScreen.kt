@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.download
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -64,16 +66,16 @@ private val DownloadToolbarBottomGap = AppSpacing.screen
 
 private data class DownloadModeItem(
     val mode: SearchMode,
-    val label: String,
+    val labelRes: Int,
     val icon: ImageVector,
     val activeIcon: ImageVector
 )
 
 private val downloadModes = listOf(
-    DownloadModeItem(SearchMode.VOICE_ONLY, "语音", Icons.Outlined.RecordVoiceOver, Icons.Filled.RecordVoiceOver),
-    DownloadModeItem(SearchMode.ALL_CATEGORIES, "分类", Icons.Outlined.Category, Icons.Filled.Category),
-    DownloadModeItem(SearchMode.FILE_SEARCH, "文件搜索", Icons.Outlined.FindInPage, Icons.Filled.FindInPage),
-    DownloadModeItem(SearchMode.PORTRAIT, "立绘", Icons.Outlined.Image, Icons.Filled.Image)
+    DownloadModeItem(SearchMode.VOICE_ONLY, R.string.ui_voice, Icons.Outlined.RecordVoiceOver, Icons.Filled.RecordVoiceOver),
+    DownloadModeItem(SearchMode.ALL_CATEGORIES, R.string.ui_category_tab, Icons.Outlined.Category, Icons.Filled.Category),
+    DownloadModeItem(SearchMode.FILE_SEARCH, R.string.ui_files, Icons.Outlined.FindInPage, Icons.Filled.FindInPage),
+    DownloadModeItem(SearchMode.PORTRAIT, R.string.ui_artwork, Icons.Outlined.Image, Icons.Filled.Image)
 )
 
 @Composable
@@ -114,7 +116,6 @@ internal fun DownloaderScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DownloaderContent(
     searchVM: SearchViewModel,
@@ -128,6 +129,7 @@ private fun DownloaderContent(
     isActive: () -> Boolean,
     onOpenVoiceLines: () -> Unit
 ) {
+    val strings = LocalResources.current
     val pageIsActive by rememberUpdatedState(isActive)
     val active = pageIsActive()
     // ── SearchViewModel 状态 ──
@@ -293,7 +295,7 @@ private fun DownloaderContent(
             if (!searchVM.canRetrySearch(failure)) return@collectLatest
             if (!searchVM.showFileDialog.value && searchVM.selectedGroup.value == null &&
                 portraitVM.selectedPortraitCharacter.value == null) return@collectLatest
-            val action = snackbarHostState.showSnackbar(failure.title, "重试", duration = SnackbarDuration.Short)
+            val action = snackbarHostState.showSnackbar(strings.getString(failure.titleRes), strings.getString(R.string.ui_retry), duration = SnackbarDuration.Short)
             if (action == SnackbarResult.ActionPerformed) searchVM.retrySearch(failure)
         }
     }
@@ -307,7 +309,7 @@ private fun DownloaderContent(
             // Failure text already includes any resume warning. Dismissing the notice must not drop it.
             snackbarHostState.currentSnackbarData?.dismiss()
             val duration = if ('\n' in failure.message) SnackbarDuration.Long else SnackbarDuration.Short
-            snackbarHostState.showSnackbar(failure.message, "重试", duration = duration)
+            snackbarHostState.showSnackbar(failure.message, strings.getString(R.string.ui_retry), duration = duration)
                 .let { if (it == SnackbarResult.ActionPerformed && pageIsActive()) downloadVM.retryDownload(failure.request) }
         }
     }
@@ -475,7 +477,7 @@ private fun DownloaderContent(
                             modifier = Modifier.size(AppSizes.iconSmall)
                         )
                         Spacer(Modifier.width(AppSpacing.itemGap))
-                        Text("角色台词")
+                        Text(strings.getString(R.string.ui_voice_lines))
                     }
                 }
                 // 内容区
@@ -485,7 +487,7 @@ private fun DownloaderContent(
                             WikiListGroupError(
                                 message = wikiReadFailureDetails(searchFailure.message),
                                 loading = false,
-                                title = searchFailure.title,
+                                title = strings.getString(searchFailure.titleRes),
                                 modifier = Modifier.verticalScroll(rememberScrollState()).padding(
                                     start = AppSpacing.screen, end = AppSpacing.screen,
                                     top = AppSpacing.itemGap, bottom = listBottomPadding
@@ -650,6 +652,7 @@ private fun DownloaderContent(
 
 @Composable
 private fun DownloadNavigationBar(searchMode: SearchMode, onModeChange: (SearchMode) -> Unit) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val itemColors = NavigationBarItemDefaults.colors(
         selectedIconColor = colors.onPrimaryContainer,
@@ -667,7 +670,7 @@ private fun DownloadNavigationBar(searchMode: SearchMode, onModeChange: (SearchM
                 icon = { Icon(if (selected) item.activeIcon else item.icon, contentDescription = null) },
                 label = {
                     Text(
-                        item.label,
+                        strings.getString(item.labelRes),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -686,6 +689,7 @@ private fun DownloadFloatingToolbar(
     onModeChange: (SearchMode) -> Unit,
     onOpenFileManager: () -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -713,7 +717,7 @@ private fun DownloadFloatingToolbar(
                 ) {
                     Icon(
                         if (selected) item.activeIcon else item.icon,
-                        contentDescription = item.label,
+                        contentDescription = strings.getString(item.labelRes),
                         tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
                     )
                 }
@@ -726,7 +730,7 @@ private fun DownloadFloatingToolbar(
                 .clickable(role = Role.Button, onClick = onOpenFileManager),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Outlined.FolderOpen, contentDescription = "文件管理", tint = colors.onSecondaryContainer)
+            Icon(Icons.Outlined.FolderOpen, contentDescription = strings.getString(R.string.drawer_files), tint = colors.onSecondaryContainer)
         }
     }
 }
@@ -748,7 +752,6 @@ private fun Modifier.downloadDockSurface(backdrop: Backdrop?, containerColor: Co
 
 // ─────────────────────── 顶栏 ───────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DownloaderTopBar(
     searchKeyword: String,
@@ -766,6 +769,7 @@ private fun DownloaderTopBar(
     onClearHistory: () -> Unit,
     onHistoryItemClick: (String) -> Unit
 ) {
+    val strings = LocalResources.current
     val colors = MaterialTheme.colorScheme
     Surface(
         color = colors.background,
@@ -776,14 +780,14 @@ private fun DownloaderTopBar(
         ) {
             if (!editingWithIme) {
                 TopAppBar(
-                    title = { Text("资源下载", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = { Text(strings.getString(R.string.shortcut_downloader), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         if (showDrawerButton) {
-                            DownloadTopAction(Icons.Outlined.Menu, "菜单", onClick = onOpenDrawer)
+                            DownloadTopAction(Icons.Outlined.Menu, strings.getString(R.string.drawer_menu), onClick = onOpenDrawer)
                         }
                     },
                     actions = {
-                        DownloadTopAction(Icons.Outlined.History, "下载历史", onClick = onOpenDownloadHistory)
+                        DownloadTopAction(Icons.Outlined.History, strings.getString(R.string.ui_download_history), onClick = onOpenDownloadHistory)
                     },
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -799,12 +803,12 @@ private fun DownloaderTopBar(
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
                 ) {
                     TacticalFilterChip(
-                        label = "关键词",
+                        label = strings.getString(R.string.ui_keyword),
                         selected = !isExactFileSearch,
                         onClick = { onFileSearchKindChange(false) }
                     )
                     TacticalFilterChip(
-                        label = "按文件名",
+                        label = strings.getString(R.string.ui_file_names),
                         selected = isExactFileSearch,
                         onClick = { onFileSearchKindChange(true) }
                     )
@@ -818,7 +822,7 @@ private fun DownloaderTopBar(
                     onSearch = onSearch,
                     onClear = { onKeywordChange("") },
                     isSearching = isSearching,
-                    placeholder = if (isFileSearch) "搜索 Wiki 文件" else "搜索角色名称…",
+                    placeholder = if (isFileSearch) strings.getString(R.string.ui_search_wiki_files) else strings.getString(R.string.ui_search_agents),
                     modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall)
                 )
             }
@@ -833,7 +837,7 @@ private fun DownloaderTopBar(
                         AssistChip(
                             onClick = onClearHistory,
                             modifier = Modifier.minimumInteractiveComponentSize(),
-                            label = { Text("清除搜索历史", style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(strings.getString(R.string.ui_clear_search_history), style = MaterialTheme.typography.labelSmall) },
                             leadingIcon = {
                                 Icon(Icons.Default.DeleteSweep, null, modifier = Modifier.size(16.dp))
                             },
@@ -880,6 +884,7 @@ private fun DownloadTopAction(icon: ImageVector, label: String, onClick: () -> U
 
 @Composable
 private fun RecoverableDownloadBanner(onResume: () -> Unit, onDiscard: () -> Unit) {
+    val strings = LocalResources.current
     TacticalCard(
         modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall),
         accentColor = MaterialTheme.colorScheme.primary
@@ -893,10 +898,10 @@ private fun RecoverableDownloadBanner(onResume: () -> Unit, onDiscard: () -> Uni
                 horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
             ) {
                 TacticalFramedIcon(Icons.Outlined.Download, size = TacticalStyle.compactIconFrameSize)
-                Text("有未完成的下载任务", style = MaterialTheme.typography.titleSmall)
+                Text(strings.getString(R.string.ui_unfinished_download), style = MaterialTheme.typography.titleSmall)
             }
             Text(
-                "继续时会核验并跳过已完成文件。",
+                strings.getString(R.string.ui_completed_files_will_be_verified_and_skipped),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -908,13 +913,13 @@ private fun RecoverableDownloadBanner(onResume: () -> Unit, onDiscard: () -> Uni
                     onClick = onResume,
                     shape = TacticalStyle.tileShape,
                     modifier = Modifier.minimumInteractiveComponentSize()
-                ) { Text("继续原任务") }
+                ) { Text(strings.getString(R.string.ui_resume)) }
                 TextButton(
                     onClick = onDiscard,
                     shape = TacticalStyle.tileShape,
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Text("放弃任务（保留文件）")
+                    Text(strings.getString(R.string.ui_discard_task_and_keep_files))
                 }
             }
         }
@@ -923,6 +928,7 @@ private fun RecoverableDownloadBanner(onResume: () -> Unit, onDiscard: () -> Uni
 
 @Composable
 private fun NetworkBanner(isNetworkAvailable: Boolean) {
+    val strings = LocalResources.current
     AnimatedVisibility(
         visible = !isNetworkAvailable,
         enter = expandVertically() + fadeIn(),
@@ -943,7 +949,7 @@ private fun NetworkBanner(isNetworkAvailable: Boolean) {
                     iconTint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "暂未确认网络可用",
+                    strings.getString(R.string.ui_waiting_for_a_network_connection),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -953,9 +959,9 @@ private fun NetworkBanner(isNetworkAvailable: Boolean) {
     }
 }
 
-private val ResourceSearchFailure.title: String
+private val ResourceSearchFailure.titleRes: Int
     get() = when (mode) {
-        SearchMode.FILE_SEARCH -> "文件关键词搜索失败"
-        SearchMode.PORTRAIT -> "角色立绘搜索失败"
-        SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> "角色分类搜索失败"
+        SearchMode.FILE_SEARCH -> R.string.ui_file_search_failed
+        SearchMode.PORTRAIT -> R.string.ui_artwork_search_failed
+        SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> R.string.ui_category_search_failed
     }
