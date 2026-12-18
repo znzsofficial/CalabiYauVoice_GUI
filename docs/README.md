@@ -3,7 +3,7 @@
 ## 从这里开始
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 从源码运行。
-- **接续开发**：[根协作指南](../AGENTS.md)列出命令与仓库边界；按下方模块和功能找现行约定。
+- **接续开发**：[根协作指南](../AGENTS.md)列出命令与仓库边界。[OpenCode 开发交接](handoffs/2.6.0-opencode.md)记录 2.6.0 发布基线、源码入口和按需验证方法。
 - **核对 Wiki 更新**：[站长更新巡检](live-wiki-tests.md#站长更新巡检)提供站长贡献、操作日志和全站最近更改入口，以及判断 Android 是否需要适配的方法。
 - **验证与发版**：[设备验收](device-acceptance.md)查看已确认反馈和需要条件的补验，[Wiki 快照测试](live-wiki-tests.md)定位数据问题，[发布清单](release-version-checklist.md)指导上线。
 

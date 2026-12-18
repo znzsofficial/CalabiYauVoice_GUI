@@ -2,6 +2,8 @@
 
 从[文档索引](docs/README.md)找到本次任务的专题。根文件只放跨模块约定、常用命令和生产操作边界；页面字段、迁移细节和测试样本由对应专题维护。
 
+OpenChamber / OpenCode 从 2.6.0 接手时，先看[开发交接](docs/handoffs/2.6.0-opencode.md)。先核对当前分支和用户的新任务，避免把已发布内容当成待办。
+
 ## 改哪里，先读什么
 
 - `androidApp/` 是 Android 客户端，`desktopApp/` 是 Windows 客户端，`shared/` 是两端共用的 Kotlin 业务与媒体代码。模块归属见 [Android 架构](docs/android-architecture.md)和[桌面实现](docs/desktop-implementation-guide.md)；改 Android 界面视觉、卡片、配色或布局前先读 [Android 视觉设计规范](docs/android-ui-design-guide.md)（修改该视觉规范文档本身前必须先征得用户明确授权）。
