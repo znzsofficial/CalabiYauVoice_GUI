@@ -38,7 +38,8 @@
     <string name="visited">Recently viewed</string>
     <string name="maps">Maps</string>
     <string name="tools">Tools</string>
-    <string name="weapon_search">Search agents or builds</string>
+    <string name="weapon_search">Search agents, weapons or builds</string>
+    <string name="weapon_user_summary">%2$d agents including %1$s</string>
     <string name="weapon_title_short">Weapon stats</string>
     <string name="weapon_title">Weapon rankings</string>
     <string name="stop_search">Close search</string>

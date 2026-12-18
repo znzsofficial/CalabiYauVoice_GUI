@@ -13,8 +13,26 @@ class GlossaryTest {
         assertEquals("白墨", glossary.agentQuery(" Bai Mo "))
         assertEquals("Inspector", glossary.agentQuery("Inspector"))
         assertEquals("Michele.mp3", glossary.agentQuery("Michele.mp3"))
+        assertEquals(" Mich ", glossary.agentQuery(" Mich "))
+        assertEquals(true, glossary.matches("米雪儿", " 米雪儿·李 "))
+        assertEquals(true, glossary.matches("珐格兰丝", "珐格兰斯"))
+        assertEquals(false, glossary.matches("米雪儿", "米雪儿·李.mp3"))
         assertEquals("Michele", glossary.english("米雪儿·李"))
         assertEquals("Inspector", glossary.english("警探"))
+        assertEquals("Michele", glossary.english("米雪儿"))
+        assertEquals("Fragrans", glossary.english("珐格兰斯"))
+        for (name in listOf("警探", " InSpector ")) {
+            assertEquals("米雪儿", glossary.rankingQuery(name))
+            assertEquals(true, glossary.isRankedWeapon(name))
+        }
+        assertEquals(true, glossary.isRankedWeapon("静风"))
+        for (name in listOf("空境", "Quasar", "谢幕曲", "Finale")) {
+            assertEquals(false, glossary.isRankedWeapon(name))
+            assertEquals(true, data.isUnlistedWeapon(glossary.rankingQuery(name)))
+        }
+        for (name in listOf("米雪儿", "Michele", "警探.mp3", "未知武器", "M4A1")) {
+            assertEquals(false, glossary.isRankedWeapon(name))
+        }
         assertEquals(true, glossary.matches("白墨", "BAI-mo"))
         assertEquals(false, glossary.matches("白墨", "-"))
         assertEquals("白墨", glossary.rankingQuery(" BAI-mo "))
@@ -34,9 +52,15 @@ class GlossaryTest {
         val samples = SharedJson.decodeFromString<List<List<String?>>>(
             File("../downloadPage/tests/weapon-queries.json").readText()
         )
+        val rowNames = table.rows.map { it.name }.toSet()
         for (sample in samples) {
             val input = requireNotNull(sample[0])
-            val expected = sample[1]?.let { table.ranking(data.WeaponMetric.DPS, 10, false, it) }.orEmpty()
+            // Entity fixtures specify a row identity. Substring search for 拉薇 also finds 芙拉薇娅.
+            val expected = sample[1]?.let { source ->
+                table.ranking(data.WeaponMetric.DPS, 10, false) { row ->
+                    if (source in rowNames) row.name == source else row.matches(source)
+                }
+            }.orEmpty()
             assertEquals(sample[1] != null, expected.isNotEmpty(), input)
             val actual = table.ranking(data.WeaponMetric.DPS, 10, false, glossary.weaponMatcher(input))
             assertEquals(expected, actual, input)

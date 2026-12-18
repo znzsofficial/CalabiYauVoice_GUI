@@ -86,8 +86,10 @@ data class WeaponStat(
 
     fun matches(query: String): Boolean {
         val term = query.trim().replace("珐格兰丝", "珐格兰斯")
-        return term.isEmpty() || name.contains(term, ignoreCase = true) ||
-            state.contains(term, ignoreCase = true) || formatWeaponState(state).contains(term, ignoreCase = true)
+        if (term.isEmpty() || name.contains(term, ignoreCase = true) || state.contains(term, ignoreCase = true)) return true
+        val display = formatWeaponState(state)
+        return if ('+' in term) display.filterNot { it.isWhitespace() }.contains(term.filterNot { it.isWhitespace() }, ignoreCase = true)
+        else display.contains(term, ignoreCase = true)
     }
 
     fun sampleAt(distance: Int): WeaponSample? =

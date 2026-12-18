@@ -38,7 +38,8 @@
     <string name="visited">已读资料</string>
     <string name="maps">地图</string>
     <string name="tools">入口</string>
-    <string name="weapon_search">搜索角色或状态</string>
+    <string name="weapon_search">搜索角色、武器或状态</string>
+    <string name="weapon_user_summary">%1$s 等 %2$d 名角色</string>
     <string name="weapon_title_short">武器理论排行</string>
     <string name="weapon_title">主武器理论排行</string>
     <string name="stop_search">结束搜索</string>

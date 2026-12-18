@@ -15,7 +15,10 @@ test('English queries preserve source identities and ranking data', () => {
   const samples = JSON.parse(readFileSync('tests/weapon-queries.json', 'utf8'));
   for (const [input, source] of samples) {
     const rows = query => rankWeapons(data,'dps',10,false,query);
-    const expected = source === null ? [] : rows(source);
+    const entity = data.rows.some(row => row.name === source);
+    const expected = source === null ? [] : entity
+      ? rankWeapons({...data, rows: data.rows.filter(row => row.name === source)}, 'dps', 10, false, '')
+      : rows(source);
     assert.equal(expected.length > 0, source !== null, input);
     const actual = rows(input);
     assert.deepEqual(actual, expected, input);
@@ -66,12 +69,17 @@ test('local aliases, display states and empty search causes', () => {
   assert.deepEqual(['无','无/多重射击','无-三觉','伤害-三觉'].map(formatWeaponState),['基础','多重射击','三觉','伤害 + 三觉']);
   for (const term of [' 糖猫 ', 'M4A1', '米雪儿']) assert.equal(search(term)[0].row.name, '米雪儿');
   assert.equal(search('珐格兰丝')[0].row.name, '珐格兰斯');
+  assert.deepEqual(search(' InSpEcToR ',false), search('米雪儿',false));
+  assert.equal(search('香水',false).length,6);
   assert.equal(search('射速').length, 0);
   assert.ok(search('射速',false).length > 0);
   assert.equal(search('伤害 + 三觉',false)[0].row.name, '米雪儿');
   assert.equal(search('constructor').length, 0);
   assert.equal(isUnlistedWeapon('心夏'),true);
   assert.equal(isUnlistedWeapon('谢幕曲'),true);
+  assert.equal(isUnlistedWeapon(' Quasar '),true);
+  assert.equal(isUnlistedWeapon('FINALE'),true);
+  assert.equal(isUnlistedWeapon('Quasar.mp3'),false);
   assert.equal(isUnlistedWeapon(''),false);
   assert.equal(resolveWeaponAvatarId('静风'),null);
   assert.equal(resolveWeaponAvatarId('珐格兰斯'),120);
