@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.weapon.detail
 
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameName
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -89,8 +90,7 @@ private fun ExtractionAttributes(attributes: List<WeaponDataValue>) {
             WeaponSpecGrid(attributes.map { field ->
                 val value = when (field.label) {
                     "散射控制", "后坐力控制", "操控速度" -> "${field.value}/100"
-                    "弹匣", "耐久消耗", "射速", "枪口初速", "枪声传播距离", "重量", "搜刮耗时" ->
-                        field.value.replace(" / 发", " /发").replace(' ', '\u00A0')
+                    "弹种" -> gameName(field.value)
                     else -> field.value
                 }
                 field.label to value
@@ -105,6 +105,7 @@ private val GradeMetricWeights = listOf(0.75f, 1.25f, 1.05f)
 @Composable
 private fun ExtractionGrades(grades: List<WeaponExtractionGrade>) {
     val texts = LocalResources.current
+    val metrics = GradeMetrics.map { texts.weaponLabel(it) }
     Card(shape = weaponCardShape(), colors = weaponCardColors(), modifier = Modifier.fillMaxWidth()) {
         val colors = MaterialTheme.colorScheme
         Column(Modifier.padding(AppSpacing.cardContent), verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
@@ -123,7 +124,7 @@ private fun ExtractionGrades(grades: List<WeaponExtractionGrade>) {
                     if (useColumns) {
                         GradeMetricRow {
                             Text(texts.getString(R.string.combat_rarity), Modifier.weight(0.95f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                            GradeMetrics.forEachIndexed { index, label ->
+                            metrics.forEachIndexed { index, label ->
                                 Text(
                                     label, Modifier.weight(GradeMetricWeights[index]), style = MaterialTheme.typography.labelMedium,
                                     color = colors.onSurfaceVariant, textAlign = TextAlign.End
@@ -148,7 +149,7 @@ private fun ExtractionGrades(grades: List<WeaponExtractionGrade>) {
                                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
                             ) {
                                 EquipmentQualityLabel(quality)
-                                GradeMetrics.zip(values).forEach { [label, value] ->
+                                metrics.zip(values).forEach { [label, value] ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)) {
                                         Text(label, Modifier.weight(1.4f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                                         GradeMetricValue(value, Modifier.weight(1f))
@@ -236,7 +237,7 @@ private fun ExtractionSlot(slot: WeaponExtractionSlot) {
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
-                Text(slot.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(texts.weaponLabel(slot.name), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (slot.name == "枪械增幅器") {
                     Text(texts.getString(R.string.combat_refined_or_higher), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
@@ -257,7 +258,7 @@ private fun ExtractionSlot(slot: WeaponExtractionSlot) {
                 slot.options.forEach { option ->
                     Surface(shape = AppShapes.capsule, color = colors.surfaceContainer, contentColor = colors.onSurface) {
                         Text(
-                            option, style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                            gameName(option), style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                             modifier = Modifier.padding(horizontal = AppSpacing.large, vertical = AppSpacing.xSmall)
                         )
                     }

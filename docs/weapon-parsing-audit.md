@@ -4,6 +4,8 @@ Android 武器详情从该武器的正式文章读取**常规模式**与独立�
 
 ## 常规数据与战术道具
 
+- `WeaponDetailScreen` 持有刷新和页面导航。`WeaponDetailContent` 按武器保存各页签现场，`WeaponDetailMedia` 管理主图与预览，`WeaponDetailData` 选取有效分区，`WeaponValueDisplay` 和 `WeaponDamageDisplay` 只格式化已识别的字段、单位和距离。概览中的[理论排行](data-export.md#主武器理论排行)只接受已核实的排行映射。
+
 `WeaponDetailApi` 保留公开入口，组装正文、主图和战术道具冷却结果。`source/WeaponDetailSource` 和 `source/WeaponMainImageSource` 负责读取与缓存。`parser/WeaponDetailParser` 解析正文，`WeaponDamageParser` 与 `WeaponDamageTables` 分别处理伤害规则和表格布局，`TacticalCooldownParser` 处理冷却表。新增模板样式时优先用历史样本补对应解析器测试。
 
 - [`WeaponDetailApi`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/weapon/detail/WeaponDetailApi.kt) 使用 `WikiParseSource.readArticle` 读取同一文章的源码和渲染正文。新版从「常规模式」区块匹配主模板、武器数据、机制、详细性能及弦能增幅网络，仍兼容旧版平铺的章节和仅有源码的旧磁盘缓存。新版正文缺少源码已声明的关键章节时保留完整缓存；源码注释与更新历史不当成已公布数据。

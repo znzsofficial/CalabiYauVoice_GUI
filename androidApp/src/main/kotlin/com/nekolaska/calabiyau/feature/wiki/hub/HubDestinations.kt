@@ -87,7 +87,10 @@ internal fun HubPageScope.Render(onOpenDrawer: () -> Unit, showDrawerButton: Boo
         is WikiRoute.Home -> HomePage(onOpenDrawer, showDrawerButton, resetKey)
         is WikiRoute.Characters -> CharactersPage()
         is WikiRoute.CharDetail -> CharacterPage(route)
-        WikiRoute.WeaponRanking -> WeaponStatsScreen(onBack = ::popBackStack)
+        WikiRoute.WeaponRanking -> WeaponStatsScreen(
+            onBack = ::popBackStack,
+            initialWeapon = initialHubSearchSelection(route)?.key
+        )
         is WikiRoute.Weapons -> WeaponsPage()
         is WikiRoute.WeaponDetail -> WeaponPage(route)
         WikiRoute.Maps, is WikiRoute.ModeMaps -> MapsPage(route)

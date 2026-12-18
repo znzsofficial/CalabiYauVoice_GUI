@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.nekolaska.calabiyau.core.i18n.gameTerms
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailScreen
 import com.nekolaska.calabiyau.feature.character.list.CharacterListScreen
 import com.nekolaska.calabiyau.feature.weapon.detail.WeaponDetailScreen
@@ -131,6 +132,7 @@ internal fun HubPageScope.WeaponsPage() {
 
 @Composable
 internal fun HubPageScope.WeaponPage(route: WikiRoute.WeaponDetail) {
+    val selection = LocalHubSearchNavigation.current
     val characterByName = remember(factions) {
         factions.asSequence()
             .flatMap { it.characters.asSequence() }
@@ -150,6 +152,12 @@ internal fun HubPageScope.WeaponPage(route: WikiRoute.WeaponDetail) {
     WeaponDetailScreen(
         weaponName = route.name,
         imageUrl = detailImage,
+        onOpenRanking = if (gameTerms.isRankedWeapon(route.name)) ({
+            if (isPageInteractive()) {
+                selection?.prepare(HubSearchSelection(WikiRoute.WeaponRanking, route.name))
+                navigateTo(WikiRoute.WeaponRanking)
+            }
+        }) else null,
         onBack = ::popBackStack,
         onOpenWikiUrl = ::openCurrentWiki,
         onOpenWeaponSkins = { weaponName ->

@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.weapon.stats
 
+import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.i18n.gameTerms
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
@@ -39,7 +40,7 @@ import data.isUnlistedWeapon
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun WeaponStatsScreen(onBack: () -> Unit) {
+internal fun WeaponStatsScreen(onBack: () -> Unit, initialWeapon: String? = null) {
     val context = LocalContext.current.applicationContext
     var table by remember { mutableStateOf<WeaponStats?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -58,10 +59,13 @@ internal fun WeaponStatsScreen(onBack: () -> Unit) {
     }
     val exporter = rememberCsvExporter()
     var exporting by rememberSaveable { mutableStateOf(false) }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val stopSearch = { searching = false; query = "" }
-    BackHandler(enabled = searching, onBack = stopSearch)
+    // A linked filter follows the display language until the player starts editing it.
+    var linkedWeapon by rememberSaveable { mutableStateOf(initialWeapon) }
+    var typedQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    val editing = typedQuery != null
+    val query = typedQuery ?: linkedWeapon?.let { gameName(it) }.orEmpty()
+    val stopSearch = { linkedWeapon = null; typedQuery = null }
+    BackHandler(enabled = editing, onBack = stopSearch)
     val background = MaterialTheme.colorScheme.background
     Scaffold(
         containerColor = background,
@@ -69,23 +73,31 @@ internal fun WeaponStatsScreen(onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = {
-                    if (searching) {
+                    if (editing) {
                         val focus = remember { FocusRequester() }
-                        SearchBar(Modifier.focusRequester(focus), query, { query = it }, onClear = { query = "" },
+                        SearchBar(Modifier.focusRequester(focus), query, { typedQuery = it }, onClear = { typedQuery = "" },
                             isSearching = false, placeholder = stringResource(R.string.weapon_search))
                         LaunchedEffect(Unit) { focus.requestFocus() }
                     } else {
                         val largeText = LocalDensity.current.fontScale > 1.15f
-                        Text(if (largeText) stringResource(R.string.weapon_title_short) else stringResource(R.string.weapon_title), fontWeight = FontWeight.Bold,
+                        val title = stringResource(if (largeText) R.string.weapon_title_short else R.string.weapon_title)
+                        Text(query.ifEmpty { title }, fontWeight = FontWeight.Bold,
                             style = if (largeText) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge)
                     }
                 },
-                navigationIcon = { BackNavButton(onClick = if (searching) stopSearch else onBack) },
+                navigationIcon = {
+                    if (editing) IconButton(onClick = stopSearch) {
+                        Icon(Icons.Outlined.Close, stringResource(R.string.stop_search))
+                    } else BackNavButton(onClick = onBack)
+                },
                 actions = {
-                    IconButton(enabled = table != null || searching,
-                        onClick = { if (searching) stopSearch() else searching = true }) {
-                        if (searching) Icon(Icons.Outlined.Close, stringResource(R.string.stop_search))
-                        else Icon(Icons.Outlined.Search, stringResource(R.string.weapon_search))
+                    if (!editing) {
+                        if (linkedWeapon != null) IconButton(onClick = stopSearch) {
+                            Icon(Icons.Outlined.Close, stringResource(R.string.clear_search))
+                        }
+                        IconButton(enabled = table != null, onClick = { typedQuery = query }) {
+                            Icon(Icons.Outlined.Search, stringResource(R.string.weapon_search))
+                        }
                     }
                     IconButton(enabled = table != null, onClick = { exporting = true }) {
                         Icon(Icons.Outlined.Download, stringResource(R.string.export_csv))
@@ -99,7 +111,7 @@ internal fun WeaponStatsScreen(onBack: () -> Unit) {
             contentAlignment = Alignment.TopCenter) {
             val current = table
             when {
-                current != null -> WeaponTable(current, exporter, query, { query = "" }, exporting) { exporting = false }
+                current != null -> WeaponTable(current, exporter, query, { typedQuery = "" }, exporting) { exporting = false }
                 failed -> ErrorState(Modifier.fillMaxSize(), stringResource(R.string.weapon_load_error), onRetry = { attempt++ })
                 else -> ShimmerGroup {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
