@@ -79,7 +79,9 @@ import kotlin.time.Duration.Companion.milliseconds
 internal fun MessageBoardScreen(onBack: () -> Unit) {
     val strings = LocalResources.current
     val scope = rememberCoroutineScope()
-    val state = remember(scope) { MessageBoardState(scope, textFor = { id, _ -> strings.getString(id) }) }
+    val state = remember(scope) {
+        MessageBoardState(scope, textFor = { id, _ -> strings.getString(id) }, errorText = { strings.accountError(it) })
+    }
     val notifications = remember(scope) { BoardNotificationsState(scope) }
     val showSnack = rememberSnackbarLauncher()
     val haptics = LocalHapticFeedback.current
@@ -648,7 +650,7 @@ private fun BoardComposerPanel(
             if (thread) {
                 state.replyTargetIssue?.let { issue ->
                     Text(
-                        issue,
+                        stringResource(issue),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -896,7 +898,7 @@ internal fun NotificationIssueCard(
         else -> stringResource(R.string.core_ui_refresh_notifications)
     }
     WikiErrorCard(
-        message = issue.details,
+        message = issue.cause?.let { LocalResources.current.accountError(it) }.orEmpty(),
         loading = loading,
         title = stringResource(failure.title),
         modifier = Modifier,
@@ -1201,6 +1203,7 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
     var profileLoaded by remember(bid, wikiId) { mutableStateOf(false) }
     var loading by remember(bid, wikiId) { mutableStateOf(true) }
     var likes by remember(bid, wikiId) { mutableStateOf<Int?>(null) }
+    val accountStrings = LocalResources.current
     var profileError by remember(bid, wikiId) { mutableStateOf<ApiResult.Error?>(null) }
     var likesError by remember(bid, wikiId) { mutableStateOf<ApiResult.Error?>(null) }
     var retry by remember(bid, wikiId) { mutableIntStateOf(0) }
@@ -1344,7 +1347,7 @@ private fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: () 
                     }
                     WikiErrorCard(
                         title = title,
-                        message = listOfNotNull(profileError?.message, likesError?.message).distinct().joinToString("\n"),
+                        message = listOfNotNull(profileError, likesError).map { accountStrings.accountError(it) }.distinct().joinToString("\n"),
                         modifier = Modifier,
                         loading = false,
                         onRetry = { retry++ }

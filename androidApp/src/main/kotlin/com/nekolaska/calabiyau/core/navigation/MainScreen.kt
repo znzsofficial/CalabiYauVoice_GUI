@@ -1163,12 +1163,12 @@ private fun WikiUserInfoBottomSheet(
     // 编辑贡献状态
     var contributions by remember { mutableStateOf<List<WikiUserApi.UserContrib>>(emptyList()) }
     var isLoadingContribs by remember { mutableStateOf(false) }
-    var contribError by remember { mutableStateOf<String?>(null) }
+    var contribError by remember { mutableStateOf<ApiResult.Error?>(null) }
 
     // 监视列表状态
     var watchlist by remember { mutableStateOf<List<WikiUserApi.WatchlistItem>>(emptyList()) }
     var isLoadingWatchlist by remember { mutableStateOf(false) }
-    var watchlistError by remember { mutableStateOf<String?>(null) }
+    var watchlistError by remember { mutableStateOf<ApiResult.Error?>(null) }
 
     // 点赞状态
     var likeCount by remember { mutableIntStateOf(0) }
@@ -1212,7 +1212,7 @@ private fun WikiUserInfoBottomSheet(
             activityScope.launch {
                 when (val result = WikiUserApi.fetchContributions(userInfo.name, limit = 30)) {
                     is ApiResult.Success -> contributions = result.value
-                    is ApiResult.Error -> contribError = result.message
+                    is ApiResult.Error -> contribError = result
                 }
                 isLoadingContribs = false
             }
@@ -1223,7 +1223,7 @@ private fun WikiUserInfoBottomSheet(
             activityScope.launch {
                 when (val result = WikiUserApi.fetchWatchlist(limit = 30)) {
                     is ApiResult.Success -> watchlist = result.value
-                    is ApiResult.Error -> watchlistError = result.message
+                    is ApiResult.Error -> watchlistError = result
                 }
                 isLoadingWatchlist = false
             }
@@ -1364,7 +1364,7 @@ private fun WikiUserInfoBottomSheet(
                         )
                     },
                     isLoading = isLoadingContribs,
-                    error = contribError,
+                    error = contribError?.let { strings.accountError(it) },
                     emptyIcon = Icons.Outlined.Edit,
                     emptyText = strings.getString(R.string.ui_no_edits_yet),
                     loadingText = strings.getString(R.string.ui_loading_edits),
@@ -1374,7 +1374,7 @@ private fun WikiUserInfoBottomSheet(
                         activityScope.launch {
                             when (val result = WikiUserApi.fetchContributions(userInfo.name, limit = 30)) {
                                 is ApiResult.Success -> contributions = result.value
-                                is ApiResult.Error -> contribError = result.message
+                                is ApiResult.Error -> contribError = result
                             }
                             isLoadingContribs = false
                         }
@@ -1387,13 +1387,13 @@ private fun WikiUserInfoBottomSheet(
                             title = wl.title,
                             summary = wl.comment.ifBlank { null },
                             timestamp = wl.timestamp,
-                            badge = WikiUserApi.watchTypeLabel(wl.type),
+                            badge = strings.watchTypeLabel(wl.type),
                             badgePositive = true,
                             subtitle = wl.user.ifBlank { null }
                         )
                     },
                     isLoading = isLoadingWatchlist,
-                    error = watchlistError,
+                    error = watchlistError?.let { strings.accountError(it) },
                     emptyIcon = Icons.Outlined.Visibility,
                     emptyText = strings.getString(R.string.ui_watchlist_empty),
                     loadingText = strings.getString(R.string.ui_loading_watchlist),
@@ -1403,7 +1403,7 @@ private fun WikiUserInfoBottomSheet(
                         activityScope.launch {
                             when (val result = WikiUserApi.fetchWatchlist(limit = 30)) {
                                 is ApiResult.Success -> watchlist = result.value
-                                is ApiResult.Error -> watchlistError = result.message
+                                is ApiResult.Error -> watchlistError = result
                             }
                             isLoadingWatchlist = false
                         }
@@ -1437,7 +1437,7 @@ private fun UserInfoTabContent(userInfo: WikiUserApi.UserInfo) {
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
-                            text = WikiUserApi.groupLabel(group),
+                            text = strings.groupLabel(group),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)

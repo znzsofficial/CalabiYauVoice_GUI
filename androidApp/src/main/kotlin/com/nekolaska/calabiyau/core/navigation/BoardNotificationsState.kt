@@ -24,7 +24,7 @@ internal enum class NotificationFailure(val title: Int) {
     MARK_READ(R.string.core_ui_read_error)
 }
 
-internal data class NotificationIssue(val failure: NotificationFailure, val details: String = "")
+internal data class NotificationIssue(val failure: NotificationFailure, val cause: ApiResult.Error? = null)
 
 internal class BoardNotificationsState(
     private val scope: CoroutineScope,
@@ -185,7 +185,7 @@ internal class BoardNotificationsState(
             clearWithIssue(NotificationFailure.SIGN_IN)
             return
         }
-        val next = NotificationIssue(failure, error.message)
+        val next = NotificationIssue(failure, error)
         if (failure == NotificationFailure.MORE) pageIssue = next
         else if (issue?.failure != NotificationFailure.MARK_READ) issue = next
     }

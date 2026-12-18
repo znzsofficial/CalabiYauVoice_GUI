@@ -126,7 +126,7 @@ class BoardNotificationsStateTest {
             firstPageAvailable = false
             state.recover(requireNotNull(state.issue))
             assertEquals(NotificationFailure.MARK_READ, state.issue?.failure)
-            assertEquals("receipt missing", state.issue?.details)
+            assertEquals("receipt missing", state.issue?.cause?.message)
             assertFalse(state.canMarkRead)
             firstPageAvailable = true
             state.recover(requireNotNull(state.issue))

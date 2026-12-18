@@ -90,6 +90,7 @@ internal class MessageBoardState(
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val deleteRemote: suspend (Long, String) -> ApiResult<Unit> = CustomUserApi::deleteComment,
     private val textFor: (Int, String) -> String = { _, fallback -> fallback },
+    private val errorText: (ApiResult.Error) -> String = { it.message },
     private val invalidateListCache: suspend () -> Unit = { OfflineCache.invalidate(OfflineCache.Type.MESSAGE_BOARD, "public_list") }
 ) {
     var userInfo by mutableStateOf<WikiUserApi.UserInfo?>(null)
@@ -124,7 +125,7 @@ internal class MessageBoardState(
         private set
     private val drafts = BoardDraftStore({ preferences.draftsJson }, { preferences.draftsJson = it })
     private var draftVersion by mutableIntStateOf(0)
-    val replyTargetIssue: String?
+    val replyTargetIssue: Int?
         get() { draftVersion; return drafts.get(threadId).replyTargetIssue }
     val replyTargetUnavailable: Boolean get() = replyTargetIssue != null
     var draft: String
@@ -225,7 +226,7 @@ internal class MessageBoardState(
                     }
                     is ApiResult.Error -> {
                         if (token == authGeneration) {
-                            error = result.message
+                            error = errorText(result)
                             if (result.httpStatus != 401) nextIdentityRetryAt = now() + 20_000
                         }
                         return@launch
@@ -398,7 +399,7 @@ internal class MessageBoardState(
                         publish?.invoke(SharedJson.encodeToString(data))
                     }
                     is ApiResult.Error -> if (token == generation) {
-                        error = result.message
+                        error = errorText(result)
                         if (focusId != null && result.apiCode == "FOCUS_UNAVAILABLE") {
                             focusedReplyId = null
                             focusScrollPending = false
@@ -430,7 +431,7 @@ internal class MessageBoardState(
         val submissionActor = if (cookie.isNullOrBlank()) "guest:$guestId" else userInfo?.id?.let { "wiki:$it" } ?: return
         val targetBid = root?.targetBid ?: "__public__"
         val pending = try { drafts.prepare(selected, authorName, actor, submissionActor, targetBid) }
-            catch (e: IllegalStateException) { error = e.message; return }
+            catch (e: DraftBlocked) { error = textFor(e.label, "留言未发送"); return }
         posting = true; error = null
         scope.launch {
             try {
@@ -446,7 +447,7 @@ internal class MessageBoardState(
                         load(null)
                     }
                     is ApiResult.Error -> {
-                        error = result.message
+                        error = errorText(result)
                         if (result.apiCode in setOf("IDEMPOTENT_RESULT_DELETED", "IDEMPOTENT_RESULT_HIDDEN")) {
                             drafts.acknowledge(selected, pending.requestId, actor)
                             draftVersion++
@@ -489,7 +490,7 @@ internal class MessageBoardState(
                         updateCachedRoot()
                         savePage()
                     }
-                    is ApiResult.Error -> error = result.message
+                    is ApiResult.Error -> error = errorText(result)
                 }
             } finally { deletingId = null }
             if (success) refresh()

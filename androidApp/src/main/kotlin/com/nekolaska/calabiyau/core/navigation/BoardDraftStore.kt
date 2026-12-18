@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.core.navigation
 
+import com.nekolaska.calabiyau.R
 import data.SharedJson
 import kotlinx.serialization.Serializable
 import java.util.UUID
@@ -26,13 +27,15 @@ internal data class BoardDraft(
     val pending: PendingBoardPost? = null,
     val targetUnavailable: Boolean = false
 ) {
-    val replyTargetIssue: String?
+    val replyTargetIssue: Int?
         get() = when {
             !targetUnavailable -> null
-            pending != null -> "回复对象已不可用，上次发送结果待确认。"
-            else -> "回复对象已不可用。"
+            pending != null -> R.string.account_reply_pending
+            else -> R.string.account_reply_missing
         }
 }
+
+internal class DraftBlocked(val label: Int) : IllegalStateException()
 
 /** Persist the payload and its key together, before starting network I/O. Never persist cookies. */
 internal class BoardDraftStore(
@@ -70,26 +73,22 @@ internal class BoardDraftStore(
 
     fun prepare(threadId: Long?, authorName: String?, actor: String, submissionActor: String = actor,
                 targetBid: String = "__public__"): PendingBoardPost {
-        check(owner == actor) { "发言身份已切换" }
+        if (owner != actor) throw DraftBlocked(R.string.core_ui_changed_unsent)
         val draft = get(threadId)
-        draft.replyTargetIssue?.let { throw IllegalStateException(it) }
+        draft.replyTargetIssue?.let { throw DraftBlocked(it) }
         val content = draft.content.trim()
         val replyTo = if (threadId == null) null else draft.replyToId ?: threadId
         val previous = draft.pending
         if (previous != null && previous.content == content && previous.replyToId == replyTo) {
             val previousSubmission = previous.submissionActor
                 ?: previous.actor.takeIf { it.startsWith("guest:") }
-            check(previousSubmission != null && previousSubmission == submissionActor) {
-                "上次发送结果待确认，重试仍使用原发言身份。"
-            }
+            if (previousSubmission != submissionActor) throw DraftBlocked(R.string.core_ui_pending)
         }
         if (previous != null && previous.content == content && previous.authorName == authorName &&
             previous.actor == actor && previous.replyToId == replyTo) {
             // Server retains deduplication records for seven days. Do not silently
             // resend an uncertain request after that guarantee expires.
-            check(now() - previous.createdAt < 7L * 24 * 60 * 60 * 1000) {
-                "这条留言的发送结果已超过 7 天未确认。修改内容后会作为新留言发送。"
-            }
+            if (now() - previous.createdAt >= 7L * 24 * 60 * 60 * 1000) throw DraftBlocked(R.string.account_expired_draft)
             return previous
         }
         val pending = PendingBoardPost(content, authorName, actor, replyTo, UUID.randomUUID().toString(), now(), submissionActor, targetBid)

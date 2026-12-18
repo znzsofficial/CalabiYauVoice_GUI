@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.voting
 
+import androidx.core.content.ContextCompat
+import com.nekolaska.calabiyau.CalabiYauApplication
 import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.*
 import com.nekolaska.calabiyau.feature.wiki.hub.hasWikiLoginCookie
@@ -141,4 +143,4 @@ internal class VotingScreenState(
 
 
 internal fun voteText(id: Int, fallback: String): String =
-    com.nekolaska.calabiyau.CalabiYauApplication.instanceOrNull?.getString(id) ?: fallback
+    CalabiYauApplication.instanceOrNull?.let { ContextCompat.getString(it, id) } ?: fallback

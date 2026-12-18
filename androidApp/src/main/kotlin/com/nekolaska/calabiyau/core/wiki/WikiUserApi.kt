@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.core.wiki
 
 import data.ApiResult
+import data.ErrorKind
+import data.toErrorKind
 import data.SharedJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -124,7 +126,7 @@ object WikiUserApi {
      */
     suspend fun fetchCurrentUserInfo(cookies: String? = getWikiCookies()): ApiResult<UserInfo?> = withContext(Dispatchers.IO) {
         if (cookies.isNullOrBlank()) {
-            return@withContext ApiResult.Error("未检测到登录 Cookie")
+            return@withContext ApiResult.Error("未检测到登录 Cookie", apiCode = "login_required")
         }
 
         val url = buildWikiUrl(API,
@@ -146,7 +148,7 @@ object WikiUserApi {
     ): ApiResult<List<UserContrib>> = withContext(Dispatchers.IO) {
         val cookies = getWikiCookies()
         if (cookies.isNullOrBlank()) {
-            return@withContext ApiResult.Error("未检测到登录 Cookie")
+            return@withContext ApiResult.Error("未检测到登录 Cookie", apiCode = "login_required")
         }
 
         val url = buildWikiUrl(API,
@@ -171,7 +173,7 @@ object WikiUserApi {
     ): ApiResult<List<WatchlistItem>> = withContext(Dispatchers.IO) {
         val cookies = getWikiCookies()
         if (cookies.isNullOrBlank()) {
-            return@withContext ApiResult.Error("未检测到登录 Cookie")
+            return@withContext ApiResult.Error("未检测到登录 Cookie", apiCode = "login_required")
         }
 
         val url = buildWikiUrl(API,
@@ -185,15 +187,6 @@ object WikiUserApi {
         fetchJsonWithCookies(url, cookies, "解析监视列表失败") {
             json.decodeFromString<WatchlistResponse>(it).query?.watchlist ?: emptyList()
         }
-    }
-
-    /** 监视列表变更类型中文映射 */
-    fun watchTypeLabel(type: String): String = when (type) {
-        "edit" -> "编辑"
-        "new" -> "新建"
-        "log" -> "日志"
-        "categorize" -> "分类"
-        else -> type
     }
 
     // ───── 内部工具 ──────────────────────────────────────────────────
@@ -230,26 +223,18 @@ object WikiUserApi {
                 val body = resp.body.string()
                 when {
                     !resp.isSuccessful ->
-                        ApiResult.Error("请求失败：HTTP ${resp.code}")
+                        ApiResult.Error("请求失败：HTTP ${resp.code}", httpStatus = resp.code)
                     body.isBlank() ->
-                        ApiResult.Error("响应为空")
+                        ApiResult.Error("响应为空", ErrorKind.PARSE)
                     body.trimStart().startsWith("<") ->
-                        ApiResult.Error("返回了非 JSON 页面，可能未登录或被网关拦截")
-                    else -> {
-                        try {
-                            decodeWikiQueryPayload(body, parseErrorMessage) { transform(it) }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            ApiResult.Error(parseErrorMessage)
-                        }
-                    }
+                        ApiResult.Error("返回了非 JSON 页面，可能未登录或被网关拦截", ErrorKind.PARSE, apiCode = "html_response")
+                    else -> decodeWikiQueryPayload(body, parseErrorMessage) { transform(it) }
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            ApiResult.Error(e.message ?: "网络请求失败")
+            ApiResult.Error("网络请求失败", e.toErrorKind())
         }
     }
 
@@ -259,10 +244,10 @@ object WikiUserApi {
     internal fun <T> decodeWikiQueryPayload(body: String, errorMessage: String, transform: (String) -> T): ApiResult<T> = try {
         val root = json.parseToJsonElement(body) as? JsonObject
         if (root == null || root["error"] != null || root["query"] !is JsonObject) {
-            ApiResult.Error("Wiki 接口暂时不可用或响应缺少查询结果")
+            ApiResult.Error("Wiki 接口暂时不可用或响应缺少查询结果", ErrorKind.PARSE)
         } else ApiResult.Success(transform(body))
     } catch (e: CancellationException) { throw e }
-    catch (_: Exception) { ApiResult.Error(errorMessage) }
+    catch (_: Exception) { ApiResult.Error(errorMessage, ErrorKind.PARSE) }
 
     /** ISO 8601 时间戳转本地可读格式 */
     fun formatTimestamp(ts: String): String {
@@ -276,21 +261,5 @@ object WikiUserApi {
         } catch (_: Exception) {
             ts.take(16).replace("T", " ")
         }
-    }
-
-    /** 用户组中文映射 */
-    fun groupLabel(group: String): String = when (group) {
-        "sysop" -> "管理员"
-        "bureaucrat" -> "行政员"
-        "bot" -> "机器人"
-        "autoconfirmed" -> "自动确认用户"
-        "patroller" -> "巡查员"
-        "rollbacker" -> "回退员"
-        "confirmed" -> "确认用户"
-        "flood" -> "机器用户"
-        "suppress" -> "监督员"
-        "interface-admin" -> "界面管理员"
-        "autoreviewer" -> "自动复审员"
-        else -> group
     }
 }

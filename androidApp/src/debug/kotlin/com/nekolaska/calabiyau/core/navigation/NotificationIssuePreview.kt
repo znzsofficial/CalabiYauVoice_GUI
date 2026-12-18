@@ -22,7 +22,7 @@ internal fun NotificationIssuePreview() {
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.padding(AppSpacing.screen)) {
                 NotificationIssueCard(
-                    issue = NotificationIssue(NotificationFailure.MARK_READ, "读取已读回执超时"),
+                    issue = NotificationIssue(NotificationFailure.MARK_READ, data.ApiResult.Error("", data.ErrorKind.TIMEOUT)),
                     retainingItems = true,
                     loading = false,
                     onDismiss = {},

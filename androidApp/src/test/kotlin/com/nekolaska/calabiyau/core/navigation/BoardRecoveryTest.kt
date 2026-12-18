@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.core.navigation
 
+import com.nekolaska.calabiyau.R
 import data.ProfileComment
 import data.ApiResult
 import data.ErrorKind
@@ -59,7 +60,7 @@ class BoardRecoveryTest {
         store.useIdentity("wiki:1")
         store.edit(11, "unsent", 13, "Bob")
         store.markTargetUnavailable(11)
-        assertEquals("回复对象已不可用。", store.get(11).replyTargetIssue)
+        assertEquals(R.string.account_reply_missing, store.get(11).replyTargetIssue)
         store.edit(10, "uncertain", 12, "Alice")
         val pending = store.prepare(10, null, "wiki:1")
         store.markTargetUnavailable(10)
@@ -67,7 +68,7 @@ class BoardRecoveryTest {
         restored.useIdentity("wiki:1")
         assertEquals(12L, restored.get(10).replyToId)
         assertEquals(pending, restored.get(10).pending)
-        assertEquals("回复对象已不可用，上次发送结果待确认。", restored.get(10).replyTargetIssue)
+        assertEquals(R.string.account_reply_pending, restored.get(10).replyTargetIssue)
         assertFailsWith<IllegalStateException> { restored.prepare(10, null, "wiki:1") }
         restored.selectTarget(10, null, null)
         val retargeted = restored.prepare(10, null, "wiki:1")
