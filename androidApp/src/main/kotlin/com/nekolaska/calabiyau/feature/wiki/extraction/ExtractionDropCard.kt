@@ -93,7 +93,7 @@ internal fun ExtractionDropCard(
                 previewItem != null -> texts.getString(R.string.combat_possible_item, previewItem.first.name, texts.extractionLabel(previewItem.first.qualityLabel))
                 !isContainer -> entry.fields.firstOrNull {
                     it.label in setOf("候选池", "阈值", "必掉物", "掉落材料（按权重抽）", "掉落材料（按概率抽）", "掉落件数")
-                }?.let { texts.getString(R.string.extraction_field, texts.extractionLabel(it.label), texts.extractionValue(it.value)) }
+                }?.let { texts.getString(R.string.extraction_field, texts.extractionLabel(it.label), texts.extractionFieldValue(it.label, it.value)) }
                 else -> null
             }
             if (preview != null) {
@@ -138,7 +138,7 @@ internal fun DropCountStatus(entry: ExtractionEntry) {
     val label = when (entry.dropCountState) {
         DropCountState.ZERO -> texts.getString(R.string.combat_zero_drops)
         DropCountState.UNKNOWN -> texts.getString(R.string.combat_unknown_drop_count)
-        DropCountState.POSITIVE -> entry.fields.firstOrNull { it.label == "件数概率" }?.let { texts.getString(R.string.combat_count_probabilities, it.value) } ?: return
+        DropCountState.POSITIVE -> entry.fields.firstOrNull { it.label == "件数概率" }?.let { texts.getString(R.string.combat_count_probabilities, texts.extractionFieldValue(it.label, it.value)) } ?: return
     }
     TacticalBadge(
         text = label,

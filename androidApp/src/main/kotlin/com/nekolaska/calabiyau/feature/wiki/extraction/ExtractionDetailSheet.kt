@@ -1,9 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
-import com.nekolaska.calabiyau.core.ui.wikiDiagnostic
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.stringResource
-import com.nekolaska.calabiyau.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -18,122 +14,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.OfflineBanner
-import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.TacticalBadge
 import com.nekolaska.calabiyau.core.ui.TacticalCard
-import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
-import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
 import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
-import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
-
+import com.nekolaska.calabiyau.core.ui.isWikiListPending
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.ui.wikiDiagnostic
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.qualityCode
 
-@Composable
-internal fun ExtractionItemDetailSheet(
-    entry: ExtractionEntry,
-    kind: ExtractionCatalogKind,
-    onOpenOriginal: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var preview by rememberSaveable(entry.id) { mutableStateOf(false) }
-    val image = entry.imageUrl?.takeIf { it.isNotBlank() }
-    WikiSheetFrame(onDismiss) {
-        ExtractionItemDetailPanel(entry, kind, onOpenOriginal, onDismiss, onPreview = { preview = true })
-    }
-    if (preview && image != null) ImagePreviewDialog(model = image, contentDescription = entry.name, onDismiss = { preview = false })
-}
-
-@Composable
-internal fun ExtractionItemDetailPanel(
-    entry: ExtractionEntry,
-    kind: ExtractionCatalogKind,
-    onOpenOriginal: () -> Unit,
-    onDismiss: () -> Unit,
-    onPreview: () -> Unit
-) {
-    val texts = LocalResources.current
-    val image = entry.imageUrl?.takeIf { it.isNotBlank() }
-    var imageReady by remember(image) { mutableStateOf(false) }
-    val isAttachment = kind == ExtractionCatalogKind.ATTACHMENTS
-    val colors = MaterialTheme.colorScheme
-    val fields = remember(entry.fields) { entry.fields.filter { it.value.isNotBlank() }.distinct() }
-    val [metrics, prose] = remember(fields) {
-        val [values, descriptions] = fields.partition { it.label in itemMetricLabels }
-        val price = if (values.none { it.label == "价值" }) listOf(ExtractionField("价值", "未公布")) else emptyList()
-        (price + values) to descriptions
-    }
-    val [effects, other] = remember(prose) { prose.partition { it.label in itemEffectLabels } }
-    val descriptionField = remember(entry.description, fields) {
-        entry.description.takeIf { it.isNotBlank() && fields.none { f -> f.value == it } }
-            ?.let { ExtractionField("描述", it) }
-    }
-    val primaryProse = remember(effects, descriptionField) { effects + listOfNotNull(descriptionField) }
-    val tags = remember(entry.tags, entry.materialTags, entry.category, entry.qualityLabel) {
-        entry.tags.distinct().filter { it.isNotBlank() && it != entry.category && it != entry.qualityLabel && it !in entry.materialTags }
-    }
-    val secondaryProse = remember(other, tags, entry.materialTags) {
-        other + listOfNotNull(
-            entry.materialTags.takeIf { it.isNotEmpty() }?.let { ExtractionField("材料标签", it.joinToString("、")) },
-            tags.takeIf { it.isNotEmpty() }?.let { ExtractionField("标签", it.joinToString("、")) }
-        )
-    }
-    ExtractionSheetBody(footer = {
-        ExtractionSheetFooter(texts.getString(R.string.core_ui_close), onDismiss) { ExtractionOriginalButton(onOpenOriginal) }
-    }) {
-        item("title") {
-            ExtractionDetailHeader(
-                title = entry.name,
-                accent = catalogQualityMark(entry.quality, colors.surfaceContainerLow),
-                artwork = if (image == null) null else { modifier ->
-                    ExtractionArtworkFrame(modifier, previewLabel = texts.getString(R.string.combat_view_original_image_of, entry.name), onPreview = onPreview.takeIf { imageReady }) {
-                        ExtractionCatalogArtwork(entry, Modifier.fillMaxSize().padding(6.dp), onReady = { imageReady = it })
-                    }
-                }
-            ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (entry.qualityLabel.isNotBlank()) ExtractionCatalogQualityBadge(entry.qualityLabel, entry.quality)
-                    if (entry.category.isNotBlank()) TacticalBadge(if (isAttachment) texts.getString(R.string.combat_slot, texts.extractionLabel(entry.category)) else texts.extractionLabel(entry.category), tabular = true)
-                }
-            }
-        }
-        if (!isAttachment) item("metrics") { ExtractionSpecGrid(metrics) }
-        if (primaryProse.isNotEmpty()) item("primary-prose") { ExtractionDetailInfoCard(primaryProse) }
-        if (isAttachment) item("metrics") { ExtractionSpecGrid(metrics) }
-        if (secondaryProse.isNotEmpty()) item("secondary-prose") { ExtractionDetailInfoCard(secondaryProse) }
-    }
-}
-
-private val itemMetricLabels = setOf("价值", "占格", "重量", "售价", "搜刮耗时", "叠加上限")
-private val itemEffectLabels = setOf("实际效果", "适用", "使用效果")
 private val imageQualityPrefix = Regex("""^Q(\d+)\b""")
-
-@Composable
-internal fun ExtractionDetailInfoCard(fields: List<ExtractionField>) {
-    TacticalCard(compact = true) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            fields.forEachIndexed { index, field ->
-                if (index > 0) HorizontalDivider(color = TacticalStyle.dividerColor())
-                ExtractionDetailField(label = field.label, value = field.value)
-            }
-        }
-    }
-}
 
 @Composable
 internal fun ExtractionDetailSheet(
     entry: ExtractionEntry, query: String, resource: LoadState<List<ExtractionEntry>>,
     onViewCompletePool: (() -> Unit)? = null,
-    onFindItem: ((ExtractionDropItem) -> Unit)? = null,
+    onFindItem: (ExtractionDropItem) -> Unit,
     containerDetails: Boolean = false,
     initialPoolQuality: String? = null,
     artwork: DropArtworkIndex = DropArtworkIndex.Empty,
@@ -148,32 +53,17 @@ internal fun ExtractionDetailSheet(
 ) {
     val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
-    val subject = when (entry.type) {
+    val subject = if (containerDetails) texts.getString(R.string.combat_container_drops) else when (entry.type) {
         ExtractionEntryType.DROP_SOURCE -> texts.getString(R.string.combat_source_notes)
         ExtractionEntryType.DROP_STAGE -> texts.getString(R.string.combat_boss_stages)
         ExtractionEntryType.DROP_POOL -> texts.getString(R.string.combat_drop_pools)
         ExtractionEntryType.ITEM -> texts.getString(R.string.combat_drop_catalog)
     }
-    val pending = resource.isLoading || resource.isShowingCachedPrefetch
-    val offlineAgeMs = resource.cacheAgeMs.takeIf { resource.isOffline && !resource.isShowingCachedPrefetch }
-    val refreshError = resource.error.takeUnless { pending }
-    // A source name or rule can match the browser without matching any pool item.
-    var poolQuery by rememberSaveable(entry.id) {
-        mutableStateOf(query.takeIf { filterDropPoolGroups(entry.dropPoolGroups, it).isNotEmpty() }.orEmpty())
-    }
-    var expandedGroups by rememberSaveable(entry.id) { mutableStateOf(emptyList<String>()) }
-    var selectedQuality by rememberSaveable(entry.id) { mutableStateOf(initialPoolQuality) }
-    var qualityFromItem by rememberSaveable(entry.id) {
-        mutableStateOf(initialPoolQuality != null && selectedQuality == initialPoolQuality && query.isNotBlank())
-    }
-    val itemName = query.takeIf { qualityFromItem }
-    val effectiveQuality = remember(entry.dropPoolGroups, selectedQuality, itemName) {
-        resolveDropPoolQualityLabel(selectedQuality, entry.dropPoolGroups, itemName)
-    }
-    val poolIsCurrent = !pending && !resource.isOffline && resource.error == null
-    LaunchedEffect(poolIsCurrent, qualityFromItem, selectedQuality, effectiveQuality) {
-        if (poolIsCurrent && !qualityFromItem) selectedQuality = effectiveQuality
-    }
+    val pending = resource.isWikiListPending
+    val offlineAgeMs = resource.offlineAge
+    val refreshError = resource.settledError
+    val pool = rememberPoolSelection(entry, query, initialPoolQuality,
+        authoritative = !pending && !resource.isOffline && refreshError == null)
     var referenceExpanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     val readingDescription = remember(entry.description, entry.sectionIntroduction) {
         listOf(entry.description, entry.sectionIntroduction).filter { it.isNotBlank() }.joinToString("\n")
@@ -182,9 +72,6 @@ internal fun ExtractionDetailSheet(
     // Legacy pool text also remains readable when it has no structured item groups.
     val referenceIsMainContent = entry.type == ExtractionEntryType.DROP_STAGE ||
         (entry.isDropPool && !containerDetails && entry.dropPoolGroups.isEmpty())
-    val poolGroups = remember(entry.dropPoolGroups, poolQuery, effectiveQuality) {
-        filterDropPoolGroups(entry.dropPoolGroups, poolQuery).filter { effectiveQuality == null || it.label == effectiveQuality }
-    }
     val fields = remember(entry) {
         if (entry.dropPoolGroups.isNotEmpty()) entry.fields.filterNot { it.label == "掉落池条目（完整）" } else entry.fields
     }
@@ -195,15 +82,7 @@ internal fun ExtractionDetailSheet(
     val otherFields = referenceFields.filterNot { it == countRule }
     val visibleContainerId = entry.containerId.takeIf { difficulty.isLegacy }
     val evidence = remember(entry, query, evidenceGroups) { extractionDropMatchEvidence(entry, query, evidenceGroups) }
-    val isFiltered = poolQuery.isNotBlank() || effectiveQuality != null
     val totalItems = entry.dropPoolGroups.sumOf { it.items.size }
-    val matchingItems = poolGroups.sumOf { it.items.size }
-    val showAllItems: () -> Unit = {
-        poolQuery = ""
-        selectedQuality = null
-        qualityFromItem = false
-        expandedGroups = entry.dropPoolGroups.map { it.key }
-    }
     val referenceRotation by animateFloatAsState(
         if (referenceExpanded) 180f else 0f,
         animationSpec = tween(DropMotion.reveal),
@@ -293,8 +172,7 @@ internal fun ExtractionDetailSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 offlineAgeMs?.let { OfflineBanner(ageMs = it) }
                 refreshError?.let { error ->
-                    val dataSubject = if (containerDetails) texts.getString(R.string.combat_container_drops) else subject
-                    val title = texts.getString(R.string.extraction_field, dataSubject, texts.extractionRefreshError(error.kind))
+                    val title = texts.getString(R.string.extraction_field, subject, texts.extractionRefreshError(error.kind))
                     if (difficulty.isLegacy) {
                         Text(
                             title,
@@ -307,7 +185,7 @@ internal fun ExtractionDetailSheet(
                             loading = false,
                             title = title,
                             modifier = Modifier,
-                            retryLabel = texts.getString(R.string.combat_retry, dataSubject),
+                            retryLabel = texts.getString(R.string.combat_retry, subject),
                             onRetry = { if (resource.error === error) onRefresh() }
                         )
                     }
@@ -326,7 +204,7 @@ internal fun ExtractionDetailSheet(
                                 when (reportedCount) {
                                     "暂不可用" -> texts.getString(R.string.combat_drop_count_probabilities_unavailable)
                                     null, "", "—" -> texts.getString(R.string.combat_unknown_drop_count)
-                                    else -> texts.getString(R.string.combat_unknown_drop_count_ncount_probabilities, texts.extractionValue(reportedCount))
+                                    else -> texts.getString(R.string.combat_unknown_drop_count_ncount_probabilities, texts.extractionFieldValue("件数概率", reportedCount))
                                 },
                                 style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                 color = colors.onSurfaceVariant
@@ -383,67 +261,7 @@ internal fun ExtractionDetailSheet(
                 if (field.value.isNotBlank()) ExtractionDetailInfoCard(listOf(field))
             }
         }
-        if (entry.dropPoolGroups.isNotEmpty()) {
-            item(key = "pool-search", contentType = "pool-search") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TacticalSectionHeader(texts.getString(R.string.combat_possible_items))
-                    SearchBar(
-                        keyword = poolQuery,
-                        onKeywordChange = { poolQuery = it },
-                        onClear = { poolQuery = "" },
-                        isSearching = false,
-                        placeholder = texts.getString(R.string.combat_search_possible_items)
-                    )
-                    ExtractionPoolQualityFilter(
-                        qualities = entry.dropPoolGroups.distinctBy { it.label }.map { it.label to it.qualityCode },
-                        selectedQuality = effectiveQuality,
-                        onSelect = {
-                            selectedQuality = it
-                            qualityFromItem = false
-                        },
-                        summary = if (isFiltered) texts.getString(R.string.combat_items_alt, matchingItems, totalItems) else texts.getString(R.string.ui_item_count, totalItems)
-                    )
-                    if (isFiltered) {
-                        val focus = LocalFocusManager.current
-                        TextButton(
-                            onClick = { focus.clearFocus(); showAllItems() },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            shape = TacticalStyle.tileShape
-                        ) { Text(texts.getString(R.string.combat_view_all_possible_items)) }
-                    }
-                    Text(
-                        if (sharedSourceList) texts.getString(R.string.combat_the_shared_list_is_not_ordered_by) else texts.getString(R.string.combat_the_list_shows_possible_items_only_without),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
-            if (matchingItems == 0 && isFiltered) item(key = "pool-empty", contentType = "pool-empty") {
-                val onClear: () -> Unit = if (effectiveQuality != null) ({
-                    selectedQuality = null
-                    qualityFromItem = false
-                }) else ({ poolQuery = "" })
-                TacticalEmptyResults(
-                    message = texts.getString(R.string.combat_no_matching_possible_items),
-                    actionLabel = if (effectiveQuality != null) texts.getString(R.string.combat_clear_filters) else texts.getString(R.string.ui_clear_search),
-                    onClear = onClear
-                )
-            }
-            poolGroups.forEach { group ->
-                extractionDropPoolSection(
-                    group,
-                    expanded = group.key in expandedGroups,
-                    artwork = artwork,
-                    exclusiveLabel = difficulty.exclusiveLabel,
-                    onItemClick = onFindItem?.let { find ->
-                        { name -> find(ExtractionDropItem(name, group.label, group.qualityCode)) }
-                    },
-                    onToggle = {
-                        expandedGroups = if (group.key in expandedGroups) expandedGroups - group.key else expandedGroups + group.key
-                    }
-                )
-            }
-        }
+        dropPoolItems(entry, pool, sharedSourceList, difficulty, artwork, onFindItem)
         if (!referenceIsMainContent) {
             val hasReference = otherFields.isNotEmpty() || readingDescription.isNotBlank() || containerDetails || visibleContainerId != null
             if (hasReference) item(key = "reference-toggle", contentType = "reference-toggle") {
@@ -481,7 +299,7 @@ internal fun ExtractionDetailSheet(
                 if (containerDetails) item(key = "pool-rules", contentType = "description") {
                     TacticalCard(Modifier.dropItemMotion(this), compact = true) {
                         Text(
-                            texts.getString(R.string.combat_the_count_is_determined_first_each_item),
+                            texts.getString(R.string.extraction_rate_scope),
                             modifier = Modifier.padding(12.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
@@ -511,32 +329,6 @@ internal fun ExtractionDetailSheet(
             items(fields.size, key = { "field-$it" }, contentType = { "field" }) { index ->
                 val field = fields[index]
                 if (field.value.isNotBlank()) ExtractionDetailInfoCard(listOf(field))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExtractionPoolQualityFilter(qualities: List<Pair<String, Int?>>, selectedQuality: String?, onSelect: (String?) -> Unit, summary: String) {
-    val texts = LocalResources.current
-    var expanded by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        DropFilterBar(
-            summary = summary,
-            label = texts.getString(R.string.combat_filter_by_rarity),
-            onClick = { focus.clearFocus(); expanded = !expanded },
-            conditions = if (selectedQuality == null) emptyList() else listOf(ExtractionFilterCondition(texts.extractionLabel(selectedQuality)) { onSelect(null) })
-        )
-        if (expanded) FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            TacticalFilterChip(texts.getString(R.string.ui_rarity), selectedQuality == null, onClick = { onSelect(null); expanded = false })
-            qualities.forEach { [label, code] ->
-                val selected = selectedQuality == label
-                TacticalFilterChip(texts.extractionLabel(label), selected, onClick = { onSelect(label); expanded = false },
-                    colorDot = catalogQualityMark(code, extractionChoiceBackground(selected), label = label))
             }
         }
     }

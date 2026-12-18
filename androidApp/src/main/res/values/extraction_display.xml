@@ -60,6 +60,10 @@
     <string name="extraction_source_type">来源类别</string>
     <string name="extraction_drop_tier">掉落档次</string>
     <string name="extraction_stage">阶段</string>
+    <string name="extraction_map_containers">地图场景容器</string>
+    <string name="extraction_wild_containers">野怪掉落容器</string>
+    <string name="extraction_safe_special">保险箱 / 特殊箱</string>
+    <string name="extraction_crystalline">晶源体</string>
     <string name="extraction_container">容器</string>
     <string name="extraction_ground">地面散落</string>
     <string name="extraction_boss">首领</string>
@@ -111,4 +115,6 @@
     <string name="extraction_pve">对怪物减伤</string>
     <string name="extraction_refresh_network">暂时无法连接 Wiki，正在显示上次内容</string>
     <string name="extraction_refresh_missing">未找到所需资料，正在显示上次内容</string>
+    <string name="extraction_rate_scope">单件抽中率不代表整箱至少获得一件该物品的概率。</string>
+    <string name="extraction_count_chance">%1$s 件 %2$s%%</string>
 </resources>

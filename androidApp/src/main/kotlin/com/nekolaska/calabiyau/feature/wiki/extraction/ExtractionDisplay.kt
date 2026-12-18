@@ -5,6 +5,7 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropTask
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntry
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntryType
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.dropCountProbability
 import data.ErrorKind
 
 internal val DropTask.displayRes: Int get() = when (this) {
@@ -86,6 +87,10 @@ internal fun extractionLabelRes(raw: String): Int? = when (raw) {
     "掉落档次" -> R.string.extraction_drop_tier
     "阶段" -> R.string.extraction_stage
     "容器" -> R.string.extraction_container
+    "地图场景容器" -> R.string.extraction_map_containers
+    "野怪掉落容器" -> R.string.extraction_wild_containers
+    "保险箱 / 特殊箱" -> R.string.extraction_safe_special
+    "晶源体" -> R.string.extraction_crystalline
     "地面散落" -> R.string.extraction_ground
     "首领" -> R.string.extraction_boss
     "精英" -> R.string.extraction_elite
@@ -136,6 +141,23 @@ internal fun Resources.dropHeading(entry: ExtractionEntry, parts: List<String>):
 internal fun Resources.extractionValue(raw: String): String = when (raw) {
     "未公布", "未给出", "未确认", "原文件数分布无效" -> extractionLabel(raw)
     else -> raw
+}
+
+/** Keep the exact published digits. Incomplete rows and free text are not distributions. */
+internal fun formatDropCounts(raw: String, separator: String, format: (String, String) -> String): String {
+    val rows = raw.split('、').map { dropCountProbability.matchEntire(it.trim()) ?: return raw }
+    return rows.joinToString(separator) { format(it.groupValues[1], it.groupValues[2]) }
+}
+
+internal fun Resources.extractionFieldValue(label: String, raw: String): String = when (label) {
+    "件数概率", "掉落件数" -> when (raw) {
+        "暂不可用" -> getString(R.string.combat_drop_count_probabilities_unavailable)
+        else -> formatDropCounts(extractionValue(raw), getString(R.string.extraction_separator)) { count, chance ->
+            getString(R.string.extraction_count_chance, count, chance)
+        }
+    }
+    "物品品质", "来源类别", "子类", "分类", "标签" -> extractionLabel(raw)
+    else -> extractionValue(raw)
 }
 
 internal fun Resources.extractionRefreshError(kind: ErrorKind): String = getString(when (kind) {

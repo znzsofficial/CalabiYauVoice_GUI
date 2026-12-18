@@ -4,7 +4,7 @@ import java.math.BigDecimal
 
 enum class DropCountState { POSITIVE, ZERO, UNKNOWN }
 
-private val dropCountProbability = Regex("""(\d+)\s*件\s*(\d+(?:\.\d+)?)%""")
+internal val dropCountProbability = Regex("""(\d+)\s*件\s*(\d+(?:\.\d+)?)%""")
 
 /** Validate the entire distribution before using it to exclude a source. No derived item rates. */
 internal fun dropCountState(text: String): DropCountState {

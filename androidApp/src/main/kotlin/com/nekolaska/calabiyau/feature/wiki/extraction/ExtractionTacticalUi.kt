@@ -287,6 +287,6 @@ internal fun ExtractionDetailField(label: String, value: String, modifier: Modif
     val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(LocalResources.current.extractionLabel(label), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-        Text(LocalResources.current.extractionValue(value), style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = colors.onSurface)
+        Text(LocalResources.current.extractionFieldValue(label, value), style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = colors.onSurface)
     }
 }

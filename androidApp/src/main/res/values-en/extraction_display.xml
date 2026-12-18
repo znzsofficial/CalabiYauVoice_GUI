@@ -60,6 +60,10 @@
     <string name="extraction_source_type">Source type</string>
     <string name="extraction_drop_tier">Drop tier</string>
     <string name="extraction_stage">Stage</string>
+    <string name="extraction_map_containers">Map containers</string>
+    <string name="extraction_wild_containers">Monster drops</string>
+    <string name="extraction_safe_special">Safes / special crates</string>
+    <string name="extraction_crystalline">Crystalline</string>
     <string name="extraction_container">Container</string>
     <string name="extraction_ground">Ground loot</string>
     <string name="extraction_boss">Boss</string>
@@ -111,4 +115,6 @@
     <string name="extraction_pve">Damage reduction against monsters</string>
     <string name="extraction_refresh_network">Could not connect to the Wiki. Showing previous data.</string>
     <string name="extraction_refresh_missing">Data not found. Showing previous data.</string>
+    <string name="extraction_rate_scope">The chance per draw does not tell you the chance of finding at least one in the container.</string>
+    <string name="extraction_count_chance">%1$s: %2$s%%</string>
 </resources>

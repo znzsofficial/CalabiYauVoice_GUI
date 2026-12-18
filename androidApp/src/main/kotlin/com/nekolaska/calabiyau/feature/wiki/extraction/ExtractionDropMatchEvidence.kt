@@ -24,8 +24,7 @@ internal data class ExtractionDropMatchEvidence(
                     }
                 if (items.size > 3) texts.getString(R.string.extraction_match_total, preview, items.size) else preview
             }
-            label == "物品品质" -> texts.extractionLabel(snippet)
-            else -> snippet
+            else -> texts.extractionFieldValue(label, snippet)
         }
         return texts.getString(R.string.extraction_field, texts.extractionLabel(label), value)
     }
