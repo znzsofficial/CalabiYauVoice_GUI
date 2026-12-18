@@ -36,9 +36,10 @@ internal class ToolOutputBatch(private val rename: (File, File) -> Unit = toolRe
         val temp = File.createTempFile(".tool-", ".tmp", requested.parentFile)
         try {
             write(temp)
+            checkToolCancellation()
             mediaCheck(temp.length() > 0, R.string.media_output_file_is_empty)
             staged += requested to temp
-        } catch (e: Throwable) { temp.delete(); throw e }
+        } catch (e: Throwable) { temp.deleteTempQuietly(); throw e }
     }
 
     fun commit(): List<File> {
@@ -48,14 +49,15 @@ internal class ToolOutputBatch(private val rename: (File, File) -> Unit = toolRe
                 checkToolCancellation()
                 published += publishStagedOutput(requested, temporary, rename)
             }
+            checkToolCancellation()
             return published
         } catch (e: Throwable) {
-            published.forEach { it.delete() }
+            published.forEach { it.deleteTempQuietly() }
             throw e
         } finally { close() }
     }
 
-    override fun close() { staged.forEach { it.second.delete() }; staged.clear() }
+    override fun close() { staged.forEach { it.second.deleteTempQuietly() }; staged.clear() }
 }
 
 private fun publishStagedOutput(requested: File, temporary: File, rename: (File, File) -> Unit): File {
@@ -69,11 +71,12 @@ private fun publishStagedOutput(requested: File, temporary: File, rename: (File,
             checkToolCancellation()
         }
         reserved = candidate
+        checkToolCancellation()
         rename(temporary, candidate)
         reserved = null
         return candidate
     } finally {
-        reserved?.delete()
+        reserved?.deleteTempQuietly()
     }
 }
 
@@ -113,7 +116,7 @@ internal fun publishSanitizedCopy(privateDir: File, requested: File, copy: (File
         checkToolCancellation()
         mediaCheck(clean(scratch), R.string.media_cannot_remove_private_metadata)
         return publishToolOutput(requested, rename) { scratch.copyToolFile(it) }
-    } finally { scratch.delete() }
+    } finally { scratch.deleteTempQuietly() }
 }
 
 internal fun requireImageBudget(width: Int, height: Int, bytesPerPixel: Int = 32) {

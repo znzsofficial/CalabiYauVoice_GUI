@@ -8,6 +8,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -95,7 +96,6 @@ fun ToolsHomeScreen(
     var currentSection by rememberSaveable { mutableStateOf<ToolsSection?>(null) }
     var outputPath by rememberSaveable { mutableStateOf(AppPrefs.toolsOutputPath) }
     var latestOutput by remember { mutableStateOf<ToolOutput?>(null) }
-    var isBusy by remember { mutableStateOf(false) }
     val activeSection = currentSection
 
     val outputDirPicker = rememberLauncherForActivityResult(
@@ -214,8 +214,6 @@ fun ToolsHomeScreen(
                     section = sectionState,
                     innerPadding = innerPadding,
                     outputPath = outputPath,
-                    isBusy = isBusy,
-                    onBusyChange = { isBusy = it },
                     onResult = { latestOutput = it },
                     onPickDirectoryFromFileManager = onPickDirectoryFromFileManager,
                     onPickFilesFromFileManager = onPickFilesFromFileManager
@@ -350,8 +348,6 @@ private fun ToolsSectionContent(
     section: ToolsSection,
     innerPadding: PaddingValues,
     outputPath: String,
-    isBusy: Boolean,
-    onBusyChange: (Boolean) -> Unit,
     onResult: (ToolOutput) -> Unit,
     onPickDirectoryFromFileManager: (
         initialPath: String?,
@@ -369,6 +365,10 @@ private fun ToolsSectionContent(
     ) -> Unit
 ) {
     val strings = LocalResources.current
+    // Outgoing and incoming editors coexist during a back transition.
+    val busy = remember(section) { mutableStateOf(false) }
+    val isBusy = busy.value
+    val onBusyChange: (Boolean) -> Unit = { busy.value = it }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -611,6 +611,19 @@ internal fun ToolPageColumn(content: @Composable ColumnScope.() -> Unit) {
         verticalArrangement = Arrangement.spacedBy(AppSpacing.large),
         content = content
     )
+}
+
+@Composable
+internal fun ToolSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = checked, onCheckedChange = null)
+    }
 }
 
 @Composable

@@ -40,10 +40,6 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
 import kotlin.math.abs
@@ -98,12 +94,7 @@ internal fun TextToolsPage(
     val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val scope = rememberCoroutineScope()
-    val toolJobs = ToolJobCallbacks(
-        strings = strings,
-        onBusyChange = onBusyChange,
-        onResult = onResult,
-        showSnack = showSnack
-    )
+    val toolJobs = rememberToolJobCallbacks(onBusyChange, onResult, showSnack)
 
     val clips = remember { mutableStateListOf<TimelineClip>() }
     val undoStack = remember { mutableStateListOf<HistoryState>() }
@@ -196,31 +187,22 @@ internal fun TextToolsPage(
     }
 
     fun importFromInput(input: PickedInput) {
-        scope.launch {
-            onBusyChange(true)
-            try {
-                val startId = nextId
-                val parsed = withContext(Dispatchers.IO) {
-                    parseTimelineFromInput(context, input, startId)
-                }
-                saveInternalState()
-                clips.clear()
-                clips.addAll(parsed.clips)
-                nextId = (parsed.clips.maxOfOrNull { it.id } ?: 0L) + 1L
-                selectedId = parsed.clips.firstOrNull()?.id ?: -1L
-                viewportStartMs = 0f
-                viewportDurationMs = min(60_000f, max(10_000f, totalDurationMs().toFloat()))
-                showSnack(
-                    if (parsed.truncated) strings.getString(R.string.media_clips_imported_large_file_truncated, parsed.clips.size)
-                    else strings.getString(R.string.media_clips_imported, parsed.clips.size)
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                showSnack(strings.getString(R.string.media_import_failed, e.mediaMessage(strings)))
-            } finally {
-                onBusyChange(false)
-            }
+        val startId = nextId
+        scope.launchToolTask(toolJobs, onError = { e ->
+            showSnack(strings.getString(R.string.media_import_failed, e.mediaMessage(strings)))
+        }) {
+            val parsed = withToolIo { parseTimelineFromInput(context, input, startId) }
+            saveInternalState()
+            clips.clear()
+            clips.addAll(parsed.clips)
+            nextId = (parsed.clips.maxOfOrNull { it.id } ?: 0L) + 1L
+            selectedId = parsed.clips.firstOrNull()?.id ?: -1L
+            viewportStartMs = 0f
+            viewportDurationMs = min(60_000f, max(10_000f, totalDurationMs().toFloat()))
+            showSnack(
+                if (parsed.truncated) strings.getString(R.string.media_clips_imported_large_file_truncated, parsed.clips.size)
+                else strings.getString(R.string.media_clips_imported, parsed.clips.size)
+            )
         }
     }
 
@@ -236,7 +218,7 @@ internal fun TextToolsPage(
             val requested = File(outputDir, "timeline_${System.currentTimeMillis()}.${format.ext}")
             var source = input
             if (skipEmptyText) source = source.filter { it.text.isNotBlank() }
-            if (source.isEmpty()) error(strings.getString(R.string.media_all_clips_are_empty))
+            if (source.isEmpty()) mediaError(R.string.media_all_clips_are_empty)
             source = if (normalize) {
                 val sorted = source.sortedBy { it.startMs }
                 var cursor = 0L

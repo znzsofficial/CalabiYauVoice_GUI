@@ -74,12 +74,7 @@ internal fun VideoToolsPage(
     val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val scope = rememberCoroutineScope()
-    val toolJobs = ToolJobCallbacks(
-        strings = strings,
-        onBusyChange = onBusyChange,
-        onResult = onResult,
-        showSnack = showSnack
-    )
+    val toolJobs = rememberToolJobCallbacks(onBusyChange, onResult, showSnack)
     var biliVideoInput by remember { mutableStateOf<PickedInput?>(null) }
     var biliAudioInput by remember { mutableStateOf<PickedInput?>(null) }
     var biliVideoName by remember { mutableStateOf<String?>(null) }
@@ -179,7 +174,7 @@ internal fun VideoToolsPage(
         ) {
             val outputDir = resolveOutputDirectory(outputPath, "视频工具/帧画面提取")
             val requested = File(outputDir, "${sanitizeFileName(sourceName)}_${position}ms.png")
-            val bitmap = extractVideoFrameBitmap(context, input, position) ?: throw IllegalStateException(strings.getString(R.string.media_cannot_read_frame_at_this_position))
+            val bitmap = extractVideoFrameBitmap(context, input, position) ?: mediaError(R.string.media_cannot_read_frame_at_this_position)
             val target = try { publishEncodedImage(requested) { stream ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
             } } finally { bitmap.recycle() }
@@ -390,7 +385,7 @@ private fun MediaMetadataRetriever.setDataSource(context: Context, input: Picked
     when {
         input.file != null -> setDataSource(input.file.absolutePath)
         input.uri != null -> setDataSource(context, input.uri)
-        else -> throw IllegalArgumentException(context.getString(R.string.media_missing_input_file))
+        else -> invalidMedia(R.string.media_missing_input_file)
     }
 }
 

@@ -94,26 +94,6 @@ private enum class ExportFormat(val label: String, val extension: String) {
     WEBP("WEBP", "webp")
 }
 
-internal data class ToolOutput(
-    val title: String,
-    val message: String,
-    val files: List<File> = emptyList(),
-    val directory: File? = null
-)
-
-internal data class PickedInput(
-    val file: File? = null,
-    val uri: Uri? = null
-)
-
-internal fun List<String>.toPickedFileInputs(): List<PickedInput> = map { path ->
-    PickedInput(file = File(path))
-}
-
-internal fun List<Uri>.toPickedUriInputs(): List<PickedInput> = map { uri ->
-    PickedInput(uri = uri)
-}
-
 private enum class ImagePreviewMode {
     COMPRESS,
     NINE_GRID,
@@ -3214,24 +3194,3 @@ private fun readImageSize(context: Context, input: PickedInput): IntSize? {
     if (options.outWidth <= 0 || options.outHeight <= 0) return null
     return IntSize(options.outWidth, options.outHeight)
 }
-
-internal fun buildUniqueFile(directory: File, baseName: String, extension: String): File {
-    directory.mkdirs()
-    val ext = extension.trimStart('.')
-    var candidate = File(directory, "$baseName.$ext")
-    var index = 1
-    while (candidate.exists()) {
-        candidate = File(directory, "${baseName}_$index.$ext")
-        index++
-    }
-    return candidate
-}
-
-internal fun sanitizeFileName(name: String): String {
-    return name
-        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .ifBlank { "untitled" }
-}
-
