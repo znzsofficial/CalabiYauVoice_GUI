@@ -55,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
@@ -76,6 +75,7 @@ import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.feature.wiki.hub.hubEnglishTitle
 import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryById
 import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryColumns
 import kotlinx.coroutines.launch
@@ -116,7 +116,8 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
         focus.clearFocus()
         scope.launch { listState.animateScrollToItem(0) }
     }
-    val candidates = remember(query, strings) { quickEntryCandidates(query) { strings.getString(it.labelRes) } }
+    // The editor index already contains Chinese short labels, full titles and aliases.
+    val candidates = remember(query) { quickEntryCandidates(query) { hubEnglishTitle(it.labelRes) ?: it.label } }
     val colors = MaterialTheme.colorScheme
 
     Scaffold(
@@ -592,6 +593,7 @@ private fun CandidateRow(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
             ) {
                 Text(
+                    // The Chinese editor uses longer names than the six-slot preview.
                     text = if (isEnglishUi()) strings.getString(candidate.entry.labelRes) else candidate.title,
                     style = AppTextStyles.settingsItemTitle,
                     color = colors.onSurface

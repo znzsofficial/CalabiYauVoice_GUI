@@ -55,7 +55,13 @@ import data.ApiResult
 //  武器列表页 —— 按分类展示武器卡片网格 (MD3 Expressive)
 // ════════════════════════════════════════════════════════
 
-private val weaponCategoryLabels = WeaponListApi.WeaponCategory.entries.map { it.displayName }
+internal val WeaponListApi.WeaponCategory.labelRes: Int
+    get() = when (this) {
+        WeaponListApi.WeaponCategory.PRIMARY -> R.string.combat_primary
+        WeaponListApi.WeaponCategory.SECONDARY -> R.string.combat_secondary
+        WeaponListApi.WeaponCategory.MELEE -> R.string.combat_melee
+        WeaponListApi.WeaponCategory.TACTICAL -> R.string.combat_tactical
+    }
 private val WeaponCardRadius = 18.dp
 private const val WEAPON_ARTWORK_RATIO = 16f / 10f
 
@@ -128,7 +134,7 @@ fun WeaponListScreen(
         ) {
             Column(Modifier.fillMaxSize()) {
                 WikiListTabs(
-                    labels = weaponCategoryLabels,
+                    labels = WeaponListApi.WeaponCategory.entries.map { texts.getString(it.labelRes) },
                     selected = selectedIndex,
                     containerColor = barSurface
                 ) { index ->
@@ -287,10 +293,14 @@ private fun WeaponCard(
                 if (weapon.users.isNotEmpty()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = weapon.displayUsers,
+                        text = if (weapon.users.size <= 2) {
+                            weapon.users.map { gameName(it) }.joinToString(stringResource(R.string.page_separator))
+                        } else {
+                            stringResource(R.string.weapon_user_summary, gameName(weapon.users.first()), weapon.users.size)
+                        },
                         style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -302,7 +312,7 @@ private fun WeaponCard(
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
-                            text = weapon.type,
+                            text = gameName(weapon.type),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)

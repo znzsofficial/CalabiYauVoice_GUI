@@ -2,9 +2,34 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityEntry
+
+/** Only the panel is transient. A result must still belong to the visible query and snapshot. */
+internal class HubSearchPanelState {
+    var active by mutableStateOf(false)
+        private set
+
+    fun open() { active = true }
+    fun collapse() { active = false }
+
+    fun acceptResult(
+        pageActive: Boolean,
+        input: CharSequence,
+        renderedQuery: String,
+        renderedGeneration: Long,
+        currentGeneration: Long
+    ): Boolean {
+        if (!active || !pageActive || renderedGeneration != currentGeneration) return false
+        if (renderedQuery.isBlank() || input.toString().trim() != renderedQuery) return false
+        collapse()
+        return true
+    }
+}
 
 /** Only the hand-off is transient. The destination owns the selection and its existing saver. */
 internal data class HubSearchSelection(

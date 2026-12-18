@@ -6,6 +6,15 @@ import kotlin.test.*
 class WikiLibraryTest {
     private val root = "https://wiki.biligame.com/klbq/"
 
+    @Test fun modeHistoryResolvesThePickerLabelWithoutChangingTheStoredTemplate() {
+        val entry = WikiLibrary(savedHistory = "mode|一般爆破").history.single()
+        val route = assertIs<WikiRoute.ModeMaps>(entry.route)
+        assertEquals("爆破/团队乱斗", route.modeDisplayName())
+        assertEquals("一般爆破", entry.title)
+        assertEquals("mode|一般爆破", route.libraryEntry()?.key)
+        assertEquals("旧模式", WikiRoute.ModeMaps("旧模式").modeDisplayName())
+    }
+
     @Test fun recentDestinationsRoundTripWithoutArtworkOrTransitionIdentity() {
         val saved = mutableMapOf<String, String>()
         val library = WikiLibrary { key, text -> saved[key] = text }

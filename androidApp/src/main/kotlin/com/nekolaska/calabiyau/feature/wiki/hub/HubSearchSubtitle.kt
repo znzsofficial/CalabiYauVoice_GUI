@@ -7,8 +7,8 @@ import com.nekolaska.calabiyau.CalabiYauApplication
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.i18n.gameTerms
-import com.nekolaska.calabiyau.core.i18n.isEnglishUi
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi.WeaponCategory
+import com.nekolaska.calabiyau.feature.weapon.list.labelRes
 import java.util.Locale
 
 // A fixed lookup locale keeps English titles searchable in Chinese, including after a language switch.
@@ -40,7 +40,7 @@ private fun modeTitle(name: String): Int? = when (name) {
 internal fun hubEnglishName(name: String): String? = gameTerms.english(name) ?: modeTitle(name)?.let(::hubEnglishTitle)
 
 @Composable
-internal fun hubModeName(name: String): String = if (isEnglishUi()) hubEnglishName(name) ?: name else name
+internal fun hubModeName(name: String): String = modeTitle(name)?.let { stringResource(it) } ?: gameName(name)
 
 internal sealed interface HubSubtitle {
     data class Directory(val hint: Int) : HubSubtitle
@@ -59,13 +59,7 @@ internal fun HubSubtitle.displayText(): String = when (this) {
     is HubSubtitle.Directory -> stringResource(hint)
     is HubSubtitle.Character -> labeled(R.string.search_agent, listOf(gameName(faction)))
     is HubSubtitle.Weapon -> {
-        val categoryName = when (category) {
-            WeaponCategory.PRIMARY -> R.string.combat_primary
-            WeaponCategory.SECONDARY -> R.string.combat_secondary
-            WeaponCategory.MELEE -> R.string.combat_melee
-            WeaponCategory.TACTICAL -> R.string.combat_tactical
-        }
-        labeled(R.string.search_weapon, listOf(stringResource(categoryName)) + users.map { gameName(it) } + gameName(type))
+        labeled(R.string.search_weapon, listOf(stringResource(category.labelRes)) + users.map { gameName(it) } + gameName(type))
     }
     is HubSubtitle.MapDetails -> if (modes.isEmpty()) stringResource(R.string.hub_map_details)
         else labeled(R.string.search_map, modes.map { hubModeName(it) })

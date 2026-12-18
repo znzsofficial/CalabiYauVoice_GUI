@@ -8,11 +8,31 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKi
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class HubSearchLocalTest {
+    @Test fun resultClosesOnlyThePanelAndRejectsLateClicksUntilReopened() {
+        val panel = HubSearchPanelState()
+        fun click(input: String = "  M4-A1 ", active: Boolean = true, generation: Long = 4L) =
+            panel.acceptResult(active, input, "M4-A1", 4L, generation)
+        panel.open()
+        assertFalse(click(""))
+        assertFalse(click("M4"))
+        assertFalse(click(active = false))
+        assertFalse(click(generation = 5L))
+        assertTrue(click())
+        assertFalse(panel.active)
+        assertFalse(click())
+        panel.open()
+        assertTrue(click())
+        panel.open()
+        panel.collapse()
+        assertFalse(click())
+    }
+
     @Test fun favoriteReopensCanonicalCharacterWithoutReplayingSkillOrPersistingArtwork() {
         val image = "https://example.org/temporary.png?version=2"
         val result = skillSearchEntries("米雪儿·李", image, listOf(SkillInfo("Q", "喵·喵", "", null))).single()

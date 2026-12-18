@@ -1,6 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
-import com.nekolaska.calabiyau.core.i18n.isEnglishUi
+import com.nekolaska.calabiyau.core.i18n.gameName
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
 import androidx.activity.compose.BackHandler
@@ -38,9 +38,8 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -77,27 +76,30 @@ internal fun HubSearchPanel(
     val navigation = LocalHubSearchNavigation.current
     val snapshotGeneration = HubListDataSnapshot.generation
     val normalizedQuery = textFieldState.text.toString().trim()
-    var searchActive by remember { mutableStateOf(false) }
+    val panel = remember { HubSearchPanelState() }
+    val pageActive by rememberUpdatedState(isPageActive)
 
     fun collapseSearch() {
         focusManager.clearFocus(force = true)
-        searchActive = false
+        panel.collapse()
     }
 
     fun selectResult(entry: HubSearchEntry) {
         // A retained result row can still receive a click during collapse or before the next frame.
-        if (!searchActive || !isPageActive || textFieldState.text.toString().trim() != normalizedQuery) return
-        if (snapshotGeneration != HubListDataSnapshot.generation) return
+        val accepted = panel.acceptResult(
+            pageActive, textFieldState.text, normalizedQuery, snapshotGeneration, HubListDataSnapshot.generation
+        )
+        if (!accepted) return
         history.submit(normalizedQuery)
         navigation?.prepare(entry.selection)
-        textFieldState.edit { replace(0, length, "") }
-        collapseSearch()
+        // The home visit owns the query and cursor. Only the clear button edits them on dismissal.
+        focusManager.clearFocus(force = true)
         onNavigateTo(entry.targetRoute)
     }
 
-    BackHandler(enabled = searchActive && isPageActive) { collapseSearch() }
+    BackHandler(enabled = panel.active && isPageActive) { collapseSearch() }
     val session = rememberHubSearchSession(
-        normalizedQuery, factions, snapshotGeneration, searching = searchActive && isPageActive
+        normalizedQuery, factions, snapshotGeneration, searching = panel.active && isPageActive
     )
     val localMatches = session.localMatches
 
@@ -171,7 +173,7 @@ internal fun HubSearchPanel(
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = {
-                    if (searchActive && isPageActive) {
+                    if (panel.active && isPageActive) {
                         history.submit(textFieldState.text.toString())
                         keyboard?.hide()
                     }
@@ -185,11 +187,11 @@ internal fun HubSearchPanel(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) searchActive = true }
+                    .onFocusChanged { if (it.isFocused) panel.open() }
             )
 
             AnimatedVisibility(
-                visible = searchActive && (normalizedQuery.isNotBlank() || history.terms.isNotEmpty()),
+                visible = panel.active && (normalizedQuery.isNotBlank() || history.terms.isNotEmpty()),
                 enter = expandVertically(
                     expandFrom = Alignment.Top,
                     animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
@@ -216,7 +218,7 @@ internal fun HubSearchPanel(
                         when {
                             groupedResults == null -> {
                                 HubSearchHistoryRows(history) { term ->
-                                    if (searchActive && isPageActive && textFieldState.text.isBlank()) {
+                                    if (panel.active && isPageActive && textFieldState.text.isBlank()) {
                                         textFieldState.edit { replace(0, length, term) }
                                     }
                                 }
@@ -348,7 +350,7 @@ private fun HubSearchResultRow(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    entry.titleRes?.let { stringResource(it) } ?: if (isEnglishUi()) entry.englishTitle ?: entry.title else entry.title,
+                    entry.displayTitle(),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -358,7 +360,7 @@ private fun HubSearchResultRow(
                     entry.subtitle.displayText(),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = if (entry.kind == SearchEntryKind.Weapon) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -371,4 +373,12 @@ private fun HubSearchResultRow(
             )
         }
     }
+}
+
+@Composable
+private fun HubSearchEntry.displayTitle(): String = when (kind) {
+    SearchEntryKind.Static -> titleRes?.let { stringResource(it) } ?: title
+    SearchEntryKind.Local -> title
+    SearchEntryKind.MapMode -> hubModeName(title)
+    else -> gameName(title)
 }

@@ -58,16 +58,7 @@ object WeaponListApi : KeyedCachedWikiApi<WeaponListApi.WeaponListKey, List<Weap
         val description: String,    // 武器介绍
         val wikiUrl: String,
         val imageUrl: String?       // 武器图片 URL
-    ) {
-        /** 列表卡片上的使用者文案：1 人显名字，多人截断为"甲 等 N 名角色"。 */
-        val displayUsers: String
-            get() = when (users.size) {
-                0 -> ""
-                1 -> users[0]
-                2 -> users.joinToString("、")
-                else -> "${users.first()} 等 ${users.size} 名角色"
-            }
-    }
+    )
 
     /** 分类武器数据 */
     data class WeaponCategoryData(

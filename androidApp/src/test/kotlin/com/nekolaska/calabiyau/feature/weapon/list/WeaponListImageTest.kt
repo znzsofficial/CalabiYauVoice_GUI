@@ -69,7 +69,6 @@ class WeaponListImageTest {
             listOf("静风-weapon.png"),
             weaponImageFileNames(weapon, WeaponListApi.WeaponCategory.PRIMARY)
         )
-        assertEquals("令 等 3 名角色", weapon.displayUsers)
     }
 
     @Test

@@ -71,12 +71,13 @@ internal fun buildDynamicSearchEntries(
     supplementalMapNames: List<String> = emptyList(),
 ): List<HubSearchEntry> {
     val characterEntries = factions.flatMap { faction ->
+        val factionNames = listOfNotNull(faction.faction, hubEnglishName(faction.faction))
         faction.characters.map { character ->
             HubSearchEntry(
                 id = "character_${character.name}",
                 title = character.name,
                 subtitle = HubSubtitle.Character(faction.faction),
-                keywords = listOf(character.name, faction.faction, "角色", "超弦体", "晶源体"),
+                keywords = listOf(character.name, "角色", "超弦体", "晶源体") + factionNames,
                 icon = Icons.Outlined.People,
                 targetRoute = WikiRoute.CharDetail(
                     character.name,

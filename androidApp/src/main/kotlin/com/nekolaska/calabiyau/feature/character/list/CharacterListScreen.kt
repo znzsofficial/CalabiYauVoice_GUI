@@ -150,7 +150,7 @@ internal fun CharacterListScreen(
         ) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 WikiListTabs(
-                    labels = CharacterListApi.FACTIONS,
+                    labels = CharacterListApi.FACTIONS.map { gameName(it) },
                     selected = selectedIndex,
                     containerColor = barSurface
                 ) { index ->

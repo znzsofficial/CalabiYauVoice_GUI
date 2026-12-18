@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 
 import com.nekolaska.calabiyau.core.i18n.isEnglishUi
 import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.feature.wiki.map.api.MapListApi
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
@@ -151,7 +152,14 @@ internal fun WikiLibrarySheet(onDismiss: () -> Unit, onOpen: (WikiLibraryEntry) 
 
 @Composable
 private fun WikiLibraryEntry.displayTitle(): String {
-    if (route == null || !isEnglishUi()) return title
-    val label = hubSearchEntries.firstOrNull { it.targetRoute == route }?.titleRes
-    return if (label != null && key.startsWith("page|")) stringResource(label) else gameName(title)
+    val target = route ?: return title
+    if (target !is WikiRoute.ModeMaps && !key.startsWith("page|")) return gameName(title)
+    // Library page titles can be more specific than the Chinese directory labels.
+    if (!isEnglishUi()) return title
+    if (target is WikiRoute.ModeMaps) return hubModeName(target.modeDisplayName())
+    val label = hubSearchEntries.firstOrNull { it.targetRoute == target }?.titleRes
+    return label?.let { stringResource(it) } ?: gameName(title)
 }
+
+internal fun WikiRoute.ModeMaps.modeDisplayName(): String =
+    MapListApi.GAME_MODES.firstOrNull { it.second == templateName }?.first ?: templateName
