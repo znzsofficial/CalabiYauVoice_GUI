@@ -5,7 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.nekolaska.calabiyau.core.ui.LoadState
@@ -81,16 +80,4 @@ internal fun CharacterDetailState.rememberPresentation(body: CharacterArticle): 
         showSettingLoadError = article.error == null && !article.isLoading && !article.isShowingCachedPrefetch,
         retrySettings = { settings.reload(forceRefresh = true) }
     )
-}
-
-@Composable
-internal fun rememberCharacterImages(files: List<String>, refreshId: Int): Map<String, String> {
-    var urls by remember(files) { mutableStateOf(emptyMap<String, String>()) }
-    LaunchedEffect(files, refreshId) {
-        if (files.isNotEmpty()) {
-            val loaded = CharacterDetailApi.loader.imageUrls(files, forceRefresh = refreshId != 0)
-            urls = urls + loaded
-        }
-    }
-    return urls
 }
