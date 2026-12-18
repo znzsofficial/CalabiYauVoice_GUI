@@ -215,7 +215,6 @@ fun ToolsHomeScreen(
                     innerPadding = innerPadding,
                     outputPath = outputPath,
                     onResult = { latestOutput = it },
-                    onPickDirectoryFromFileManager = onPickDirectoryFromFileManager,
                     onPickFilesFromFileManager = onPickFilesFromFileManager
                 )
             }
@@ -349,12 +348,6 @@ private fun ToolsSectionContent(
     innerPadding: PaddingValues,
     outputPath: String,
     onResult: (ToolOutput) -> Unit,
-    onPickDirectoryFromFileManager: (
-        initialPath: String?,
-        title: String,
-        description: String,
-        onPicked: (String) -> Unit
-    ) -> Unit,
     onPickFilesFromFileManager: (
         initialPath: String?,
         title: String,
@@ -396,7 +389,6 @@ private fun ToolsSectionContent(
                 isBusy = isBusy,
                 onBusyChange = onBusyChange,
                 onResult = onResult,
-                onPickDirectoryFromFileManager = onPickDirectoryFromFileManager,
                 onPickFilesFromFileManager = onPickFilesFromFileManager
             )
             ToolsSection.VIDEO -> VideoToolsPage(

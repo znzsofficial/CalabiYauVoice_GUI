@@ -9,25 +9,13 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.os.Build
-import com.nekolaska.calabiyau.core.media.audio.PcmWavChannelMode
 import com.nekolaska.calabiyau.core.media.audio.PcmWavData
-import com.nekolaska.calabiyau.core.media.audio.PcmWavPhaseMode
-import com.nekolaska.calabiyau.core.media.audio.PcmWavTrimMode
-import com.nekolaska.calabiyau.core.media.audio.PcmWavVolumeMode
 import com.nekolaska.calabiyau.core.media.audio.SpectrogramConfig
-import com.nekolaska.calabiyau.core.media.audio.adjustPcmWavVolume
-import com.nekolaska.calabiyau.core.media.audio.applyPcmWavFade
-import com.nekolaska.calabiyau.core.media.audio.applyPcmWavNoiseGate
-import com.nekolaska.calabiyau.core.media.audio.applyPcmWavPhase
 import com.nekolaska.calabiyau.core.media.audio.buildSpectrogramPixels
 import com.nekolaska.calabiyau.core.media.audio.calculatePcmPeakPercent
-import com.nekolaska.calabiyau.core.media.audio.convertPcmWavChannels
 import com.nekolaska.calabiyau.core.media.audio.expectedPcmBlockAlign
 import com.nekolaska.calabiyau.core.media.audio.maxAmplitude
-import com.nekolaska.calabiyau.core.media.audio.pcmDurationMs
 import com.nekolaska.calabiyau.core.media.audio.readSignedSample
-import com.nekolaska.calabiyau.core.media.audio.removePcmWavDcOffset
-import com.nekolaska.calabiyau.core.media.audio.trimPcmWavSilence
 import com.nekolaska.calabiyau.core.util.bestEffort
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -63,43 +51,6 @@ internal enum class WavPhaseMode(val label: Int) {
     SWAP_STEREO(R.string.media_swap_channels)
 }
 
-internal data class WavTrimResult(
-    val sourceName: String,
-    val outputFile: File,
-    val trimmedStartMs: Long,
-    val trimmedEndMs: Long,
-    val keptDurationMs: Long
-)
-
-internal data class WavChannelConvertResult(
-    val sourceName: String,
-    val outputFile: File,
-    val sourceChannels: Int,
-    val targetChannels: Int,
-    val durationMs: Long
-)
-
-internal data class WavVolumeAdjustResult(
-    val sourceName: String,
-    val outputFile: File,
-    val sourcePeakPercent: Double,
-    val targetPeakPercent: Double,
-    val durationMs: Long
-)
-
-internal data class WavRepairResult(
-    val sourceName: String,
-    val outputFile: File,
-    val durationMs: Long
-)
-
-internal data class WavMeta(
-    val channels: Int,
-    val sampleRate: Int,
-    val bitsPerSample: Int,
-    val peakPercent: Double
-)
-
 internal data class AudioMeta(
     val name: String,
     val mimeType: String,
@@ -110,16 +61,8 @@ internal data class AudioMeta(
     val size: Long
 )
 
-internal data class LoadedAudioAsset(
-    val input: PickedInput,
-    val file: File?,
-    val meta: AudioMeta,
-    val wav: LoadedWavAudio? = null
-)
-
 internal data class LoadedWavAudio(
     val name: String,
-    val input: PickedInput,
     val file: File,
     val data: PcmWavData,
     val durationMs: Long,
@@ -128,196 +71,32 @@ internal data class LoadedWavAudio(
     val spectrogramBitmap: Bitmap? = null
 )
 
-internal data class SpectrogramRenderConfig(
-    val windowSize: Int = 1024,
-    val hopRatio: Float = 0.25f,
-    val maxTimeBins: Int = 720,
-    val maxFrequencyBins: Int = 256,
-    val cutoffFrequencyHz: Int = 0,
-    val lowColorArgb: Int = 0xFF0F172A.toInt(),
-    val highColorArgb: Int = 0xFF38BDF8.toInt(),
-    val gainDb: Double = 6.0,
-    val gamma: Double = 1.2,
-    val floorDb: Double = -72.0
-)
+internal data class AudioImport(val meta: AudioMeta, val wavFile: File?)
 
-private fun SpectrogramRenderConfig.toSharedConfig(): SpectrogramConfig = SpectrogramConfig(
-    windowSize = windowSize,
-    hopRatio = hopRatio,
-    maxTimeBins = maxTimeBins,
-    maxFrequencyBins = maxFrequencyBins,
-    cutoffFrequencyHz = cutoffFrequencyHz,
-    lowColorArgb = lowColorArgb,
-    highColorArgb = highColorArgb,
-    gainDb = gainDb,
-    gamma = gamma,
-    floorDb = floorDb
-)
-
-internal fun loadWavAudioForPreview(
-    context: Context,
-    input: PickedInput,
-    includeSpectrogram: Boolean = true,
-    spectrogramConfig: SpectrogramRenderConfig = SpectrogramRenderConfig(),
-    stagingDir: File = context.cacheDir
-): LoadedWavAudio? {
-    val tempInput = materializeInputToFile(context, input, stagingDir) ?: return null
-    val wav = readPcmWav(tempInput) ?: return null.also {
-        if (input.file == null) tempInput.deleteTempQuietly()
-    }
-    if (wav.channels !in 1..2) {
-        if (input.file == null) tempInput.deleteTempQuietly()
-        return null
-    }
-
-    val frameCount = wav.pcmData.size / wav.blockAlign
-    val durationMs = frameCount * 1000L / wav.sampleRate
-    return LoadedWavAudio(
-        name = input.file?.name ?: input.uri?.let(context::queryDisplayName) ?: tempInput.name,
-        input = PickedInput(file = tempInput),
-        file = tempInput,
-        data = wav,
-        durationMs = durationMs,
-        peakPercent = calculatePcmPeakPercent(wav),
-        waveform = buildWaveformPreview(wav),
-        spectrogramBitmap = if (includeSpectrogram) buildSpectrogramBitmap(wav, spectrogramConfig) else null
-    )
-}
-
-internal fun loadAudioAssetForPreview(context: Context, input: PickedInput, stagingDir: File): LoadedAudioAsset? {
+/** Borrow local files, materialize each URI once. Only a validated history copy needs a waveform. */
+internal fun prepareAudioImport(context: Context, input: PickedInput, stagingDir: File): AudioImport? {
     val meta = inspectAudioMeta(context, input) ?: return null
-    val wav = when {
-        input.file?.extension.equals("wav", ignoreCase = true) || meta.mimeType.contains("wav", ignoreCase = true) -> {
-            loadWavAudioForPreview(context, input, includeSpectrogram = false, stagingDir = stagingDir)
-                ?: decodeAudioInputToTempWav(context, input, stagingDir)?.let {
-                    loadWavAudioFileForPreview(it, includeSpectrogram = false)
-                }
-        }
-        else -> decodeAudioInputToTempWav(context, input, stagingDir)?.let {
-            loadWavAudioFileForPreview(it, includeSpectrogram = false)
-        }
-    }
-    return LoadedAudioAsset(
-        input = wav?.input ?: input,
-        file = wav?.file ?: input.file,
-        meta = meta,
-        wav = wav
-    )
+    val source = materializeInputToFile(context, input, stagingDir) ?: return null
+    val direct = RandomAccessFile(source, "r").use { readPcmLayout(it)?.channels in 1..2 }
+    val wavFile = if (direct) source else decodeAudioInputToTempWav(source, stagingDir)
+    return AudioImport(meta, wavFile)
 }
 
-internal fun loadWavAudioFileForPreview(file: File, includeSpectrogram: Boolean = true): LoadedWavAudio? {
-    val input = PickedInput(file = file)
+internal fun loadWavAudioFileForPreview(file: File, name: String): LoadedWavAudio? {
     val wav = readPcmWav(file) ?: return null
     if (wav.channels !in 1..2) return null
     val frameCount = wav.pcmData.size / wav.blockAlign
     return LoadedWavAudio(
-        name = file.name,
-        input = input,
+        name = name,
         file = file,
         data = wav,
         durationMs = frameCount * 1000L / wav.sampleRate,
         peakPercent = calculatePcmPeakPercent(wav),
-        waveform = buildWaveformPreview(wav),
-        spectrogramBitmap = if (includeSpectrogram) buildSpectrogramBitmap(wav) else null
+        waveform = buildWaveformPreview(wav)
     )
 }
 
-internal fun trimWavInputSilence(
-    context: Context,
-    input: PickedInput,
-    outputDir: File,
-    thresholdRatio: Double,
-    minSilenceMs: Int,
-    trimMode: WavTrimMode
-): WavTrimResult? {
-    val tempInput = materializeInputToFile(context, input) ?: return null
-    val shouldDeleteTemp = input.file == null
-    return try {
-        resolvePcmWavInputFile(context, tempInput)?.use { resolved ->
-            trimPcmWavSilence(
-                inputFile = resolved.file,
-                outputDir = outputDir,
-                thresholdRatio = thresholdRatio,
-                minSilenceMs = minSilenceMs,
-                trimMode = trimMode
-            )
-        }
-    } finally {
-        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
-    }
-}
-
-internal fun convertWavChannels(
-    context: Context,
-    input: PickedInput,
-    outputDir: File,
-    mode: WavChannelMode
-): WavChannelConvertResult? {
-    val tempInput = materializeInputToFile(context, input) ?: return null
-    val shouldDeleteTemp = input.file == null
-    return try {
-        resolvePcmWavInputFile(context, tempInput)?.use { resolved ->
-            convertPcmWavChannels(resolved.file, outputDir, mode)
-        }
-    } finally {
-        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
-    }
-}
-
-internal fun adjustWavVolume(
-    context: Context,
-    input: PickedInput,
-    outputDir: File,
-    mode: WavVolumeMode,
-    gainPercent: Int,
-    targetPeakPercent: Int
-): WavVolumeAdjustResult? {
-    val tempInput = materializeInputToFile(context, input) ?: return null
-    val shouldDeleteTemp = input.file == null
-    return try {
-        resolvePcmWavInputFile(context, tempInput)?.use { resolved ->
-            adjustPcmWavVolume(resolved.file, outputDir, mode, gainPercent, targetPeakPercent)
-        }
-    } finally {
-        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
-    }
-}
-
-internal fun inspectWavMeta(context: Context, input: PickedInput): WavMeta? {
-    val tempInput = materializeInputToFile(context, input) ?: return null
-    val shouldDeleteTemp = input.file == null
-    return try {
-        resolvePcmWavInputFile(context, tempInput)?.use { resolved ->
-            readPcmWav(resolved.file)?.let { wav ->
-                WavMeta(
-                    channels = wav.channels,
-                    sampleRate = wav.sampleRate,
-                    bitsPerSample = wav.bitsPerSample,
-                    peakPercent = calculatePcmPeakPercent(wav)
-                )
-            }
-        }
-    } finally {
-        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
-    }
-}
-
-private data class ResolvedPcmWavInput(
-    val file: File,
-    val shouldDelete: Boolean
-) : AutoCloseable {
-    override fun close() {
-        if (shouldDelete) file.deleteTempQuietly()
-    }
-}
-
-private fun resolvePcmWavInputFile(context: Context, inputFile: File): ResolvedPcmWavInput? {
-    readPcmWav(inputFile)?.let { return ResolvedPcmWavInput(inputFile, false) }
-    val decoded = decodeAudioInputToTempWav(context, PickedInput(file = inputFile)) ?: return null
-    return ResolvedPcmWavInput(decoded, true)
-}
-
-private fun materializeInputToFile(context: Context, input: PickedInput, stagingDir: File = context.cacheDir): File? {
+private fun materializeInputToFile(context: Context, input: PickedInput, stagingDir: File): File? {
     input.file?.let { return it.takeIf(File::exists) }
     val uri = input.uri ?: return null
     val displayName = context.queryDisplayName(uri) ?: "audio.wav"
@@ -327,12 +106,10 @@ private fun materializeInputToFile(context: Context, input: PickedInput, staging
         val stream = context.contentResolver.openInputStream(uri) ?: mediaError(R.string.media_cannot_read_audio_file)
         stream.use { inputStream -> temp.outputStream().use { inputStream.copyToolBytes(it) } }
         return temp
-    } catch (e: Throwable) { temp.delete(); throw e }
+    } catch (e: Throwable) { temp.deleteTempQuietly(); throw e }
 }
 
-private fun decodeAudioInputToTempWav(context: Context, input: PickedInput, stagingDir: File = context.cacheDir): File? {
-    val sourceFile = materializeInputToFile(context, input, stagingDir) ?: return null
-    val shouldDeleteSource = input.file == null
+private fun decodeAudioInputToTempWav(sourceFile: File, stagingDir: File): File? {
     val extractor = MediaExtractor()
     var codec: MediaCodec? = null
     return try {
@@ -415,7 +192,7 @@ private fun decodeAudioInputToTempWav(context: Context, input: PickedInput, stag
         val alignedPcmData = if (alignedSize == pcmData.size) pcmData else pcmData.copyOf(alignedSize)
         val outputFile = File.createTempFile("decoded_", ".wav", stagingDir)
         try { writePcmWav(outputFile, alignedPcmData, outputChannels, outputSampleRate, 16) }
-        catch (e: Throwable) { outputFile.delete(); throw e }
+        catch (e: Throwable) { outputFile.deleteTempQuietly(); throw e }
         outputFile
     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
     catch (_: Exception) {
@@ -424,7 +201,6 @@ private fun decodeAudioInputToTempWav(context: Context, input: PickedInput, stag
         bestEffort { codec?.stop() }
         bestEffort { codec?.release() }
         bestEffort { extractor.release() }
-        if (shouldDeleteSource) sourceFile.deleteTempQuietly()
     }
 }
 
@@ -443,7 +219,7 @@ private fun ByteBuffer.writeBufferRangeTo(output: ByteArrayOutputStream, offset:
 
 internal fun inspectAudioMeta(context: Context, input: PickedInput): AudioMeta? {
     val retriever = MediaMetadataRetriever()
-    return runCatching {
+    return try {
         input.file?.let { file ->
             retriever.setDataSource(file.absolutePath)
         } ?: input.uri?.let { uri ->
@@ -475,264 +251,98 @@ internal fun inspectAudioMeta(context: Context, input: PickedInput): AudioMeta? 
             bitrate = bitrate,
             size = size
         )
-    }.getOrNull().also {
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    } finally {
         bestEffort { retriever.release() }
     }
 }
 
-private fun trimPcmWavSilence(
-    inputFile: File,
-    outputDir: File,
-    thresholdRatio: Double,
-    minSilenceMs: Int,
-    trimMode: WavTrimMode
-): WavTrimResult? {
-    if (!inputFile.extension.equals("wav", ignoreCase = true)) return null
-    val wav = readPcmWav(inputFile) ?: return null
-    val output = trimPcmWavSilence(
-        wav,
-        thresholdRatio,
-        minSilenceMs,
-        when (trimMode) {
-            WavTrimMode.BOTH -> PcmWavTrimMode.BOTH
-            WavTrimMode.START_ONLY -> PcmWavTrimMode.START_ONLY
-            WavTrimMode.END_ONLY -> PcmWavTrimMode.END_ONLY
-        }
-    ) ?: return null
-    val modeSuffix = when (trimMode) {
-        WavTrimMode.BOTH -> "trimmed"
-        WavTrimMode.START_ONLY -> "trim_start"
-        WavTrimMode.END_ONLY -> "trim_end"
-    }
-    val outputFile =
-        buildUniqueFile(outputDir, sanitizeFileName(inputFile.nameWithoutExtension + "_" + modeSuffix), "wav")
-    writePcmWav(outputFile, output.wav.pcmData, output.wav.channels, output.wav.sampleRate, output.wav.bitsPerSample)
+private data class PcmLayout(
+    val channels: Int, val sampleRate: Int, val bitsPerSample: Int, val blockAlign: Int,
+    val dataOffset: Long, val alignedSize: Int
+)
 
-    return WavTrimResult(
-        sourceName = inputFile.name,
-        outputFile = outputFile,
-        trimmedStartMs = output.trimmedStartMs,
-        trimmedEndMs = output.trimmedEndMs,
-        keptDurationMs = output.keptDurationMs
-    )
-}
+private fun readPcmLayout(raf: RandomAccessFile): PcmLayout? {
+    if (raf.length() < 44) return null
+    if (raf.readAscii(4) != "RIFF") return null
+    raf.skipBytes(4)
+    if (raf.readAscii(4) != "WAVE") return null
 
-private fun convertPcmWavChannels(
-    inputFile: File,
-    outputDir: File,
-    mode: WavChannelMode
-): WavChannelConvertResult? {
-    if (!inputFile.extension.equals("wav", ignoreCase = true)) return null
-    val wav = readPcmWav(inputFile) ?: return null
-    val output = convertPcmWavChannels(
-        wav,
-        when (mode) {
-            WavChannelMode.MONO_TO_STEREO -> PcmWavChannelMode.MONO_TO_STEREO
-            WavChannelMode.STEREO_TO_MONO -> PcmWavChannelMode.STEREO_TO_MONO
-        }
-    ) ?: return null
+    var audioFormat = 0
+    var channels = 0
+    var sampleRate = 0
+    var bitsPerSample = 0
+    var blockAlign = 0
+    var dataOffset = -1L
+    var dataSize = 0L
 
-    val suffix = when (mode) {
-        WavChannelMode.MONO_TO_STEREO -> "stereo"
-        WavChannelMode.STEREO_TO_MONO -> "mono"
-    }
-    val outputFile = buildUniqueFile(outputDir, sanitizeFileName(inputFile.nameWithoutExtension + "_" + suffix), "wav")
-    writePcmWav(outputFile, output.pcmData, output.channels, output.sampleRate, output.bitsPerSample)
-
-    return WavChannelConvertResult(
-        sourceName = inputFile.name,
-        outputFile = outputFile,
-        sourceChannels = wav.channels,
-        targetChannels = output.channels,
-        durationMs = pcmDurationMs(output)
-    )
-}
-
-private fun adjustPcmWavVolume(
-    inputFile: File,
-    outputDir: File,
-    mode: WavVolumeMode,
-    gainPercent: Int,
-    targetPeakPercent: Int
-): WavVolumeAdjustResult? {
-    if (!inputFile.extension.equals("wav", ignoreCase = true)) return null
-    val wav = readPcmWav(inputFile) ?: return null
-    val output = adjustPcmWavVolume(
-        wav,
-        when (mode) {
-            WavVolumeMode.GAIN -> PcmWavVolumeMode.GAIN
-            WavVolumeMode.NORMALIZE -> PcmWavVolumeMode.NORMALIZE
-        },
-        gainPercent,
-        targetPeakPercent
-    ) ?: return null
-    val suffix = when (mode) {
-        WavVolumeMode.GAIN -> "gain_${gainPercent}pct"
-        WavVolumeMode.NORMALIZE -> "norm_${targetPeakPercent}pct"
-    }
-    val outputFile = buildUniqueFile(outputDir, sanitizeFileName(inputFile.nameWithoutExtension + "_" + suffix), "wav")
-    writePcmWav(outputFile, output.wav.pcmData, output.wav.channels, output.wav.sampleRate, output.wav.bitsPerSample)
-
-    return WavVolumeAdjustResult(
-        sourceName = inputFile.name,
-        outputFile = outputFile,
-        sourcePeakPercent = output.sourcePeakPercent,
-        targetPeakPercent = output.targetPeakPercent,
-        durationMs = pcmDurationMs(output.wav)
-    )
-}
-
-private fun applyPcmWavNoiseGate(inputFile: File, outputDir: File, thresholdPercent: Double, reductionDb: Double): WavRepairResult? {
-    val wav = readPcmWav(inputFile) ?: return null
-    val output = applyPcmWavNoiseGate(wav, thresholdPercent, reductionDb) ?: return null
-    val outputFile = buildUniqueFile(outputDir, sanitizeFileName(inputFile.nameWithoutExtension + "_gate"), "wav")
-    writePcmWav(outputFile, output.pcmData, output.channels, output.sampleRate, output.bitsPerSample)
-    return WavRepairResult(inputFile.name, outputFile, pcmDurationMs(output))
-}
-
-private fun applyPcmWavFade(inputFile: File, outputDir: File, fadeInMs: Int, fadeOutMs: Int): WavRepairResult? {
-    val wav = readPcmWav(inputFile) ?: return null
-    val output = applyPcmWavFade(wav, fadeInMs, fadeOutMs) ?: return null
-    val outputFile = buildUniqueFile(outputDir, sanitizeFileName(inputFile.nameWithoutExtension + "_fade"), "wav")
-    writePcmWav(outputFile, output.pcmData, output.channels, output.sampleRate, output.bitsPerSample)
-    return WavRepairResult(inputFile.name, outputFile, pcmDurationMs(output))
-}
-
-private fun removePcmWavDcOffset(inputFile: File, outputDir: File): WavRepairResult? {
-    val wav = readPcmWav(inputFile) ?: return null
-    val output = removePcmWavDcOffset(wav) ?: return null
-    val outputFile = buildUniqueFile(outputDir, sanitizeFileName(inputFile.nameWithoutExtension + "_dc"), "wav")
-    writePcmWav(outputFile, output.pcmData, output.channels, output.sampleRate, output.bitsPerSample)
-    return WavRepairResult(inputFile.name, outputFile, pcmDurationMs(output))
-}
-
-private fun applyPcmWavPhase(inputFile: File, outputDir: File, mode: WavPhaseMode): WavRepairResult? {
-    val wav = readPcmWav(inputFile) ?: return null
-    val output = applyPcmWavPhase(
-        wav,
-        when (mode) {
-            WavPhaseMode.INVERT_ALL -> PcmWavPhaseMode.INVERT_ALL
-            WavPhaseMode.INVERT_LEFT -> PcmWavPhaseMode.INVERT_LEFT
-            WavPhaseMode.INVERT_RIGHT -> PcmWavPhaseMode.INVERT_RIGHT
-            WavPhaseMode.SWAP_STEREO -> PcmWavPhaseMode.SWAP_STEREO
-        }
-    ) ?: return null
-    val outputFile = buildUniqueFile(outputDir, sanitizeFileName(inputFile.nameWithoutExtension + "_phase"), "wav")
-    writePcmWav(outputFile, output.pcmData, output.channels, output.sampleRate, output.bitsPerSample)
-    return WavRepairResult(inputFile.name, outputFile, pcmDurationMs(output))
-}
-
-internal fun readPcmWav(inputFile: File): PcmWavData? {
-    RandomAccessFile(inputFile, "r").use { raf ->
-        if (raf.length() < 44) return null
-        if (raf.readAscii(4) != "RIFF") return null
-        raf.skipBytes(4)
-        if (raf.readAscii(4) != "WAVE") return null
-
-        var audioFormat = 0
-        var channels = 0
-        var sampleRate = 0
-        var bitsPerSample = 0
-        var blockAlign = 0
-        var dataOffset = -1L
-        var dataSize = 0L
-
-        while (raf.filePointer + 8 <= raf.length()) {
-            val chunkId = raf.readAscii(4)
-            val chunkSize = raf.readLittleUnsignedInt()
-            val chunkStart = raf.filePointer
-            when (chunkId) {
-                "fmt " -> {
-                    audioFormat = raf.readLittleShort()
-                    channels = raf.readLittleShort()
-                    sampleRate = raf.readLittleInt()
-                    raf.skipBytes(4)
-                    blockAlign = raf.readLittleShort()
-                    bitsPerSample = raf.readLittleShort()
-                    if (audioFormat == 0xFFFE) {
-                        if (chunkSize < 40) return null
-                        raf.readLittleShort()
-                        raf.skipBytes(6)
-                        val subFormat = ByteArray(16).also { raf.readFully(it) }
-                        if (!subFormat.isPcmSubFormatGuid()) return null
-                    }
+    while (raf.filePointer + 8 <= raf.length()) {
+        checkToolCancellation()
+        val chunkId = raf.readAscii(4)
+        val chunkSize = raf.readLittleUnsignedInt()
+        val chunkStart = raf.filePointer
+        when (chunkId) {
+            "fmt " -> {
+                if (chunkSize < 16) return null
+                audioFormat = raf.readLittleShort()
+                channels = raf.readLittleShort()
+                sampleRate = raf.readLittleInt()
+                raf.skipBytes(4)
+                blockAlign = raf.readLittleShort()
+                bitsPerSample = raf.readLittleShort()
+                if (audioFormat == 0xFFFE) {
+                    if (chunkSize < 40) return null
+                    raf.readLittleShort()
+                    raf.skipBytes(6)
+                    val subFormat = ByteArray(16).also { raf.readFully(it) }
+                    if (!subFormat.isPcmSubFormatGuid()) return null
                 }
-                "data" -> {
-                    dataOffset = raf.filePointer
-                    dataSize = chunkSize
-                    raf.seek(chunkStart + chunkSize)
-                }
-                else -> raf.seek(chunkStart + chunkSize)
             }
-            val next = chunkStart + chunkSize + (chunkSize and 1L)
-            if (next < chunkStart || next > raf.length()) return null
-            if (raf.filePointer < next) raf.seek(next)
+            "data" -> {
+                dataOffset = raf.filePointer
+                dataSize = chunkSize
+                raf.seek(chunkStart + chunkSize)
+            }
+            else -> raf.seek(chunkStart + chunkSize)
         }
-
-        val expectedBlockAlign = expectedPcmBlockAlign(channels, bitsPerSample)
-        if ((audioFormat != 1 && audioFormat != 0xFFFE) || sampleRate <= 0 || expectedBlockAlign == null || blockAlign != expectedBlockAlign || dataOffset < 0 || dataSize <= 0) {
-            return null
-        }
-        if (dataSize > Int.MAX_VALUE) return null
-        if (dataSize > MAX_ANDROID_PCM_BYTES) return null
-
-        raf.seek(dataOffset)
-        val alignedDataSize = dataSize - (dataSize % blockAlign)
-        if (alignedDataSize <= 0) return null
-        val data = ByteArray(alignedDataSize.toInt())
-        raf.readFully(data)
-        return PcmWavData(
-            channels = channels,
-            sampleRate = sampleRate,
-            bitsPerSample = bitsPerSample,
-            blockAlign = blockAlign,
-            pcmData = data
-        )
+        val next = chunkStart + chunkSize + (chunkSize and 1L)
+        if (next < chunkStart || next > raf.length()) return null
+        if (raf.filePointer < next) raf.seek(next)
     }
-}
 
-internal fun applyWavNoiseGate(
-    context: Context,
-    input: PickedInput,
-    outputDir: File,
-    thresholdPercent: Double,
-    reductionDb: Double
-): WavRepairResult? = processResolvedPcmWav(context, input) { file ->
-    applyPcmWavNoiseGate(file, outputDir, thresholdPercent, reductionDb)
-}
-
-internal fun applyWavFade(
-    context: Context,
-    input: PickedInput,
-    outputDir: File,
-    fadeInMs: Int,
-    fadeOutMs: Int
-): WavRepairResult? = processResolvedPcmWav(context, input) { file ->
-    applyPcmWavFade(file, outputDir, fadeInMs, fadeOutMs)
-}
-
-internal fun removeWavDcOffset(context: Context, input: PickedInput, outputDir: File): WavRepairResult? =
-    processResolvedPcmWav(context, input) { file -> removePcmWavDcOffset(file, outputDir) }
-
-internal fun applyWavPhase(
-    context: Context,
-    input: PickedInput,
-    outputDir: File,
-    mode: WavPhaseMode
-): WavRepairResult? = processResolvedPcmWav(context, input) { file -> applyPcmWavPhase(file, outputDir, mode) }
-
-private inline fun processResolvedPcmWav(
-    context: Context,
-    input: PickedInput,
-    block: (File) -> WavRepairResult?
-): WavRepairResult? {
-    val tempInput = materializeInputToFile(context, input) ?: return null
-    val shouldDeleteTemp = input.file == null
-    return try {
-        resolvePcmWavInputFile(context, tempInput)?.use { resolved -> block(resolved.file) }
-    } finally {
-        if (shouldDeleteTemp) tempInput.deleteTempQuietly()
+    val expectedBlockAlign = expectedPcmBlockAlign(channels, bitsPerSample)
+    if ((audioFormat != 1 && audioFormat != 0xFFFE) || sampleRate <= 0 || expectedBlockAlign == null || blockAlign != expectedBlockAlign || dataOffset < 0 || dataSize <= 0) {
+        return null
     }
+    if (dataSize > Int.MAX_VALUE) return null
+    if (dataSize > MAX_ANDROID_PCM_BYTES) return null
+    val alignedSize = (dataSize - dataSize % blockAlign).toInt()
+    if (alignedSize <= 0) return null
+    return PcmLayout(channels, sampleRate, bitsPerSample, blockAlign, dataOffset, alignedSize)
+}
+
+internal fun readPcmWav(inputFile: File): PcmWavData? = RandomAccessFile(inputFile, "r").use { raf ->
+    val layout = readPcmLayout(raf) ?: return null
+    raf.seek(layout.dataOffset)
+    checkToolCancellation()
+    val data = ByteArray(layout.alignedSize)
+    var cursor = 0
+    while (cursor < data.size) {
+        checkToolCancellation()
+        val bytes = min(64 * 1024, data.size - cursor)
+        raf.readFully(data, cursor, bytes)
+        cursor += bytes
+    }
+    PcmWavData(
+        channels = layout.channels,
+        sampleRate = layout.sampleRate,
+        bitsPerSample = layout.bitsPerSample,
+        blockAlign = layout.blockAlign,
+        pcmData = data
+    )
 }
 
 private fun buildWaveformPreview(wav: PcmWavData, maxPoints: Int = 4800): List<FloatArray> {
@@ -744,6 +354,7 @@ private fun buildWaveformPreview(wav: PcmWavData, maxPoints: Int = 4800): List<F
     val maxAmp = maxAmplitude(wav.bitsPerSample).coerceAtLeast(1.0)
     return List(wav.channels) { channel ->
         FloatArray(pointCount) { point ->
+            if (point % 64 == 0) checkToolCancellation()
             val startFrame = point * framesPerPoint
             val endFrame = min(frameCount, if (point == pointCount - 1) frameCount else startFrame + framesPerPoint)
             var peak = 0.0
@@ -759,9 +370,9 @@ private fun buildWaveformPreview(wav: PcmWavData, maxPoints: Int = 4800): List<F
 
 internal fun buildSpectrogramBitmap(
     wav: PcmWavData,
-    config: SpectrogramRenderConfig = SpectrogramRenderConfig()
+    config: SpectrogramConfig
 ): Bitmap {
-    val pixels = buildSpectrogramPixels(wav, config.toSharedConfig(), ::checkToolCancellation)
+    val pixels = buildSpectrogramPixels(wav, config, ::checkToolCancellation)
     checkToolCancellation()
     return Bitmap.createBitmap(pixels.argb, pixels.width, pixels.height, Bitmap.Config.ARGB_8888)
 }
@@ -791,6 +402,7 @@ internal fun writePcmWav(file: File, pcmData: ByteArray, channels: Int, sampleRa
         header.writeAscii("data")
         header.writeLittleInt(pcmData.size)
         out.write(header.toByteArray())
+        checkToolCancellation()
         out.write(pcmData)
         if (pad != 0) out.write(0)
     }

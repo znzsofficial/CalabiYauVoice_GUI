@@ -204,6 +204,7 @@
     <string name="media_choose_audio_in_the_file_manager_or">Choose audio in the file manager or system picker.</string>
     <string name="media_export_audio">Export audio</string>
     <string name="media_playing">Playing</string>
+    <string name="media_pause">Pause</string>
     <string name="media_paused">Paused</string>
     <string name="media_back_to_start">Back to start</string>
     <string name="media_generating_spectrogram_you_can_still_pan_and">Generating spectrogram. You can still pan and zoom.</string>
@@ -272,7 +273,6 @@
     <string name="media_neon">Neon</string>
     <string name="media_forest">Forest</string>
     <string name="media_waveform_and_spectrogram_preview_nexports_as_wav">Waveform and spectrogram preview\nExports as WAV by default</string>
-    <string name="media_no_metadata">No metadata</string>
     <string name="media_wav_hz_bit_ch_peak">WAV: %1$d Hz, %2$d-bit audio, channels: %3$d, peak: %4$s%%</string>
     <string name="media_both_ends">Both ends</string>
     <string name="media_start_only">Start only</string>

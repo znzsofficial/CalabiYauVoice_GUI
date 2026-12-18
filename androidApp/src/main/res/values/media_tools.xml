@@ -204,6 +204,7 @@
     <string name="media_choose_audio_in_the_file_manager_or">选择音频文件，可在文件管理中选文件，也可改用系统选择器。</string>
     <string name="media_export_audio">导出音频</string>
     <string name="media_playing">正在播放</string>
+    <string name="media_pause">暂停</string>
     <string name="media_paused">已暂停</string>
     <string name="media_back_to_start">回到开头</string>
     <string name="media_generating_spectrogram_you_can_still_pan_and">频谱图生成中，仍可拖动和缩放</string>
@@ -272,7 +273,6 @@
     <string name="media_neon">霓虹紫</string>
     <string name="media_forest">森林绿</string>
     <string name="media_waveform_and_spectrogram_preview_nexports_as_wav">波形与频谱预览\n处理结果默认导出为 WAV</string>
-    <string name="media_no_metadata">无元数据</string>
     <string name="media_wav_hz_bit_ch_peak">WAV：%1$d Hz，%2$d 位，%3$d 声道，峰值 %4$s%%</string>
     <string name="media_both_ends">裁剪头尾</string>
     <string name="media_start_only">只裁开头</string>
