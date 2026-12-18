@@ -137,8 +137,8 @@ private fun WeaponPicker(
     var query by rememberSaveable(slot) { mutableStateOf("") }
     val priority = current?.name ?: other?.name
     val choices = remember(table, query, priority, other) {
-        val term = gameTerms.rankingQuery(query)
-        table.rows.filter { it.key != other?.key && it.matches(term) }
+        val matches = gameTerms.weaponMatcher(query)
+        table.rows.filter { it.key != other?.key && matches(it) }
             .sortedByDescending { it.name == priority }
     }
     WikiSelectionSheet(stringResource(R.string.weapon_slot, slot), onDismiss, query, { query = it }, stringResource(R.string.weapon_search)) {

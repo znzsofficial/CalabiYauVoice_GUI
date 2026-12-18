@@ -99,7 +99,7 @@ internal fun WeaponStatsScreen(onBack: () -> Unit) {
             contentAlignment = Alignment.TopCenter) {
             val current = table
             when {
-                current != null -> WeaponTable(current, exporter, gameTerms.rankingQuery(query), { query = "" }, exporting) { exporting = false }
+                current != null -> WeaponTable(current, exporter, query, { query = "" }, exporting) { exporting = false }
                 failed -> ErrorState(Modifier.fillMaxSize(), stringResource(R.string.weapon_load_error), onRetry = { attempt++ })
                 else -> ShimmerGroup {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -121,7 +121,8 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var compareTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
     val distances = remember(table) { table.rows.flatMap { it.meters }.distinct().sorted() }
-    val ranking = remember(table, metric, distance, base, query) { table.ranking(metric, distance, base, query) }
+    val matches = remember(query) { gameTerms.weaponMatcher(query) }
+    val ranking = remember(table, metric, distance, base, query) { table.ranking(metric, distance, base, matches) }
     val baselineRow = remember(table, baselineKey) { table.rows.find { it.key == baselineKey } }
     val baseline = baselineRow?.sampleAt(distance)
     val leader = ranking.firstOrNull()?.value(metric) ?: 0
@@ -166,7 +167,7 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
                     }
                 }
                 if (ranking.isEmpty()) item("empty") {
-                    val next = table.alternative(distance, base, query)
+                    val next = table.alternative(distance, base, matches)
                     if (next != null) {
                         val changeScope = base && !next.baseOnly
                         val changeDistance = distance != next.distance
@@ -186,7 +187,7 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
                         }
                     } else {
                         TacticalEmptyResults(
-                            if (isUnlistedWeapon(query)) stringResource(R.string.weapon_absent) else stringResource(R.string.no_match),
+                            if (isUnlistedWeapon(gameTerms.rankingQuery(query))) stringResource(R.string.weapon_absent) else stringResource(R.string.no_match),
                             actionLabel = stringResource(R.string.clear_search), onClear = clearQuery)
                     }
                 }

@@ -1,3 +1,4 @@
+import { englishName, names } from './i18n/glossary';
 import type { Cell } from './csv';
 import builds from './i18n/data/builds.json';
 import { TITLE_ALIASES, SYNONYM_MAP } from './nav/searchAliases';
@@ -83,15 +84,20 @@ function nameMatches(name: string, term: string) {
   const title = canonical(name);
   const aliases = Object.hasOwn(TITLE_ALIASES, title) ? TITLE_ALIASES[title] : [];
   const targets = Object.hasOwn(SYNONYM_MAP, term) ? SYNONYM_MAP[term] : [];
-  return title.includes(term) || aliases.some(alias => alias.toLowerCase() === term)
+  return title.includes(term) || (names.has(term) && names.get(term) === names.get(title))
+    || aliases.some(alias => alias.toLowerCase() === term)
     || targets.some(target => canonical(target) === title);
 }
 
+const normalizeTerm = (term: string) => term.toLowerCase().replace(/[\s_-]/g, '');
+
 export function matchesWeapon(row: Weapon, query: string) {
   const term = query.trim().toLowerCase().replace('珐格兰斯', '珐格兰丝');
+  const normalized = normalizeTerm(term);
   return !term || row.name.toLowerCase().includes(term) || row.state.toLowerCase().includes(term)
     || formatWeaponState(row.state).toLowerCase().includes(term) || nameMatches(row.name, term)
-    || (/[a-z]/.test(term) && englishBuild(row.state).toLowerCase().includes(term));
+    || (normalized.length > 0 && (normalizeTerm(englishName(row.name)).includes(normalized)
+      || normalizeTerm(englishBuild(row.state)).includes(normalized)));
 }
 
 export function isUnlistedWeapon(query: string) {

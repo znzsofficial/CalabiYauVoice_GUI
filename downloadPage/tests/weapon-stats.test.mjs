@@ -12,10 +12,15 @@ const {parseWeaponTable, rankWeapons, weaponRows, formatWeaponState, distanceNot
 
 const data = parseWeaponTable(JSON.parse(readFileSync('public/data/weapons/weapons-v1.json','utf8')));
 test('English queries preserve source identities and ranking data', () => {
-  for (const [english, source] of [['Michele','米雪儿'],['Bai Mo','白墨'],['Whisperwind','静风'],['Fragrans','珐格兰斯'],['Fire rate','射速']]) {
+  const samples = JSON.parse(readFileSync('tests/weapon-queries.json', 'utf8'));
+  for (const [input, source] of samples) {
     const rows = query => rankWeapons(data,'dps',10,false,query);
-    assert.ok(rows(source).length);
-    assert.deepEqual(rows(english), rows(source));
+    const expected = source === null ? [] : rows(source);
+    assert.equal(expected.length > 0, source !== null, input);
+    const actual = rows(input);
+    assert.deepEqual(actual, expected, input);
+    const csv = samples => csvText(weaponRows(data, {samples, metric: 'dps'}));
+    assert.equal(csv(actual), csv(expected), input);
   }
 });
 test('source distances and enhanced states stay separate', () => {

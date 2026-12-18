@@ -34,8 +34,11 @@ data class WeaponStats(
     fun statesFor(name: String) = rows.filter { it.name == name }
 
     /** Prefer the current distance. Prefer the shorter of two equally near distances. */
-    fun alternative(distance: Int, baseOnly: Boolean, query: String): WeaponFilter? {
-        val matches = rows.filter { it.matches(query) }
+    fun alternative(distance: Int, baseOnly: Boolean, query: String): WeaponFilter? =
+        alternative(distance, baseOnly) { it.matches(query) }
+
+    fun alternative(distance: Int, baseOnly: Boolean, include: (WeaponStat) -> Boolean): WeaponFilter? {
+        val matches = rows.filter(include)
         val nearest = matches.flatMap { it.meters }.distinct()
             .minWithOrNull(compareBy<Int> { abs(it - distance) }.thenBy { it }) ?: return null
         val keepBase = baseOnly && matches.any { it.isBase && nearest in it.meters }
@@ -50,9 +53,12 @@ data class WeaponStats(
         else -> null
     }
 
-    fun ranking(metric: WeaponMetric, distance: Int, baseOnly: Boolean, query: String = ""): List<WeaponSample> {
+    fun ranking(metric: WeaponMetric, distance: Int, baseOnly: Boolean, query: String = ""): List<WeaponSample> =
+        ranking(metric, distance, baseOnly) { it.matches(query) }
+
+    fun ranking(metric: WeaponMetric, distance: Int, baseOnly: Boolean, include: (WeaponStat) -> Boolean): List<WeaponSample> {
         val sorted = rows.asSequence()
-            .filter { (!baseOnly || it.isBase) && it.matches(query) }
+            .filter { (!baseOnly || it.isBase) && include(it) }
             .mapNotNull { it.sampleAt(distance) }
             .toList()
             .sortedBy { if (metric == WeaponMetric.DPS) -it.value(metric) else it.value(metric) }

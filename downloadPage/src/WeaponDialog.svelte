@@ -227,7 +227,7 @@
           <a href={source} target="_blank" rel="noopener noreferrer">{$t('wiki')}</a>
           <span>{$english ? (baseline ? 'Compared with your baseline.' : 'Compared with the leader for each metric.') : 'DPS 从高到低，TTK 从短到长。' + (baseline ? '差值相对所选基准。' : '差值相对各指标榜首。')}</span>
           <CsvExport disabled={loading} options={[
-            {title:$t('filtered'), rows:samples.length, columns:30, description:$english ? `${distance} m, ${base?$t('base'):$t('all')}, ${$metricLabels[metric]}` : `${distance} 米，${base?$t('base'):$t('all')}，按 ${$metricLabels[metric]} 排序${query.trim() ? `，搜索「${query.trim()}」` : ''}`, download:()=>save(false)},
+            {title:$t('filtered'), rows:samples.length, columns:30, description:$english ? `${distance} m, ${base?$t('base'):$t('all')}, ${$metricLabels[metric]}${query.trim() ? `, search: ${query.trim()}` : ''}` : `${distance} 米，${base?$t('base'):$t('all')}，按 ${$metricLabels[metric]} 排序${query.trim() ? `，搜索「${query.trim()}」` : ''}`, download:()=>save(false)},
             {title:$t('complete'), rows:allCount, columns:30, description:$t('allRanges'), download:()=>save(true)}
           ]} note={$english ? '30 columns with original Chinese headers and values. Headshot and BTK data are recorded at 10 m only.' : '共 30 列，包含版本、排行、武器参数、伤害、DPS、两种血量的 TTK、射击间隔、清空时间及来源。爆头数据和击杀弹数仅填写在 10 米行。'}/>
         </footer>

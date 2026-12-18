@@ -1,3 +1,4 @@
+import labels from './data/labels.json';
 export const siteMessages = {
   siteInstallPermission: ["从浏览器安装 APK 时，Android 可能显示「安装未知应用」的权限提示。", "Android may ask you to allow your browser to install unknown apps when you open the APK."],
   siteInstallBrowser: ["如果下载未开始，也可在系统浏览器打开 APK 下载链接。", "If the download does not start, open the APK link in your system browser."],
@@ -111,10 +112,10 @@ export const directoryNames = new Map(Object.entries({
   "首页": "Home",
   "玩法": "Gameplay",
   "其他": "More",
-  "欧泊": "P.U.S.",
-  "剪刀手": "The Scissors",
-  "乌尔比诺": "Urbino",
-  "晶源体": "Crystalline",
+  "欧泊": labels["欧泊"],
+  "剪刀手": labels["剪刀手"],
+  "乌尔比诺": labels["乌尔比诺"],
+  "晶源体": labels["晶源体"],
   "通用": "Universal",
   "官博娘": "Mascot",
   "宣传车": "Promo team",
