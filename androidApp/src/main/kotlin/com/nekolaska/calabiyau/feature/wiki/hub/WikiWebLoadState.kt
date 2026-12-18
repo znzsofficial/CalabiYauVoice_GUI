@@ -7,9 +7,7 @@ internal sealed interface WikiWebProblem {
     data class Blocked(val url: String) : WikiWebProblem
 }
 
-internal enum class WikiWebPageAction(val label: String) {
-    STOP("停止"), REFRESH("刷新"), RETRY("重新加载"), BACK("返回原页面"), HOME("返回 Wiki 首页")
-}
+internal enum class WikiWebPageAction { STOP, REFRESH, RETRY, BACK, HOME }
 
 /** The problem also owns the hidden WebView during recovery, until a new document can be drawn. */
 internal data class WikiWebLoadState(

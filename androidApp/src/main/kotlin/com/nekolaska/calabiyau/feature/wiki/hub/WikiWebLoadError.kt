@@ -1,36 +1,38 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.R
 import android.webkit.WebViewClient
 import java.net.URI
 
-internal enum class WikiWebLoadFailure(val title: String, val hint: String) {
-    OFFLINE("网络未连接", "Wi-Fi 或移动数据恢复后可重新加载。"),
-    PROXY_CONNECTION("无法连接到代理", "代理服务未响应，或设备上的代理地址不可用。"),
-    PROXY_AUTH("代理需要身份验证", "代理的登录状态或账号设置可能有问题。"),
-    DNS("找不到站点", "当前网络暂时无法识别站点地址，切换网络后可重试。"),
-    TIMEOUT("网页加载超时", "站点未及时响应，可稍后重试。"),
-    SECURE_CONNECTION("无法建立安全连接", "网站证书或设备时间可能异常。"),
-    REDIRECT_LOOP("网页反复跳转", "站点未能打开最终页面。"),
-    CONNECTION("无法连接到站点", "连接未能建立或中途断开。"),
-    OTHER("网页暂时无法打开", "如需反馈，可复制错误信息。")
+internal enum class WikiWebLoadFailure(val title: Int, val hint: Int) {
+    OFFLINE(R.string.web_load_offline, R.string.web_load_offline_hint),
+    PROXY_CONNECTION(R.string.web_load_proxy_connection, R.string.web_load_proxy_connection_hint),
+    PROXY_AUTH(R.string.web_load_proxy_auth, R.string.web_load_proxy_auth_hint),
+    DNS(R.string.web_load_dns, R.string.web_load_dns_hint),
+    TIMEOUT(R.string.web_load_timeout, R.string.web_load_timeout_hint),
+    SECURE_CONNECTION(R.string.web_load_secure_connection, R.string.web_load_secure_connection_hint),
+    REDIRECT_LOOP(R.string.web_load_redirect_loop, R.string.web_load_redirect_loop_hint),
+    CONNECTION(R.string.web_load_connection, R.string.web_load_connection_hint),
+    OTHER(R.string.web_load_other, R.string.web_load_other_hint)
 }
 
 internal class WikiWebLoadError private constructor(
     val url: String,
     val method: String,
     val failure: WikiWebLoadFailure,
-    private val errorCode: Int,
-    private val chromiumCode: String?
+    val errorCode: Int,
+    val chromiumCode: String?
 ) {
     // WebView.loadUrl can only replay GET. Even HEAD must not be turned into a GET.
     val canRetry: Boolean get() = method == "GET"
 
-    val diagnostics: String
-        get() = buildString {
-            runCatching { URI(url).host }.getOrNull()?.let { appendLine("站点：$it") }
-            chromiumCode?.let { appendLine("错误：$it") }
-            append("WebView 错误码：$errorCode")
-        }
+    val host: String? get() = runCatching { URI(url).host }.getOrNull()
+
+    fun diagnostics(strings: android.content.res.Resources): String = buildString {
+        host?.let { appendLine(strings.getString(R.string.web_host, it)) }
+        chromiumCode?.let { appendLine(strings.getString(R.string.web_code, it)) }
+        append(strings.getString(R.string.web_error_number, errorCode))
+    }
 
     companion object {
         private val chromiumError = Regex("net::ERR_[A-Z0-9_]{1,80}")

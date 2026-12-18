@@ -40,9 +40,13 @@ class WikiWebLoadErrorTest {
         val code = WebViewClient.ERROR_PROXY_AUTHENTICATION
         val error = assertNotNull(WikiWebLoadError.fromWebView(article, "GET", code, "net::ERR_PROXY_CONNECTION_FAILED"))
         assertEquals(article, error.url)
-        assertEquals("站点：wiki.biligame.com\n错误：net::ERR_PROXY_CONNECTION_FAILED\nWebView 错误码：$code", error.diagnostics)
+        assertEquals("wiki.biligame.com", error.host)
+        assertEquals("net::ERR_PROXY_CONNECTION_FAILED", error.chromiumCode)
+        assertEquals(code, error.errorCode)
 
         val arbitraryDescription = assertNotNull(WikiWebLoadError.fromWebView(article, "GET", code, "net::ERR_FAILED at $article"))
-        assertEquals("站点：wiki.biligame.com\nWebView 错误码：$code", arbitraryDescription.diagnostics)
+        assertEquals("wiki.biligame.com", arbitraryDescription.host)
+        assertEquals(null, arbitraryDescription.chromiumCode)
+        assertEquals(code, arbitraryDescription.errorCode)
     }
 }

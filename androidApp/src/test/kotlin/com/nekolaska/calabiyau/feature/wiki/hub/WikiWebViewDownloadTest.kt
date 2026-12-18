@@ -10,6 +10,14 @@ import java.nio.file.Files
 class WikiWebViewDownloadTest {
 
     @Test
+    fun imagePromptOmitsPrivateUrlPartsAndInlineData() {
+        assertEquals("图.png", wikiImageDisplayName("https://cdn.example/private/%E5%9B%BE.png?token=a/b#secret"))
+        assertNull(wikiImageDisplayName("https://cdn.example/private/?token=secret"))
+        assertNull(wikiImageDisplayName("data:image/png;base64,private"))
+        assertNull(wikiImageDisplayName("file:///private/photo.png"))
+    }
+
+    @Test
     fun normalizesUntrustedFileNames() {
         assertEquals("payload.bin", normalizeWikiDownloadFileName("../../payload.bin"))
         assertEquals("payload.bin", normalizeWikiDownloadFileName("..\\..\\payload.bin"))

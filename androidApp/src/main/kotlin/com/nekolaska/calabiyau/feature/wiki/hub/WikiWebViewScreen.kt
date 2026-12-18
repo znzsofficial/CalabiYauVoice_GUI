@@ -57,23 +57,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WifiOff
-import androidx.compose.material.icons.outlined.ZoomIn
-import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -126,7 +115,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -135,7 +123,6 @@ import java.util.concurrent.atomic.AtomicReference
 const val WIKI_HOME_URL = "https://wiki.biligame.com/klbq/%E9%A6%96%E9%A1%B5"
 
 private val WIKI_BOTTOM_TOOLBAR_SNACKBAR_OFFSET = 88.dp
-private const val MAX_IN_MEMORY_DOWNLOAD_BYTES = 64L * 1024 * 1024
 private const val WIKI_EMPTY_DOCUMENT = "about:blank"
 
 private data class PendingApkDownload(
@@ -457,123 +444,6 @@ private open class WikiWebPageView(context: Context) : WebView(context) {
     }
 }
 
-private val WikiWebPageAction.icon
-    get() = when (this) {
-        WikiWebPageAction.STOP -> Icons.Default.Close
-        WikiWebPageAction.BACK -> Icons.AutoMirrored.Filled.ArrowBack
-        WikiWebPageAction.HOME -> Icons.Default.Home
-        WikiWebPageAction.REFRESH, WikiWebPageAction.RETRY -> Icons.Default.Refresh
-    }
-
-private fun ensureWikiSaveDirectory(): File {
-    return File(AppPrefs.savePath).apply { mkdirs() }
-}
-
-internal fun normalizeWikiDownloadFileName(fileName: String): String? = fileName
-    .replace('\\', '/')
-    .substringAfterLast('/')
-    .replace(Regex("[\\u0000-\\u001F\\u007F]"), "_")
-    .trim()
-    .takeIf { it.isNotBlank() && it != "." && it != ".." }
-
-internal fun reserveUniqueDownloadFile(directory: File, fileName: String): Pair<File, String>? {
-    val safeFileName = normalizeWikiDownloadFileName(fileName)
-        ?: "download_${System.currentTimeMillis()}"
-    val canonicalDirectory = runCatching {
-        if (!directory.exists() && !directory.mkdirs()) return null
-        directory.canonicalFile
-    }.getOrNull() ?: return null
-    val extensionIndex = safeFileName.lastIndexOf('.').takeIf { it > 0 } ?: safeFileName.length
-    val stem = safeFileName.substring(0, extensionIndex)
-    val extension = safeFileName.substring(extensionIndex)
-
-    repeat(1_000) { index ->
-        val candidateName = if (index == 0) safeFileName else "$stem ($index)$extension"
-        val candidate = runCatching { File(canonicalDirectory, candidateName).canonicalFile }.getOrNull()
-            ?: return@repeat
-        if (candidate.parentFile == canonicalDirectory && runCatching { candidate.createNewFile() }.getOrDefault(false)) {
-            return candidate to candidateName
-        }
-    }
-    return null
-}
-
-private fun saveWikiDownloadBytes(fileName: String, data: ByteArray): String? {
-    val [file, safeFileName] = reserveUniqueDownloadFile(ensureWikiSaveDirectory(), fileName) ?: return null
-    return try {
-        file.outputStream().use { it.write(data) }
-        safeFileName
-    } catch (e: Exception) {
-        file.delete()
-        throw e
-    }
-}
-
-private fun maxBase64EncodedLength(): Long =
-    ((MAX_IN_MEMORY_DOWNLOAD_BYTES + 2L) / 3L) * 4L
-
-internal fun decodePercentEncodedDataUrl(
-    value: String,
-    maxBytes: Long,
-    startIndex: Int = 0
-): ByteArray? {
-    if (maxBytes < 0 || startIndex !in 0..value.length) return null
-    val output = ByteArrayOutputStream(minOf(value.length - startIndex, 8192))
-
-    fun writeByte(value: Int): Boolean {
-        if (output.size().toLong() >= maxBytes) return false
-        output.write(value)
-        return true
-    }
-
-    var index = startIndex
-    while (index < value.length) {
-        val char = value[index]
-        if (char == '%' && index + 2 < value.length) {
-            val high = value[index + 1].digitToIntOrNull(16)
-            val low = value[index + 2].digitToIntOrNull(16)
-            if (high != null && low != null) {
-                if (!writeByte((high shl 4) or low)) return null
-                index += 3
-                continue
-            }
-        }
-
-        val codePoint = when {
-            char.isHighSurrogate() && index + 1 < value.length && value[index + 1].isLowSurrogate() -> {
-                val value = Character.toCodePoint(char, value[index + 1])
-                index += 2
-                value
-            }
-            char.isSurrogate() -> {
-                index++
-                0xFFFD
-            }
-            else -> {
-                index++
-                char.code
-            }
-        }
-        val written = when {
-            codePoint <= 0x7F -> writeByte(codePoint)
-            codePoint <= 0x7FF ->
-                writeByte(0xC0 or (codePoint shr 6)) &&
-                    writeByte(0x80 or (codePoint and 0x3F))
-            codePoint <= 0xFFFF ->
-                writeByte(0xE0 or (codePoint shr 12)) &&
-                    writeByte(0x80 or ((codePoint shr 6) and 0x3F)) &&
-                    writeByte(0x80 or (codePoint and 0x3F))
-            else ->
-                writeByte(0xF0 or (codePoint shr 18)) &&
-                    writeByte(0x80 or ((codePoint shr 12) and 0x3F)) &&
-                    writeByte(0x80 or ((codePoint shr 6) and 0x3F)) &&
-                    writeByte(0x80 or (codePoint and 0x3F))
-        }
-        if (!written) return null
-    }
-    return output.toByteArray()
-}
-
 private fun String.isHttpOrHttpsUrl(): Boolean {
     return startsWith("https://", ignoreCase = true) || startsWith("http://", ignoreCase = true)
 }
@@ -772,14 +642,14 @@ internal fun WikiWebViewScreen(
     val showSnack: (String) -> Unit = remember(snackbarScope, snackbarHostState) {
         { msg -> snackbarScope.launch { snackbarHostState.showSnackbar(msg) }; }
     }
-    val copyText = rememberPlainTextClipboardCopier { showSnack("链接已复制") }
-    val copyError = rememberPlainTextClipboardCopier { showSnack("错误信息已复制") }
+    val copyText = rememberPlainTextClipboardCopier { showSnack(resources.getString(R.string.web_link_copied)) }
+    val copyError = rememberPlainTextClipboardCopier { showSnack(resources.getString(R.string.web_error_copied)) }
     val showInstallPrompt: (PendingApkDownload) -> Unit = remember(resources, snackbarScope, snackbarHostState) {
         { pending ->
             snackbarScope.launch {
                 val result = snackbarHostState.showSnackbar(
-                    message = "APK 下载完成：${pending.fileName}",
-                    actionLabel = "安装",
+                    message = resources.getString(R.string.web_apk_ready, pending.fileName),
+                    actionLabel = resources.getString(R.string.ui_install),
                     withDismissAction = true,
                     duration = SnackbarDuration.Long
                 )
@@ -815,7 +685,7 @@ internal fun WikiWebViewScreen(
                 if (completed != null) {
                     showInstallPrompt(completed)
                 } else {
-                    showSnack("APK 下载失败：${pending.fileName}")
+                    showSnack(resources.getString(R.string.web_apk_failed, pending.fileName))
                 }
             }
         }
@@ -888,7 +758,7 @@ internal fun WikiWebViewScreen(
             IconButton(onClick = { showMenu = true }) {
                 Icon(
                     Icons.Default.MoreVert,
-                    contentDescription = "更多",
+                    contentDescription = resources.getString(R.string.web_more),
                     modifier = Modifier.size(if (isSidebarMode) 22.dp else 20.dp)
                 )
             }
@@ -948,7 +818,7 @@ internal fun WikiWebViewScreen(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             Icons.AutoMirrored.Outlined.ExitToApp,
-                                            contentDescription = "退出 Wiki",
+                                            contentDescription = resources.getString(R.string.web_exit),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -963,7 +833,7 @@ internal fun WikiWebViewScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
-                                    "后退",
+                                    resources.getString(R.string.web_back),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1009,7 +879,7 @@ internal fun WikiWebViewScreen(
                             ) {
                                 Icon(
                                     pageAction.icon,
-                                    pageAction.label,
+                                    resources.getString(pageAction.labelRes),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1022,7 +892,7 @@ internal fun WikiWebViewScreen(
                                 ) {
                                     Icon(
                                         pageAction.icon,
-                                        pageAction.label,
+                                        resources.getString(pageAction.labelRes),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -1112,12 +982,12 @@ internal fun WikiWebViewScreen(
                                     isToolbarVisible = true
                                     // This callback is API 26+, but Lint cannot carry that contract through the lambda.
                                     val reason = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && detail.didCrash()) {
-                                        "网页渲染进程已崩溃"
+                                        resources.getString(R.string.web_crashed)
                                     } else {
-                                        "网页渲染进程已退出"
+                                        resources.getString(R.string.web_stopped)
                                     }
-                                    if (problem == null) showSnack("$reason，正在重新加载。前进后退记录会丢失")
-                                    else showSnack("$reason，前进后退记录已丢失")
+                                    if (problem == null) showSnack(resources.getString(R.string.web_reloading, reason))
+                                    else showSnack(resources.getString(R.string.web_history_lost, reason))
                                 },
                                 onTitleChanged = { title ->
                                     if (title.isNotBlank() && !title.startsWith("http")) {
@@ -1226,8 +1096,8 @@ internal fun WikiWebViewScreen(
                             }
                             Spacer(Modifier.height(24.dp))
                             Text(
-                                if (blockedNavigationUrl != null) "已阻止外部页面"
-                                else error?.failure?.title ?: WikiWebLoadFailure.OTHER.title,
+                                if (blockedNavigationUrl != null) resources.getString(R.string.web_blocked)
+                                else resources.getString((error?.failure ?: WikiWebLoadFailure.OTHER).title),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center
@@ -1235,9 +1105,9 @@ internal fun WikiWebViewScreen(
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 when {
-                                    blockedNavigationUrl != null -> "此外站页面需在系统浏览器中打开"
-                                    error?.canRetry == false -> "这次请求无法在此重新提交。"
-                                    else -> error?.failure?.hint ?: WikiWebLoadFailure.OTHER.hint
+                                    blockedNavigationUrl != null -> resources.getString(R.string.web_external)
+                                    error?.canRetry == false -> resources.getString(R.string.web_no_resubmit)
+                                    else -> resources.getString((error?.failure ?: WikiWebLoadFailure.OTHER).hint)
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1251,27 +1121,27 @@ internal fun WikiWebViewScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(pageAction.label)
+                                Text(resources.getString(pageAction.labelRes))
                             }
                             if (error != null) {
                                 TextButton(onClick = { showErrorDetails = !showErrorDetails }) {
-                                    Text(if (showErrorDetails) "收起错误详情" else "查看错误详情")
+                                    Text(if (showErrorDetails) resources.getString(R.string.web_hide_details) else resources.getString(R.string.web_show_details))
                                 }
                                 if (showErrorDetails) {
-                                    val diagnostics = error.diagnostics
+                                    val diagnostics = error.diagnostics(resources)
                                     Text(
                                         diagnostics,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
                                     )
-                                    TextButton(onClick = { copyError("网页加载错误", diagnostics) }) {
-                                        Text("复制错误信息")
+                                    TextButton(onClick = { copyError(resources.getString(R.string.web_error), diagnostics) }) {
+                                        Text(resources.getString(R.string.web_copy_error))
                                     }
                                 }
                             }
                             blockedNavigationUrl?.takeIf { loginMode == null && WikiNavigationPolicy.classify(it) is WikiNavigation.External }?.let { url ->
-                                TextButton(onClick = { handleWikiNavigation(context, url) {} }) { Text("在系统浏览器中打开") }
+                                TextButton(onClick = { handleWikiNavigation(context, url) {} }) { Text(resources.getString(R.string.web_external_open)) }
                             }
                         }
                     }
@@ -1304,12 +1174,13 @@ internal fun WikiWebViewScreen(
     // ── 长按图片保存对话框 ──
     if (longPressImageUrl != null) {
         val imageUrl = longPressImageUrl!!
+        val imageName = wikiImageDisplayName(imageUrl) ?: resources.getString(R.string.wiki_browser_image)
         AlertDialog(
             onDismissRequest = { longPressImageUrl = null },
-            title = { Text("保存图片") },
+            title = { Text(resources.getString(R.string.core_ui_save_image)) },
             text = {
                 Text(
-                    imageUrl.substringAfterLast('/').take(60),
+                    imageName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -1327,211 +1198,21 @@ internal fun WikiWebViewScreen(
                             url = imageUrl,
                             dir = dir,
                             fileName = fileName,
-                            description = "正在保存图片...",
+                            description = resources.getString(R.string.web_saving_image),
                             headers = buildMap {
                                 CookieManager.getInstance().getCookie(imageUrl)?.let { put("Cookie", it) }
                                 webView?.settings?.userAgentString?.let { put("User-Agent", it) }
                             }
                         )
-                        showSnack("图片已保存：$fileName")
+                        showSnack(resources.getString(R.string.web_queued, imageName))
                     } catch (e: Exception) {
-                        showSnack("图片保存失败：${e.message}")
+                        showSnack(context.wikiDownloadFailure(e, image = true))
                     }
-                }) { Text("保存") }
+                }) { Text(resources.getString(R.string.core_ui_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { longPressImageUrl = null }) { Text("取消") }
+                TextButton(onClick = { longPressImageUrl = null }) { Text(resources.getString(R.string.core_ui_cancel)) }
             }
-        )
-    }
-}
-
-// ─────────────────────── 底部工具栏 ───────────────────────
-
-/**
- * Wiki 底部工具栏 —— 导航 + 溢出菜单。
- * 采用 BottomAppBar 风格，按钮宽松分布，易于单手操作。
- */
-@Composable
-private fun WikiBottomToolbar(
-    canGoBack: Boolean,
-    canGoForward: Boolean,
-    pageAction: WikiWebPageAction,
-    onGoBack: () -> Unit,
-    onGoForward: () -> Unit,
-    onPageAction: () -> Unit,
-    onGoHome: () -> Unit,
-    overflowMenu: @Composable () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 24.dp, start = 16.dp, end = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = 6.dp,
-            modifier = Modifier.height(64.dp)
-        ) {
-            // 等距分布 5 个按钮
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // ← 后退
-                IconButton(
-                    onClick = onGoBack,
-                    enabled = canGoBack
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "后退",
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                // → 前进
-                IconButton(
-                    onClick = onGoForward,
-                    enabled = canGoForward
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "前进",
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                // 🏠 首页 (稍微突出一点的视觉设计)
-                IconButton(onClick = onGoHome) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Home,
-                                contentDescription = "首页",
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-
-                // 刷新、停止或错误恢复
-                IconButton(onClick = onPageAction) {
-                    Icon(
-                        pageAction.icon,
-                        contentDescription = pageAction.label,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                overflowMenu()
-            }
-        }
-    }
-}
-
-// ─────────────────────── 溢出菜单（共用） ───────────────────────
-
-@Composable
-private fun WikiOverflowMenu(
-    showMenu: Boolean,
-    onDismiss: () -> Unit,
-    textZoomLevel: Int,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
-    onResetZoom: () -> Unit,
-    onOpenInBrowser: (() -> Unit)?,
-    onShare: () -> Unit,
-    onGoBack: (() -> Unit)? = null,
-    onGoHome: (() -> Unit)? = null,
-    onGoForward: (() -> Unit)? = null
-) {
-    DropdownMenu(
-        expanded = showMenu,
-        onDismissRequest = onDismiss,
-        shape = smoothCornerShape(16.dp)
-    ) {
-        // 额外导航项
-        if (onGoBack != null) {
-            DropdownMenuItem(
-                text = { Text("后退") },
-                onClick = { onGoBack(); onDismiss() },
-                leadingIcon = {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            )
-        }
-        if (onGoForward != null) {
-            DropdownMenuItem(
-                text = { Text("前进") },
-                onClick = { onGoForward(); onDismiss() },
-                leadingIcon = {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowForward,
-                        null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            )
-        }
-        if (onGoHome != null) {
-            DropdownMenuItem(
-                text = { Text("Wiki 首页") },
-                onClick = { onGoHome(); onDismiss() },
-                leadingIcon = { Icon(Icons.Default.Home, null, modifier = Modifier.size(20.dp)) }
-            )
-        }
-        if (onGoBack != null || onGoForward != null || onGoHome != null) {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        }
-
-        if (onOpenInBrowser != null) {
-            DropdownMenuItem(
-                text = { Text("在浏览器中打开") },
-                onClick = { onOpenInBrowser(); onDismiss() },
-                leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null, modifier = Modifier.size(20.dp)) }
-            )
-        }
-        DropdownMenuItem(
-            text = { Text("分享") },
-            onClick = { onShare(); onDismiss() },
-            leadingIcon = { Icon(Icons.Outlined.Share, null, modifier = Modifier.size(20.dp)) }
-        )
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        DropdownMenuItem(
-            text = { Text("放大文字") },
-            onClick = { onZoomIn(); onDismiss() },
-            leadingIcon = { Icon(Icons.Outlined.ZoomIn, null, modifier = Modifier.size(20.dp)) },
-            trailingIcon = {
-                Text(
-                    "${textZoomLevel}%", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        )
-        DropdownMenuItem(
-            text = { Text("缩小文字") },
-            onClick = { onZoomOut(); onDismiss() },
-            leadingIcon = { Icon(Icons.Outlined.ZoomOut, null, modifier = Modifier.size(20.dp)) }
-        )
-        DropdownMenuItem(
-            text = { Text("重置缩放") },
-            onClick = { onResetZoom(); onDismiss() },
-            enabled = textZoomLevel != 100,
-            leadingIcon = { Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(20.dp)) }
         )
     }
 }
@@ -1625,36 +1306,29 @@ private fun createWikiWebView(
         addJavascriptInterface(object {
             @JavascriptInterface
             fun onBlobError(token: String, message: String) {
-                if (token == blobDownloadToken && lifetime.isMain(this@apply)) showSnack(message)
+                if (token == blobDownloadToken && lifetime.isMain(this@apply)) {
+                    showSnack(context.getString(if (message == "too_large") R.string.web_large else R.string.web_read_failed))
+                }
             }
 
             @JavascriptInterface
             fun onBlobData(token: String, base64Data: String, mimeType: String, fileName: String) {
                 if (token != blobDownloadToken || !lifetime.isMain(this@apply)) return
                 if (base64Data.isBlank()) {
-                    showSnack("文件保存失败：无法读取文件内容")
+                    showSnack(context.getString(R.string.web_read_failed))
                     return
                 }
                 if (base64Data.length.toLong() > maxBase64EncodedLength()) {
-                    showSnack("文件保存失败：文件超过 64 MB 限制")
+                    showSnack(context.getString(R.string.web_large))
                     return
                 }
 
                 downloadScope.launch(Dispatchers.IO) {
                     try {
                         val data = Base64.decode(base64Data, Base64.DEFAULT)
-                        if (data.isEmpty() || data.size.toLong() > MAX_IN_MEMORY_DOWNLOAD_BYTES) {
-                            showSnack(if (data.isEmpty()) "文件保存失败：文件内容为空" else "文件保存失败：文件超过 64 MB 限制")
-                            return@launch
-                        }
-                        val safeFileName = saveWikiDownloadBytes(fileName, data)
-                            ?: run {
-                                showSnack("文件保存失败：无法创建目标文件")
-                                return@launch
-                            }
-                        showSnack("文件已保存：$safeFileName")
-                    } catch (e: Exception) {
-                        showSnack("文件保存失败：${e.message}")
+                        showSnack(context.wikiSaveMessage(fileName, data))
+                    } catch (_: Exception) {
+                        showSnack(context.getString(R.string.web_read_failed))
                     }
                 }
             }
@@ -1681,7 +1355,7 @@ private fun createWikiWebView(
                         xhr.responseType = 'blob';
                         xhr.onload = function() {
                             if (!xhr.response || xhr.response.size > $MAX_IN_MEMORY_DOWNLOAD_BYTES) {
-                                _blobDownloader.onBlobError('${jsEscape(blobDownloadToken)}', '文件保存失败：文件超过 64 MB 限制');
+                                _blobDownloader.onBlobError('${jsEscape(blobDownloadToken)}', 'too_large');
                                 return;
                             }
                             var reader = new FileReader();
@@ -1692,7 +1366,7 @@ private fun createWikiWebView(
                             reader.readAsDataURL(xhr.response);
                         };
                         xhr.onerror = function() {
-                            _blobDownloader.onBlobError('${jsEscape(blobDownloadToken)}', '文件保存失败：无法读取文件内容');
+                            _blobDownloader.onBlobError('${jsEscape(blobDownloadToken)}', 'read_failed');
                         };
                         xhr.send();
                     })();
@@ -1712,7 +1386,7 @@ private fun createWikiWebView(
                             val data = if (metadata.contains(";base64", ignoreCase = true)) {
                                 val encodedLength = url.length.toLong() - commaIdx - 1L
                                 if (encodedLength > maxBase64EncodedLength()) {
-                                    showSnack("文件保存失败：文件超过 64 MB 限制")
+                                    showSnack(context.getString(R.string.web_large))
                                     return@launch
                                 }
                                 Base64.decode(url.substring(commaIdx + 1), Base64.DEFAULT)
@@ -1722,23 +1396,14 @@ private fun createWikiWebView(
                                     maxBytes = MAX_IN_MEMORY_DOWNLOAD_BYTES,
                                     startIndex = commaIdx + 1
                                 ) ?: run {
-                                    showSnack("文件保存失败：文件超过 64 MB 限制")
+                                    showSnack(context.getString(R.string.web_large))
                                     return@launch
                                 }
                             }
-                            if (data.isEmpty() || data.size.toLong() > MAX_IN_MEMORY_DOWNLOAD_BYTES) {
-                                showSnack(if (data.isEmpty()) "文件保存失败：文件内容为空" else "文件保存失败：文件超过 64 MB 限制")
-                                return@launch
-                            }
-                            val safeFileName = saveWikiDownloadBytes(guessedName, data)
-                                ?: run {
-                                    showSnack("文件保存失败：无法创建目标文件")
-                                    return@launch
-                                }
-                            showSnack("文件已保存：$safeFileName")
+                            showSnack(context.wikiSaveMessage(guessedName, data))
                         }
-                    } catch (e: Exception) {
-                        showSnack("文件保存失败：${e.message}")
+                    } catch (_: Exception) {
+                        showSnack(context.getString(R.string.web_read_failed))
                     }
                 }
                 return@setDownloadListener
@@ -1752,7 +1417,7 @@ private fun createWikiWebView(
                     url = url,
                     dir = saveDir,
                     fileName = fileName,
-                    description = "正在下载文件...",
+                    description = context.getString(R.string.web_downloading),
                     headers = buildMap {
                         CookieManager.getInstance().getCookie(url)?.let { put("Cookie", it) }
                         userAgent?.let { put("User-Agent", it) }
@@ -1762,13 +1427,9 @@ private fun createWikiWebView(
                 if (isApkDownload(fileName, mimeType)) {
                     pendingApkDownloads[downloadId] = PendingApkDownload(outputFile, fileName)
                 }
-                showSnack("已加入下载队列：$fileName")
-            } catch (_: SecurityException) {
-                showSnack("下载失败：缺少存储权限")
-            } catch (_: IllegalArgumentException) {
-                showSnack("下载失败：无法处理该文件")
+                showSnack(context.getString(R.string.web_queued, fileName))
             } catch (e: Exception) {
-                showSnack("下载失败：${e.message}")
+                showSnack(context.wikiDownloadFailure(e))
             }
         }
 
@@ -2042,7 +1703,7 @@ private fun createWikiWebView(
                             (request.method !in setOf("GET", "HEAD") || !isAllowedWebViewUrl(request.url.toString()))) {
                             mainHandler.post {
                                 if (lifetime.isPopup(tempWebView) && lifetime.isMain(parentWebView)) {
-                                    showSnack("此弹窗无法在内置浏览器中打开")
+                                    showSnack(context.getString(R.string.web_popup))
                                     lifetime.closePopup(tempWebView)
                                 }
                             }
