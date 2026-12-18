@@ -17,6 +17,7 @@
     <string name="web_wiki_home">Wiki home</string>
     <string name="web_larger">Increase text size</string>
     <string name="web_smaller">Decrease text size</string>
+    <string name="wiki_browser_zoom_percent">%1$d%%</string>
     <string name="web_reset_zoom">Reset zoom</string>
     <string name="web_crashed">The page renderer crashed</string>
     <string name="web_stopped">The page renderer stopped</string>

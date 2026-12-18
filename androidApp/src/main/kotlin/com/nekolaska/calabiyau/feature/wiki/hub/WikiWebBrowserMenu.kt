@@ -223,7 +223,7 @@ internal fun WikiOverflowMenu(
             leadingIcon = { Icon(Icons.Outlined.ZoomIn, null, modifier = Modifier.size(20.dp)) },
             trailingIcon = {
                 Text(
-                    "${textZoomLevel}%", style = MaterialTheme.typography.labelSmall,
+                    stringResource(R.string.wiki_browser_zoom_percent, textZoomLevel), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

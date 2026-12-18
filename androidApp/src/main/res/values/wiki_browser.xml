@@ -17,6 +17,7 @@
     <string name="web_wiki_home">Wiki 首页</string>
     <string name="web_larger">放大文字</string>
     <string name="web_smaller">缩小文字</string>
+    <string name="wiki_browser_zoom_percent">%1$d%%</string>
     <string name="web_reset_zoom">重置缩放</string>
     <string name="web_crashed">网页渲染进程已崩溃</string>
     <string name="web_stopped">网页渲染进程已退出</string>

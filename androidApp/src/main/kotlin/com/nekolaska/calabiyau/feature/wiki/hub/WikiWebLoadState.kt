@@ -39,6 +39,15 @@ internal data class WikiWebLoadState(
         else -> WikiWebPageAction.REFRESH
     }
 
+    // The renderer has no surviving history. Restore errors in place; never reconstruct a form as GET.
+    fun rendererReloadUrl(lastGetUrl: String?): String? {
+        if (problem != null) return null
+        val destination = attempt?.url ?: visibleUrl ?: return null
+        return destination.takeIf {
+            sameWikiWebDocument(it, lastGetUrl) && WikiNavigationPolicy.mayLoadDocument(it)
+        }
+    }
+
     fun begin(url: String, historyIndex: Int? = null): WikiWebLoadState =
         replaceAttempt(Attempt(url, historyIndex))
 

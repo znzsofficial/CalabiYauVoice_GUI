@@ -17,6 +17,37 @@ class WikiWebLoadStateTest {
     private val blank = "about:blank"
 
     @Test
+    fun rendererRecoveryRequiresMatchingGetAndNeverBypassesAnError() {
+        val visible = WikiWebLoadState().begin(article).started(article).committed(article)
+        assertEquals(article, visible.rendererReloadUrl(article))
+        assertNull(visible.rendererReloadUrl(null))
+        assertNull(visible.started(form, hasNewSubmission = true).rendererReloadUrl(article))
+        assertNull(visible.started(article, hasNewSubmission = true).rendererReloadUrl(null))
+        assertNull(WikiWebLoadState(failure(form, "POST")).rendererReloadUrl(form))
+        assertNull(WikiWebLoadState(failure(article, "GET")).begin(article).rendererReloadUrl(article))
+        assertNull(WikiWebLoadState().begin(blank).rendererReloadUrl(blank))
+    }
+
+    @Test
+    fun retryKeepsOnlyVisibleArticlesInBackAndForwardHistory() {
+        val history = WikiWebHistory()
+        val lines = "${article}/Lines"
+        val urls = listOf(home, article, lines, blank, lines)
+        fun at(index: Int) = WikiWebHistorySnapshot(index, urls)
+        history.recordVisible(at(0))
+        history.recordVisible(at(1))
+        history.discardFailed(at(2), null)
+        val retry = WikiWebLoadState(failure(lines, "GET")).begin(lines).started(lines)
+        assertEquals(-2, history.step(at(3), forward = false))
+        assertNull(history.step(at(1), forward = true))
+        assertNull(retry.committed(lines).problem)
+        history.recordVisible(at(4))
+        assertEquals(-3, history.step(at(4), forward = false))
+        assertEquals(-1, history.step(at(1), forward = false))
+        assertEquals(3, history.step(at(1), forward = true))
+    }
+
+    @Test
     fun stoppingRetryKeepsOriginalErrorAndRejectsLateCallbacks() {
         val problem = failure(article, "GET")
         val retry = WikiWebLoadState(problem).begin(article).started(article).withProgress(45)
