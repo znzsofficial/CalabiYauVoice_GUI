@@ -1,8 +1,8 @@
 {
     "versionName": "2.6.0",
     "versionCode": 79,
-    "apkUrl": "/downloads/CalabiYauVoice-2.6.0.apk",
-    "apkSize": 0,
+    "apkUrl": "/downloads/CalabiYauVoice-2.6.0.apk?build=4b7ec9a78d20a558",
+    "apkSize": 5441183,
     "releaseUrl": "/",
     "changelog": [
         "新增简体中文和英文界面，可在设置中切换语言或跟随系统。部分 Wiki 原文和图片仍为中文。",
@@ -11,8 +11,15 @@
         "侧栏登录默认打开电脑版 B 站登录页，也可切换到手机版或 Wiki 原入口。登录成功后自动回到之前的页面。",
         "角色技能可以同时展开，查看下一项时不再自动收起上一项。"
     ],
-    "publishedAt": "",
+    "publishedAt": "2026-12-18",
     "releases": [
+        {
+            "versionName": "2.6.0",
+            "versionCode": 79,
+            "apkUrl": "/downloads/CalabiYauVoice-2.6.0.apk?build=4b7ec9a78d20a558",
+            "apkSize": 5441183,
+            "publishedAt": "2026-12-18"
+        },
         {
             "versionName": "2.5.2",
             "versionCode": 78,
