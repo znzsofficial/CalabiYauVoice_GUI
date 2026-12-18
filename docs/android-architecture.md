@@ -54,8 +54,9 @@
 - 资源下载是固定请求快照、目录锁、长度/SHA-256验证和临时文件发布。Android清单位于内部filesDir，Desktop保留目录sidecar。
 - 即使目标文件尚未写出，清单记录的名称也属于原资源。系统 APK 更新通过版本及 URL 查找 DownloadManager 中的同一任务，弹窗重新进入后先核对任务状态。
 - 下载搜索首次进入才初始化；进程死亡后可明确恢复原任务，不保证后台持续执行或字节级续传。
-- 图片工具使用 `launchToolJob` / `loadToolPreview` 绑定取消检查。输出通过 `ToolOutputTransaction` 保留旧同名文件，返回实际新路径；GIF只有finish成功才发布。
-- 原图与输出先检查像素预算，拼图逐张解码/绘制；极端宽高比GIF直接绘制目标画布。预算是工程限额，不是真机峰值测量。
+- 素材工具按编辑会话、预览、处理和[文件发布](android-core-file-manager.md#素材工具输出)分工。首页只持有默认目录和最近一次导出结果。每个工具页持有独立的 [任务入口](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ToolJobDsl.kt)，在点击时接收一次操作，忙碌期间不排队重放。`launchToolTask` 用于导入、编辑和切换历史；`launchToolJob` 只负责导出。`withToolIo` 把取消传到同步读写和编解码循环，预览单独随输入取消。
+- 图片：[ImageEditSession](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ImageEditSession.kt) 管理各操作独立的选图、顺序和参数。取消选择保留原稿；重选同名素材也是新的一批，旧任务只能清理自己提交的那一批。页面重建只恢复轻量选项。预览和导出共用[裁剪和九宫格坐标换算](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ImageCropGeometry.kt)，九宫格只在图片实际显示范围内画线，不能整除的像素按整数边界分配；[ImageExporter](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ImageExport.kt) 接收点击时的参数、顺序和裁剪快照。
+- 音频：[AudioToolsController](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioToolsController.kt) 协调导入、[编辑操作](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioProcessing.kt)和导出。[历史控制器](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioHistoryController.kt)在新副本回读成功后才改变当前版本、裁掉重做分支；解码失败保留原编辑内容。[播放与频谱](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioPreviewController.kt)只接收当前版本最近一次重绘，退出时仅停止本页持有的播放。
 - 文件管理仍受canonical根目录和lstat约束；工具输出事务与资源下载完整性清单是两种职责，不互相替代。
 
 ## WebView 与账号

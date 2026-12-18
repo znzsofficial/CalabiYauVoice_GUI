@@ -52,6 +52,7 @@
     <string name="media_export_images">Export images</string>
     <string name="media_split_and_save">Split and save</string>
     <string name="media_crop_and_save">Crop and save</string>
+    <string name="media_preview_image">Preview image %1$d</string>
     <string name="media_preview_label">Preview</string>
     <string name="media_cancel">Cancel</string>
     <string name="media_double_tap_to_zoom_drag_to_adjust">Double-tap to zoom, drag to adjust</string>

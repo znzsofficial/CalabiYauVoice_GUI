@@ -101,8 +101,12 @@ Android 通过 `WikiEngine` 为匿名 Wiki API 配置最多 2 个并发读取，
 目前没有连接的 Android 设备，尚未验证真机上的存储权限、默认网络切换、空目录选择器布局及系统文件分享。
 后续设备回归应至少覆盖这四项，不能把 JVM 单测通过视为设备端行为已实测。
 
-## 2026-11-17 架构审查后续
+## 素材工具输出
 
-图片工具的`ToolOutputTransaction`与资源下载适配器用途不同：图片工具占用唯一新名称，临时写出后使用`Os.rename`发布，返回实际新路径；资源下载可根据清单替换已知损坏文件。不可互换两者的覆盖策略。
+[编辑会话](android-architecture.md#文件与媒体)只借用用户选中的文件。文件和系统选择器 URI 共用 [PickedInput](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ToolFiles.kt)。工具目录名与文件后缀独立于界面语言，首页打开、分享或扫描媒体库均以实际发布路径为准。
 
-GIF只有成功finish才发布，自有流失败/abort仍关闭；预览和导出均绑定取消检查。图片解码/输出有像素预算，拼图逐张绘制，极端宽高比GIF不创建巨型缩放中间图。细节见[架构修复记录](android-architecture-fixes.md)。设备验证统一见[清单](device-acceptance.md)。
+- [ToolOutputBatch](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ToolOutputTransaction.kt) 在目标目录暂存，编码全部成功才逐个占用新名称、用 `Os.rename` 发布。遇到同名文件自动加后缀；组内发布失败或检查到取消时回滚本组新文件。资源下载可按清单替换已知损坏文件，两种策略不可互换。
+- 九宫格每张源图一组，GIF 拆帧每个源 GIF 一组。不同源文件独立提交。GIF 合成仅在 `finish` 成功后发布；隐私清理先处理私有副本。图片解码和输出先检查像素预算，拼图逐张绘制，极端宽高比 GIF 直接绘制到目标画布。预算是工程限额，不是真机峰值测量。
+- 音频导入与处理使用[独立工作目录](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioWorkspace.kt)，结束、失败或取消后释放。历史副本归当前会话所有，按 24 步、256 MiB 裁剪并保留当前版本。只有显式导出才写入 `音频工具/导出音频`；编辑版文件名取原始素材主名和本次操作后缀，历史节点的临时名不参与命名。
+
+定向回归见[工具测试](../androidApp/src/test/kotlin/com/nekolaska/calabiyau/feature/tools/)，实机条件见[设备清单](device-acceptance.md)。
