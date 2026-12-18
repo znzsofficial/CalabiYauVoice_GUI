@@ -32,7 +32,7 @@ class NativeVoiceEntryStateTest {
         val lateResult = CompletableDeferred<NativeVoiceSearchResult>()
         val partial = NativeVoiceSearchResult(listOf(hit), 1, 2)
         val late = NativeVoiceSearchResult(emptyList(), 2, 2)
-        val newResult = NativeVoiceSearchResult(emptyList(), 0, 1, "上游限制")
+        val newResult = NativeVoiceSearchResult(emptyList(), 0, 1, "Wiki 暂时限制访问，请稍后重试（12 秒）")
         val search = NativeVoiceSearchState(scope) { query, publish ->
             if (query == "你好") {
                 publish(partial)
@@ -50,7 +50,10 @@ class NativeVoiceEntryStateTest {
             assertNull(search.state.value.result)
             search.find(search.state.value)
             lateResult.complete(late)
-            assertEquals(newResult, search.state.value.result)
+            assertEquals(newResult.copy(message = null), search.state.value.result)
+            assertEquals(LookupIssue.Cooldown(12), search.state.value.resultIssue)
+            search.setQuery("下一条")
+            assertNull(search.state.value.resultIssue)
         } finally {
             lateResult.complete(late)
             scope.cancel()
@@ -121,6 +124,16 @@ class NativeVoiceEntryStateTest {
     }
 
     @Test
+    fun partialResultKeepsHitsWithoutPublishingRawDiagnostics() {
+        val result = NativeVoiceSearchResult(listOf(hit), 1, 2, "https://example.test/?token=private")
+        val state = NativeVoiceSearchUiState().withResult(result)
+        assertEquals(listOf(hit), state.result?.hits)
+        assertNull(state.result?.message)
+        assertEquals(LookupIssue.Unknown, state.resultIssue)
+        assertNull(state.withResult(result.copy(message = null)).resultIssue)
+    }
+
+    @Test
     fun repeatedIdenticalSearchFailurePublishesTheNextRetryWithoutAcceptingTheOldAction() {
         val scope = CoroutineScope(Dispatchers.Unconfined + Job())
         val queries = mutableListOf<String>()
@@ -184,7 +197,7 @@ class NativeVoiceEntryStateTest {
 
             load.load(refresh, { visible }) { throw IOException("timeout") }
             assertEquals(listOf("last good"), load.data)
-            assertEquals("timeout", load.error)
+            assertEquals(LookupIssue.Unknown, load.error)
             assertFalse(load.isLoading)
         } finally {
             lateResult.complete(emptyList())

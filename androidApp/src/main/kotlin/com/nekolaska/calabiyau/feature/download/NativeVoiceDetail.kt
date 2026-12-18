@@ -109,8 +109,8 @@ private class VoicePlayback(val target: VoicePlaybackTarget) {
     fun isActive(owner: Any) = url?.let { AudioPlayerManager.ownsSource(owner, it) } ?: true
 }
 private data class VoiceTrack(val language: VoiceLanguage, val audio: String, val text: String)
-private class VoicePreviewFailure(val target: VoicePlaybackTarget, val details: String)
-private class SubtitleExportFailure(val target: File, val details: String)
+private class VoicePreviewFailure(val target: VoicePlaybackTarget, val issue: LookupIssue)
+private class SubtitleExportFailure(val target: File, val label: Int)
 
 @Composable
 internal fun NativeVoiceDetail(
@@ -224,7 +224,7 @@ internal fun NativeVoiceDetail(
                     scope.launch {
                         if (playback === clip && canUseDetailActions()) {
                             playback = null
-                            previewFailure = VoicePreviewFailure(target, strings.getString(R.string.ui_could_not_read_audio))
+                            previewFailure = VoicePreviewFailure(target, LookupIssue.Reason(R.string.ui_could_not_read_audio))
                         }
                     }
                 })
@@ -238,7 +238,7 @@ internal fun NativeVoiceDetail(
                 currentCoroutineContext().ensureActive()
                 if (playback === clip && canUseDetailActions()) {
                     playback = null
-                    previewFailure = VoicePreviewFailure(target, e.message ?: e::class.simpleName.orEmpty())
+                    previewFailure = VoicePreviewFailure(target, e.lookupIssue())
                 }
             }
         }
@@ -259,7 +259,7 @@ internal fun NativeVoiceDetail(
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (pageIsActive() && detail.data === sections) {
-                    exportFailure = SubtitleExportFailure(target, e.downloadStorageHint() ?: e.javaClass.simpleName)
+                    exportFailure = SubtitleExportFailure(target, e.downloadStorageHint() ?: R.string.ui_could_not_save_subtitles_check_your_download)
                 }
                 strings.getString(R.string.ui_could_not_save_subtitles_check_your_download)
             } finally {
@@ -297,7 +297,7 @@ internal fun NativeVoiceDetail(
                 val failedExport = exportFailure
                 VoiceSubtitleBar(
                     exporting = exporting,
-                    errorDetails = failedExport?.details,
+                    errorDetails = failedExport?.let { strings.getString(it.label) },
                     enabled = actionsEnabled,
                     onExport = { exportSubtitles(failedExport) }
                 )
@@ -312,7 +312,7 @@ internal fun NativeVoiceDetail(
             return@Scaffold
         }
         if (!hasLines && error != null) {
-            ErrorState(modifier = body, message = wikiReadFailureDetails(error), onRetry = ::refreshDetail)
+            ErrorState(modifier = body, message = error.render(strings), onRetry = ::refreshDetail)
             return@Scaffold
         }
         LazyColumn(
@@ -335,7 +335,7 @@ internal fun NativeVoiceDetail(
                         )
                         error != null -> {
                             WikiListGroupError(
-                                message = wikiReadFailureDetails(error),
+                                message = error.render(strings),
                                 loading = false,
                                 title = strings.getString(R.string.ui_refresh_failed_showing_saved_lines),
                                 retryLabel = strings.getString(R.string.ui_retry_lines),
@@ -380,7 +380,7 @@ internal fun NativeVoiceDetail(
                         )
                         if (failure != null) {
                             WikiListGroupError(
-                                message = wikiReadFailureDetails(failure.details),
+                                message = failure.issue.render(strings),
                                 loading = false,
                                 title = strings.getString(R.string.ui_voice_failed, strings.getString(failure.target.language.labelRes)),
                                 retryLabel = strings.getString(R.string.ui_play_again),

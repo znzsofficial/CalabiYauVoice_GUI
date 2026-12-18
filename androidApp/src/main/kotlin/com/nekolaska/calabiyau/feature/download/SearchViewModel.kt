@@ -22,10 +22,10 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Identity belongs to a single failed attempt, including when the same group is reopened. */
-internal class CategoryScanFailure(val group: CharacterGroup, val message: String)
+internal class CategoryScanFailure(val group: CharacterGroup, val issue: LookupIssue)
 
 /** The emitted object identifies the failed attempt even when its query and message repeat. */
-internal class ResourceSearchFailure(val mode: SearchMode, val keyword: String, val message: String)
+internal class ResourceSearchFailure(val mode: SearchMode, val keyword: String, val issue: LookupIssue)
 
 /**
  * 搜索 & 分类树相关状态。
@@ -202,7 +202,7 @@ class SearchViewModel : ViewModel {
             interruptedCategoryForceRefresh = forceRefresh
         } else {
             fileSelection.pause()
-            _categoryScanFailure.value?.let { _categoryScanFailure.value = CategoryScanFailure(it.group, it.message) }
+            _categoryScanFailure.value?.let { _categoryScanFailure.value = CategoryScanFailure(it.group, it.issue) }
         }
     }
 
@@ -318,7 +318,7 @@ class SearchViewModel : ViewModel {
 
     /** Preserve the inline failure on return without authorizing an older queued action. */
     private fun renewSearchFailure() {
-        _searchFailure.value?.let { _searchFailure.value = ResourceSearchFailure(it.mode, it.keyword, it.message) }
+        _searchFailure.value?.let { _searchFailure.value = ResourceSearchFailure(it.mode, it.keyword, it.issue) }
     }
 
     fun performSearch(forceRefresh: Boolean = false) {
@@ -377,9 +377,8 @@ class SearchViewModel : ViewModel {
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (!ownsSearch(requestVersion)) return@launch
-                val msg = "搜索失败: ${e.message}"
-                _searchFailure.value = ResourceSearchFailure(mode, keyword, msg)
-                onLog?.invoke("[错误] 搜索失败: ${e.message}")
+                _searchFailure.value = ResourceSearchFailure(mode, keyword, e.lookupIssue())
+                onLog?.invoke("[错误] 搜索失败")
             } finally {
                 if (ownsSearch(requestVersion)) {
                     val failure = _searchFailure.value
@@ -502,14 +501,13 @@ class SearchViewModel : ViewModel {
             } catch (e: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 if (ownsCategoryScan(scanVersion, group)) {
-                    _categoryScanFailure.value = CategoryScanFailure(group, "读取已中断，请重试")
+                    _categoryScanFailure.value = CategoryScanFailure(group, LookupIssue.ReadInterrupted)
                 }
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (ownsCategoryScan(scanVersion, group)) {
-                    val message = e.message?.takeIf { it.isNotBlank() }?.let { "分类扫描失败：$it" } ?: "分类扫描失败"
-                    _categoryScanFailure.value = CategoryScanFailure(group, message)
-                    onLog?.invoke("[错误] $message")
+                    _categoryScanFailure.value = CategoryScanFailure(group, e.lookupIssue())
+                    onLog?.invoke("[错误] 分类扫描失败")
                 }
             } finally {
                 if (ownsCategoryScan(scanVersion, group)) {

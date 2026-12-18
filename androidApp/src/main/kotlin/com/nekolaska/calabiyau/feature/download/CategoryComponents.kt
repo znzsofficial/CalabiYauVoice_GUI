@@ -208,7 +208,7 @@ internal fun CategoryDetailContent(
             }
             failure != null -> item {
                 WikiListGroupError(
-                    message = wikiReadFailureDetails(failure.message),
+                    message = failure.issue.render(strings),
                     loading = false,
                     title = strings.getString(R.string.ui_could_not_load_categories),
                     tactical = true,

@@ -297,7 +297,7 @@ internal fun DownloadFileGlyph(name: String, highlighted: Boolean = false) {
 }
 
 @Composable
-fun FileSelectionSheet(
+internal fun FileSelectionSheet(
     categoryName: String,
     files: List<Pair<String, String>>,
     selectedUrls: Set<String>,
@@ -308,7 +308,7 @@ fun FileSelectionSheet(
     onInvert: () -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    error: String? = null,
+    error: LookupIssue? = null,
     onRetry: () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     isActive: () -> Boolean = { true }
@@ -381,7 +381,7 @@ fun FileSelectionSheet(
                 }
                 error != null -> item {
                     WikiListGroupError(
-                        message = wikiReadFailureDetails(error),
+                        message = error.render(strings),
                         loading = false,
                         title = strings.getString(R.string.ui_could_not_load_category_files),
                         retryLabel = strings.getString(R.string.ui_retry_load),

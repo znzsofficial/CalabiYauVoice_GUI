@@ -166,7 +166,7 @@ private fun DownloadHistoryItem(record: DownloadRecord, timestamp: String) {
             TacticalFramedIcon(icon, iconTint = statusColor)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
                 Text(
-                    text = record.historyTitle(),
+                    text = record.localizedTitle(strings),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,

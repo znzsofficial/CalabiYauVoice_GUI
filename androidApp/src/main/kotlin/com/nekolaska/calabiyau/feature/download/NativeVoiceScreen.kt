@@ -198,7 +198,7 @@ private fun NativeVoiceCatalog(
     }
     val reloadCatalog = { if (isActive() && !search.state.value.isSearching) catalog.refresh() }
     val canRefreshCatalog = active && !catalog.isLoading && !state.isSearching
-    val searchError = (state.error ?: state.result?.message).takeUnless {
+    val searchError = (state.error ?: state.resultIssue).takeUnless {
         state.isSearching || state.needsRestore || state.wasCancelled
     }
     val catalogError = catalog.error.takeUnless { state.isSearching || searchError != null }
@@ -232,7 +232,7 @@ private fun NativeVoiceCatalog(
             if (!state.hasSearched && catalog.data.isEmpty() && catalogError != null) {
                 ErrorState(
                     modifier = Modifier.weight(1f),
-                    message = wikiReadFailureDetails(catalogError),
+                    message = catalogError.render(strings),
                     onRetry = reloadCatalog
                 )
                 return@Column
@@ -266,7 +266,7 @@ private fun NativeVoiceCatalog(
                                         LinearProgressIndicator(Modifier.fillMaxWidth())
                                     }
                                     catalogError != null -> WikiListGroupError(
-                                        message = wikiReadFailureDetails(catalogError),
+                                        message = catalogError.render(strings),
                                         loading = false,
                                         title = if (catalog.data.isEmpty()) strings.getString(R.string.ui_could_not_load_agents) else strings.getString(R.string.ui_refresh_failed_showing_saved_agents),
                                         retryLabel = strings.getString(R.string.ui_retry_catalog),
@@ -372,14 +372,14 @@ internal fun VoiceSearchField(
 
 private val NativeVoiceSearchUiState.hasNoMatches: Boolean
     get() = !isSearching && !needsRestore && !wasCancelled && error == null && result?.let {
-        it.message == null && it.hits.isEmpty() && it.scanned >= it.total
+        resultIssue == null && it.hits.isEmpty() && it.scanned >= it.total
     } == true
 
 @Composable
 internal fun VoiceSearchStatus(
     state: NativeVoiceSearchUiState,
     progress: NativeVoiceSearchResult?,
-    error: String?,
+    error: LookupIssue?,
     onRetry: () -> Unit,
     onClear: () -> Unit
 ) {
@@ -436,7 +436,7 @@ internal fun VoiceSearchStatus(
         }
 
         if (error != null) {
-            val details = wikiReadFailureDetails(error)
+            val details = error.render(strings)
             val title = when {
                 result?.hits.isNullOrEmpty() && state.error != null -> strings.getString(R.string.ui_voice_search_failed)
                 result?.hits.isNullOrEmpty() -> strings.getString(R.string.ui_search_incomplete)

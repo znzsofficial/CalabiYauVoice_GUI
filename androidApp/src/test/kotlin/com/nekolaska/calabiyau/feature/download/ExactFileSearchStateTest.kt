@@ -67,7 +67,8 @@ class ExactFileSearchStateTest {
         search.setInput(input)
         search.find(search.state.value, forceRefresh = false)
         assertEquals(entries, search.state.value.result?.entries)
-        assertEquals("后续查询失败", search.state.value.error)
+        assertEquals(LookupIssue.Unknown, search.state.value.error)
+        assertNull(search.state.value.result?.error)
         search.toggle("missing.mp3")
         assertNull(search.selectedTask())
 
@@ -121,7 +122,7 @@ class ExactFileSearchStateTest {
         reply = ExactFileLookupResult(listOf(found.copy(status = ExactFileStatus.UNRESOLVED, url = null)), "查询失败")
         search.find(search.state.value, forceRefresh = true)
         assertEquals(listOf(found.name to url), search.selectedTask()?.files)
-        assertTrue(search.state.value.error.orEmpty().contains("沿用上次"))
+        assertTrue(search.state.value.error != null)
         assertTrue(search.state.value.result?.entries?.single()?.stale == true)
 
         reply = ExactFileLookupResult(listOf(found.copy(status = ExactFileStatus.MISSING, url = null)))

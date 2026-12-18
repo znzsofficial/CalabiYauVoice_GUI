@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.download
 
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.usage.Outcome
 import com.nekolaska.calabiyau.core.usage.UsageFeature
 import com.nekolaska.calabiyau.core.usage.UsageStats
@@ -53,9 +54,9 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
     /** 一次性错误事件 */
     private val _errorEvent = MutableSharedFlow<ResourceDownloadFailure>(extraBufferCapacity = 1)
-    val errorEvent = _errorEvent.asSharedFlow()
-    private val _noticeEvent = MutableSharedFlow<String>(extraBufferCapacity = 2)
-    val noticeEvent = _noticeEvent.asSharedFlow()
+    internal val errorEvent = _errorEvent.asSharedFlow()
+    private val _noticeEvent = MutableSharedFlow<ResumeWarning>(extraBufferCapacity = 2)
+    internal val noticeEvent = _noticeEvent.asSharedFlow()
     private val _recoverableRequest = MutableStateFlow(ResourceDownloadRequest.restore(AppPrefs.pendingResourceDownload))
     val recoverableRequest = _recoverableRequest.asStateFlow()
     private var downloadJob: Job? = null
@@ -67,8 +68,8 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     private val _downloadProgress = MutableStateFlow(0f)
     val downloadProgress: StateFlow<Float> = _downloadProgress.asStateFlow()
 
-    private val _downloadStatusText = MutableStateFlow("")
-    val downloadStatusText: StateFlow<String> = _downloadStatusText.asStateFlow()
+    private val _downloadStatusText = MutableStateFlow<DownloadText?>(null)
+    internal val downloadStatusText: StateFlow<DownloadText?> = _downloadStatusText.asStateFlow()
 
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
@@ -102,21 +103,8 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         _downloadHistory.value = list
         DownloadRecordStore.saveAll(list)
 
-        // 发送通知
-        if (record.status == "success") {
-            UsageStats.result(UsageFeature.DOWNLOAD, Outcome.OK)
-            NotificationHelper.notifyDownloadComplete(
-                context = getApplication(),
-                title = record.name,
-                fileCount = record.fileCount,
-                savePath = record.savePath
-            )
-        } else if (record.status == "error") {
-            NotificationHelper.notifyDownloadError(
-                context = getApplication(),
-                message = record.name
-            )
-        }
+        if (record.status == "success") UsageStats.result(UsageFeature.DOWNLOAD, Outcome.OK)
+        NotificationHelper.notifyDownload(getApplication(), record)
     }
 
     /**
@@ -135,11 +123,11 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     fun discardRecoverableDownload() {
         if (_isDownloading.value) return
         _isDownloading.value = true
-        _downloadStatusText.value = "清除任务记录..."
+        _downloadStatusText.value = DownloadText(R.string.transfer_clearing)
         viewModelScope.launch {
             try {
                 if (withContext(Dispatchers.IO) { AppPrefs.persistResourceDownload(null) }) _recoverableRequest.value = null
-            } finally { _isDownloading.value = false; _downloadStatusText.value = "" }
+            } finally { _isDownloading.value = false; _downloadStatusText.value = null }
         }
     }
 
@@ -149,9 +137,9 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         _isDownloading.value = true // Claim synchronously, before launch, to reject double taps.
         _recoverableRequest.value = request
         _downloadProgress.value = 0f
-        _downloadStatusText.value = "准备下载..."
+        _downloadStatusText.value = DownloadText(R.string.transfer_preparing)
         downloadJob = viewModelScope.launch {
-            val warnings = mutableListOf<String>()
+            val warnings = mutableListOf<ResumeWarning>()
             var result: ResourceDownloadResult? = null
             try {
                 runResourceDownload(
@@ -173,10 +161,9 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                             recordDownload(target, downloaded)
                         }
                     },
-                    warn = { message ->
-                        warnings += message
-                        addLog(message)
-                        _noticeEvent.tryEmit(message)
+                    warn = { warning ->
+                        warnings += warning
+                        _noticeEvent.tryEmit(warning)
                     }
                 )
             } catch (e: CancellationException) {
@@ -184,21 +171,19 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 throw e
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
-                val detail = e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName.orEmpty()
                 val transportFailure = generateSequence<Throwable>(e) { it.cause }.take(16).any {
                     it is java.net.SocketException || it is java.io.InterruptedIOException || it is java.net.UnknownHostException
                 }
                 UsageStats.result(UsageFeature.DOWNLOAD, if (transportFailure) Outcome.NETWORK else Outcome.OTHER)
                 val failedResult = ResourceDownloadResult(result?.completedFiles.orEmpty(), e)
                 val savedCount = failedResult.completedFiles.size
-                val summary = result?.failureSummary ?: e.downloadStorageHint()
-                val message = downloadFailureMessage(warnings, summary, savedCount)
-                _errorEvent.tryEmit(ResourceDownloadFailure(message, request))
-                addLog("[错误] ${downloadFailureMessage(warnings, detail, savedCount)}")
+                val details = result?.details ?: listOfNotNull(e.downloadStorageHint()?.let { DownloadIssue.Reason(it) })
+                _errorEvent.tryEmit(ResourceDownloadFailure(request, warnings.toList(), savedCount, details))
+                addLog("[错误] 下载失败，已保存 $savedCount 个文件")
                 recordDownload(target, failedResult)
             } finally {
                 downloadJob = null
-                _downloadStatusText.value = ""
+                _downloadStatusText.value = null
                 _isDownloading.value = false
             }
         }
@@ -270,11 +255,11 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             return ResourceDownloadResult(emptyList())
         }
         val resolved = resolveCategoryDownloads(cats, task.manualSelectionMap) { cat ->
-            _downloadStatusText.value = "正在读取分类：${categoryDisplayName(cat)}"
+            _downloadStatusText.value = DownloadText(R.string.transfer_reading, categoryDisplayName(cat))
             WikiEngine.fetchFilesInCategory(cat, audioOnly = task.voiceOnly)
         }
-        resolved.failures.forEach { addLog("[错误] 分类获取失败: $it") }
-        if (resolved.batches.isEmpty() && resolved.failures.isEmpty()) {
+        resolved.failedCategories.forEach { addLog("[错误] 分类获取失败: $it") }
+        if (resolved.batches.isEmpty() && resolved.failedCategories.isEmpty()) {
             addLog("所选分类没有可下载的文件")
         }
         return downloadResolvedCategories(
@@ -287,7 +272,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             val catName = categoryDisplayName(category)
             val saveDir = File(charDir, sanitizeFileName(catName))
             if (category in task.manualSelectionMap) addLog("[$catName] 使用手动选择 (${files.size}项)")
-            _downloadStatusText.value = "正在下载分类：$catName"
+            _downloadStatusText.value = DownloadText(R.string.transfer_category, catName)
             addLog("下载分类 [$catName]: ${files.size} 个文件")
             WikiEngine.downloadSpecificFiles(files, saveDir, maxConcurrency, ::addLog, progress)
         }
@@ -295,7 +280,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
 
     private fun updateDownloadProgress(current: Int, total: Int, name: String) {
         _downloadProgress.value = current.toFloat() / total
-        _downloadStatusText.value = "[$current/$total] $name"
+        _downloadStatusText.value = DownloadText(R.string.transfer_file, current, total, name)
     }
 
     private suspend fun scanMediaFiles(files: List<File>) = try {
@@ -303,7 +288,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        addLog("文件已保存，但无法通知系统媒体库：${e.message ?: e::class.simpleName}")
+        addLog("文件已保存，但无法通知系统媒体库")
     }
 
     private suspend fun notifyMediaScanner(files: List<File>) {

@@ -76,7 +76,7 @@ internal fun ExactFileSearchPane(
                         else -> strings.getString(R.string.ui_lookup_incomplete)
                     }
                     WikiListGroupError(
-                        message = wikiReadFailureDetails(error),
+                        message = error.render(strings),
                         loading = false,
                         title = title,
                         tactical = true,

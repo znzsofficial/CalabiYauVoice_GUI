@@ -27,11 +27,17 @@ internal data class NativeVoiceSearchUiState(
     val query: String = "",
     val result: NativeVoiceSearchResult? = null,
     val wasCancelled: Boolean = false,
-    val error: String? = null,
+    val error: LookupIssue? = null,
+    val resultIssue: LookupIssue? = null,
     val needsRestore: Boolean = false,
     internal val attempt: Any? = null,
     internal val generation: Long = 0
 ) {
+    fun withResult(value: NativeVoiceSearchResult) = copy(
+        result = if (value.message == null) value else value.copy(message = null),
+        resultIssue = value.message?.let(::legacyLookupIssue)
+    )
+
     val isSearching: Boolean get() = attempt != null
     val hasSearched: Boolean get() = needsRestore || isSearching || result != null || wasCancelled || error != null
 }
@@ -85,14 +91,14 @@ internal class NativeVoiceSearchState(
             }
             try {
                 val result = search(expected.query.trim()) { progress ->
-                    publish { it.copy(result = progress) }
+                    publish { it.withResult(progress) }
                 }
-                publish { it.copy(attempt = null, result = result) }
+                publish { it.withResult(result).copy(attempt = null) }
             } catch (e: CancellationException) {
                 context.ensureActive()
-                publish { it.copy(attempt = null, error = "搜索已中断，请重试") }
+                publish { it.copy(attempt = null, error = LookupIssue.SearchInterrupted) }
             } catch (e: Exception) {
-                publish { it.copy(attempt = null, error = e.message ?: "台词搜索失败") }
+                publish { it.copy(attempt = null, error = e.lookupIssue()) }
             }
         }
     }
@@ -110,7 +116,7 @@ internal class NativeVoiceLoadState<T>(initial: T) {
 
     var data by mutableStateOf(initial)
         private set
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<LookupIssue?>(null)
         private set
     var pendingRequest by mutableStateOf<Request?>(Request(forceRefresh = false))
         private set
@@ -136,7 +142,7 @@ internal class NativeVoiceLoadState<T>(initial: T) {
                 data = it
                 error = null
             },
-            onFailure = { error = it.message?.takeIf(String::isNotBlank) ?: "加载失败，请重试" }
+            onFailure = { error = it.lookupIssue() }
         )
         pendingRequest = null
     }

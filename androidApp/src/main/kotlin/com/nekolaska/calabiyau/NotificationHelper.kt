@@ -11,6 +11,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.nekolaska.calabiyau.feature.download.localizedTitle
+import data.DownloadRecord
 
 /**
  * 通知工具类 —— 下载完成/失败通知。
@@ -18,77 +20,62 @@ import androidx.core.content.ContextCompat
 object NotificationHelper {
 
     private const val CHANNEL_ID = "download_complete"
-    private const val CHANNEL_NAME = "下载通知"
     private const val NOTIFICATION_ID_BASE = 10000
 
     private var notificationCounter = 0
 
+    private fun notificationStrings(context: Context) = ContextCompat.getContextForLanguage(context).resources
+
     /** 初始化通知渠道（Android 8.0+） */
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val strings = notificationStrings(context)
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            CHANNEL_NAME,
+            strings.getString(R.string.notify_channel),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "资源下载完成或失败时通知"
+            description = strings.getString(R.string.notify_channel_desc)
         }
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(channel)
     }
 
-    /** 发送下载完成通知 */
-    fun notifyDownloadComplete(
-        context: Context,
-        title: String,
-        fileCount: Int,
-        savePath: String
-    ) {
+    fun notifyDownload(context: Context, record: DownloadRecord) {
+        if (record.status != "success" && record.status != "error") return
         if (!hasNotificationPermission(context)) return
-
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val strings = notificationStrings(context)
+        val title = record.localizedTitle(strings)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID).setAutoCancel(true)
+        if (record.status == "success") {
+            builder.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(strings.getString(R.string.ui_download_complete))
+                .setContentText(strings.getString(R.string.notify_summary, title, record.fileCount))
+                .setSubText(record.savePath)
+                .setContentIntent(openApp(context))
+        } else {
+            builder.setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle(strings.getString(R.string.ui_download_failed))
+                .setContentText(title)
         }
-        val pendingIntent = PendingIntent.getActivity(
-            context, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("下载完成")
-            .setContentText("$title，共 $fileCount 个文件")
-            .setSubText(savePath)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
 
         try {
             NotificationManagerCompat.from(context)
-                .notify(NOTIFICATION_ID_BASE + notificationCounter++, notification)
+                .notify(NOTIFICATION_ID_BASE + notificationCounter++, builder.build())
         } catch (_: SecurityException) {
-            // 权限在运行时被撤销或系统拒绝时，安全忽略，避免崩溃
+            // 权限可能在检查后被撤销。
         }
     }
 
-    /** 发送下载失败通知 */
-    fun notifyDownloadError(context: Context, message: String) {
-        if (!hasNotificationPermission(context)) return
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("下载失败")
-            .setContentText(message)
-            .setAutoCancel(true)
-            .build()
-
-        try {
-            NotificationManagerCompat.from(context)
-                .notify(NOTIFICATION_ID_BASE + notificationCounter++, notification)
-        } catch (_: SecurityException) {
-            // 权限在运行时被撤销或系统拒绝时，安全忽略，避免崩溃
+    private fun openApp(context: Context): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
+        return PendingIntent.getActivity(
+            context, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun hasNotificationPermission(context: Context): Boolean {

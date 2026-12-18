@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.download
 
+import com.nekolaska.calabiyau.R
 import data.ResourceDownloadBatchFailure
 import java.io.File
 import java.io.IOException
@@ -7,7 +8,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import util.HttpStatusFailure
 import kotlin.test.Test
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -25,7 +25,7 @@ class DownloadPoliciesTest {
 
     @Test
     fun resumeRecordFailureDoesNotBlockOrFailAFinishedDownload() = runBlocking {
-        val warnings = mutableListOf<String>()
+        val warnings = mutableListOf<ResumeWarning>()
         var downloads = 0
         var clears = 0
         val cleared = runResourceDownload(request(), persist = { value ->
@@ -35,12 +35,7 @@ class DownloadPoliciesTest {
         assertEquals(1, downloads)
         assertEquals(1, clears)
         assertFalse(cleared)
-        assertEquals(listOf(RESUME_RECORD_SAVE_WARNING, RESUME_RECORD_CLEAR_WARNING), warnings)
-        assertEquals(
-            "$RESUME_RECORD_SAVE_WARNING\n下载失败: socket closed",
-            downloadFailureMessage(listOf(RESUME_RECORD_SAVE_WARNING), "socket closed")
-        )
-        assertEquals("下载失败: socket closed", downloadFailureMessage(emptyList(), "socket closed"))
+        assertEquals(listOf(ResumeWarning.SAVE, ResumeWarning.CLEAR), warnings)
     }
 
     @Test
@@ -60,12 +55,16 @@ class DownloadPoliciesTest {
         val url = "https://example.test/file?token=private"
         val directoryFailure = IOException("Could not create download directory: $path")
         val unknown = IOException("Unable to save $url to $path")
-        assertEquals("无法创建保存目录", directoryFailure.downloadStorageHint())
+        assertEquals(R.string.transfer_create, directoryFailure.downloadStorageHint())
         assertNull(unknown.downloadStorageHint())
-        assertEquals("", wikiReadFailureDetails(unknown.message.orEmpty()))
-        assertEquals("", wikiReadFailureDetails("Wiki 文件查询接口错误：$url"))
-        assertEquals("HTTP 567", wikiReadFailureDetails("分类扫描失败：HTTP 567"))
-        assertEquals("Wiki 暂时限制访问，请稍后重试（60 秒）", wikiReadFailureDetails("Wiki 暂时限制访问，请稍后重试（60 秒）；1 个文件沿用上次结果"))
+        assertEquals(LookupIssue.Unknown, unknown.lookupIssue())
+        assertEquals(LookupIssue.Unknown, legacyLookupIssue("Wiki 文件查询接口错误：$url"))
+        assertEquals(LookupIssue.Unknown, legacyLookupIssue("HTTP 567 $url"))
+        assertEquals(LookupIssue.Http(567), HttpStatusFailure(567).lookupIssue())
+        assertEquals(HttpStatusFailure(567).lookupIssue(), legacyLookupIssue("分类扫描失败：HTTP 567"))
+        assertEquals(data.WikiMetadataCooldown(60).lookupIssue(),
+            legacyLookupIssue("Wiki 暂时限制访问，请稍后重试（60 秒）；1 个文件沿用上次结果"))
+        assertEquals(LookupIssue.Incomplete(2), legacyLookupIssue("有 2 个角色的台词未能读取，可重试搜索。"))
     }
 
     @Test
@@ -85,8 +84,8 @@ class DownloadPoliciesTest {
         assertEquals(3, fetched)
         assertEquals(listOf("Category:已取到"), resolved.batches.map { it.category })
         assertEquals(listOf("a.wav" to "https://example.test/a"), resolved.batches.single().files)
-        assertEquals(listOf("失败: HTTP 500"), resolved.failures)
-        assertEquals("HTTP 500；1 个分类获取失败: 失败: HTTP 500", incompleteDownloadMessage("HTTP 500", resolved.failures))
+        assertEquals(listOf("失败"), resolved.failedCategories)
+        assertEquals(HttpStatusFailure(500).lookupIssue(), resolved.firstFailure?.lookupIssue())
     }
 
     @Test
@@ -96,7 +95,7 @@ class DownloadPoliciesTest {
             mapOf("Category:手动" to listOf("manual.wav" to "https://example.test/manual"))
         ) { error("manual category must not be fetched") }
         assertEquals(listOf("manual.wav" to "https://example.test/manual"), manual.batches.single().files)
-        assertTrue(manual.failures.isEmpty())
+        assertTrue(manual.failedCategories.isEmpty())
 
         val cancelled = assertFailsWith<CancellationException> {
             resolveCategoryDownloads(listOf("Category:取消"), emptyMap()) { throw CancellationException("stopped") }
@@ -108,12 +107,12 @@ class DownloadPoliciesTest {
     fun allCategoryFailuresStayVisibleInsteadOfLookingEmpty() = runBlocking {
         val resolved = resolveCategoryDownloads(listOf("分类:甲"), emptyMap()) { throw IOException("timeout") }
         assertTrue(resolved.batches.isEmpty())
-        assertEquals(listOf("甲: timeout"), resolved.failures)
-        assertEquals("1 个分类获取失败: 甲: timeout", incompleteDownloadMessage(null, resolved.failures))
+        assertEquals(listOf("甲"), resolved.failedCategories)
         val result = downloadResolvedCategories(resolved, onCompleted = { error("No completed files") },
             onProgress = { _, _, _, _ -> error("No progress") }
         ) { _, _ -> error("No resolved categories") }
         val record = result.toRecord("角色", File("角色"), 1)
+        assertEquals(listOf<DownloadIssue>(DownloadIssue.Categories(1)), result.details)
         assertEquals("error", record.status)
         assertEquals(0, record.fileCount)
     }
@@ -147,14 +146,13 @@ class DownloadPoliciesTest {
             warn = { error(it) }
         )
 
-        val failure = assertFailsWith<IOException> { run(original, complete = false) }
-        assertContains(failure.message.orEmpty(), "其中 1 个源文件已不存在")
+        assertFailsWith<ResourceDownloadBatchFailure> { run(original, complete = false) }
+        assertEquals(listOf<DownloadIssue>(DownloadIssue.Files(1, 1)), assertNotNull(result).details)
         val partial = assertNotNull(result).toRecord(FILE_SEARCH_NAME, directory, 1)
         assertEquals(PARTIAL_DOWNLOAD_STATUS, partial.status)
         assertEquals(1, partial.fileCount)
         assertEquals(directory.absolutePath, partial.savePath)
         assertEquals(listOf(listOf(saved)), scanned)
-        assertContains(downloadFailureMessage(emptyList(), failure.message.orEmpty(), partial.fileCount), "已保存 1 个文件")
 
         val restored = assertNotNull(ResourceDownloadRequest.restore(pending))
         assertTrue(run(restored, complete = true))
@@ -198,15 +196,12 @@ class DownloadPoliciesTest {
         assertEquals(listOf("Category:甲", "Category:乙", "分类:丙"), visited)
         assertEquals(listOf(a, c), scanned)
         assertEquals(listOf(1 to 4, 2 to 4), progress)
-        val message = assertNotNull(result.failure).message.orEmpty()
-        assertContains(message, "甲: 1 个文件下载失败")
-        assertContains(message, "乙: 无法打开保存目录")
-        assertContains(message, "无法解析: timeout")
-        val summary = assertNotNull(result.failureSummary)
-        assertContains(summary, "甲：1 个文件下载失败")
-        assertContains(summary, "乙：未能下载")
-        assertContains(summary, "1 个分类获取失败")
-        assertFalse("/storage" in summary)
+        assertNotNull(result.failure)
+        assertEquals(listOf(
+            DownloadIssue.InCategory("甲", DownloadIssue.Files(1, 1)),
+            DownloadIssue.InCategory("乙", DownloadIssue.Reason(R.string.ui_download_failed)),
+            DownloadIssue.Categories(1)
+        ), result.details)
         val record = result.toRecord("角色", dir, 1)
         assertEquals(PARTIAL_DOWNLOAD_STATUS, record.status)
         assertEquals(2, record.fileCount)

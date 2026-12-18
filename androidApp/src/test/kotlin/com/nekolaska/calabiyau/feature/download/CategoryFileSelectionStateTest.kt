@@ -50,7 +50,7 @@ class CategoryFileSelectionStateTest {
             }
             state.open("A", SearchMode.VOICE_ONLY, emptyList())
             val first = assertNotNull(state.error.value)
-            assertEquals("HTTP 567", first.message)
+            assertEquals(util.HttpStatusFailure(567).lookupIssue(), first.issue)
             assertNull(state.confirm(SearchMode.VOICE_ONLY))
             state.open("A", SearchMode.VOICE_ONLY, emptyList())
             state.retry(first)

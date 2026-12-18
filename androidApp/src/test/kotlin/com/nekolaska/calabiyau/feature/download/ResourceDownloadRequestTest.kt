@@ -21,7 +21,7 @@ class ResourceDownloadRequestTest {
         assertEquals(listOf("Category:A"), task.checkedCategories)
         assertEquals(listOf("a.wav" to "https://example.test/a"), task.manualSelectionMap["Category:A"])
         // A later UI task is independent; the old error event retains its exact retry request.
-        val event = ResourceDownloadFailure("failed", request)
+        val event = ResourceDownloadFailure(request)
         ResourceDownloadRequest.snapshot(DownloadTask.FileSearch(listOf("b.png" to "https://example.test/b")), "/new", 8)
         assertEquals(request, event.request)
     }

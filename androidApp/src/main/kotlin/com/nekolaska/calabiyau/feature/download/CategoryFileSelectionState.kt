@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-internal class CategoryFileSelectionFailure(val message: String)
+internal class CategoryFileSelectionFailure(val issue: LookupIssue)
 
 /** One request belongs to one dialog/category/mode; late responses cannot replace another dialog. */
 internal class CategoryFileSelectionState(
@@ -70,10 +70,10 @@ internal class CategoryFileSelectionState(
                 _selected.value = rows.map { it.second }.filter { request.manualUrls == null || it in request.manualUrls }.toSet()
             } catch (e: CancellationException) {
                 currentCoroutineContext().ensureActive()
-                if (owns(request)) _error.value = CategoryFileSelectionFailure("读取已中断，请重试")
+                if (owns(request)) _error.value = CategoryFileSelectionFailure(LookupIssue.ReadInterrupted)
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (owns(request)) _error.value = CategoryFileSelectionFailure(e.message ?: "加载分类文件失败")
+                if (owns(request)) _error.value = CategoryFileSelectionFailure(e.lookupIssue())
             } finally {
                 if (owns(request)) _loading.value = false
             }
@@ -90,7 +90,7 @@ internal class CategoryFileSelectionState(
             job = null
             _loading.value = false
         }
-        _error.value?.let { _error.value = CategoryFileSelectionFailure(it.message) }
+        _error.value?.let { _error.value = CategoryFileSelectionFailure(it.issue) }
     }
 
     fun resume() {

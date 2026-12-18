@@ -20,14 +20,15 @@ internal data class ExactFileSearchUiState(
     val result: ExactFileLookupResult? = null,
     val selectedNames: Set<String> = emptySet(),
     val isSearching: Boolean = false,
-    val requestError: String? = null,
+    val requestError: LookupIssue? = null,
+    val resultIssue: LookupIssue? = result?.error?.let(::legacyLookupIssue),
     val showingPreviousResults: Boolean = false,
     val generation: Long = 0
 ) {
     val confirmedFiles = result?.entries.orEmpty().mapNotNull { entry ->
         entry.confirmedUrl?.let { entry.name to it }
     }.distinctBy { it.first }
-    val error: String? get() = listOfNotNull(requestError, result?.error).takeIf { it.isNotEmpty() }?.joinToString("；")
+    val error: LookupIssue? get() = requestError ?: resultIssue
 }
 
 /** Exact names have an independent draft and selection; two aliases can point to the same URL. */
@@ -66,9 +67,11 @@ internal class ExactFileSearchState(
                 val result = lookup(current.input, forceRefresh)
                 currentCoroutineContext().ensureActive()
                 if (!isCurrent(loading.generation)) return@launch
+                val retained = result.retainUnresolvedFrom(current.result)
                 val resolved = loading.copy(
                     isSearching = false,
-                    result = result.retainUnresolvedFrom(current.result),
+                    result = retained.copy(error = null),
+                    resultIssue = retained.error?.let(::legacyLookupIssue),
                     requestError = null,
                     showingPreviousResults = false
                 )
@@ -79,12 +82,12 @@ internal class ExactFileSearchState(
             } catch (e: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 if (isCurrent(loading.generation)) {
-                    _state.value = loading.copy(isSearching = false, requestError = "查询已中断，请重试")
+                    _state.value = loading.copy(isSearching = false, requestError = LookupIssue.QueryInterrupted)
                 }
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (isCurrent(loading.generation)) {
-                    _state.value = loading.copy(isSearching = false, requestError = e.message ?: "查询失败，请重试")
+                    _state.value = loading.copy(isSearching = false, requestError = e.lookupIssue())
                 }
             }
         }
@@ -105,7 +108,7 @@ internal class ExactFileSearchState(
     fun pause() {
         val current = _state.value
         val result = current.result
-        val usable = result != null && (result.error == null || result.entries.any { it.status != ExactFileStatus.UNRESOLVED })
+        val usable = result != null && (current.resultIssue == null || result.entries.any { it.status != ExactFileStatus.UNRESOLVED })
         invalidate()
         resumeInterrupted = current.isSearching && !usable
     }

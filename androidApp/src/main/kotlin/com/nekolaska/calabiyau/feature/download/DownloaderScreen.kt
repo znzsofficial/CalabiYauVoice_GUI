@@ -301,15 +301,16 @@ private fun DownloaderContent(
     }
     LaunchedEffect(downloadVM, snackbarHostState) {
         launch {
-            downloadVM.noticeEvent.collect { message ->
-                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
+            downloadVM.noticeEvent.collect { warning ->
+                snackbarHostState.showSnackbar(strings.getString(warning.label), duration = SnackbarDuration.Long)
             }
         }
         downloadVM.errorEvent.collect { failure ->
             // Failure text already includes any resume warning. Dismissing the notice must not drop it.
             snackbarHostState.currentSnackbarData?.dismiss()
-            val duration = if ('\n' in failure.message) SnackbarDuration.Long else SnackbarDuration.Short
-            snackbarHostState.showSnackbar(failure.message, strings.getString(R.string.ui_retry), duration = duration)
+            val message = failure.render(strings)
+            val duration = if ('\n' in message) SnackbarDuration.Long else SnackbarDuration.Short
+            snackbarHostState.showSnackbar(message, strings.getString(R.string.ui_retry), duration = duration)
                 .let { if (it == SnackbarResult.ActionPerformed && pageIsActive()) downloadVM.retryDownload(failure.request) }
         }
     }
@@ -400,7 +401,7 @@ private fun DownloaderContent(
                 ) {
                     DownloadStatusBar(
                         progress = downloadProgress,
-                        statusText = downloadStatusText,
+                        statusText = downloadStatusText?.render(strings).orEmpty(),
                         onCancel = { if (pageIsActive()) downloadVM.cancelDownload() }
                     )
                 }
@@ -485,7 +486,7 @@ private fun DownloaderContent(
                     when {
                         searchFailure != null -> {
                             WikiListGroupError(
-                                message = wikiReadFailureDetails(searchFailure.message),
+                                message = searchFailure.issue.render(strings),
                                 loading = false,
                                 title = strings.getString(searchFailure.titleRes),
                                 modifier = Modifier.verticalScroll(rememberScrollState()).padding(
@@ -639,7 +640,7 @@ private fun DownloaderContent(
             onInvert = { searchVM.invertDialogSelection() },
             onConfirm = { searchVM.confirmFileDialog() },
             onDismiss = { if (pageIsActive()) searchVM.closeFileDialog() },
-            error = dialogFailure?.message,
+            error = dialogFailure?.issue,
             onRetry = { dialogFailure?.let(searchVM::retryFileDialog) },
             snackbarHost = { DownloadSnackbarHost(snackbarHostState) },
             isActive = {

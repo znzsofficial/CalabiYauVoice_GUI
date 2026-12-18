@@ -37,7 +37,7 @@ class CategoryScanRetryTest {
         vm.onSelectGroup(a)
 
         val failure = assertNotNull(vm.categoryScanFailure.value)
-        assertTrue("HTTP 567" in failure.message)
+        assertEquals(util.HttpStatusFailure(567).lookupIssue(), failure.issue)
         assertTrue(searchErrors.isEmpty())
         assertNull(vm.searchFailure.value)
         vm.retryCategoryScan(failure)

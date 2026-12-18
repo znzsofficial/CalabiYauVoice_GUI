@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.download
 
+import android.content.res.Resources
+import com.nekolaska.calabiyau.R
 import data.CharacterGroup
 import data.SharedJson
 import kotlinx.serialization.Serializable
@@ -44,4 +46,40 @@ data class ResourceDownloadRequest(
     }
 }
 
-data class ResourceDownloadFailure(val message: String, val request: ResourceDownloadRequest)
+internal class DownloadText(private val id: Int, private vararg val args: Any) {
+    fun render(strings: Resources): String = strings.getString(id, *args)
+}
+
+internal sealed interface DownloadIssue {
+    data class Files(val failed: Int, val missing: Int) : DownloadIssue
+    data class Categories(val failed: Int) : DownloadIssue
+    data class Reason(val label: Int) : DownloadIssue
+    data class InCategory(val name: String, val issue: DownloadIssue) : DownloadIssue
+
+    fun render(strings: Resources): String = when (this) {
+        is Files -> if (missing > 0) strings.getString(R.string.transfer_failures_with_missing, failed, missing)
+            else strings.getString(R.string.transfer_failures, failed)
+        is Categories -> strings.getString(R.string.transfer_categories, failed)
+        is Reason -> strings.getString(label)
+        is InCategory -> strings.getString(R.string.transfer_detail, name, issue.render(strings))
+    }
+}
+
+internal data class ResourceDownloadFailure(
+    val request: ResourceDownloadRequest,
+    val warnings: List<ResumeWarning> = emptyList(),
+    val savedCount: Int = 0,
+    val details: List<DownloadIssue> = emptyList(),
+) {
+    fun render(strings: Resources): String = buildList {
+        warnings.distinct().forEach { add(strings.getString(it.label)) }
+        add(if (savedCount > 0) strings.getString(R.string.transfer_partial, savedCount)
+            else strings.getString(R.string.ui_download_failed))
+        details.forEach { add(it.render(strings)) }
+    }.joinToString("\n")
+}
+
+internal enum class ResumeWarning(val label: Int) {
+    SAVE(R.string.transfer_resume_save),
+    CLEAR(R.string.transfer_resume_clear)
+}
