@@ -58,6 +58,8 @@ class HubSearchLocalTest {
         val skills = skillSearchEntries("米雪儿·李", "portrait", listOf(SkillInfo("Q", "喵·喵", "", null)))
         val loot = lootSearchEntries((1..8).map { ExtractionEntry("$it", "喵喵$it", "材料") })
         val matches = matchingLocalEntries("喵 喵", loot + skills)
+        assertEquals(HubSubtitle.Skill("米雪儿·李", "Q"), matches.first().subtitle)
+        assertEquals(HubSubtitle.Loot("材料"), matches[1].subtitle)
         assertEquals(WikiRoute.CharDetail("米雪儿·李", "portrait"), matches.first().targetRoute)
         assertEquals(HubSearchSelection(matches.first().targetRoute, "Q:喵·喵"), matches.first().selection)
         assertEquals(WikiRoute.ExtractionCatalog(ExtractionCatalogKind.LOOT), matches[1].targetRoute)

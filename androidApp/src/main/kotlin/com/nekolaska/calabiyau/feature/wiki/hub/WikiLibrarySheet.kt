@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.core.i18n.isEnglishUi
 import com.nekolaska.calabiyau.core.i18n.gameName
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
@@ -150,7 +151,7 @@ internal fun WikiLibrarySheet(onDismiss: () -> Unit, onOpen: (WikiLibraryEntry) 
 
 @Composable
 private fun WikiLibraryEntry.displayTitle(): String {
-    if (route == null || androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language != "en") return title
+    if (route == null || !isEnglishUi()) return title
     val label = hubSearchEntries.firstOrNull { it.targetRoute == route }?.titleRes
     return if (label != null && key.startsWith("page|")) stringResource(label) else gameName(title)
 }

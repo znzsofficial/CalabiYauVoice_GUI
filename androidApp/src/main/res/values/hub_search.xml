@@ -1,0 +1,25 @@
+<resources>
+    <string name="hub_map_details">地图详情</string>
+    <string name="hub_mode_maps">「%1$s」地图</string>
+    <string name="hub_one_map">地图模式，共 1 张地图</string>
+    <string name="hub_mode_count">地图模式，共 %1$d 张地图</string>
+    <string name="hub_mode_demolition">爆破/团队乱斗</string>
+    <string name="hub_mode_team">无限团竞</string>
+    <string name="hub_mode_extreme">极限推进</string>
+    <string name="hub_mode_push">超弦推进</string>
+    <string name="hub_mode_big_head">大头乱斗</string>
+    <string name="hub_mode_outbreak">晶源感染</string>
+    <string name="hub_mode_melee">极限刀战</string>
+    <string name="hub_mode_zone">弦区争夺</string>
+    <string name="hub_mode_guns">枪王乱斗</string>
+    <string name="hub_mode_clash">晶能冲突</string>
+    <string name="hub_mode_bomb">炸弹派对</string>
+    <string name="search_agent">角色</string>
+    <string name="search_map">地图</string>
+    <string name="search_weapon">武器</string>
+    <string name="search_with_detail">%1$s：%2$s</string>
+    <string name="search_skill">%1$s 的技能 %2$s</string>
+    <string name="search_activity">活动</string>
+    <string name="search_loot">弦溯物资</string>
+    <string name="search_decoration">装饰</string>
+</resources>

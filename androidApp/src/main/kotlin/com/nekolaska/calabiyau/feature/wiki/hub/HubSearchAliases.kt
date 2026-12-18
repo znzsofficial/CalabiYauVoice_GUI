@@ -1,7 +1,5 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
-import com.nekolaska.calabiyau.core.i18n.gameTerms
-
 /** Offline search hints, never a source of routes. Keep short nicknames exact to avoid noisy matches. */
 internal object HubSearchAliases {
     // Player aliases follow downloadPage/src/nav/searchAliases.ts. The first tokens are pinyin initials.
@@ -69,9 +67,6 @@ internal object HubSearchAliases {
             SearchEntryKind.Map -> maps[title]
             else -> null
         }
-        val aliases = words?.split(' ')?.toSet().orEmpty()
-        if (kind !in setOf(SearchEntryKind.Character, SearchEntryKind.Weapon, SearchEntryKind.Map)) return aliases
-        val english = gameTerms.english(title) ?: return aliases
-        return aliases + normalizeSearchText(english)
+        return words?.split(' ')?.toSet().orEmpty()
     }
 }

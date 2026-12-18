@@ -9,8 +9,11 @@ internal data class GroupedSearchResults(
     val entries: List<HubSearchEntry> = emptyList(),
 ) {
     // A directory and a map-mode filter can share a title. Prefer the exact directory.
-    fun entryBeforeMaps(query: String): Boolean = entries.firstOrNull()?.title == query &&
-        maps.any { it.kind == SearchEntryKind.MapMode && it.title == query }
+    fun entryBeforeMaps(query: String): Boolean {
+        val q = normalizeSearchText(query)
+        return entries.firstOrNull()?.titles?.contains(q) == true &&
+            maps.any { it.kind == SearchEntryKind.MapMode && q in it.titles }
+    }
 
     val isEmpty: Boolean get() = characters.isEmpty() && relatedWeapons.isEmpty() && maps.isEmpty() && entries.isEmpty()
 }
@@ -29,8 +32,8 @@ internal fun buildGroupedSearchResults(
         .take(4)
     val matchedCharacterNames = characters.map { normalizeSearchText(it.title) }.toSet()
     val weapons = dynamicEntries.filter { it.kind == SearchEntryKind.Weapon }
-    val exactWeapons = weapons.filter { normalizeSearchText(it.title) == normalized || normalized in it.searchAliases }
-        .sortedBy { normalizeSearchText(it.title) != normalized }
+    val exactWeapons = weapons.filter { normalized in it.titles || normalized in it.searchAliases }
+        .sortedBy { normalized !in it.titles }
     val relatedWeapons = weapons
         .mapNotNull { weapon ->
             val userMatch = weapon.aliases
@@ -84,22 +87,19 @@ private fun HubSearchEntry.weaponRelationScore(query: String): Int {
 
 private fun HubSearchEntry.matchScore(q: String): Int? {
     if (q.isBlank()) return null
-    val titleText = normalizeSearchText(title)
-    val subtitleText = normalizeSearchText(subtitle)
     val keywordTexts = keywords.map(::normalizeSearchText).filter { it.isNotBlank() }
     val aliasTexts = aliases.map(::normalizeSearchText).filter { it.isNotBlank() }
     val isShortQuery = isShortSearchQuery(q)
 
     val baseScore = when {
-        titleText == q -> 0
+        q in titles -> 0
         q in searchAliases -> 5
-        titleText.startsWith(q) -> 10
+        titles.any { it.startsWith(q) } -> 10
         kind == SearchEntryKind.Weapon && aliasTexts.any { it == q } -> 18
-        titleText.contains(q) && kind != SearchEntryKind.Static -> 20
+        kind != SearchEntryKind.Static && titles.any { it.contains(q) } -> 20
         keywordTexts.any { it == q && it.length >= 2 } -> 35
         !isShortQuery && aliasTexts.any { it.contains(q) } -> 40
         !isShortQuery && keywordTexts.any { it.startsWith(q) && it.length >= 2 } -> 50
-        !isShortQuery && subtitleText.contains(q) && kind != SearchEntryKind.Static -> 70
         !isShortQuery && keywordTexts.any { it.contains(q) && it.length >= 3 } -> 80
         else -> return null
     }

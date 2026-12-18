@@ -9,6 +9,25 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class WikiHubSearchTest {
+    @Test fun bilingualTitlePrefixesKeepRoutesAndNicknamesStayExact() {
+        val name = "米雪儿·李"
+        val faction = FactionData("欧泊", listOf(CharacterInfo(name, "", "")))
+        val entry = buildDynamicSearchEntries(listOf(faction), emptyList(), emptyList())
+            .single { it.kind == SearchEntryKind.Character }.copy(englishTitle = "Michele")
+        for (query in listOf("米雪", "M-i", "michele", "糖猫")) {
+            assertEquals(entry.targetRoute, buildGroupedSearchResults(query, listOf(entry)).characters.single().targetRoute)
+        }
+        assertEquals(emptyList(), buildGroupedSearchResults("糖", listOf(entry)).characters)
+    }
+
+    @Test fun normalizedEnglishCollisionPromotesOnlyTheExactDirectory() {
+        val directory = matchingHubEntries("弦溯战线").first().copy(englishTitle = "Extraction")
+        val mode = directory.copy(kind = SearchEntryKind.MapMode, targetRoute = WikiRoute.ModeMaps("弦溯战线"))
+        val results = GroupedSearchResults(maps = listOf(mode), entries = listOf(directory))
+        assertEquals(true, results.entryBeforeMaps(" Ex-traction "))
+        assertEquals(false, results.entryBeforeMaps("Ext"))
+    }
+
     @Test fun directAndGroupedCatalogSearchAgreeAfterNormalization() {
         for (query in listOf(" T-t_K ", "D・P•S", " 武 器 排 行 ", " - · ")) {
             val direct = matchingHubEntries(query)

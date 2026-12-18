@@ -14,7 +14,7 @@ import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 internal data class HubSearchEntry(
     val id: String,
     val title: String,
-    val subtitle: String,
+    val subtitle: HubSubtitle,
     val keywords: List<String>,
     val icon: ImageVector,
     val targetRoute: WikiRoute,
@@ -23,8 +23,9 @@ internal data class HubSearchEntry(
     val weaponCategory: WeaponCategory? = null,
     val selection: HubSearchSelection? = null,
     val titleRes: Int? = null,
-    val subtitleRes: Int? = null,
+    val englishTitle: String? = if (kind == SearchEntryKind.Local) null else hubEnglishName(title),
 ) {
+    val titles = listOfNotNull(title, englishTitle).map(::normalizeSearchText).filter(String::isNotEmpty)
     val searchAliases = HubSearchAliases.forTitle(kind, title)
     val localTitle = if (kind == SearchEntryKind.Local) normalizeSearchText(title) else ""
 }
@@ -74,7 +75,7 @@ internal fun buildDynamicSearchEntries(
             HubSearchEntry(
                 id = "character_${character.name}",
                 title = character.name,
-                subtitle = "角色：${faction.faction}",
+                subtitle = HubSubtitle.Character(faction.faction),
                 keywords = listOf(character.name, faction.faction, "角色", "超弦体", "晶源体"),
                 icon = Icons.Outlined.People,
                 targetRoute = WikiRoute.CharDetail(
@@ -90,14 +91,7 @@ internal fun buildDynamicSearchEntries(
             HubSearchEntry(
                 id = "weapon_${weapon.name}",
                 title = weapon.name,
-                subtitle = listOf(
-                    "武器",
-                    category.category.displayName,
-                    weapon.displayUsers,
-                    weapon.type
-                )
-                    .filter { it.isNotBlank() }
-                    .joinToString("、"),
+                subtitle = HubSubtitle.Weapon(category.category, weapon.users, weapon.type),
                 keywords = listOf(
                     weapon.name,
                     weapon.type,
@@ -114,63 +108,51 @@ internal fun buildDynamicSearchEntries(
             )
         }
     }
-    val mapsByName = linkedMapOf<String, HubSearchEntry>()
+    val mapsByName = linkedMapOf<String, MutableSet<String>>()
+    val images = mutableMapOf<String, String>()
     gameModes.forEach { mode ->
         mode.maps.forEach { map ->
-            val existing = mapsByName[map.name]
-            val subtitle = existing?.subtitle
-                ?.plus("、${mode.displayName}")
-                ?: "地图：${mode.displayName}"
-            mapsByName[map.name] = HubSearchEntry(
-                id = "map_${map.name}",
-                title = map.name,
-                subtitle = subtitle,
-                keywords = (existing?.keywords.orEmpty() + listOf(map.name, mode.displayName, "地图", "场景", "点位", "地图详情")).distinct(),
-                icon = Icons.Outlined.Map,
-                targetRoute = WikiRoute.MapDetail(
-                    map.name,
-                    existingRouteImageUrl(existing) ?: map.imageUrl.takeIf(String::isNotBlank)
-                ),
-                kind = SearchEntryKind.Map,
-            )
+            mapsByName.getOrPut(map.name) { linkedSetOf() }.add(mode.displayName)
+            if (map.imageUrl.isNotBlank()) images.putIfAbsent(map.name, map.imageUrl)
         }
     }
-    missingFallbackMaps(gameModes, supplementalMapNames).forEach { mapName ->
-        mapsByName.putIfAbsent(
-            mapName,
-            HubSearchEntry(
-                id = "fallback_map_$mapName",
-                title = mapName,
-                subtitle = "地图详情",
-                keywords = listOf(mapName, "地图", "地图详情", "场景"),
-                icon = Icons.Outlined.Map,
-                targetRoute = WikiRoute.MapDetail(mapName, null),
-                kind = SearchEntryKind.Map,
-            )
+    val mapEntries = mapsByName.map { [name, modes] ->
+        HubSearchEntry(
+            id = "map_$name",
+            title = name,
+            subtitle = HubSubtitle.MapDetails(modes.toList()),
+            keywords = listOf(name, "地图", "场景", "点位", "地图详情") + modes + modes.mapNotNull(::hubEnglishName),
+            icon = Icons.Outlined.Map,
+            targetRoute = WikiRoute.MapDetail(name, images[name]),
+            kind = SearchEntryKind.Map,
         )
     }
-    val mapModeEntries = if (gameModes.isNotEmpty()) gameModes.map { mode ->
+    val fallbackEntries = missingFallbackMaps(gameModes, supplementalMapNames).map { mapName ->
         HubSearchEntry(
-            id = "map_mode_${mode.displayName}",
+            id = "fallback_map_$mapName",
+            title = mapName,
+            subtitle = HubSubtitle.MapDetails(emptyList()),
+            keywords = listOf(mapName, "地图", "地图详情", "场景"),
+            icon = Icons.Outlined.Map,
+            targetRoute = WikiRoute.MapDetail(mapName, null),
+            kind = SearchEntryKind.Map,
+        )
+    }
+    val modes = gameModes.ifEmpty {
+        MapListApi.GAME_MODES.map { [display, template] -> GameModeData(display, template, emptyList()) }
+    }
+    val mapModeEntries = modes.map { mode ->
+        HubSearchEntry(
+            id = "map_mode_${mode.templateName}",
             title = mode.displayName,
-            subtitle = if (mode.maps.isEmpty()) "地图模式" else "地图模式，共 ${mode.maps.size} 张地图",
+            subtitle = HubSubtitle.MapMode(mode.maps.distinctBy { it.name }.size),
             keywords = listOf(mode.displayName, mode.templateName, "地图", "模式地图"),
             icon = Icons.Outlined.Map,
             targetRoute = WikiRoute.ModeMaps(mode.templateName),
             kind = SearchEntryKind.MapMode,
         )
-    } else MapListApi.GAME_MODES.map { [displayName, templateName] ->
-        HubSearchEntry(
-            id = "fallback_map_mode_$displayName",
-            title = displayName,
-            subtitle = "地图模式",
-            keywords = listOf(displayName, templateName, "地图", "模式地图"),
-            icon = Icons.Outlined.Map,
-            targetRoute = WikiRoute.ModeMaps(templateName),
-            kind = SearchEntryKind.MapMode,
-        )
     }
-    return characterEntries + weaponEntries + mapsByName.values + mapModeEntries
+    return characterEntries + weaponEntries + mapEntries + fallbackEntries + mapModeEntries
 }
 
 internal fun missingFallbackMaps(modes: List<GameModeData>, supplementalNames: List<String> = emptyList()): List<String> {
@@ -178,8 +160,4 @@ internal fun missingFallbackMaps(modes: List<GameModeData>, supplementalNames: L
     if (modes.map { it.templateName }.toSet() == expected && modes.all { it.loadError == null && it.maps.isNotEmpty() }) return emptyList()
     val present = modes.flatMap { it.maps }.map { it.name }.toSet()
     return (fallbackMapNames + supplementalNames).distinct().filterNot(present::contains)
-}
-
-private fun existingRouteImageUrl(entry: HubSearchEntry?): String? {
-    return (entry?.targetRoute as? WikiRoute.MapDetail)?.imageUrl
 }

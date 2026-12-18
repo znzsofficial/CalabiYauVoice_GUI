@@ -1,0 +1,25 @@
+<resources>
+    <string name="hub_map_details">Map details</string>
+    <string name="hub_mode_maps">Maps for %1$s</string>
+    <string name="hub_one_map">Map mode: 1 map</string>
+    <string name="hub_mode_count">Map mode: %1$d maps</string>
+    <string name="hub_mode_demolition">Demolition / Team Deathmatch</string>
+    <string name="hub_mode_team">Unlimited Team Deathmatch</string>
+    <string name="hub_mode_extreme">Extreme Push</string>
+    <string name="hub_mode_push">Push</string>
+    <string name="hub_mode_big_head">Big Head Brawl</string>
+    <string name="hub_mode_outbreak">Outbreak</string>
+    <string name="hub_mode_melee">Extreme Melee</string>
+    <string name="hub_mode_zone">Zone Control</string>
+    <string name="hub_mode_guns">Gun Game</string>
+    <string name="hub_mode_clash">Crystal Clash</string>
+    <string name="hub_mode_bomb">Bomb Party</string>
+    <string name="search_agent">Agent</string>
+    <string name="search_map">Map</string>
+    <string name="search_weapon">Weapon</string>
+    <string name="search_with_detail">%1$s: %2$s</string>
+    <string name="search_skill">%1$s skill %2$s</string>
+    <string name="search_activity">Event</string>
+    <string name="search_loot">Extraction loot</string>
+    <string name="search_decoration">Cosmetics</string>
+</resources>

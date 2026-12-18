@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.settings
 
+import com.nekolaska.calabiyau.core.i18n.isEnglishUi
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -591,7 +592,7 @@ private fun CandidateRow(
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
             ) {
                 Text(
-                    text = if (LocalConfiguration.current.locales[0].language == "en") strings.getString(candidate.entry.labelRes) else candidate.title,
+                    text = if (isEnglishUi()) strings.getString(candidate.entry.labelRes) else candidate.title,
                     style = AppTextStyles.settingsItemTitle,
                     color = colors.onSurface
                 )

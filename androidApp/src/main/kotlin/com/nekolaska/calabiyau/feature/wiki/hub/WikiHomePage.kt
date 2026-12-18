@@ -1536,7 +1536,7 @@ private fun MapPreviewSection(
     val currentIndex = selectedMode.coerceIn(0, gameModes.lastIndex.coerceAtLeast(0))
     val mode = gameModes.getOrNull(currentIndex)
     val issue = wikiListIssue(
-        label = mode?.let { "「${it.displayName}」地图" } ?: "地图资料",
+        label = mode?.let { stringResource(R.string.hub_mode_maps, hubModeName(it.displayName)) } ?: stringResource(R.string.page_map_info),
         hasContent = mode?.maps?.isNotEmpty() == true,
         isPending = isLoading,
         groupError = mode?.loadError,
@@ -1587,7 +1587,7 @@ private fun MapModePickerSkeleton() {
 @Composable
 internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: Boolean, onSelect: (Int) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val mode = gameName(modes[selected].displayName)
+    val mode = hubModeName(modes[selected].displayName)
     val modeDescription = stringResource(R.string.hub_selected_mode, mode)
     val modeLabel = stringResource(R.string.hub_map_mode)
     val colors = MaterialTheme.colorScheme
@@ -1653,7 +1653,7 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
         ) {
             if (matches.isEmpty()) item { CatalogEmptyResults(message = stringResource(R.string.hub_no_matching_modes), onClear = { query = "" }) }
             items(matches, key = { it.value.templateName }) { [index, mode] ->
-                SelectionOptionRow(label = gameName(mode.displayName), selected = index == selected, onClick = {
+                SelectionOptionRow(label = hubModeName(mode.displayName), selected = index == selected, onClick = {
                     onSelect(index)
                     open = false
                 })
@@ -1664,8 +1664,11 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
 
 /** Keep the source index: choosing row 0 of a filtered list need not select mode 0. */
 internal fun matchingMapModes(modes: List<GameModeData>, query: String): List<IndexedValue<GameModeData>> {
-    val term = query.trim()
-    return modes.withIndex().filter { [_, mode] -> mode.displayName.contains(term, true) || mode.templateName.contains(term, true) }
+    val term = normalizeSearchText(query)
+    return modes.withIndex().filter { [_, mode] ->
+        term.isEmpty() || listOfNotNull(mode.displayName, mode.templateName, hubEnglishName(mode.displayName))
+            .any { term in normalizeSearchText(it) }
+    }
 }
 
 @Composable
@@ -2040,7 +2043,7 @@ internal fun MapListFullScreen(
                     }
                 }
                 val issue = wikiListIssue(
-                    label = currentMode?.let { "「${it.displayName}」地图" } ?: "地图资料",
+                    label = currentMode?.let { stringResource(R.string.hub_mode_maps, hubModeName(it.displayName)) } ?: stringResource(R.string.page_map_info),
                     hasContent = maps.isNotEmpty(),
                     isPending = isLoading,
                     groupError = currentMode?.loadError,

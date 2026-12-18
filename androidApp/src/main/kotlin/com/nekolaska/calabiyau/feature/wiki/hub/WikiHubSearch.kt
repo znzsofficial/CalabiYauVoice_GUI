@@ -1,6 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
-import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.core.i18n.isEnglishUi
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
 import androidx.activity.compose.BackHandler
@@ -348,14 +348,14 @@ private fun HubSearchResultRow(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    entry.titleRes?.let { stringResource(it) } ?: gameName(entry.title),
+                    entry.titleRes?.let { stringResource(it) } ?: if (isEnglishUi()) entry.englishTitle ?: entry.title else entry.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    entry.subtitleRes?.let { stringResource(it) } ?: entry.subtitle,
+                    entry.subtitle.displayText(),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,

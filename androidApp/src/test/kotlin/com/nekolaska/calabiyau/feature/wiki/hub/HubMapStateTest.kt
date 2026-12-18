@@ -41,7 +41,8 @@ class HubMapStateTest {
         val entries = buildDynamicSearchEntries(emptyList(), emptyList(), state.modes, state.supplementalNames)
         val modes = entries.filter { it.kind == SearchEntryKind.MapMode }
         assertEquals(MapListApi.GAME_MODES.map { WikiRoute.ModeMaps(it.second) }, modes.map { it.targetRoute })
-        assertEquals("地图模式", modes.first().subtitle)
+        assertEquals(HubSubtitle.MapMode(0), modes.first().subtitle)
+        assertEquals(HubSubtitle.MapMode(1), modes[2].subtitle)
         val names = entries.filter { it.kind == SearchEntryKind.Map }.map { it.title }
         assertContains(names, "空间实验室")
         assertContains(names, "导航地图")

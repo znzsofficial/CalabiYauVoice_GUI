@@ -31,7 +31,7 @@ internal fun skillSearchEntries(name: String, portrait: String?, skills: List<Ch
     skills.filter { it.name.isNotBlank() }.map { skill ->
         val route = WikiRoute.CharDetail(name, portrait)
         HubSearchEntry(
-            "skill:$name:${skill.slot}:${skill.name}", skill.name, "$name 的技能 ${skill.slot}",
+            "skill:$name:${skill.slot}:${skill.name}", skill.name, HubSubtitle.Skill(name, skill.slot),
             emptyList(), Icons.Outlined.AutoAwesome, route, SearchEntryKind.Local,
             selection = HubSearchSelection(route, "${skill.slot}:${skill.name}")
         )
@@ -43,7 +43,7 @@ internal fun activitySearchEntries(entries: List<ActivityEntry>) = entries.mapNo
     val key = activity.detailPageTitle ?: activity.wikiUrl
     HubSearchEntry(
         "activity:$key:${activity.startTime}", activity.title,
-        listOf("活动", activity.startTime).filter(String::isNotBlank).joinToString("、"),
+        HubSubtitle.Activity(activity.startTime),
         emptyList(), Icons.Outlined.Event, WikiRoute.Activities, SearchEntryKind.Local,
         selection = HubSearchSelection(WikiRoute.Activities, key, activity)
     )
@@ -53,8 +53,9 @@ internal fun lootSearchEntries(entries: List<ExtractionEntry>): List<HubSearchEn
     val route = WikiRoute.ExtractionCatalog(ExtractionCatalogKind.LOOT)
     return entries.filter { it.name.isNotBlank() && it.id.isNotBlank() }.map { item ->
         HubSearchEntry(
-            "loot:${item.id}", item.name, "弦溯物资：${item.category}", emptyList(), Icons.Outlined.Inventory2,
-            route, SearchEntryKind.Local, selection = HubSearchSelection(route, item.id)
+            "loot:${item.id}", item.name, HubSubtitle.Loot(item.category), emptyList(), Icons.Outlined.Inventory2,
+            route, SearchEntryKind.Local,
+            selection = HubSearchSelection(route, item.id)
         )
     }
 }
@@ -65,7 +66,7 @@ internal fun decorationSearchEntries(page: String, sections: List<DecorationSect
         group.entries.filter { it.item.name.isNotBlank() }.map { entry ->
             HubSearchEntry(
                 "decoration:$page:${entry.key}", entry.item.name,
-                listOf("装饰", page, group.title).filter(String::isNotBlank).distinct().joinToString("、"),
+                HubSubtitle.Decoration(page, group.title),
                 emptyList(), Icons.Outlined.Palette, route, SearchEntryKind.Local,
                 selection = HubSearchSelection(route, entry.key)
             )
