@@ -24,10 +24,10 @@
 
 `MainActivity → core/navigation/MainScreen → WikiHubScreen / 下载 / 工具 / 设置 / 留言板`。
 
-- MainScreen管理主目的地、抽屉及覆盖在Hub上的Wiki浏览器；主页面退出组合，不让所有页面常驻。
+- `MainScreen` 持有抽屉、转场和页面保存域。[MainNavigationState](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/navigation/MainNavigationState.kt) 决定目的地、快捷方式去重、返回点和覆盖层；[MainDestinationPage](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/navigation/MainDestinationPage.kt) 分发页面并校验本次访问。访问身份与文件选择回调只活在本次宿主中，文件选择先消费再交付。
 - Hub 由 [HubNavigation](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/hub/HubNavigation.kt) 维护访问栈和预测返回。每次入栈分配独立访问编号，重复打开同一路由也能分别恢复筛选与滚动。出栈时释放被移除页面的保存状态。旧版只记录路由的历史仍可恢复。
 - `WikiHubScreen` 管理转场和页面保存域，`HubDestinations` 分发页面，`HubBrowseState` 持有列表与页签。首页搜索将静态入口、动态索引、匹配规则和加载生命周期分给 `HubSearchCatalog`、`HubSearchIndex`、`HubSearchMatching`、`HubSearchSession`。聚焦空搜索框不会请求武器列表。
-- 首页分别保存角色与地图预览的筛选和位置。首页与设置复用六槽快捷入口编辑器，只有保存草稿才更新偏好；设置子页按父子关系返回。见[首页与设置导航](android-navigation-followup.md)。
+- 首页保留当前访问的搜索词、角色与地图预览的筛选及位置。`HomeQuickEntries` 提供六槽配置，`HomeCharacterPreview` 和 `HomePortraitPrefetch` 分别负责展示和预取；地图预览与 `MapDirectory` 复用 `HubMapModePicker`。见[首页与设置导航](android-navigation-followup.md)。
 - 简单只读页使用 `LoadState`；投票、卡组、留言等复杂业务使用独立状态类；下载由ViewModel和StateFlow承接。没有“所有页面必须改成ViewModel”的要求。
 - 完整导航可通过 `WikiNativeLinks` 分流到明确匹配的原生页面；原文按钮、未知/带锚点/编辑/旧版本链接继续网页。
 
