@@ -1,10 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
-import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareCodecs
-import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareParsers
 
 internal const val MAX_PER_RARITY = 20
 internal val DECK_RARITY_THRESHOLDS = mapOf(
@@ -18,7 +17,7 @@ internal class BioDeckEditorState {
     var author by mutableStateOf("")
     var intro by mutableStateOf("")
     var shareCodeInput by mutableStateOf("")
-    var statusText by mutableStateOf("")
+    var status by mutableStateOf<DeckNotice?>(null)
     var selectedFaction by mutableStateOf("")
         private set
     val selectableIds = mutableStateListOf<String>()
@@ -27,7 +26,7 @@ internal class BioDeckEditorState {
         if (selectedFaction == faction) return
         selectedFaction = faction
         selectableIds.clear()
-        statusText = ""
+        status = null
     }
 
     fun reconcileFactions(factions: List<String>) {
@@ -43,44 +42,35 @@ internal class BioDeckEditorState {
     }
 
     fun importCode(cards: List<DeckCardOption>) {
-        require(selectedFaction.isNotBlank()) { "尚未选择阵营" }
-        BioDeckShareParsers.validateCardOptions(cards)
-        val name = BioDeckShareCodecs.extractDeckNameFromShareInput(shareCodeInput)
-        val [ids, _] = BioDeckShareCodecs.decodeShareCode(shareCodeInput, selectedFaction,
-            cards.filter { it.index >= 0 }.associate { it.index to it.cardId })
-        val byId = cards.associateBy { it.cardId }
+        val imported = validateDeckImport(shareCodeInput, selectedFaction, cards)
         selectableIds.clear()
-        selectableIds.addAll(ids.filter { byId[it]?.isDefault == false }.distinct())
-        if (deckName.isBlank() && !name.isNullOrBlank()) deckName = name
-        statusText = "已导入 ${selectableIds.size} 张卡牌"
+        selectableIds.addAll(imported.selectableIds)
+        if (deckName.isBlank() && !imported.name.isNullOrBlank()) deckName = imported.name
+        status = DeckNotice(R.string.deck_imported, selectableIds.size)
     }
 
-    fun toggle(card: DeckCardOption, cards: List<DeckCardOption>): String? {
-        if (card.isDefault || card.cardId.isBlank() || cards.none { it.cardId == card.cardId }) return "卡牌不可选"
+    fun toggle(card: DeckCardOption, cards: List<DeckCardOption>): DeckNotice? {
+        if (card.isDefault || card.cardId.isBlank() || cards.none { it.cardId == card.cardId }) return DeckNotice(R.string.deck_unavailable)
         if (card.cardId in selectableIds) { selectableIds.remove(card.cardId); return null }
         val quality = normalizeDeckQuality(card.quality)
         if (quality in listOf("完美", "卓越", "精致") && (rarityCounts(cards)[quality] ?: 0) >= MAX_PER_RARITY)
-            return "$quality 已达到上限（$MAX_PER_RARITY）"
+            return DeckNotice(R.string.deck_limit, MAX_PER_RARITY)
         selectableIds.add(card.cardId)
         return null
     }
 
     fun payload(cards: List<DeckCardOption>, loggedIn: Boolean, allowMissingShareCode: Boolean): SubmitDeckPayload {
-        require(loggedIn) { "登录 Wiki 后可发布卡组" }
-        require(deckName.isNotBlank() && selectedFaction.isNotBlank()) { "卡组名称或阵营未填写" }
+        requireDeck(loggedIn, R.string.deck_login)
+        requireDeck(deckName.isNotBlank() && selectedFaction.isNotBlank(), R.string.deck_missing)
         val selected = selection(cards)
-        require(selected.isNotEmpty()) { "至少需要选择 1 张卡牌" }
-        BioDeckShareParsers.validateCardOptions(cards)
+        requireDeck(selected.isNotEmpty(), R.string.deck_empty)
+        validateDeckOptions(cards)
         val byId = cards.associateBy { it.cardId }
-        require(selected.all { it in byId }) { "部分已选卡牌已失效，请重新选择" }
+        requireDeck(selected.all { it in byId }, R.string.deck_invalid)
         val counts = rarityCounts(cards)
         val thresholds = DECK_RARITY_THRESHOLDS[selectedFaction].orEmpty()
-        require(listOf("完美", "卓越", "精致").all { (counts[it] ?: 0) in (thresholds[it] ?: 0)..MAX_PER_RARITY }) {
-            "稀有度条件不满足，无法发布"
-        }
-        require(allowMissingShareCode || selected.none { byId.getValue(it).index < 0 }) {
-            "部分卡牌暂无 Wiki 分享码索引，可以仅发布卡牌列表。"
-        }
+        requireDeck(listOf("完美", "卓越", "精致").all { (counts[it] ?: 0) in (thresholds[it] ?: 0)..MAX_PER_RARITY }, R.string.deck_rarity)
+        requireDeck(allowMissingShareCode || selected.none { byId.getValue(it).index < 0 }, R.string.deck_code)
         return SubmitDeckPayload(deckName.trim(), author.trim(), intro.trim(), selectedFaction, selected, allowMissingShareCode)
     }
 

@@ -208,3 +208,19 @@ internal fun boundedErrorDetail(message: String): String = buildString {
     }
     if (message.length > MAX_ERROR_DETAIL_LENGTH) append("\n…")
 }
+
+/** Only technical identifiers may be copied; response text may contain user data or private paths. */
+internal fun data.ApiResult.Error.wikiDiagnostic(strings: android.content.res.Resources): String = buildList {
+    httpStatus?.takeIf { it in 100..599 }?.let { add("HTTP $it") }
+    apiCode?.takeIf { it.length in 1..64 && it.all { c -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' || c == '_' } }
+        ?.let { add("Wiki: $it") }
+    val reason = when (kind) {
+        data.ErrorKind.NETWORK -> R.string.core_ui_network
+        data.ErrorKind.TIMEOUT -> R.string.core_ui_timeout
+        data.ErrorKind.CDN_BLOCKED -> R.string.core_ui_restricted
+        data.ErrorKind.PARSE -> R.string.core_ui_parse
+        data.ErrorKind.NOT_FOUND -> R.string.core_ui_missing_data
+        data.ErrorKind.UNKNOWN -> null
+    }
+    if (reason != null) add(strings.getString(reason))
+}.joinToString("\n")

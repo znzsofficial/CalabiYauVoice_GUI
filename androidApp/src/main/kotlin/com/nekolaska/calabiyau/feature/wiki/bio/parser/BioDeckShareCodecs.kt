@@ -6,6 +6,12 @@ import okio.ByteString.Companion.encodeUtf8
 
 object BioDeckShareCodecs {
 
+    internal class FactionMismatch(val actual: String, val expected: String) :
+        IllegalArgumentException("阵营不匹配：分享码是“$actual”，当前为“$expected”")
+
+    internal class UnknownIndex(val index: Int) :
+        IllegalArgumentException("分享码包含未知卡牌索引：$index，请刷新卡牌数据")
+
     private const val PREFIX_BASE = "000B"
     private const val HEX_LEN = 25
     // Safety ceiling, not a fixed card-table size: leave room for future official cards.
@@ -53,7 +59,7 @@ object BioDeckShareCodecs {
         val parts = validatedPayload(rawInput).split('|')
         val faction = CODE_FACTION.getValue(parts[1])
         if (faction != expectedFaction) {
-            throw IllegalArgumentException("阵营不匹配：分享码是“$faction”，当前为“$expectedFaction”")
+            throw FactionMismatch(faction, expectedFaction)
         }
 
         val mask = BigInteger(parts[2], 16)
@@ -62,7 +68,7 @@ object BioDeckShareCodecs {
             while (bit < mask.bitLength()) {
                 if (mask.testBit(bit)) {
                     val id = indexToCardId[bit]
-                    require(!id.isNullOrBlank()) { "分享码包含未知卡牌索引：$bit，请刷新卡牌数据" }
+                    if (id.isNullOrBlank()) throw UnknownIndex(bit)
                     add(id)
                 }
                 bit++

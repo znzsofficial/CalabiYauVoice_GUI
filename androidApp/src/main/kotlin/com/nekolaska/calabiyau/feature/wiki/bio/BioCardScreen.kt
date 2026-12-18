@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import com.nekolaska.calabiyau.core.ui.wikiDiagnostic
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
 import androidx.compose.animation.AnimatedVisibility
@@ -122,7 +123,6 @@ import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.usage.CardVisit
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioCardApi
-import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
 import com.nekolaska.calabiyau.feature.wiki.bio.model.BioCard
 import com.nekolaska.calabiyau.feature.wiki.bio.model.BioCatalogItem
 import com.nekolaska.calabiyau.feature.wiki.bio.model.CardPageData
@@ -134,7 +134,6 @@ import com.nekolaska.calabiyau.feature.wiki.bio.model.SharedDeck
 import com.nekolaska.calabiyau.feature.wiki.bio.model.SubmitDeckPayload
 import com.nekolaska.calabiyau.feature.wiki.hub.hasWikiLoginCookie
 import data.ApiResult
-import data.ErrorKind
 import kotlinx.coroutines.launch
 import com.nekolaska.calabiyau.feature.wiki.bio.model.BioCatalogTab as BioCardTab
 
@@ -241,7 +240,7 @@ fun BioCardScreen(
             val summaryText = when {
                 state.isLoading && data.isUnavailable(tab) -> texts.getString(R.string.ui_loading)
                 state.error != null && data.isUnavailable(tab) -> texts.getString(R.string.combat_load_failed)
-                else -> catalog.summary(query, rows.size)
+                else -> bioFilterSummary(tab, query, rows.size)
             }
 
             fun applyQuery(next: BioQuery) {
@@ -367,7 +366,7 @@ fun BioCardScreen(
                                                 }
                                                 is ApiResult.Error -> {
                                                     publicationError = result
-                                                    showSnack(deckPublicationTitle(texts, result))
+                                                    showSnack(texts.getString(deckPublicationLabel(result)))
                                                 }
                                                 null -> Unit
                                             }
@@ -777,13 +776,6 @@ private fun BioDeckItem(
     }
 }
 
-private fun deckPublicationTitle(texts: android.content.res.Resources, error: ApiResult.Error): String = when {
-    error.apiCode == BioDeckShareApi.EDIT_NOT_SENT -> texts.getString(R.string.combat_deck_was_not_submitted)
-    error.apiCode == "articleexists" || error.apiCode == "assertuserfailed" || error.kind == ErrorKind.NOT_FOUND -> error.message
-    error.apiCode != null -> texts.getString(R.string.combat_the_wiki_declined_this_submission)
-    else -> texts.getString(R.string.combat_submission_status_unknown_check_the_wiki_first)
-}
-
 @Composable
 private fun DeckShareComposerCard(
     editor: BioDeckEditorState,
@@ -934,11 +926,12 @@ private fun DeckShareComposerCard(
                         )
 
                         if (factionOptions.isNotEmpty()) {
+                            val factionByLabel = factionOptions.associateBy { texts.bioFactionName(it) }
                             SimpleDropdownSelector(
                                 label = texts.getString(R.string.combat_faction),
-                                options = factionOptions,
-                                selected = selectedFaction,
-                                onSelected = { if (it in factionOptions) selectFaction(it) }
+                                options = factionByLabel.keys.toList(),
+                                selected = texts.bioFactionName(selectedFaction),
+                                onSelected = { label -> factionByLabel[label]?.let { selectFaction(it) } }
                             )
                         }
 
@@ -966,10 +959,10 @@ private fun DeckShareComposerCard(
                             )
                             FilledTonalButton(
                                 onClick = {
-                                    runCatching {
+                                    try {
                                         importCode(cards)
-                                    }.onFailure {
-                                        statusText = it.message ?: texts.getString(R.string.combat_import_failed)
+                                    } catch (failure: DeckValidation) {
+                                        status = failure.notice
                                     }
                                 },
                                 shape = TacticalStyle.tileShape
@@ -1015,9 +1008,9 @@ private fun DeckShareComposerCard(
                             Text(texts.getString(R.string.combat_choose_custom_cards_selected, customCount), style = MaterialTheme.typography.labelLarge.tacticalTabular())
                         }
 
-                        if (statusText.isNotBlank()) {
+                        status?.let { notice ->
                             Text(
-                                statusText,
+                                notice.render(texts),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1065,11 +1058,11 @@ private fun DeckShareComposerCard(
 
                         publicationError?.let { error ->
                             Column {
-                                val title = deckPublicationTitle(texts, error)
+                                val title = texts.getString(deckPublicationLabel(error))
                                 Text(title, style = MaterialTheme.typography.titleSmall)
                                 ErrorStateActions(
                                     title = title,
-                                    message = error.message,
+                                    message = error.wikiDiagnostic(texts),
                                     onRetry = null,
                                     buttonShape = TacticalStyle.tileShape
                                 )
@@ -1078,9 +1071,14 @@ private fun DeckShareComposerCard(
 
                         FilledTonalButton(
                             onClick = {
-                                runCatching { payload(cards, isLoggedIn, allowCardListOnly) }
-                                    .onSuccess(onSubmit)
-                                    .onFailure { statusText = it.message ?: texts.getString(R.string.combat_could_not_publish_deck) }
+                                val draft = try {
+                                    payload(cards, isLoggedIn, allowCardListOnly)
+                                } catch (failure: DeckValidation) {
+                                    status = failure.notice
+                                    return@FilledTonalButton
+                                }
+                                status = null
+                                onSubmit(draft)
                             },
                             enabled = !isSubmitting && !isLoadingCardMap && cardMapError == null &&
                                 (unindexedCards.isEmpty() || allowCardListOnly),
@@ -1109,7 +1107,7 @@ private fun DeckShareComposerCard(
                 minimums = threshold,
                 onDismiss = { onShowCardSelectorChange(false) },
                 onToggle = { card ->
-                    if (!isSubmitting) toggle(card, cards)?.let(onShowMessage)
+                    if (!isSubmitting) toggle(card, cards)?.let { onShowMessage(it.render(texts)) }
                 }
             )
         }

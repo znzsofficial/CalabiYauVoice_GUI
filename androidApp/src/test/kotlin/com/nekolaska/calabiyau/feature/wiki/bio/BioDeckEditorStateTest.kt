@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.wiki.WikiWriteOwner
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
@@ -66,6 +67,24 @@ class BioDeckEditorStateTest {
         assertNull(BioDeckEditorState.restore(listOf("bad")))
     }
 
+    @Test fun importFailuresPreserveEveryDraftFieldAndReportTheActionableCause() {
+        val options = cards()
+        val state = editor(options).apply { author = "作者"; intro = "草稿" }
+        fun failure(code: String): DeckNotice {
+            state.shareCodeInput = "提示｜其他名称｜$code"
+            val before = state.savedValues()
+            val error = assertFailsWith<DeckValidation> { state.importCode(options) }
+            assertEquals(before, state.savedValues())
+            return error.notice
+        }
+        assertEquals(DeckNotice(R.string.combat_deck_invalid_code), failure("not a code"))
+        assertEquals(DeckNotice(R.string.combat_deck_empty_code), failure("MDAwQnwwMDAzfDA=**"))
+        val wrongFaction = BioDeckShareCodecs.encodeShareCode(listOf(1), "超弦体")
+        assertEquals(DeckNotice(R.string.combat_deck_wrong_faction, factions = listOf("超弦体", "晶源体")), failure(wrongFaction))
+        val partial = BioDeckShareCodecs.encodeShareCode(listOf(1, 221), "晶源体")
+        assertEquals(DeckNotice(R.string.combat_deck_unknown_index, 221), failure(partial))
+    }
+
     @Test fun importAndPublicationRejectAnAmbiguousFactionWithoutChangingTheDraft() {
         val options = cards()
         val state = editor(options).apply {
@@ -77,8 +96,10 @@ class BioDeckEditorStateTest {
             options + options.first().copy(index = -1),
             options + options.first().copy(cardId = "other", index = 4096)
         )) {
-            assertFailsWith<IllegalArgumentException> { state.importCode(ambiguous) }
-            assertFailsWith<IllegalArgumentException> { state.payload(ambiguous, true, true) }
+            val importFailure = assertFailsWith<DeckValidation> { state.importCode(ambiguous) }
+            val publish = assertFailsWith<DeckValidation> { state.payload(ambiguous, true, true) }
+            assertEquals(DeckNotice(R.string.combat_deck_refresh_cards), importFailure.notice)
+            assertEquals(importFailure.notice, publish.notice)
             assertEquals(before, state.savedValues())
         }
         state.importCode(options + options.first().copy(cardId = "unindexed-pc-card", index = -1))
@@ -100,12 +121,12 @@ class BioDeckEditorStateTest {
     @Test fun selectionLimitDefaultsAndUnknownCardsCannotBeBypassedByToggle() {
         val options = (1..21).map { DeckCardOption("卡$it", "id$it", "精致", it == 1, it) }
         val state = BioDeckEditorState().apply { selectFaction("晶源体") }
-        assertEquals("卡牌不可选", state.toggle(options.first(), options))
+        assertEquals(DeckNotice(R.string.deck_unavailable), state.toggle(options.first(), options))
         options.drop(1).take(19).forEach { assertNull(state.toggle(it, options)) }
         assertEquals(20, state.rarityCounts(options)["精致"])
         assertNotNull(state.toggle(options.last(), options))
         assertEquals(19, state.selectableIds.size)
-        assertEquals("卡牌不可选", state.toggle(options.last().copy(cardId = "unknown"), options))
+        assertEquals(DeckNotice(R.string.deck_unavailable), state.toggle(options.last().copy(cardId = "unknown"), options))
     }
 
     @Test fun failedPublicationIsReturnedOnceAndDoesNotLeaveEditorBusy() = runBlocking {
@@ -117,6 +138,13 @@ class BioDeckEditorStateTest {
         assertEquals(1, writes)
         assertFalse(state.isSubmitting)
         assertEquals(2, invalidations)
+    }
+
+    @Test fun publicationUsesWikiCodesEvenWhenTheMessageIsUnrelated() {
+        fun label(code: String) = deckPublicationLabel(ApiResult.Error("diagnostic", apiCode = code))
+        assertEquals(R.string.combat_deck_rename, label("articleexists"))
+        assertEquals(R.string.combat_deck_sign_in_again, label("assertuserfailed"))
+        assertEquals(R.string.combat_the_wiki_declined_this_submission, label("protectedpage"))
     }
 
     @Test fun aChangedSessionBeforeTheEditIsDistinctFromAnUnconfirmedEdit() = runBlocking {
@@ -142,8 +170,10 @@ class BioDeckEditorStateTest {
 
         val notSent = assertIs<ApiResult.Error>(publish(changeSession = true))
         assertEquals(BioDeckShareApi.EDIT_NOT_SENT, notSent.apiCode)
+        assertEquals(R.string.combat_deck_not_sent_retry, deckPublicationLabel(notSent))
         val unconfirmed = assertIs<ApiResult.Error>(publish(changeSession = false))
         assertNull(unconfirmed.apiCode)
+        assertEquals(R.string.combat_submission_status_unknown_check_the_wiki_first, deckPublicationLabel(unconfirmed))
         assertEquals("No edit receipt", unconfirmed.message)
     }
 }

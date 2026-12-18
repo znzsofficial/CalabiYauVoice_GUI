@@ -44,6 +44,9 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
     private const val WIKI_JSON_PAGE = "MediaWiki:ZombieCardList.json"
     private const val TARGET_BASE = "晶源感染卡组分享"
     internal const val EDIT_NOT_SENT = "deck-edit-not-sent"
+    internal const val LOGIN_REQUIRED = "deck-login-required"
+    internal const val LOGIN_UNVERIFIED = "deck-login-unverified"
+    internal const val CARDS_UNAVAILABLE = "deck-cards-unavailable"
     private val preWrapper = Regex("^<pre\\b[^>]*>([\\s\\S]*)</pre>$", RegexOption.IGNORE_CASE)
 
     suspend fun fetchDeckCardMap(forceRefresh: Boolean = false): ApiResult<Map<String, List<DeckCardOption>>> =
@@ -116,7 +119,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
         withContext(Dispatchers.IO) {
             val cookies = getCookies()
             if (cookies.isNullOrBlank()) {
-                return@withContext ApiResult.Error("登录 Wiki 后可发布卡组", kind = ErrorKind.NOT_FOUND)
+                return@withContext ApiResult.Error("登录 Wiki 后可发布卡组", kind = ErrorKind.NOT_FOUND, apiCode = LOGIN_REQUIRED)
             }
 
             var editAttempted = false
@@ -124,7 +127,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
                 val owner = capture(cookies)
                 val options = cardMap[payload.faction].orEmpty()
                 if (options.isEmpty()) {
-                    return@withContext ApiResult.Error("当前阵营卡牌数据为空", kind = ErrorKind.NOT_FOUND)
+                    return@withContext ApiResult.Error("当前阵营卡牌数据为空", kind = ErrorKind.NOT_FOUND, apiCode = CARDS_UNAVAILABLE)
                 }
                 val selectedCards = BioDeckShareParsers.resolveSelectedCards(payload.selectedCardIds, options)
 
@@ -139,7 +142,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
                 )
 
                 val token = owner.run { getToken(cookies) }
-                    ?: return@withContext ApiResult.Error("未能验证 Wiki 登录，本次未提交卡组", kind = ErrorKind.NOT_FOUND)
+                    ?: return@withContext ApiResult.Error("未能验证 Wiki 登录，本次未提交卡组", kind = ErrorKind.NOT_FOUND, apiCode = LOGIN_UNVERIFIED)
 
                 val safeDeckName = sanitizeDeckName(payload.deckName)
                 val targetTitle = "$TARGET_BASE/$safeDeckName"
@@ -187,7 +190,7 @@ object BioDeckShareApi : CachedWikiApi<Map<String, List<DeckCardOption>>>("BioDe
                 }.let { resp ->
                     val respBody = resp.body
                     if (!resp.isSuccessful) {
-                        return@withContext ApiResult.Error("发布失败：HTTP ${resp.code}", kind = ErrorKind.NETWORK)
+                        return@withContext ApiResult.Error("发布失败：HTTP ${resp.code}", kind = ErrorKind.NETWORK, httpStatus = resp.code)
                     }
 
                     val root = SharedJson.parseToJsonElement(respBody).jsonObject

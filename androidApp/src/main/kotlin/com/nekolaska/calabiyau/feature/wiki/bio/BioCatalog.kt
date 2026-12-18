@@ -82,10 +82,4 @@ internal class BioCatalog(private val tab: BioCatalogTab, data: CardPageData) {
         }
     }
 
-    fun summary(query: BioQuery, count: Int): String {
-        if (tab == BioCatalogTab.DECK) return "${query.faction ?: tab.allFactions}，共 $count 个卡组"
-        val parts = listOfNotNull(query.faction, query.category, query.rarity.takeIf { it != 0 }?.let(::bioRarityLabel))
-        val prefix = if (parts.isEmpty()) "全部卡牌" else parts.joinToString("、")
-        return "$prefix，共 $count 张"
-    }
 }
