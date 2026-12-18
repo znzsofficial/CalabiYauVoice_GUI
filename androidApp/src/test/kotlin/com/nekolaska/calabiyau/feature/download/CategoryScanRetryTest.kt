@@ -23,12 +23,30 @@ class CategoryScanRetryTest {
     private val b = CharacterGroup("B", "分类:B", emptyList())
 
     @Test
+    fun defaultCatalogNeverBecomesTypedTextOrAFileQuery() = withScanScope {
+        val vm = SearchViewModel(this) { emptyList() }
+        assertNull(vm.searchKeyword.value)
+        assertEquals("角色", vm.searchMode.value.sourceKeyword(vm.searchKeyword.value))
+        vm.onSearchKeywordChange("  Kanami  ")
+        vm.onSearchModeChange(SearchMode.FILE_SEARCH)
+        assertEquals("", vm.searchMode.value.sourceKeyword(vm.searchKeyword.value))
+        vm.onSearchKeywordChange("Kanami 500 JP.mp3")
+        vm.onSearchModeChange(SearchMode.VOICE_ONLY)
+        assertEquals("  Kanami  ", vm.searchKeyword.value)
+        vm.onSearchKeywordChange("")
+        vm.onSearchModeChange(SearchMode.FILE_SEARCH)
+        assertEquals("Kanami 500 JP.mp3", vm.searchKeyword.value)
+        vm.onSearchModeChange(SearchMode.VOICE_ONLY)
+        assertEquals("", vm.searchMode.value.sourceKeyword(vm.searchKeyword.value))
+    }
+
+    @Test
     fun retryScansOnlyTheOriginalSeedsAndKeepsTheDetailOpen() = withScanScope {
         val calls = mutableListOf<Pair<List<String>, Boolean>>()
         val response = CompletableDeferred<List<String>>()
         val vm = SearchViewModel(this, scanCategoryTrees = { roots, forceRefresh ->
             calls.add(roots to forceRefresh)
-            if (calls.size == 1) error("HTTP 567")
+            if (calls.size == 1) throw util.HttpStatusFailure(567)
             response.await()
         })
         val searchErrors = mutableListOf<ResourceSearchFailure>()
@@ -160,7 +178,7 @@ class CategoryScanRetryTest {
         val vm = SearchViewModel(this, scanCategoryTrees = { roots, force ->
             calls += roots to force
             when (calls.size) {
-                1 -> error("HTTP 503")
+                1 -> throw util.HttpStatusFailure(503)
                 2 -> withContext(NonCancellable) { late.await() }
                 else -> roots
             }

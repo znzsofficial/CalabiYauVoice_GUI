@@ -31,7 +31,7 @@
     <string name="ui_completed_files_will_be_verified_and_skipped">Completed files will be verified and skipped.</string>
     <string name="ui_resume">Resume</string>
     <string name="ui_discard_task_and_keep_files">Discard task and keep files</string>
-    <string name="ui_waiting_for_a_network_connection">Waiting for a network connection</string>
+    <string name="ui_no_connection">No network connection</string>
     <string name="ui_file_search_failed">File search failed</string>
     <string name="ui_artwork_search_failed">Artwork search failed</string>
     <string name="ui_category_search_failed">Category search failed</string>
@@ -99,6 +99,7 @@
     <string name="ui_resolving_audio_url">Resolving audio URL</string>
     <string name="ui_preparing_audio">Preparing audio</string>
     <string name="ui_buffering">Buffering</string>
+    <string name="ui_resume_playback">Resume playback</string>
     <string name="ui_playing">Playing</string>
     <string name="ui_paused">Paused</string>
     <string name="ui_could_not_read_audio">Could not read audio</string>

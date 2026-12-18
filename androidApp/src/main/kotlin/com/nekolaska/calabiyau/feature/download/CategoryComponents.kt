@@ -90,6 +90,7 @@ fun GroupCard(
     onClick: () -> Unit
 ) {
     val strings = LocalResources.current
+    val displayName = gameName(group.characterName)
     val colors = MaterialTheme.colorScheme
     TacticalCard(compact = true) {
         Row(
@@ -114,7 +115,7 @@ fun GroupCard(
                     Box(contentAlignment = Alignment.Center) {
                         if (!hasArt) {
                             Text(
-                                text = group.characterName.take(1),
+                                text = displayName.take(1),
                                 modifier = Modifier.clearAndSetSemantics {},
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
@@ -133,7 +134,7 @@ fun GroupCard(
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
-                    Text(gameName(group.characterName), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         strings.getString(R.string.ui_categories, group.subCategories.size),
                         style = MaterialTheme.typography.bodySmall.tacticalTabular(),
@@ -153,7 +154,7 @@ fun GroupCard(
             ) {
                 Icon(
                     if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    contentDescription = if (isFavorite) strings.getString(R.string.ui_unfavorite, group.characterName) else strings.getString(R.string.ui_favorite, group.characterName),
+                    contentDescription = strings.getString(if (isFavorite) R.string.ui_unfavorite else R.string.ui_favorite, displayName),
                     modifier = Modifier.size(AppSizes.iconMedium),
                     tint = if (isFavorite) colors.primary else colors.onSurfaceVariant
                 )

@@ -23,6 +23,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
+import util.DownloadDirectoryFailure
 import util.HttpStatusFailure
 import util.buildWikiUrl
 import util.atomicReplaceFile
@@ -33,7 +34,11 @@ import util.atomicReplaceFile
  * 每个函数接收 [client] / [jsonParser] / [fetchStringFn] 等参数，
  * 由各平台的 WikiEngine 负责提供具体实现。
  */
-class WikiQueryFailure(message: String, cause: Throwable? = null) : IOException(message, cause)
+class WikiQueryFailure(
+    message: String,
+    cause: Throwable? = null,
+    val issue: WikiLookupIssue = WikiLookupIssue.Reason.UNKNOWN
+) : IOException(message, cause)
 
 /** A finalized batch with per-file failures. [missingCount] is included in [failedCount]. */
 class ResourceDownloadBatchFailure(
@@ -268,9 +273,9 @@ object WikiEngineCore {
 
         directoryLock.withDownloadLease(staging) {
             if (!normalizedDir.exists() && !normalizedDir.mkdirs()) {
-                throw IOException("Could not create download directory: $normalizedDir")
+                throw DownloadDirectoryFailure(DownloadDirectoryFailure.Reason.CREATE, "Could not create download directory: $normalizedDir")
             }
-            if (!normalizedDir.isDirectory) throw IOException("Download target is not a directory: $normalizedDir")
+            if (!normalizedDir.isDirectory) throw DownloadDirectoryFailure(DownloadDirectoryFailure.Reason.NOT_DIRECTORY, "Download target is not a directory: $normalizedDir")
             staging?.recover()
 
             val legacyManifest = File(normalizedDir, DOWNLOAD_MANIFEST)
@@ -279,7 +284,7 @@ object WikiEngineCore {
             // Android stores records privately. Import a readable old sidecar once, but never write/delete it.
             val manifest = readDownloadManifest(if (recordFile.exists()) recordFile else legacyManifest)
             val diskEntries = normalizedDir.listFiles()?.groupBy { downloadNameKey(it.name) }
-                ?: throw IOException("Could not list download directory: $normalizedDir")
+                ?: throw DownloadDirectoryFailure(DownloadDirectoryFailure.Reason.READ, "Could not list download directory: $normalizedDir")
             val recordNames = mutableSetOf(downloadNameKey(legacyManifest.name))
             if (recordFile.parentFile == normalizedDir) recordNames.add(downloadNameKey(recordFile.name))
             val usedNames = diskEntries.keys.toMutableSet().apply { addAll(recordNames) }
@@ -728,8 +733,8 @@ object WikiEngineCore {
         page: WikiResourcePage, seenCursors: MutableSet<Map<String, String>>, maxPages: Int, action: String
     ): Map<String, String> = page.continuation.also { next ->
         if (next.isNotEmpty()) {
-            if (!seenCursors.add(next - "continue")) throw WikiQueryFailure("${action}重复返回分页标记")
-            if (seenCursors.size >= maxPages) throw WikiQueryFailure("${action}分页过多")
+            if (!seenCursors.add(next - "continue")) throw WikiQueryFailure("${action}重复返回分页标记", issue = WikiLookupIssue.Reason.TOKEN)
+            if (seenCursors.size >= maxPages) throw WikiQueryFailure("${action}分页过多", issue = WikiLookupIssue.Reason.TOKEN)
         }
     }
 
@@ -744,17 +749,17 @@ object WikiEngineCore {
         val body = fetchStringFn(url)?.trimStart { it.isWhitespace() || it == '\uFEFF' }
         currentCoroutineContext().ensureActive()
         if (body.isNullOrBlank()) throw WikiQueryFailure("${action}请求失败")
-        if (body.startsWith('<')) throw WikiQueryFailure("${action}返回了 HTML，可能被 CDN 拦截")
+        if (body.startsWith('<')) throw WikiQueryFailure("${action}返回了 HTML，可能被 CDN 拦截", issue = WikiLookupIssue.Reason.HTML)
         val root = try {
             jsonParser.parseToJsonElement(body) as? JsonObject
         } catch (e: IllegalArgumentException) {
-            throw WikiQueryFailure("${action}响应不是有效 JSON", e)
-        } ?: throw WikiQueryFailure("${action}响应不是有效 JSON 对象")
-        root["error"]?.let { throw WikiQueryFailure("${action}接口错误: $it") }
+            throw WikiQueryFailure("${action}响应不是有效 JSON", e, issue = WikiLookupIssue.Reason.JSON)
+        } ?: throw WikiQueryFailure("${action}响应不是有效 JSON 对象", issue = WikiLookupIssue.Reason.JSON)
+        root["error"]?.let { throw WikiQueryFailure("${action}接口错误: $it", issue = WikiLookupIssue.Reason.API) }
         root["errors"]?.let {
-            if (it !is JsonArray || it.isNotEmpty()) throw WikiQueryFailure("${action}接口错误: $it")
+            if (it !is JsonArray || it.isNotEmpty()) throw WikiQueryFailure("${action}接口错误: $it", issue = WikiLookupIssue.Reason.API)
         }
-        if ("errorCode" in root) throw WikiQueryFailure("${action}接口错误: ${root["errorCode"]}")
+        if ("errorCode" in root) throw WikiQueryFailure("${action}接口错误: ${root["errorCode"]}", issue = WikiLookupIssue.Reason.API)
         return checkNotNull(readWikiResourcePage(checkNotNull(url.toHttpUrlOrNull()), root))
     }
 }

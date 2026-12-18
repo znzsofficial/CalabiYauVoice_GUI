@@ -48,8 +48,9 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
     private class DownloadTarget(val name: String, val directory: File)
 
     // ========== 网络状态 ==========
-    val isNetworkAvailable: StateFlow<Boolean> = NetworkMonitor
-        .observeNetworkState(application)
+    val hasNetworkRoute: StateFlow<Boolean> = NetworkMonitor
+        .observeReadRoute(application)
+        .map { it != NetworkMonitor.Route.NONE }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     /** 一次性错误事件 */
@@ -197,7 +198,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
                 File(File(File(baseDir, "立绘"), sanitizeFileName(task.characterName)), sanitizeFileName(task.costume.name))
             )
             is DownloadTask.FileSearch -> DownloadTarget(FILE_SEARCH_NAME, File(baseDir, FILE_SEARCH_NAME))
-            is DownloadTask.ExactFiles -> DownloadTarget("按文件名", File(baseDir, FILE_SEARCH_NAME))
+            is DownloadTask.ExactFiles -> DownloadTarget(EXACT_FILES_NAME, File(baseDir, FILE_SEARCH_NAME))
             is DownloadTask.Category -> DownloadTarget(task.group.characterName, File(baseDir, sanitizeFileName(task.group.characterName)))
         }
     }
@@ -266,7 +267,7 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
             resolved,
             onCompleted = ::scanMediaFiles,
             onProgress = { category, current, total, name ->
-                updateDownloadProgress(current, total, "${categoryDisplayName(category)}：$name")
+                updateDownloadProgress(current, total, name, categoryDisplayName(category))
             }
         ) { (category, files), progress ->
             val catName = categoryDisplayName(category)
@@ -278,9 +279,13 @@ class DownloadViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun updateDownloadProgress(current: Int, total: Int, name: String) {
+    private fun updateDownloadProgress(current: Int, total: Int, name: String) =
+        updateDownloadProgress(current, total, name, null)
+
+    private fun updateDownloadProgress(current: Int, total: Int, name: String, category: String?) {
         _downloadProgress.value = current.toFloat() / total
-        _downloadStatusText.value = DownloadText(R.string.transfer_file, current, total, name)
+        _downloadStatusText.value = if (category == null) DownloadText(R.string.transfer_file, current, total, name)
+            else DownloadText(R.string.transfer_category_file, current, total, category, name)
     }
 
     private suspend fun scanMediaFiles(files: List<File>) = try {

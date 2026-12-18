@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.nekolaska.calabiyau.feature.download.PARTIAL_DOWNLOAD_STATUS
 import com.nekolaska.calabiyau.feature.download.localizedTitle
 import data.DownloadRecord
 
@@ -43,22 +44,22 @@ object NotificationHelper {
     }
 
     fun notifyDownload(context: Context, record: DownloadRecord) {
-        if (record.status != "success" && record.status != "error") return
+        val heading = when (record.status) {
+            "success" -> R.string.ui_download_complete
+            "error" -> R.string.ui_download_failed
+            PARTIAL_DOWNLOAD_STATUS -> R.string.ui_partially_completed
+            else -> return
+        }
         if (!hasNotificationPermission(context)) return
         val strings = notificationStrings(context)
         val title = record.localizedTitle(strings)
+        val success = record.status == "success"
         val builder = NotificationCompat.Builder(context, CHANNEL_ID).setAutoCancel(true)
-        if (record.status == "success") {
-            builder.setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle(strings.getString(R.string.ui_download_complete))
-                .setContentText(strings.getString(R.string.notify_summary, title, record.fileCount))
-                .setSubText(record.savePath)
-                .setContentIntent(openApp(context))
-        } else {
-            builder.setSmallIcon(android.R.drawable.stat_notify_error)
-                .setContentTitle(strings.getString(R.string.ui_download_failed))
-                .setContentText(title)
-        }
+            .setSmallIcon(if (success) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
+            .setContentTitle(strings.getString(heading))
+            .setContentText(if (record.status == "error") title else strings.getString(R.string.notify_summary, title, record.fileCount))
+            .setContentIntent(openApp(context))
+        if (success) builder.setSubText(record.savePath)
 
         try {
             NotificationManagerCompat.from(context)

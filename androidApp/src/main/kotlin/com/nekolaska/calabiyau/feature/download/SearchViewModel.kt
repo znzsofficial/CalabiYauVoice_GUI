@@ -27,6 +27,10 @@ internal class CategoryScanFailure(val group: CharacterGroup, val issue: LookupI
 /** The emitted object identifies the failed attempt even when its query and message repeat. */
 internal class ResourceSearchFailure(val mode: SearchMode, val keyword: String, val issue: LookupIssue)
 
+// Only an untouched catalog uses the Wiki's root keyword. Clearing the field cancels the search.
+internal fun SearchMode.sourceKeyword(input: String?): String =
+    input?.trim() ?: if (this == SearchMode.FILE_SEARCH) "" else "角色"
+
 /**
  * 搜索 & 分类树相关状态。
  * 管理关键词搜索、角色分组、分类文件选择对话框等。
@@ -67,8 +71,8 @@ class SearchViewModel : ViewModel {
     private val _searchFailure = MutableStateFlow<ResourceSearchFailure?>(null)
     internal val searchFailure = _searchFailure.asStateFlow()
 
-    private val _searchKeyword = MutableStateFlow("角色")
-    val searchKeyword: StateFlow<String> = _searchKeyword.asStateFlow()
+    private val _searchKeyword = MutableStateFlow<String?>(null)
+    val searchKeyword = _searchKeyword.asStateFlow()
 
     private val _searchMode = MutableStateFlow(SearchMode.VOICE_ONLY)
     val searchMode: StateFlow<SearchMode> = _searchMode.asStateFlow()
@@ -133,12 +137,7 @@ class SearchViewModel : ViewModel {
     val portraitCharacters: StateFlow<List<String>> = _portraitCharacters.asStateFlow()
 
     // 每个模式缓存的搜索关键词
-    private val cachedKeywords = mutableMapOf<SearchMode, String>(
-        SearchMode.VOICE_ONLY to "角色",
-        SearchMode.ALL_CATEGORIES to "角色",
-        SearchMode.PORTRAIT to "角色",
-        SearchMode.FILE_SEARCH to ""
-    )
+    private val cachedKeywords = mutableMapOf<SearchMode, String?>()
     private val hasResultsCache = mutableSetOf<SearchMode>()
     private val cachedCharacterGroups = mutableMapOf<SearchMode, List<CharacterGroup>>()
     private val cachedCharacterAvatars = mutableMapOf<SearchMode, Map<String, String>>()
@@ -249,17 +248,16 @@ class SearchViewModel : ViewModel {
 
         clearSelectedGroup()
         _searchMode.value = mode
+        _searchKeyword.value = cachedKeywords[mode]
         _hasSearched.value = false
 
         if (mode == SearchMode.FILE_SEARCH) {
-            _searchKeyword.value = cachedKeywords[mode] ?: ""
             _hasSearched.value = mode in hasResultsCache
             if (!_hasSearched.value) {
                 _fileSearchResults.value = emptyList()
                 _fileSearchSelectedUrls.value = emptySet()
             }
         } else if (mode == SearchMode.VOICE_ONLY || mode == SearchMode.ALL_CATEGORIES) {
-            _searchKeyword.value = cachedKeywords[mode] ?: "角色"
             restoreManualSelections(mode)
             if (mode in hasResultsCache) {
                 _characterGroups.value = cachedCharacterGroups[mode] ?: emptyList()
@@ -274,7 +272,6 @@ class SearchViewModel : ViewModel {
             clearResults(mode)
             performSearch()
         } else {
-            _searchKeyword.value = cachedKeywords[mode] ?: "角色"
             if (mode in hasResultsCache) {
                 _portraitCharacters.value = cachedPortraitCharacters[mode] ?: emptyList()
                 _characterAvatars.value = cachedCharacterAvatars[mode] ?: emptyMap()
@@ -310,7 +307,8 @@ class SearchViewModel : ViewModel {
 
     internal fun canRetrySearch(failure: ResourceSearchFailure): Boolean =
         isSearchPageActive() && !isExactSearchVisible() && !_isSearching.value &&
-            _searchFailure.value === failure && _searchMode.value == failure.mode && _searchKeyword.value.trim() == failure.keyword
+            _searchFailure.value === failure && _searchMode.value == failure.mode &&
+            failure.mode.sourceKeyword(_searchKeyword.value) == failure.keyword
 
     internal fun retrySearch(failure: ResourceSearchFailure) {
         if (canRetrySearch(failure)) performSearch(forceRefresh = true)
@@ -323,14 +321,15 @@ class SearchViewModel : ViewModel {
 
     fun performSearch(forceRefresh: Boolean = false) {
         if (!isSearchPageActive() || isExactSearchVisible()) return
-        val keyword = _searchKeyword.value.trim()
-        if (keyword.isBlank()) return
         val mode = _searchMode.value
+        val input = _searchKeyword.value
+        val keyword = mode.sourceKeyword(input)
+        if (keyword.isBlank()) return
         if (searchJob?.isActive == true && activeSearchMode == mode && activeSearchKeyword == keyword) {
             return
         }
 
-        recordSearchHistory(keyword)
+        if (input != null) recordSearchHistory(keyword)
         hasResultsCache.remove(mode)
         cancelSearch()
         cancelCategoryScan()
@@ -386,7 +385,7 @@ class SearchViewModel : ViewModel {
                     _hasSearched.value = succeeded || failure != null
                     if (succeeded) {
                         hasResultsCache.add(mode)
-                        cachedKeywords[mode] = keyword
+                        cachedKeywords[mode] = input
                     } else {
                         hasResultsCache.remove(mode)
                     }

@@ -11,9 +11,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
@@ -307,20 +307,16 @@ fun AudioPlayButton(
                     if (isActive()) AudioPlayerManager.playFrom(source, positionMs = null, owner = owner)
                 },
                 enabled = isActive() && !isBuffering,
-                modifier = Modifier
-                    .size(buttonSize)
-                    .semantics {
-                        if (isBuffering) stateDescription = "正在缓冲"
-                    }
+                modifier = Modifier.size(buttonSize)
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = when {
-                        isBuffering -> "正在缓冲"
-                        isPlaying -> "暂停"
-                        isPaused -> "继续播放"
-                        else -> "播放"
-                    },
+                    contentDescription = stringResource(when {
+                        isBuffering -> R.string.ui_buffering
+                        isPlaying -> R.string.media_pause
+                        isPaused -> R.string.ui_resume_playback
+                        else -> R.string.ui_play
+                    }),
                     modifier = Modifier.size((visualSize * 0.42f).dp)
                 )
             }

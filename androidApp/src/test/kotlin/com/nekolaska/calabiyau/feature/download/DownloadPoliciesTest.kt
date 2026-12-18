@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import util.DownloadDirectoryFailure
 import util.HttpStatusFailure
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,21 +51,47 @@ class DownloadPoliciesTest {
     }
 
     @Test
+    fun offlineExactDownloadKeepsOriginalRequestUntilExplicitSuccessfulRetry() = runBlocking {
+        val name = "香奈美语音-角色选择BGM.mp3"
+        val files = listOf(name to "https://example.test/bgm.mp3")
+        val original = ResourceDownloadRequest.snapshot(DownloadTask.ExactFiles(files), "/下载/原目录", 1)
+        var pending: String? = null
+        val history = mutableListOf<data.DownloadRecord>()
+        suspend fun attempt(request: ResourceDownloadRequest, online: Boolean) = runResourceDownload(
+            request, persist = { pending = it; true }, warn = { error(it) }, download = { active ->
+                val directory = File(active.savePath, FILE_SEARCH_NAME)
+                val result = collectCompletedDownloads(onCompleted = { assertTrue(online) }) {
+                    if (!online) throw java.net.UnknownHostException("example.test")
+                    (active.task as DownloadTask.ExactFiles).files.map { File(directory, it.first) }
+                }
+                history += result.toRecord(EXACT_FILES_NAME, directory, history.size.toLong())
+                result.failure?.let { throw it }
+            }
+        )
+        assertFailsWith<java.net.UnknownHostException> { attempt(original, false) }
+        val restored = assertNotNull(ResourceDownloadRequest.restore(pending))
+        assertEquals(original, restored)
+        assertEquals("error", history.single().status)
+        assertTrue(attempt(restored, true))
+        assertNull(pending)
+        val records = data.DownloadRecord.decodeFromJson(data.DownloadRecord.encodeToJson(history))
+        assertEquals(listOf("error", "success"), records.map { it.status })
+        assertEquals(listOf(0, 1), records.map { it.fileCount })
+        assertTrue(records.all { it.historyTitle() == "按文件名" && it.savePath == File(original.savePath, "文件搜索").absolutePath })
+    }
+
+    @Test
     fun errorDetailsKeepKnownReasonsWithoutCopyingPathsOrUrls() {
         val path = "/storage/emulated/0/Private/recording.wav"
         val url = "https://example.test/file?token=private"
-        val directoryFailure = IOException("Could not create download directory: $path")
+        val directoryFailure = DownloadDirectoryFailure(DownloadDirectoryFailure.Reason.CREATE, path)
         val unknown = IOException("Unable to save $url to $path")
-        assertEquals(R.string.transfer_create, directoryFailure.downloadStorageHint())
+        assertEquals(R.string.transfer_create, IOException("batch", directoryFailure).downloadStorageHint())
+        assertNull(IOException("Could not create download directory: $path").downloadStorageHint())
         assertNull(unknown.downloadStorageHint())
         assertEquals(LookupIssue.Unknown, unknown.lookupIssue())
-        assertEquals(LookupIssue.Unknown, legacyLookupIssue("Wiki 文件查询接口错误：$url"))
-        assertEquals(LookupIssue.Unknown, legacyLookupIssue("HTTP 567 $url"))
+        assertEquals(LookupIssue.Unknown, IOException("HTTP 567").lookupIssue())
         assertEquals(LookupIssue.Http(567), HttpStatusFailure(567).lookupIssue())
-        assertEquals(HttpStatusFailure(567).lookupIssue(), legacyLookupIssue("分类扫描失败：HTTP 567"))
-        assertEquals(data.WikiMetadataCooldown(60).lookupIssue(),
-            legacyLookupIssue("Wiki 暂时限制访问，请稍后重试（60 秒）；1 个文件沿用上次结果"))
-        assertEquals(LookupIssue.Incomplete(2), legacyLookupIssue("有 2 个角色的台词未能读取，可重试搜索。"))
     }
 
     @Test
@@ -78,7 +105,7 @@ class DownloadPoliciesTest {
             when (category) {
                 "Category:已取到" -> listOf("a.wav" to "https://example.test/a", "a-again.wav" to "https://example.test/a")
                 "Category:空" -> emptyList()
-                else -> throw IOException("HTTP 500")
+                else -> throw HttpStatusFailure(500)
             }
         }
         assertEquals(3, fetched)

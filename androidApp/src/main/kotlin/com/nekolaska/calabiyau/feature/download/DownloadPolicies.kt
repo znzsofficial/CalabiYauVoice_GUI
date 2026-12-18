@@ -6,7 +6,7 @@ import android.system.OsConstants
 import data.DownloadRecord
 import data.ResourceDownloadBatchFailure
 import java.io.File
-import java.io.IOException
+import util.DownloadDirectoryFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -23,12 +23,11 @@ internal fun Throwable.downloadStorageHint(): Int? =
                 OsConstants.EROFS -> R.string.transfer_readonly
                 else -> null
             }
-            is IOException -> when {
-                cause.message == "另一进程正在下载到此目录" -> R.string.transfer_busy
-                cause.message?.startsWith("Could not create download directory: ") == true -> R.string.transfer_create
-                cause.message?.startsWith("Could not list download directory: ") == true -> R.string.transfer_read
-                cause.message?.startsWith("Download target is not a directory: ") == true -> R.string.transfer_folder
-                else -> null
+            is DownloadDirectoryFailure -> when (cause.reason) {
+                DownloadDirectoryFailure.Reason.BUSY -> R.string.transfer_busy
+                DownloadDirectoryFailure.Reason.CREATE -> R.string.transfer_create
+                DownloadDirectoryFailure.Reason.READ -> R.string.transfer_read
+                DownloadDirectoryFailure.Reason.NOT_DIRECTORY -> R.string.transfer_folder
             }
             else -> null
         }

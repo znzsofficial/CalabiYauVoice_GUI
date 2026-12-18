@@ -12,7 +12,11 @@ import java.net.URLEncoder
 import java.text.Normalizer
 import util.buildWikiUrl
 
-data class ExactFileLookupResult(val entries: List<ExactFileEntry>, val error: String? = null) {
+data class ExactFileLookupResult(
+    val entries: List<ExactFileEntry>,
+    val error: String? = null,
+    val issue: WikiLookupIssue? = error?.let { WikiLookupIssue.Reason.UNKNOWN }
+) {
     /** For a retry of the same input. A confirmed missing file still replaces an earlier match. */
     fun retainUnresolvedFrom(previous: ExactFileLookupResult?): ExactFileLookupResult {
         if (error == null || previous == null) return this
@@ -76,12 +80,15 @@ object WikiExactFileLookup {
         val batch = mutableListOf<Int>()
         var encodedLength = 0
         var usedStale = false
-        fun finish(failure: String?): ExactFileLookupResult {
-            val staleNotice = if (usedStale) {
-                if (entries.any { it.stale }) "部分结果来自上次查询" else "Wiki 暂时无法核实文件，请稍后重试"
-            } else null
-            val message = listOfNotNull(failure, staleNotice).joinToString("；").ifEmpty { null }
-            return ExactFileLookupResult(entries, message)
+        fun finish(failure: Exception?): ExactFileLookupResult {
+            val stale = when {
+                !usedStale -> null
+                entries.any { it.stale } -> WikiLookupIssue.Reason.PREVIOUS to "部分结果来自上次查询"
+                else -> WikiLookupIssue.Reason.VERIFY to "Wiki 暂时无法核实文件，请稍后重试"
+            }
+            val diagnostic = failure?.let { it.message?.takeIf(String::isNotBlank) ?: "Wiki 文件查询失败" }
+            val message = listOfNotNull(diagnostic, stale?.second).joinToString("；").ifEmpty { null }
+            return ExactFileLookupResult(entries, message, failure?.wikiLookupIssue() ?: stale?.first)
         }
         for (index in entries.indices) {
             val entry = entries[index]
@@ -132,7 +139,7 @@ object WikiExactFileLookup {
         return ExactFileEntry(name, if (invalid) ExactFileStatus.INVALID else ExactFileStatus.UNRESOLVED)
     }
 
-    private data class BatchOutcome(val failure: String?, val usedStale: Boolean)
+    private data class BatchOutcome(val failure: Exception?, val usedStale: Boolean)
 
     private suspend fun lookupBatch(
         batch: List<Int>,
@@ -158,7 +165,7 @@ object WikiExactFileLookup {
                 currentCoroutineContext().ensureActive()
                 if (stale != null && stale != response.stale) {
                     // A cached continuation can contradict fresher rows, aliases or the order upstream used.
-                    throw WikiQueryFailure("Wiki 分页结果的新旧状态不一致，部分文件未查完")
+                    throw WikiQueryFailure("Wiki 分页结果的新旧状态不一致，部分文件未查完", issue = WikiLookupIssue.Reason.STALE)
                 }
                 val root = responseObject(response.body)
                 val query = root["query"] as? JsonObject ?: invalidResponse()
@@ -179,15 +186,15 @@ object WikiExactFileLookup {
                 // These rows are still valid when the server supplies a broken next cursor.
                 cursor = continuation(root)
                 if (cursor != null && !seenCursors.add(cursor)) {
-                    throw WikiQueryFailure("Wiki 文件查询重复返回分页标记")
+                    throw WikiQueryFailure("Wiki 文件查询重复返回分页标记", issue = WikiLookupIssue.Reason.TOKEN)
                 }
-                if (seenCursors.size >= MAX_PAGES) throw WikiQueryFailure("Wiki 文件查询分页过多")
+                if (seenCursors.size >= MAX_PAGES) throw WikiQueryFailure("Wiki 文件查询分页过多", issue = WikiLookupIssue.Reason.TOKEN)
             } while (cursor != null)
             null
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            failure.message?.takeIf(String::isNotBlank) ?: "Wiki 文件查询失败"
+            failure
         }
 
         currentCoroutineContext().ensureActive()
@@ -205,15 +212,15 @@ object WikiExactFileLookup {
     private fun responseObject(body: String?): JsonObject {
         val text = body?.trimStart { it.isWhitespace() || it == '\uFEFF' }
         if (text.isNullOrBlank()) throw WikiQueryFailure("Wiki 文件查询请求失败")
-        if (text.startsWith('<')) throw WikiQueryFailure("Wiki 文件查询返回了 HTML")
+        if (text.startsWith('<')) throw WikiQueryFailure("Wiki 文件查询返回了 HTML", issue = WikiLookupIssue.Reason.HTML)
         val root = try {
             SharedJson.parseToJsonElement(text) as? JsonObject
         } catch (failure: IllegalArgumentException) {
-            throw WikiQueryFailure("Wiki 文件查询响应不是有效 JSON", failure)
+            throw WikiQueryFailure("Wiki 文件查询响应不是有效 JSON", failure, issue = WikiLookupIssue.Reason.JSON)
         } ?: invalidResponse()
-        root["error"]?.let { throw WikiQueryFailure("Wiki 文件查询接口错误：$it") }
+        root["error"]?.let { throw WikiQueryFailure("Wiki 文件查询接口错误：$it", issue = WikiLookupIssue.Reason.API) }
         root["errors"]?.let {
-            if (it !is JsonArray || it.isNotEmpty()) throw WikiQueryFailure("Wiki 文件查询接口错误：$it")
+            if (it !is JsonArray || it.isNotEmpty()) throw WikiQueryFailure("Wiki 文件查询接口错误：$it", issue = WikiLookupIssue.Reason.API)
         }
         return root
     }
@@ -276,7 +283,7 @@ object WikiExactFileLookup {
     private fun JsonElement?.nonBlankString(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
 
-    private fun invalidResponse(): Nothing = throw WikiQueryFailure("Wiki 未返回有效的文件列表")
+    private fun invalidResponse(): Nothing = throw WikiQueryFailure("Wiki 未返回有效的文件列表", issue = WikiLookupIssue.Reason.FILES)
 
-    private fun invalidContinuation(): Nothing = throw WikiQueryFailure("Wiki 文件查询返回了无效的分页标记")
+    private fun invalidContinuation(): Nothing = throw WikiQueryFailure("Wiki 文件查询返回了无效的分页标记", issue = WikiLookupIssue.Reason.TOKEN)
 }

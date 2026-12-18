@@ -21,10 +21,10 @@ internal data class ExactFileSearchUiState(
     val selectedNames: Set<String> = emptySet(),
     val isSearching: Boolean = false,
     val requestError: LookupIssue? = null,
-    val resultIssue: LookupIssue? = result?.error?.let(::legacyLookupIssue),
     val showingPreviousResults: Boolean = false,
     val generation: Long = 0
 ) {
+    val resultIssue: LookupIssue? = result?.issue?.toLookupIssue()
     val confirmedFiles = result?.entries.orEmpty().mapNotNull { entry ->
         entry.confirmedUrl?.let { entry.name to it }
     }.distinctBy { it.first }
@@ -71,7 +71,6 @@ internal class ExactFileSearchState(
                 val resolved = loading.copy(
                     isSearching = false,
                     result = retained.copy(error = null),
-                    resultIssue = retained.error?.let(::legacyLookupIssue),
                     requestError = null,
                     showingPreviousResults = false
                 )

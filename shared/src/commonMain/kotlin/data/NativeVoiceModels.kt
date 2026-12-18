@@ -99,7 +99,8 @@ data class NativeVoiceSearchResult(
     val hits: List<NativeVoiceHit>,
     val scanned: Int,
     val total: Int,
-    val message: String? = null
+    val message: String? = null,
+    val issue: WikiLookupIssue? = message?.let { WikiLookupIssue.Reason.UNKNOWN }
 )
 
 internal fun NativeVoiceLine.hasVoiceContent(): Boolean =

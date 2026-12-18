@@ -49,6 +49,23 @@ class ExactFileSearchStateTest {
     }
 
     @Test
+    fun failedRefreshKeepsOriginalSelectionAndTypedReasonWithoutDiagnostics() = withSearchScope {
+        val name = "香奈美语音-角色选择BGM.mp3"
+        val search = ExactFileSearchState(this) { input, force ->
+            if (force) data.WikiExactFileLookup.lookup(input) { throw java.net.SocketTimeoutException("HTTP 567") }
+            else ExactFileLookupResult(listOf(ExactFileEntry(input, ExactFileStatus.FOUND, url)))
+        }
+        search.setInput(name)
+        search.find(search.state.value, forceRefresh = false)
+        search.toggle(name)
+        search.find(search.state.value, forceRefresh = true)
+        assertEquals(LookupIssue.Reason(com.nekolaska.calabiyau.R.string.download_lookup_timeout), search.state.value.error)
+        assertNull(search.state.value.result?.error)
+        assertTrue(search.state.value.result!!.entries.single().stale)
+        assertEquals(listOf(name to url), search.selectedTask()?.files)
+    }
+
+    @Test
     fun sameUrlAliasesAreSelectedByNameEvenIfTheBatchIsIncomplete() = withSearchScope {
         val entries = listOf(
             ExactFileEntry("A.mp3", ExactFileStatus.FOUND, url),

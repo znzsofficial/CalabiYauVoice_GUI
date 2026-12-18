@@ -46,7 +46,7 @@ class CategoryFileSelectionStateTest {
             val state = CategoryFileSelectionState(scope, { true }) { category, audio, forceRefresh ->
                 assertTrue(audio)
                 calls += category to forceRefresh
-                if (fail) error("HTTP 567") else listOf("A.wav" to "a", "A.wav" to "a")
+                if (fail) throw util.HttpStatusFailure(567) else listOf("A.wav" to "a", "A.wav" to "a")
             }
             state.open("A", SearchMode.VOICE_ONLY, emptyList())
             val first = assertNotNull(state.error.value)

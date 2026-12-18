@@ -103,6 +103,7 @@ class WikiExactFileLookupTest {
         }
 
         assertTrue(assertNotNull(result.error).contains("maxlag"))
+        assertEquals(WikiLookupIssue.Reason.API, result.issue)
         assertEquals(2, requests.size)
         assertTrue("continue=" !in requests.first())
         assertEquals(requests.first() + "&continue=%7C%7C&iicontinue=x%2B+y%7C%26", requests.last())
@@ -182,6 +183,7 @@ class WikiExactFileLookupTest {
         assertEquals(2, calls)
         assertEquals(ExactFileEntry("a.mp3", ExactFileStatus.FOUND, "https://example.test/a", stale = true), result.entries.first())
         assertTrue(result.entries.drop(1).all { it.status == ExactFileStatus.UNRESOLVED })
+        assertEquals(WikiLookupIssue.Cooldown(3), result.issue)
         assertTrue(assertNotNull(result.error).let { "限制访问" in it && "上次查询" in it })
     }
 

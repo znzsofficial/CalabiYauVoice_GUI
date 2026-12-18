@@ -90,7 +90,7 @@ class NativeVoiceRepository internal constructor(
                 }
             }
             if (next.isEmpty() && forceRefresh && local?.isMissing == false) {
-                throw WikiQueryFailure("Wiki 未找到此角色的语音页")
+                throw WikiQueryFailure("Wiki 未找到此角色的语音页", issue = WikiLookupIssue.Reason.PAGE)
             }
             cache.writePage(title, next, nowMillis(), generation)
             next
@@ -120,9 +120,9 @@ class NativeVoiceRepository internal constructor(
             if (fresh) scanned.add(character)
         }
 
-        fun publish(message: String? = null): NativeVoiceSearchResult {
+        fun publish(message: String? = null, issue: WikiLookupIssue? = null): NativeVoiceSearchResult {
             context.ensureActive()
-            return NativeVoiceSearchResult(hits.values.flatten(), scanned.size, characters.size, message).also {
+            return NativeVoiceSearchResult(hits.values.flatten(), scanned.size, characters.size, message, issue).also {
                 onProgress(it)
                 context.ensureActive()
             }
@@ -159,10 +159,10 @@ class NativeVoiceRepository internal constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (error.isVoiceCooldown()) return publish("Wiki 正在冷却，已保留部分搜索结果。请稍后重试。")
-                if (error is WikiProbePending) return publish(error.message)
+                if (error.isVoiceCooldown()) return publish("Wiki 正在冷却，已保留部分搜索结果。请稍后重试。", WikiLookupIssue.Reason.LIMITED)
+                if (error is WikiProbePending) return publish(error.message, error.wikiLookupIssue())
                 if (error.isVoiceServiceUnavailable()) {
-                    return publish("Wiki 暂时不可用，已停止继续查询。请稍后重试。")
+                    return publish("Wiki 暂时不可用，已停止继续查询。请稍后重试。", WikiLookupIssue.Reason.PAUSED)
                 }
                 failed++
                 null
@@ -170,7 +170,9 @@ class NativeVoiceRepository internal constructor(
             if (chapters != null) scan(character, chapters)
             if ((index == 0 || (index + 1) % 4 == 0) && index < cold.lastIndex) publish()
         }
-        return publish(if (failed == 0) null else "有 $failed 个角色的台词未能读取，可重试搜索。")
+        return if (failed == 0) publish() else publish(
+            "有 $failed 个角色的台词未能读取，可重试搜索。", WikiLookupIssue.Incomplete(failed)
+        )
     }
 
     private suspend fun readIndexCache(
@@ -240,15 +242,16 @@ class NativeVoiceRepository internal constructor(
 
     /** Resolve one literal filename when the player asks for it. Subtitle paths never call this. */
     suspend fun audioUrl(fileName: String, forceRefresh: Boolean = false): String {
-        if (fileName.isBlank() || fileName.length > 300) throw WikiQueryFailure("无效的语音文件名")
+        if (fileName.isBlank() || fileName.length > 300) throw WikiQueryFailure("无效的语音文件名", issue = WikiLookupIssue.Reason.NAME)
         val result = WikiExactFileLookup.lookupLiteralFile(fileName) { readWiki(it, forceRefresh) }
         val entry = result.entries.singleOrNull()
         if (entry?.status == ExactFileStatus.FOUND && entry.url != null) return entry.url
-        throw WikiQueryFailure(result.error ?: when (entry?.status) {
-            ExactFileStatus.INVALID, null -> "无效的语音文件名"
-            ExactFileStatus.MISSING -> "Wiki 未找到此语音文件"
-            else -> "无法取得语音文件地址"
-        })
+        result.error?.let { throw WikiQueryFailure(it, issue = result.issue ?: WikiLookupIssue.Reason.UNKNOWN) }
+        throw when (entry?.status) {
+            ExactFileStatus.INVALID, null -> WikiQueryFailure("无效的语音文件名", issue = WikiLookupIssue.Reason.NAME)
+            ExactFileStatus.MISSING -> WikiQueryFailure("Wiki 未找到此语音文件", issue = WikiLookupIssue.Reason.FILE)
+            else -> WikiQueryFailure("无法取得语音文件地址", issue = WikiLookupIssue.Reason.ADDRESS)
+        }
     }
 
     private suspend fun fetchSections(character: String, read: suspend (String) -> JsonObject): List<NativeVoiceSection> {
@@ -331,33 +334,33 @@ class NativeVoiceRepository internal constructor(
     }
 
     private suspend fun parseSections(root: JsonObject, pageTitle: String, pageId: Long? = null): List<NativeVoiceSection> {
-        val parse = root["parse"] as? JsonObject ?: throw WikiQueryFailure("Wiki 未返回语音页")
-        val returnedTitle = parse["title"]?.let { it.nativeVoiceString() ?: throw WikiQueryFailure("Wiki 返回了无效的语音页标题") }
+        val parse = root["parse"] as? JsonObject ?: throw WikiQueryFailure("Wiki 未返回语音页", issue = WikiLookupIssue.Reason.PAGE)
+        val returnedTitle = parse["title"]?.let { it.nativeVoiceString() ?: throw WikiQueryFailure("Wiki 返回了无效的语音页标题", issue = WikiLookupIssue.Reason.VOICE_INVALID) }
         val returnedId = parse["pageid"].voicePageId()
         if (returnedTitle != null && returnedTitle.voiceTitleKey() != pageTitle.voiceTitleKey() ||
             pageId != null && (if ("pageid" in parse) returnedId != pageId else returnedTitle == null)
         ) {
-            throw WikiQueryFailure("Wiki 返回了其他角色的语音页")
+            throw WikiQueryFailure("Wiki 返回了其他角色的语音页", issue = WikiLookupIssue.Reason.VOICE_INVALID)
         }
         val tree = (parse["parsetree"] as? JsonObject)?.get("*").nativeVoiceString()
-            ?: throw WikiQueryFailure("Wiki 未返回语音台词结构")
+            ?: throw WikiQueryFailure("Wiki 未返回语音台词结构", issue = WikiLookupIssue.Reason.VOICE_INVALID)
         val entries = parseNativeVoiceTree(tree)
-        if (entries.none { it.lines.isNotEmpty() }) throw WikiQueryFailure("语音页未解析到台词")
+        if (entries.none { it.lines.isNotEmpty() }) throw WikiQueryFailure("语音页未解析到台词", issue = WikiLookupIssue.Reason.LINES)
         return entries
     }
 
-    private fun invalidVoiceLookup(): Nothing = throw WikiQueryFailure("Wiki 未返回有效的语音页查询结果")
+    private fun invalidVoiceLookup(): Nothing = throw WikiQueryFailure("Wiki 未返回有效的语音页查询结果", issue = WikiLookupIssue.Reason.VOICE_INVALID)
 
     private suspend fun readJson(url: String, forceRefresh: Boolean): JsonObject {
         val body = readWiki(url, forceRefresh)
         currentCoroutineContext().ensureActive()
-        if (body.length > MAX_WIKI_BODY_CHARS) throw WikiQueryFailure("Wiki 语音响应过大")
+        if (body.length > MAX_WIKI_BODY_CHARS) throw WikiQueryFailure("Wiki 语音响应过大", issue = WikiLookupIssue.Reason.VOICE_INVALID)
         val text = body.trimStart { it.isWhitespace() || it == '\uFEFF' }
         return try {
             SharedJson.parseToJsonElement(text) as? JsonObject
         } catch (error: IllegalArgumentException) {
-            throw WikiQueryFailure("Wiki 未返回有效的语音 JSON", error)
-        } ?: throw WikiQueryFailure("Wiki 未返回有效的语音 JSON")
+            throw WikiQueryFailure("Wiki 未返回有效的语音 JSON", error, issue = WikiLookupIssue.Reason.JSON)
+        } ?: throw WikiQueryFailure("Wiki 未返回有效的语音 JSON", issue = WikiLookupIssue.Reason.JSON)
     }
 
     companion object {

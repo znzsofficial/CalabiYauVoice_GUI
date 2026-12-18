@@ -7,7 +7,6 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -55,13 +54,6 @@ object NetworkMonitor {
     fun isNetworkAvailable(context: Context): Boolean {
         return defaultRoute(context) == Route.VALIDATED
     }
-
-    /**
-     * 观察网络连接状态变化，返回 Flow<Boolean>。
-     * true = 已连接，false = 未连接。
-     */
-    fun observeNetworkState(context: Context): Flow<Boolean> = observeProfiles(context, reportHandover = true)
-        .map { it.route == Route.VALIDATED }.distinctUntilChanged().conflate()
 
     // A restored Internet route can reach the public Wiki even if Android's validation probe cannot.
     internal fun observeReadRoute(context: Context): Flow<Route> = observeProfiles(context, reportHandover = false)

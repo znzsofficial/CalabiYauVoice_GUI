@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -239,7 +238,7 @@ private fun PortraitFavorite(
     IconButton(onClick = onClick, modifier = modifier.size(48.dp)) {
         Icon(
             if (favorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-            contentDescription = if (favorite) strings.getString(R.string.ui_unfavorite, name) else strings.getString(R.string.ui_favorite, name),
+            contentDescription = strings.getString(if (favorite) R.string.ui_unfavorite else R.string.ui_favorite, gameName(name)),
             tint = when {
                 overArtwork -> Color.White
                 favorite -> colors.primary

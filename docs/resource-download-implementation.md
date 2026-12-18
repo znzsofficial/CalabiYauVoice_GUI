@@ -4,6 +4,9 @@
 
 ## 入口与状态
 
+- 首次进入角色语音、全部分类或立绘时，Android 仅在请求层使用 Wiki 根词「角色」，不会把它预填到输入框或加入历史。手动清空与首次访问分别保存。文件搜索始终使用玩家输入。离线横幅只在设备没有可用网络路由时出现，公共 Wiki 是否可访问以实际请求为准。
+- 查找失败、冷却和部分成功沿 [WikiLookupIssue](../shared/src/commonMain/kotlin/data/WikiLookupIssue.kt) 传递，Android 在展示时取词，Windows 沿用诊断原文。下载目录错误直接使用原因类型。历史与通知按当前语言显示内置任务和已核实的角色名，恢复文件及目录仍使用原始请求。
+
 - Android `feature/download/DownloaderScreen.kt` 组合搜索、分类、文件选择与立绘状态；
   `SearchViewModel` 管理搜索，`CategoryFileSelectionState` 单独管理一个弹窗请求。
 - 2.2.1起，SearchViewModel构造不再触发搜索；下载页首次进入调用`ensureLoaded()`，同一实例重复进入不会重复初始化。通用Wiki文本读取使用可取消的完整body入口，下载文件流仍走原子资源下载路径。

@@ -154,6 +154,7 @@ class NativeVoiceRepositoryTest {
             assertEquals(2, result.scanned)
             assertEquals(29, result.total)
             assertTrue(result.message.orEmpty().contains("冷却"))
+            assertEquals(WikiLookupIssue.Reason.LIMITED, result.issue)
             assertEquals(result, updates.last())
         }
     }
@@ -245,6 +246,7 @@ class NativeVoiceRepositoryTest {
             assertEquals(28, result.scanned)
             assertEquals(29, result.total)
             assertTrue(result.message.orEmpty().contains("1 个角色"))
+            assertEquals(WikiLookupIssue.Incomplete(1), result.issue)
             assertEquals(57, requests.size)
 
             requests.clear()

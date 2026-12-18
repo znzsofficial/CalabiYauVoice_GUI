@@ -20,7 +20,7 @@ private val subtitleBreak = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 internal suspend fun parseNativeVoiceTree(tree: String): List<NativeVoiceSection> {
     // Reject DTD syntax before handing off to either platform's SAX implementation.
     if (tree.length > MAX_TREE_CHARS || tree.isBlank() || "<!DOCTYPE" in tree) {
-        throw WikiQueryFailure("语音页的 XML 无效")
+        throw WikiQueryFailure("语音页的 XML 无效", issue = WikiLookupIssue.Reason.VOICE_INVALID)
     }
     val context = currentCoroutineContext()
     context.ensureActive()
@@ -38,7 +38,7 @@ internal suspend fun parseNativeVoiceTree(tree: String): List<NativeVoiceSection
         StringReader(tree.removePrefix("\uFEFF")).use { parser.parse(InputSource(it)) }
     } catch (error: SAXException) {
         context.ensureActive()
-        throw WikiQueryFailure("语音页的 XML 无效", error)
+        throw WikiQueryFailure("语音页的 XML 无效", error, issue = WikiLookupIssue.Reason.VOICE_INVALID)
     }
     context.ensureActive()
     return handler.sections.toList()

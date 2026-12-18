@@ -90,7 +90,7 @@ internal object NativeVoiceCatalog {
         return roles
     }
 
-    private fun invalidCatalog(): Nothing = throw WikiQueryFailure("Wiki 返回的角色目录不完整")
+    private fun invalidCatalog(): Nothing = throw WikiQueryFailure("Wiki 返回的角色目录不完整", issue = WikiLookupIssue.Reason.AGENTS)
 }
 
 internal fun isNativeVoiceRoleTitle(title: String): Boolean =

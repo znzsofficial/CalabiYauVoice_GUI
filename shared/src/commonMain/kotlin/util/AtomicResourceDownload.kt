@@ -8,6 +8,10 @@ import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.UUID
 
+class DownloadDirectoryFailure(val reason: Reason, message: String) : IOException(message) {
+    enum class Reason { BUSY, CREATE, READ, NOT_DIRECTORY }
+}
+
 /** Private ownership ledger, scoped to one canonical download directory. Recovery is called
  * under WikiEngineCore's directory lock. Never sweep users' files by name/prefix. */
 class ResourceDownloadStaging(privateRoot: File, directory: File) {
@@ -21,7 +25,7 @@ class ResourceDownloadStaging(privateRoot: File, directory: File) {
         if (!records.isDirectory && !records.mkdirs() && !records.isDirectory) throw IOException("无法创建下载暂存记录")
         val handle = RandomAccessFile(File(records, "directory.lock"), "rw")
         try {
-            if (handle.channel.tryLock() == null) throw IOException("另一进程正在下载到此目录")
+            if (handle.channel.tryLock() == null) throw DownloadDirectoryFailure(DownloadDirectoryFailure.Reason.BUSY, "另一进程正在下载到此目录")
             return handle
         } catch (e: Exception) { handle.close(); throw e }
     }

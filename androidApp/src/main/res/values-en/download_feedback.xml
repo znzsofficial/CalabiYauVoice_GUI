@@ -12,6 +12,7 @@
     <string name="transfer_reading">Reading category: %1$s</string>
     <string name="transfer_category">Downloading category: %1$s</string>
     <string name="transfer_file">[%1$d/%2$d] %3$s</string>
+    <string name="transfer_category_file">[%1$d/%2$d] %3$s: %4$s</string>
     <string name="lookup_api">Wiki API error</string>
     <string name="lookup_html">Unexpected Wiki page response</string>
     <string name="lookup_json">Invalid Wiki response</string>

@@ -419,15 +419,15 @@ class PublicWikiMetadata(
         val contentType = response.headers["Content-Type"]?.substringBefore(';')?.trim()
         if (isMarkup || contentType.equals("text/html", ignoreCase = true) ||
             contentType.equals("application/xhtml+xml", ignoreCase = true)
-        ) throw WikiQueryFailure("Wiki 返回了 HTML")
-        if (root == null) throw WikiQueryFailure("Wiki 响应不是有效的 JSON 对象")
+        ) throw WikiQueryFailure("Wiki 返回了 HTML", issue = WikiLookupIssue.Reason.HTML)
+        if (root == null) throw WikiQueryFailure("Wiki 响应不是有效的 JSON 对象", issue = WikiLookupIssue.Reason.JSON)
         if ("error" in root || "errorCode" in root || errors != null && (errorList == null || errorList.isNotEmpty())) {
             throw WikiMetadataApiFailure(errorCode ?: errorList?.firstNotNullOfOrNull { it.apiErrorCode() })
         }
         val request = url.toHttpUrlOrNull()
         try {
             if (request?.let { readWikiResourcePage(it, root) } == null && !hasWikiEnvelope(root)) {
-                throw WikiQueryFailure("Wiki 响应缺少公开查询结果")
+                throw WikiQueryFailure("Wiki 响应缺少公开查询结果", issue = WikiLookupIssue.Reason.MISSING)
             }
         } catch (failure: WikiQueryFailure) {
             // Exact lookup can salvage confirmed rows from a bad page; do not replay the faulty body.
@@ -493,7 +493,7 @@ private enum class ResourceQuery(val label: String, vararg val cursorNames: Stri
     FILE_INFO("文件详情", "iicontinue");
 
     fun invalidRows(): Nothing = throw WikiQueryFailure("Wiki ${label}响应包含无效的查询结果")
-    fun invalidCursor(): Nothing = throw WikiQueryFailure("Wiki ${label}返回了无效的分页标记")
+    fun invalidCursor(): Nothing = throw WikiQueryFailure("Wiki ${label}返回了无效的分页标记", issue = WikiLookupIssue.Reason.TOKEN)
 }
 
 /** Match the consumer's row and cursor contract before admitting a body to the short cache. */

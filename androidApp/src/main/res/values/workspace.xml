@@ -31,7 +31,7 @@
     <string name="ui_completed_files_will_be_verified_and_skipped">继续时会核验并跳过已完成文件。</string>
     <string name="ui_resume">继续原任务</string>
     <string name="ui_discard_task_and_keep_files">放弃任务（保留文件）</string>
-    <string name="ui_waiting_for_a_network_connection">暂未确认网络可用</string>
+    <string name="ui_no_connection">网络未连接</string>
     <string name="ui_file_search_failed">文件关键词搜索失败</string>
     <string name="ui_artwork_search_failed">角色立绘搜索失败</string>
     <string name="ui_category_search_failed">角色分类搜索失败</string>
@@ -99,6 +99,7 @@
     <string name="ui_resolving_audio_url">正在解析音频地址</string>
     <string name="ui_preparing_audio">正在准备播放</string>
     <string name="ui_buffering">正在缓冲</string>
+    <string name="ui_resume_playback">继续播放</string>
     <string name="ui_playing">正在播放</string>
     <string name="ui_paused">已暂停</string>
     <string name="ui_could_not_read_audio">播放器无法读取音频</string>

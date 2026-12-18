@@ -159,7 +159,7 @@ private fun DownloaderContent(
     val dialogFailure = searchVM.dialogFailure.collectAsState().value
     val manualSelectionMap by searchVM.manualSelectionMap.collectAsState()
     val searchFailure = searchVM.searchFailure.collectAsState().value?.takeIf {
-        !isExactFileSearch && !isSearching && it.mode == searchMode && it.keyword == searchKeyword.trim()
+        !isExactFileSearch && !isSearching && it.mode == searchMode && it.keyword == searchMode.sourceKeyword(searchKeyword)
     }
 
     // ── DownloadViewModel 状态 ──
@@ -167,7 +167,7 @@ private fun DownloaderContent(
     val downloadProgress by downloadVM.downloadProgress.collectAsState()
     val downloadStatusText by downloadVM.downloadStatusText.collectAsState()
     val favorites by downloadVM.favorites.collectAsState()
-    val isNetworkAvailable by downloadVM.isNetworkAvailable.collectAsState()
+    val hasNetworkRoute by downloadVM.hasNetworkRoute.collectAsState()
     val recoverableRequest by downloadVM.recoverableRequest.collectAsState()
 
     // ── PortraitViewModel 状态 ──
@@ -305,13 +305,17 @@ private fun DownloaderContent(
                 snackbarHostState.showSnackbar(strings.getString(warning.label), duration = SnackbarDuration.Long)
             }
         }
-        downloadVM.errorEvent.collect { failure ->
+        downloadVM.errorEvent.collectLatest { failure ->
             // Failure text already includes any resume warning. Dismissing the notice must not drop it.
             snackbarHostState.currentSnackbarData?.dismiss()
             val message = failure.render(strings)
             val duration = if ('\n' in message) SnackbarDuration.Long else SnackbarDuration.Short
             snackbarHostState.showSnackbar(message, strings.getString(R.string.ui_retry), duration = duration)
-                .let { if (it == SnackbarResult.ActionPerformed && pageIsActive()) downloadVM.retryDownload(failure.request) }
+                .let { action ->
+                    if (action == SnackbarResult.ActionPerformed && pageIsActive() &&
+                        downloadVM.recoverableRequest.value === failure.request
+                    ) downloadVM.retryDownload(failure.request)
+                }
         }
     }
 
@@ -329,7 +333,7 @@ private fun DownloaderContent(
         modifier = Modifier.imePadding(),
         topBar = {
             DownloaderTopBar(
-                searchKeyword = searchKeyword,
+                searchKeyword = searchKeyword.orEmpty(),
                 isSearching = isSearching,
                 searchHistoryList = searchHistoryList,
                 isFileSearch = isFileSearch,
@@ -443,7 +447,7 @@ private fun DownloaderContent(
             ) {
                 // 无网络横幅
                 if (!editingWithIme) {
-                    NetworkBanner(isNetworkAvailable)
+                    NetworkBanner(hasNetworkRoute)
                     recoverableRequest?.takeIf { !isDownloading }?.let { request ->
                         RecoverableDownloadBanner(
                             onResume = {
@@ -928,10 +932,10 @@ private fun RecoverableDownloadBanner(onResume: () -> Unit, onDiscard: () -> Uni
 }
 
 @Composable
-private fun NetworkBanner(isNetworkAvailable: Boolean) {
+private fun NetworkBanner(hasNetworkRoute: Boolean) {
     val strings = LocalResources.current
     AnimatedVisibility(
-        visible = !isNetworkAvailable,
+        visible = !hasNetworkRoute,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut()
     ) {
@@ -950,7 +954,7 @@ private fun NetworkBanner(isNetworkAvailable: Boolean) {
                     iconTint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    strings.getString(R.string.ui_waiting_for_a_network_connection),
+                    strings.getString(R.string.ui_no_connection),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)

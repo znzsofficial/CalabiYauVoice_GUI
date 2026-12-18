@@ -12,6 +12,7 @@
     <string name="transfer_reading">正在读取分类：%1$s</string>
     <string name="transfer_category">正在下载分类：%1$s</string>
     <string name="transfer_file">[%1$d/%2$d] %3$s</string>
+    <string name="transfer_category_file">[%1$d/%2$d] %3$s：%4$s</string>
     <string name="lookup_api">Wiki API 返回错误</string>
     <string name="lookup_html">Wiki 返回了 HTML</string>
     <string name="lookup_json">Wiki 响应不是有效的 JSON 对象</string>

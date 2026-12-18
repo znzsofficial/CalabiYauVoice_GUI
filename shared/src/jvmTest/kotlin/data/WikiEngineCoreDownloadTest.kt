@@ -8,12 +8,29 @@ import java.io.IOException
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import util.DownloadDirectoryFailure
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class WikiEngineCoreDownloadTest {
+    @Test
+    fun fileInPlaceOfDownloadDirectoryIsReportedBeforeTransferAndPreserved() = runBlocking {
+        val dir = Files.createTempDirectory("wiki-directory-conflict").toFile()
+        try {
+            val destination = File(dir, "文件搜索").apply { writeText("keep me") }
+            val failure = assertFailsWith<DownloadDirectoryFailure> {
+                WikiEngineCore.downloadSpecificFiles(
+                    listOf("voice.wav" to "https://example.test/voice.wav"), destination, 1, {}, { _, _, _ -> },
+                    { _, _ -> error("unexpected transfer") }
+                )
+            }
+            assertEquals(DownloadDirectoryFailure.Reason.NOT_DIRECTORY, failure.reason)
+            assertEquals("keep me", destination.readText())
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test
     fun manifestPublicationPreservesAnExistingFileAtTheOldTempName() = runBlocking {
         val dir = Files.createTempDirectory("wiki-manifest-owned-temp").toFile()

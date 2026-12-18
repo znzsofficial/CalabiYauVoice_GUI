@@ -32,7 +32,7 @@ class NativeVoiceEntryStateTest {
         val lateResult = CompletableDeferred<NativeVoiceSearchResult>()
         val partial = NativeVoiceSearchResult(listOf(hit), 1, 2)
         val late = NativeVoiceSearchResult(emptyList(), 2, 2)
-        val newResult = NativeVoiceSearchResult(emptyList(), 0, 1, "Wiki 暂时限制访问，请稍后重试（12 秒）")
+        val newResult = NativeVoiceSearchResult(emptyList(), 0, 1, "diagnostic", data.WikiLookupIssue.Cooldown(12))
         val search = NativeVoiceSearchState(scope) { query, publish ->
             if (query == "你好") {
                 publish(partial)
@@ -130,7 +130,7 @@ class NativeVoiceEntryStateTest {
         assertEquals(listOf(hit), state.result?.hits)
         assertNull(state.result?.message)
         assertEquals(LookupIssue.Unknown, state.resultIssue)
-        assertNull(state.withResult(result.copy(message = null)).resultIssue)
+        assertNull(state.withResult(result.copy(message = null, issue = null)).resultIssue)
     }
 
     @Test
@@ -139,7 +139,7 @@ class NativeVoiceEntryStateTest {
         val queries = mutableListOf<String>()
         val search = NativeVoiceSearchState(scope) { query, _ ->
             queries += query
-            throw IOException("HTTP 503")
+            throw util.HttpStatusFailure(503)
         }
         try {
             search.setQuery("你好")

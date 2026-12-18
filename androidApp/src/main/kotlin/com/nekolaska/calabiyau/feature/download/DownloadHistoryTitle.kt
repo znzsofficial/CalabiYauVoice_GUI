@@ -2,10 +2,12 @@ package com.nekolaska.calabiyau.feature.download
 
 import android.content.res.Resources
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameName
 import data.DownloadRecord
 import java.io.File
 
 internal const val FILE_SEARCH_NAME = "文件搜索"
+internal const val EXACT_FILES_NAME = "按文件名"
 
 internal fun DownloadRecord.historyTitle(): String {
     // The old file-search writer used this exact title/count pair for successful batches.
@@ -14,9 +16,9 @@ internal fun DownloadRecord.historyTitle(): String {
     return if (savePath.isEmpty() || File(savePath).name == FILE_SEARCH_NAME) FILE_SEARCH_NAME else name
 }
 
-/** Render built-in task labels only. The history record and directory remain language independent. */
+/** Localize only task labels and known names, never a path or a file name. */
 internal fun DownloadRecord.localizedTitle(strings: Resources): String = when (val source = historyTitle()) {
     FILE_SEARCH_NAME -> strings.getString(R.string.ui_files)
-    "按文件名" -> strings.getString(R.string.ui_file_names)
-    else -> source
+    EXACT_FILES_NAME -> strings.getString(R.string.ui_file_names)
+    else -> strings.gameName(source)
 }

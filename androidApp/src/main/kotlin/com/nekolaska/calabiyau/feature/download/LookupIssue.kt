@@ -2,13 +2,10 @@ package com.nekolaska.calabiyau.feature.download
 
 import android.content.res.Resources
 import com.nekolaska.calabiyau.R
-import data.WikiMetadataApiFailure
-import data.WikiMetadataCooldown
-import java.net.SocketException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
+import data.WikiLookupIssue
+import data.WikiLookupIssue.Reason
+import data.wikiLookupIssue
 import kotlinx.coroutines.CancellationException
-import util.HttpStatusFailure
 
 /** Only resource identifiers and numeric arguments may cross into lookup UI state. */
 internal sealed interface LookupIssue {
@@ -32,58 +29,34 @@ internal sealed interface LookupIssue {
     }
 }
 
-internal fun Throwable.lookupIssue(): LookupIssue = when (this) {
-    is WikiMetadataCooldown -> LookupIssue.Cooldown(retryAfterSeconds)
-    is WikiMetadataApiFailure -> LookupIssue.Reason(R.string.lookup_api)
-    is HttpStatusFailure -> if (status in 100..599) LookupIssue.Http(status)
-        else LookupIssue.Unknown
-    is SocketTimeoutException -> LookupIssue.Reason(R.string.download_lookup_timeout)
-    is SocketException, is UnknownHostException -> LookupIssue.Reason(R.string.download_lookup_network)
-    is CancellationException -> LookupIssue.ReadInterrupted
-    else -> message?.let(::legacyLookupIssue) ?: LookupIssue.Unknown
-}
+internal fun Throwable.lookupIssue(): LookupIssue =
+    if (this is CancellationException) LookupIssue.ReadInterrupted else wikiLookupIssue().toLookupIssue()
 
-private val wikiReadStatus = Regex("HTTP ([1-5][0-9]{2})")
-private val wikiReadCooldown = Regex("Wiki (?:暂时限制访问|暂未恢复)，请稍后重试（([0-9]+) 秒）")
-private val voiceScanIncomplete = Regex("有 ([0-9]+) 个角色的台词未能读取，可重试搜索。")
-private val safeWikiReadReasons = mapOf(
-    "部分结果来自上次查询" to R.string.ui_includes_previous_results,
-    "Wiki API 返回错误" to R.string.lookup_api,
-    "Wiki 返回了 HTML" to R.string.lookup_html,
-    "Wiki 响应不是有效的 JSON 对象" to R.string.lookup_json,
-    "Wiki 响应缺少公开查询结果" to R.string.lookup_missing,
-    "Wiki 暂时无法核实文件，请稍后重试" to R.string.lookup_verify,
-    "Wiki 文件查询返回了无效的分页标记" to R.string.lookup_token,
-    "Wiki 分页结果的新旧状态不一致，部分文件未查完" to R.string.lookup_stale,
-    "Wiki 未返回有效的文件列表" to R.string.lookup_files,
-    "Wiki 返回的角色目录不完整" to R.string.lookup_agents,
-    "Wiki 未找到此角色的语音页" to R.string.lookup_page,
-    "Wiki 未返回语音页" to R.string.lookup_page,
-    "Wiki 未返回有效的语音 JSON" to R.string.lookup_json,
-    "Wiki 返回了无效的语音页标题" to R.string.download_lookup_voice_invalid,
-    "Wiki 返回了其他角色的语音页" to R.string.download_lookup_voice_invalid,
-    "Wiki 未返回语音台词结构" to R.string.download_lookup_voice_invalid,
-    "Wiki 未返回有效的语音页查询结果" to R.string.download_lookup_voice_invalid,
-    "语音页的 XML 无效" to R.string.download_lookup_voice_invalid,
-    "Wiki 语音响应过大" to R.string.download_lookup_voice_invalid,
-    "语音页未解析到台词" to R.string.lookup_lines,
-    "无效的语音文件名" to R.string.lookup_name,
-    "Wiki 未找到此语音文件" to R.string.lookup_file,
-    "无法取得语音文件地址" to R.string.lookup_address,
-    "Wiki 正在冷却，已保留部分搜索结果。请稍后重试。" to R.string.lookup_limited,
-    "Wiki 暂时不可用，已停止继续查询。请稍后重试。" to R.string.lookup_paused,
-    "查询已中断，请重试" to R.string.lookup_lookup,
-    "搜索已中断，请重试" to R.string.lookup_search,
-    "读取已中断，请重试" to R.string.lookup_load
-)
-
-/** Shared lookup results and older exceptions still carry text. Never forward arbitrary details. */
-internal fun legacyLookupIssue(message: String): LookupIssue {
-    val reason = message.removePrefix("搜索失败: ").removePrefix("分类扫描失败：").substringBefore('；').trim()
-    safeWikiReadReasons[reason]?.let { return LookupIssue.Reason(it) }
-    fun digits(pattern: Regex) = pattern.matchEntire(reason)?.groupValues?.get(1)
-    digits(wikiReadStatus)?.toIntOrNull()?.let { return LookupIssue.Http(it) }
-    digits(wikiReadCooldown)?.toLongOrNull()?.let { return LookupIssue.Cooldown(it) }
-    digits(voiceScanIncomplete)?.toIntOrNull()?.let { return LookupIssue.Incomplete(it) }
-    return LookupIssue.Unknown
+internal fun WikiLookupIssue.toLookupIssue(): LookupIssue = when (this) {
+    is WikiLookupIssue.Http -> LookupIssue.Http(status)
+    is WikiLookupIssue.Cooldown -> LookupIssue.Cooldown(seconds)
+    is WikiLookupIssue.Incomplete -> LookupIssue.Incomplete(agents)
+    is Reason -> LookupIssue.Reason(when (this) {
+        Reason.UNKNOWN -> R.string.download_lookup_unknown
+        Reason.TIMEOUT -> R.string.download_lookup_timeout
+        Reason.NETWORK -> R.string.download_lookup_network
+        Reason.PREVIOUS -> R.string.ui_includes_previous_results
+        Reason.API -> R.string.lookup_api
+        Reason.HTML -> R.string.lookup_html
+        Reason.JSON -> R.string.lookup_json
+        Reason.MISSING -> R.string.lookup_missing
+        Reason.VERIFY -> R.string.lookup_verify
+        Reason.TOKEN -> R.string.lookup_token
+        Reason.STALE -> R.string.lookup_stale
+        Reason.FILES -> R.string.lookup_files
+        Reason.AGENTS -> R.string.lookup_agents
+        Reason.PAGE -> R.string.lookup_page
+        Reason.VOICE_INVALID -> R.string.download_lookup_voice_invalid
+        Reason.LINES -> R.string.lookup_lines
+        Reason.NAME -> R.string.lookup_name
+        Reason.FILE -> R.string.lookup_file
+        Reason.ADDRESS -> R.string.lookup_address
+        Reason.LIMITED -> R.string.lookup_limited
+        Reason.PAUSED -> R.string.lookup_paused
+    })
 }

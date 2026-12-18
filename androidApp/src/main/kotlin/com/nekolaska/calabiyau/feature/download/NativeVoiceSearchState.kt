@@ -28,14 +28,14 @@ internal data class NativeVoiceSearchUiState(
     val result: NativeVoiceSearchResult? = null,
     val wasCancelled: Boolean = false,
     val error: LookupIssue? = null,
-    val resultIssue: LookupIssue? = null,
     val needsRestore: Boolean = false,
     internal val attempt: Any? = null,
     internal val generation: Long = 0
 ) {
+    val resultIssue: LookupIssue? = result?.issue?.toLookupIssue()
+
     fun withResult(value: NativeVoiceSearchResult) = copy(
-        result = if (value.message == null) value else value.copy(message = null),
-        resultIssue = value.message?.let(::legacyLookupIssue)
+        result = if (value.message == null) value else value.copy(message = null)
     )
 
     val isSearching: Boolean get() = attempt != null
