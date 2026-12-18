@@ -55,7 +55,7 @@ internal fun BioDeckQualitySummary(counts: Map<String, Int>, minimums: Map<Strin
                                 else -> texts.getString(R.string.combat_requirement_met)
                             }
                             TacticalSpecTile(
-                                label = quality,
+                                label = texts.bioQualityName(quality),
                                 value = texts.getString(R.string.combat_selected, count),
                                 modifier = Modifier.weight(1f),
                                 supportingText = texts.getString(R.string.combat_minimum, minimum),

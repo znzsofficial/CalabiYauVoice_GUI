@@ -5,12 +5,6 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
 import data.ApiResult
 
-internal fun Resources.bioFactionName(source: String): String = when (source) {
-    "超弦体" -> getString(R.string.combat_bio_superstring)
-    "晶源体" -> getString(R.string.combat_bio_crystal)
-    else -> source
-}
-
 internal data class DeckNotice(val label: Int, val count: Int? = null, val factions: List<String> = emptyList()) {
     fun render(strings: Resources): String = when {
         factions.isNotEmpty() -> strings.getString(label, *factions.map { strings.bioFactionName(it) }.toTypedArray())

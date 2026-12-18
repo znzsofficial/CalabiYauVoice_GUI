@@ -40,7 +40,6 @@ import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.feature.wiki.bio.model.DeckCardOption
-import com.nekolaska.calabiyau.feature.wiki.bio.model.normalizeDeckQuality
 
 @Composable
 internal fun BioDeckCardSelectorSheet(
@@ -58,12 +57,15 @@ internal fun BioDeckCardSelectorSheet(
         val keys = catalogKeys(cards) { "${it.cardId}#${it.index}#${it.name}" }
         cards.zip(keys)
     }
-    val filteredCards = remember(uniqueKeyedCards, query) {
+    val qualities = remember(cards) { cards.map { it.normalizedQuality }.distinct() }
+    val qualityLabels = qualities.associateWith { texts.bioQualityName(it) }
+    val filteredCards = remember(uniqueKeyedCards, query, qualityLabels) {
         val term = query.trim()
         if (term.isEmpty()) uniqueKeyedCards
         else uniqueKeyedCards.filter { [card, _] ->
             card.name.contains(term, ignoreCase = true) ||
-                normalizeDeckQuality(card.quality).contains(term, ignoreCase = true)
+                card.normalizedQuality.contains(term, ignoreCase = true) ||
+                qualityLabels.getValue(card.normalizedQuality).contains(term, ignoreCase = true)
         }
     }
 
@@ -83,13 +85,8 @@ internal fun BioDeckCardSelectorSheet(
             }
         }
         items(filteredCards, key = { [_, uniqueKey] -> uniqueKey }, contentType = { "deck-card-option" }) { [card, _] ->
-            val quality = normalizeDeckQuality(card.quality)
-            val rarityLevel = when (quality) {
-                "完美" -> 4
-                "卓越" -> 3
-                "精致" -> 2
-                else -> 0
-            }
+            val quality = qualityLabels.getValue(card.normalizedQuality)
+            val rarityLevel = bioQualityLevel(card.normalizedQuality)
             val qualityColor = bioRarityColor(rarityLevel)
             val imageUrl = images[card.cardId]
             val isSelected = card.cardId in selectedIds

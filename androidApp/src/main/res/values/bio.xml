@@ -1,0 +1,6 @@
+<resources>
+    <string name="bio_superstring_deck">超弦体卡组</string>
+    <string name="bio_crystal_deck">晶源体卡组</string>
+    <string name="bio_non_default">非默认</string>
+    <string name="bio_shop">商城</string>
+</resources>

@@ -1,7 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
 import androidx.compose.ui.platform.LocalResources
-import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.feature.wiki.bio.model.BioCatalogTab
 import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.Arrangement
@@ -134,7 +133,7 @@ internal fun BioCardFilterSheet(
             ) {
                 listOf(0, 2, 3, 4).forEach { level ->
                     TacticalFilterChip(
-                        label = if (level == 0) texts.getString(R.string.ui_rarity) else bioRarityName(level),
+                        label = if (level == 0) texts.getString(R.string.ui_rarity) else texts.bioRarityName(level),
                         selected = selectedRarity == level,
                         onClick = { onRarityChange(if (level != 0 && selectedRarity == level) 0 else level) },
                         colorDot = if (level == 0) null else bioRarityColor(level)
@@ -257,33 +256,9 @@ internal fun bioFilterSummary(tab: BioCatalogTab, query: BioQuery, count: Int): 
     if (tab == BioCatalogTab.DECK) {
         return texts.getString(R.string.combat_bio_deck_summary, faction ?: texts.getString(R.string.combat_bio_all_decks), count)
     }
-    val filters = listOfNotNull(faction, query.category?.let { bioCategoryName(it) }, bioRarityName(query.rarity).ifBlank { null })
+    val filters = listOfNotNull(faction, query.category?.let { bioCategoryName(it) }, texts.bioRarityName(query.rarity).ifBlank { null })
     val prefix = filters.joinToString(texts.getString(R.string.combat_bio_separator)).ifBlank { texts.getString(R.string.combat_bio_all_cards) }
     return texts.getString(R.string.combat_bio_card_summary, prefix, count)
-}
-
-@Composable
-private fun bioCategoryName(category: String): String = when (category) {
-    "进攻" -> LocalResources.current.getString(R.string.combat_bio_attack)
-    "防御" -> LocalResources.current.getString(R.string.combat_bio_defense)
-    "天赋" -> LocalResources.current.getString(R.string.combat_bio_talent)
-    "辅助" -> LocalResources.current.getString(R.string.combat_bio_support)
-    else -> gameName(category)
-}
-
-@Composable
-private fun bioRarityName(level: Int): String = when (level) {
-    2 -> LocalResources.current.getString(R.string.extras_rare)
-    3 -> LocalResources.current.getString(R.string.extras_epic)
-    4 -> LocalResources.current.getString(R.string.extras_perfect)
-    else -> ""
-}
-
-internal fun bioRarityLabel(rarity: Int): String = when (rarity) {
-    2 -> "精致"
-    3 -> "卓越"
-    4 -> "完美"
-    else -> ""
 }
 
 @Composable

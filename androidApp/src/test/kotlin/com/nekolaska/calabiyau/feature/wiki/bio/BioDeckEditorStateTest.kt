@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.bio
 
+import androidx.compose.runtime.mutableStateOf
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.wiki.WikiWriteOwner
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
@@ -16,6 +17,7 @@ class BioDeckEditorStateTest {
         val saved = state.savedValues()
         repeat(3) {
             state.reconcileFactions(emptyList())
+            state.reconcileFactions(listOf("超弦体"))
             state.reconcileFactions(listOf("超弦体", "晶源体"))
         }
         assertEquals(saved, state.savedValues())
@@ -35,6 +37,42 @@ class BioDeckEditorStateTest {
         assertEquals(original.savedValues(), restored.savedValues())
         restored.selectFaction("超弦体")
         assertTrue(restored.selectableIds.isEmpty())
+    }
+
+    @Test fun aLateUnconfirmedWriteKeepsTheEditedDraftAndDoesNotReplayOnReturn() = runBlocking {
+        val options = cards()
+        val draft = editor(options)
+        val map = mapOf(draft.selectedFaction to options)
+        val started = CompletableDeferred<Unit>()
+        val receipt = CompletableDeferred<ApiResult<SubmitDeckResult>>()
+        var active = true
+        var writes = 0
+        val notices = mutableListOf<DeckNotice>()
+        val session = BioDeckSession(
+            draft, mutableStateOf(true), mutableStateOf(false), this,
+            isDeckActive = { active }, refreshDeck = { fail("Unexpected refresh") },
+            notify = { notices.add(it) },
+            submission = BioDeckSubmissionState(invalidate = {}) { _, _ ->
+                writes++
+                started.complete(Unit)
+                receipt.await()
+            },
+            loggedIn = { true }
+        )
+        session.publish(map, false)
+        withTimeout(3000) { started.await() }
+        session.publish(map, false)
+        draft.intro = "提交后修改"
+        active = false
+        receipt.complete(ApiResult.Error("unknown"))
+        yield()
+        active = true
+        session.refreshLogin()
+        assertFalse(session.isSubmitting)
+        assertNotNull(session.publicationError)
+        assertEquals(R.string.combat_submission_status_unknown_check_the_wiki_first, notices.single().label)
+        assertEquals("提交后修改", draft.intro)
+        assertEquals(1, writes)
     }
 
     @Test fun missingShareIndexRequiresExplicitConsentAndPayloadRemainsComplete() {

@@ -125,6 +125,8 @@ PC 卡牌资料与刷新概率独立。概率页暂时不可用时仍显示已�
 
 ### 编辑与提交
 
+- `BioCardScreen` 持有编辑会话，`BioTabLoad` 协调当前页签，`BioCatalogPage`、`BioCatalogRows` 与 `BioDetails` 分别负责列表、条目和弹层。`BioDeckSession` 持有草稿与本次提交回执；重建只恢复草稿和展示状态。刷新暂缺当前阵营时保留该阵营和选卡，不能改选返回的第一组。`BioLabels` 仅转换结构化的品质、阵营和分类标签。
+
 - `BioDeckEditorState` 管理可保存草稿、阵营切换、默认卡合并、选择上限、稀有度校验、导入与完整 payload 生成。测试不需要运行 Compose UI 或真实网络。
 - 恢复后卡表暂时为空不会清空草稿；同阵营卡表重新到达不清掉选择，明确换阵营才清选卡。旧实现无条件在 `LaunchedEffect(selectedFaction)` 清除恢复的选卡已移除。
 - 导入先成功解码再替换选择，失败不毁掉原草稿。失效卡 ID、品质不足、未登录、无名称等发布前拒绝。

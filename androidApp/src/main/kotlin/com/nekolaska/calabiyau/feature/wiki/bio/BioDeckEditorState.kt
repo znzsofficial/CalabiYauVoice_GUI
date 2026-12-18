@@ -30,7 +30,7 @@ internal class BioDeckEditorState {
     }
 
     fun reconcileFactions(factions: List<String>) {
-        if (factions.isNotEmpty() && selectedFaction !in factions) selectFaction(factions.first())
+        if (selectedFaction.isBlank() && factions.isNotEmpty()) selectFaction(factions.first())
     }
 
     fun selection(cards: List<DeckCardOption>): List<String> =
