@@ -263,7 +263,7 @@ fun FileManagerScreen(
             selectedFiles = emptySet(); isSelectionMode = false
             selectedFile = null
             showRenameDialog = false; showDeleteDialog = false; showBatchDeleteDialog = false
-            loadError = DirectoryReadFailure(readRequest, fileOperationFailureMessage(e.javaClass.simpleName, e, strings))
+            loadError = DirectoryReadFailure(readRequest, fileOperationFailureMessage(strings.getString(R.string.ui_could_not_read_files), e, strings))
         }
     }
 
@@ -449,7 +449,7 @@ fun FileManagerScreen(
                             scope.launch {
                                 try {
                                     val directory = withContext(Dispatchers.IO) {
-                                        require(pickedDirectory.isDirectory && pickedDirectory.isWithinManagedRoot(rootDir)) { strings.getString(R.string.ui_folder_unavailable) }
+                                        requireFile(pickedDirectory.isDirectory && pickedDirectory.isWithinManagedRoot(rootDir), R.string.ui_folder_unavailable)
                                         pickedDirectory
                                     }
                                     if (hasCurrentSnapshot()) pickDirectory?.invoke(directory)
@@ -1310,29 +1310,23 @@ private fun Exception.fileErrno(): Int? = generateSequence<Throwable>(this) { it
     .take(16).filterIsInstance<ErrnoException>().firstOrNull()?.errno
 
 /** Only app-defined reasons and known system codes may be displayed or copied. */
-internal fun fileOperationFailureMessage(fallback: String, error: Exception, strings: android.content.res.Resources? = null): String {
-    if (error is SecurityException) return strings?.getString(R.string.ui_error_permission, fallback) ?: "$fallback：没有存储权限"
-    return when (error.fileErrno()) {
-        OsConstants.EACCES, OsConstants.EPERM -> strings?.getString(R.string.ui_error_permission, fallback) ?: "$fallback：没有存储权限"
-        OsConstants.ENOSPC -> strings?.getString(R.string.ui_error_space, fallback) ?: "$fallback：存储空间不足"
-        OsConstants.EROFS -> strings?.getString(R.string.ui_error_readonly, fallback) ?: "$fallback：目录只读"
-        else -> when (val message = error.message) {
-            "同名文件已存在" -> strings?.getString(R.string.ui_file_exists) ?: message
-            "重命名失败，请检查文件状态和存储权限" -> strings?.getString(R.string.ui_file_rename) ?: message
-            "名称不能为 .、..，也不能包含斜线或控制字符" -> strings?.getString(R.string.ui_file_name) ?: message
-            "无法重命名根目录" -> strings?.getString(R.string.ui_file_rename_root) ?: message
-            "文件不在允许的范围内" -> strings?.getString(R.string.ui_file_file_boundary) ?: message
-            "目标必须在原目录内" -> strings?.getString(R.string.ui_file_destination) ?: message
-            "目录不在允许的范围内" -> strings?.getString(R.string.ui_file_folder_boundary) ?: message
-            "目录不存在或已被移走" -> strings?.getString(R.string.ui_file_moved) ?: message
-            "无法读取目录，请检查存储权限" -> strings?.getString(R.string.ui_file_read) ?: message
-            "当前目录不可用" -> strings?.getString(R.string.ui_file_unavailable) ?: message
-            "请选择一个文件" -> strings?.getString(R.string.ui_file_choose) ?: message
-            "请选择至少一个文件" -> strings?.getString(R.string.ui_file_multiple) ?: message
-            "所选文件已不存在或不在允许的范围内" -> strings?.getString(R.string.ui_file_missing) ?: message
-            "不能删除管理根目录或范围外文件" -> strings?.getString(R.string.ui_file_delete_boundary) ?: message
-            else -> fallback
-        }
+internal fun fileFailureLabel(error: Exception): Int? = when (error) {
+    is FileOperationFailure -> error.label
+    is InvalidFileSelection -> error.label
+    is SecurityException -> R.string.ui_error_permission
+    else -> when (error.fileErrno()) {
+        OsConstants.EACCES, OsConstants.EPERM -> R.string.ui_error_permission
+        OsConstants.ENOSPC -> R.string.ui_error_space
+        OsConstants.EROFS -> R.string.ui_error_readonly
+        else -> null
+    }
+}
+
+private fun fileOperationFailureMessage(fallback: String, error: Exception, strings: android.content.res.Resources): String {
+    val label = fileFailureLabel(error) ?: return fallback
+    return when (label) {
+        R.string.ui_error_permission, R.string.ui_error_space, R.string.ui_error_readonly -> strings.getString(label, fallback)
+        else -> strings.getString(label)
     }
 }
 

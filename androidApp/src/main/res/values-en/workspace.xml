@@ -538,4 +538,17 @@
     <string name="ui_file_multiple">Choose at least one file</string>
     <string name="ui_file_missing">File missing or outside the allowed folder</string>
     <string name="ui_file_delete_boundary">Cannot delete the root folder or items outside it</string>
+    <string name="debug_copied">Copied</string>
+    <string name="debug_info">Debug information</string>
+    <string name="debug_menu">Debug menu</string>
+    <string name="debug_copy">Copy device information</string>
+    <string name="debug_test">Trigger test crash</string>
+    <string name="debug_confirm">Trigger a test crash?</string>
+    <string name="debug_note">The app will close and display the crash log.</string>
+    <string name="debug_ok">Confirm</string>
+    <string name="debug_version">Version %1$s</string>
+    <string name="debug_device">Device: %1$s %2$s</string>
+    <string name="debug_os">System: Android %1$s</string>
+    <string name="debug_path">Save location: %1$s</string>
+    <string name="debug_name">Device information</string>
 </resources>

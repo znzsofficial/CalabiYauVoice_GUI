@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.tools
 
+import com.nekolaska.calabiyau.R
 import kotlinx.coroutines.*
 import java.io.File
 import java.io.IOException
@@ -44,7 +45,7 @@ class FileManagerFileSystemTest {
             assertFalse(validManagedFileName(name))
             assertFailsWith<IllegalArgumentException> { renameManagedFile(root, source, name) }
         }
-        assertFailsWith<IOException> { renameManagedFile(root, source, existing.name) }
+        assertEquals(R.string.ui_file_exists, fileFailureLabel(assertFailsWith<IOException> { renameManagedFile(root, source, existing.name) }))
         assertEquals("source", source.readText()); assertEquals("keep", existing.readText())
         val renamed = renameManagedFile(root, source, "语音.wav")
         assertEquals("source", renamed.readText()); assertFalse(source.exists())
@@ -52,7 +53,7 @@ class FileManagerFileSystemTest {
 
     @Test fun emptyDirectoryIsAValidSnapshotButUnreadableAndMissingDirectoriesAreErrors() = withDirectory { root ->
         assertTrue(readManagedDirectory(root, root).isEmpty())
-        assertFailsWith<IOException> { readManagedDirectory(root, File(root, "missing")) }
+        assertEquals(R.string.ui_file_moved, fileFailureLabel(assertFailsWith<IOException> { readManagedDirectory(root, File(root, "missing")) }))
         val denied = object : File(root, "denied") {
             override fun isDirectory() = true
             override fun listFiles(): Array<File>? = null
@@ -62,10 +63,9 @@ class FileManagerFileSystemTest {
 
     @Test fun fileOperationDetailsKeepKnownReasonsAndDropUserPaths() {
         val path = "/storage/emulated/0/Private/recording.wav"
-        assertEquals("同名文件已存在", fileOperationFailureMessage("重命名失败", IOException("同名文件已存在")))
-        assertEquals("目录不存在或已被移走", fileOperationFailureMessage("IOException", IOException("目录不存在或已被移走")))
-        assertEquals("IOException", fileOperationFailureMessage("IOException", IOException("Unable to read $path")))
-        assertEquals("删除未完成：没有存储权限", fileOperationFailureMessage("删除未完成", SecurityException(path)))
+        assertNull(fileFailureLabel(IOException("同名文件已存在")))
+        assertNull(fileFailureLabel(IOException("Unable to read $path")))
+        assertEquals(R.string.ui_error_permission, fileFailureLabel(SecurityException(path)))
     }
 
     @Test fun filePickerAndGalleryExcludeDirectoriesIncludingImageNamedOnes() = withDirectory { root ->

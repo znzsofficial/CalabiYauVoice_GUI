@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.settings
 
+import androidx.compose.ui.platform.LocalResources
+import com.nekolaska.calabiyau.R
+import androidx.compose.ui.res.stringResource
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -251,7 +254,7 @@ internal fun SettingsSingleChoiceDialog(
         },
         shape = AppShapes.dialog,
         confirmButton = {
-            TextButton(onClick = onDismissRequest) { Text("关闭") }
+            TextButton(onClick = onDismissRequest) { Text(stringResource(R.string.core_ui_close)) }
         }
     )
 }
@@ -525,11 +528,12 @@ internal fun SettingsDebugItem(
     showSnack: (String) -> Unit
 ) {
     var showDebugMenu by remember { mutableStateOf(false) }
-    val copyText = rememberPlainTextClipboardCopier { showSnack("已复制") }
+    val strings = LocalResources.current
+    val copyText = rememberPlainTextClipboardCopier { showSnack(strings.getString(R.string.debug_copied)) }
     SettingsItem(
         icon = Icons.Outlined.BugReport,
-        title = "调试信息",
-        subtitle = "版本 $currentVersion",
+        title = strings.getString(R.string.debug_info),
+        subtitle = strings.getString(R.string.debug_version, currentVersion),
         tabularSubtitle = true,
         onClick = { showDebugMenu = true }
     )
@@ -540,7 +544,7 @@ internal fun SettingsDebugItem(
     SettingsDialog(
         onDismissRequest = { showDebugMenu = false },
         icon = { Icon(Icons.Outlined.BugReport, null) },
-        title = { Text("调试菜单") },
+        title = { Text(strings.getString(R.string.debug_menu)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)) {
                 Surface(
@@ -551,10 +555,10 @@ internal fun SettingsDebugItem(
                 ) {
                     Text(
                         buildString {
-                            appendLine("版本: $currentVersion (${Build.VERSION.SDK_INT})")
-                            appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL}")
-                            appendLine("系统: Android ${Build.VERSION.RELEASE}")
-                            append("保存路径: ${AppPrefs.savePath}")
+                            appendLine(strings.getString(R.string.debug_version, currentVersion) + " (${Build.VERSION.SDK_INT})")
+                            appendLine(strings.getString(R.string.debug_device, Build.MANUFACTURER, Build.MODEL))
+                            appendLine(strings.getString(R.string.debug_os, Build.VERSION.RELEASE))
+                            append(strings.getString(R.string.debug_path, AppPrefs.savePath))
                         },
                         style = AppTextStyles.codeBlock,
                         modifier = Modifier.padding(AppSpacing.large)
@@ -564,18 +568,18 @@ internal fun SettingsDebugItem(
                 OutlinedButton(
                     onClick = {
                         val info = buildString {
-                            appendLine("版本: $currentVersion")
-                            appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL}")
-                            appendLine("系统: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-                            append("保存路径: ${AppPrefs.savePath}")
+                            appendLine(strings.getString(R.string.debug_version, currentVersion))
+                            appendLine(strings.getString(R.string.debug_device, Build.MANUFACTURER, Build.MODEL))
+                            appendLine(strings.getString(R.string.debug_os, Build.VERSION.RELEASE) + " (API ${Build.VERSION.SDK_INT})")
+                            append(strings.getString(R.string.debug_path, AppPrefs.savePath))
                         }
-                        copyText("设备信息", info)
+                        copyText(strings.getString(R.string.debug_name), info)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Outlined.ContentCopy, null, Modifier.size(AppSizes.iconSmall))
                     Spacer(Modifier.width(AppSpacing.itemGap))
-                    Text("复制设备信息")
+                    Text(strings.getString(R.string.debug_copy))
                 }
 
                 FilledTonalButton(
@@ -588,13 +592,13 @@ internal fun SettingsDebugItem(
                 ) {
                     Icon(Icons.Outlined.Warning, null, Modifier.size(AppSizes.iconSmall))
                     Spacer(Modifier.width(AppSpacing.itemGap))
-                    Text("触发测试崩溃")
+                    Text(strings.getString(R.string.debug_test))
                 }
             }
         },
         shape = AppShapes.dialog,
         confirmButton = {
-            TextButton(onClick = { showDebugMenu = false }) { Text("关闭") }
+            TextButton(onClick = { showDebugMenu = false }) { Text(stringResource(R.string.core_ui_close)) }
         }
     )
 
@@ -608,8 +612,8 @@ internal fun SettingsDebugItem(
                     tint = MaterialTheme.colorScheme.error
                 )
             },
-            title = { Text("确认触发崩溃？") },
-            text = { Text("应用会立即关闭并显示崩溃日志页面。") },
+            title = { Text(strings.getString(R.string.debug_confirm)) },
+            text = { Text(strings.getString(R.string.debug_note)) },
             shape = AppShapes.dialog,
             confirmButton = {
                 FilledTonalButton(
@@ -618,10 +622,10 @@ internal fun SettingsDebugItem(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
-                ) { Text("确认") }
+                ) { Text(strings.getString(R.string.debug_ok)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCrashConfirm = false }) { Text("取消") }
+                TextButton(onClick = { showCrashConfirm = false }) { Text(strings.getString(R.string.core_ui_cancel)) }
             }
         )
     }

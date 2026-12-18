@@ -538,4 +538,17 @@
     <string name="ui_file_multiple">请选择至少一个文件</string>
     <string name="ui_file_missing">所选文件已不存在或不在允许的范围内</string>
     <string name="ui_file_delete_boundary">不能删除管理根目录或范围外文件</string>
+    <string name="debug_copied">已复制</string>
+    <string name="debug_info">调试信息</string>
+    <string name="debug_menu">调试菜单</string>
+    <string name="debug_copy">复制设备信息</string>
+    <string name="debug_test">触发测试崩溃</string>
+    <string name="debug_confirm">确认触发崩溃？</string>
+    <string name="debug_note">应用会立即关闭并显示崩溃日志页面。</string>
+    <string name="debug_ok">确认</string>
+    <string name="debug_version">版本 %1$s</string>
+    <string name="debug_device">设备：%1$s %2$s</string>
+    <string name="debug_os">系统：Android %1$s</string>
+    <string name="debug_path">保存路径：%1$s</string>
+    <string name="debug_name">设备信息</string>
 </resources>
