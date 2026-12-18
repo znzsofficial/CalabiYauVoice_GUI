@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import android.content.res.Resources
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropArtworkIndex
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionDropItem
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionDropPoolGroup
@@ -8,21 +10,31 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntry
 /** Evidence for the same searchable values as ExtractionEntry.matches; no inferred item membership. */
 internal data class ExtractionDropMatchEvidence(
     val label: String,
-    val snippet: String,
+    val snippet: String = "",
     val items: List<ExtractionDropItem> = emptyList(),
     val isNameMatch: Boolean = false
 ) {
-    // A matching name is already the title. A Wiki field may independently be labeled “名称”.
-    val caption: String? get() = if (isNameMatch) null else "$label：$snippet"
+    fun displayCaption(texts: Resources, pictured: ExtractionDropItem? = null): String? {
+        if (isNameMatch) return null
+        val value = when {
+            items.isNotEmpty() -> {
+                val preview = previewItems(pictured)
+                    .joinToString(texts.getString(R.string.extraction_separator)) {
+                        texts.getString(R.string.extraction_match, it.name, texts.extractionLabel(it.qualityLabel))
+                    }
+                if (items.size > 3) texts.getString(R.string.extraction_match_total, preview, items.size) else preview
+            }
+            label == "物品品质" -> texts.extractionLabel(snippet)
+            else -> snippet
+        }
+        return texts.getString(R.string.extraction_field, texts.extractionLabel(label), value)
+    }
 
-    fun captionWithThumbnail(item: ExtractionDropItem?): String? =
-        if (item == null || item == items.firstOrNull()) caption else "$label：${itemSnippet(items, item)}"
+    // Keep the pictured name and its exact quality together, even if only a later match has artwork.
+    fun previewItems(pictured: ExtractionDropItem?): List<ExtractionDropItem> =
+        if (pictured == null) items.take(3)
+        else (sequenceOf(pictured) + items.asSequence().filterNot { it == pictured }).take(3).toList()
 }
-
-// Put the illustrated name and quality together first, even when only a later match has artwork.
-private fun itemSnippet(items: List<ExtractionDropItem>, first: ExtractionDropItem = items.first()): String =
-    (sequenceOf(first) + items.asSequence().filterNot { it == first }).take(3).joinToString("、") { "${it.name}（${it.qualityLabel}）" } +
-        if (items.size > 3) " 等 ${items.size} 项" else ""
 
 internal fun dropPreviewArtwork(query: String, evidence: ExtractionDropMatchEvidence?, groups: List<ExtractionDropPoolGroup>,
     artwork: DropArtworkIndex): Pair<ExtractionDropItem, String>? {
@@ -38,7 +50,7 @@ internal fun extractionDropMatchEvidence(entry: ExtractionEntry, query: String,
         group.items.filter { it.contains(keyword, ignoreCase = true) }
             .map { ExtractionDropItem(it, group.label, group.qualityCode) }
     }.distinctBy { it.key }
-    if (items.isNotEmpty()) return ExtractionDropMatchEvidence("候选物品", itemSnippet(items), items)
+    if (items.isNotEmpty()) return ExtractionDropMatchEvidence("候选物品", items = items)
     fun excerpt(label: String, value: String, isName: Boolean = false): ExtractionDropMatchEvidence? {
         val matchStart = value.indexOf(keyword, ignoreCase = true)
         if (matchStart < 0) return null

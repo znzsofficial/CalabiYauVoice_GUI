@@ -42,7 +42,7 @@ internal fun ExtractionDropCard(
     val previewItem = remember(groups, evidence, artwork, query) {
         dropPreviewArtwork(query, evidence, groups, artwork)
     }
-    val poolSummary = dropCandidateSummary(entry, isContainer, sharedPool)
+    val poolSummary = texts.dropCandidateSummary(entry, isContainer, sharedPool)
     val isZero = entry.dropCountState == DropCountState.ZERO
     TacticalCard(
         onClick = onClick,
@@ -60,11 +60,11 @@ internal fun ExtractionDropCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     val titleParts = entry.name.dropLabelParts()
                     if (titleParts.size > 1) {
-                        Text(titleParts.dropLast(1).joinToString(" "), style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                        Text(titleParts.dropLast(1).joinToString(" ") { texts.extractionLabel(it) }, style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                             color = colors.primary)
                     }
                     Text(
-                        titleParts.lastOrNull() ?: entry.name,
+                        texts.dropHeading(entry, titleParts),
                         style = MaterialTheme.typography.titleMedium.tacticalTabular(),
                         fontWeight = FontWeight.SemiBold,
                         color = if (evidence?.isNameMatch == true) colors.primary else colors.onSurface
@@ -74,7 +74,7 @@ internal fun ExtractionDropCard(
                     if (metadata.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             metadata.forEach { label ->
-                                Text(label, style = MaterialTheme.typography.bodySmall.tacticalTabular(),
+                                Text(texts.extractionLabel(label), style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                     color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -89,11 +89,11 @@ internal fun ExtractionDropCard(
             }
             if (isZero || (isContainer && entry.dropCountState == DropCountState.UNKNOWN)) DropCountStatus(entry)
             val preview = when {
-                evidence != null -> evidence.captionWithThumbnail(previewItem?.first)
-                previewItem != null -> texts.getString(R.string.combat_possible_item, previewItem.first.name, previewItem.first.qualityLabel)
+                evidence != null -> evidence.displayCaption(texts, previewItem?.first)
+                previewItem != null -> texts.getString(R.string.combat_possible_item, previewItem.first.name, texts.extractionLabel(previewItem.first.qualityLabel))
                 !isContainer -> entry.fields.firstOrNull {
                     it.label in setOf("候选池", "阈值", "必掉物", "掉落材料（按权重抽）", "掉落材料（按概率抽）", "掉落件数")
-                }?.let { "${it.label}：${it.value}" }
+                }?.let { texts.getString(R.string.extraction_field, texts.extractionLabel(it.label), texts.extractionValue(it.value)) }
                 else -> null
             }
             if (preview != null) {
@@ -165,18 +165,23 @@ internal fun duplicateDropSourceNames(entries: List<ExtractionEntry>): Set<Strin
     entries.filter { it.containerId != null }.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys
 
 /** Two same-name containers can have different pools. Show only an explicitly published ID. */
-internal fun dropSourceIdentity(entry: ExtractionEntry, duplicateNames: Set<String>): String? =
-    entry.containerId?.takeIf { entry.name in duplicateNames }?.substringAfterLast(':')?.let { "编号 $it" }
+internal fun android.content.res.Resources.dropSourceIdentity(entry: ExtractionEntry, duplicateNames: Set<String>): String? =
+    entry.containerId?.takeIf { entry.name in duplicateNames }?.substringAfterLast(':')?.let { getString(R.string.extraction_identity, it) }
 
 /** An explicitly empty pool and an unpublished table row are different player-facing states. */
-internal fun dropCandidateSummary(entry: ExtractionEntry, isContainer: Boolean, sharedPool: ExtractionEntry? = null): String? {
+internal fun dropCandidateCount(entry: ExtractionEntry, isContainer: Boolean, sharedPool: ExtractionEntry? = null): Int? {
     val groups = sharedPool?.dropPoolGroups ?: entry.dropPoolGroups
     return when {
-        isContainer && entry.containerId == null -> "候选物品尚未公布"
-        groups.isNotEmpty() || isContainer || sharedPool != null -> "${groups.sumOf { it.items.size }} 项候选物品"
+        isContainer && entry.containerId == null -> null
+        groups.isNotEmpty() || isContainer || sharedPool != null -> groups.sumOf { it.items.size }
         else -> null
     }
 }
+
+internal fun android.content.res.Resources.dropCandidateSummary(
+    entry: ExtractionEntry, isContainer: Boolean, sharedPool: ExtractionEntry? = null
+): String? = dropCandidateCount(entry, isContainer, sharedPool)?.let { getString(R.string.combat_possible_items_alt, it) }
+    ?: if (isContainer) getString(R.string.combat_possible_items_unpublished) else null
 
 /** A source's semantic type is reliable; an item in its pool is not a portrait of that source. */
 @Composable

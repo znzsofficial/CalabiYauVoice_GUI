@@ -82,7 +82,9 @@ class ExtractionDrop120524Test {
         val record = dropSourceRecords(emptyList(), data).single { it.entry == ammo }
         val search = DropSourceSearch(listOf(record), data)
         assertEquals(ammo, search.filter("伏闪", null).single().entry)
-        assertEquals("候选物品：伏闪（Q8 特殊）", extractionDropMatchEvidence(ammo, "伏闪", pool.dropPoolGroups)?.caption)
+        val match = assertNotNull(extractionDropMatchEvidence(ammo, "伏闪", pool.dropPoolGroups))
+        assertEquals("候选物品", match.label)
+        assertEquals("伏闪" to "Q8 特殊", match.items.single().let { it.name to it.qualityLabel })
         assertTrue(search.filter("从高到低", null).isEmpty())
         assertTrue(search.filter("空投", null).isEmpty())
         val view = sourcePoolDetail(ammo, pool)

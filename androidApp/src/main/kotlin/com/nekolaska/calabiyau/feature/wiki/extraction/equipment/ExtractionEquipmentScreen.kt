@@ -2,6 +2,8 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.equipment
 
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionRefreshError
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -71,13 +73,13 @@ private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWiki
         }
     }
     val conditions = buildList {
-        category?.let { add(ExtractionFilterCondition(it) { if (active()) category = null }) }
+        category?.let { add(ExtractionFilterCondition(texts.extractionLabel(it)) { if (active()) category = null }) }
         quality?.let { code ->
             val label = page.qualities.find { it.code == code }?.label ?: "Q$code"
-            add(ExtractionFilterCondition(label) { if (active()) quality = null })
+            add(ExtractionFilterCondition(texts.extractionLabel(label)) { if (active()) quality = null })
         }
         if (sort != EquipmentSort.DEFAULT) {
-            add(ExtractionFilterCondition(texts.getString(R.string.combat_sort_descending, sort.label)) { if (active()) sort = EquipmentSort.DEFAULT })
+            add(ExtractionFilterCondition(texts.getString(R.string.combat_sort_descending, texts.extractionLabel(sort.label))) { if (active()) sort = EquipmentSort.DEFAULT })
         }
     }
     val background = MaterialTheme.colorScheme.background
@@ -85,7 +87,7 @@ private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWiki
     val unit = if (kind == EquipmentKind.GUNS) texts.getString(R.string.combat_guns_alt) else texts.getString(R.string.combat_armor_sets)
     Scaffold(containerColor = background, topBar = {
         WikiPageTopBar(
-            title = kind.title, onBack = { if (active()) onBack() },
+            title = texts.extractionLabel(kind.title), onBack = { if (active()) onBack() },
             onRefresh = { if (active()) state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
             wikiUrl = url, onOpenWikiUrl = { if (active()) { leaveSearch(); onOpenWikiUrl(it) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = background)
@@ -93,6 +95,7 @@ private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWiki
     }) { padding ->
         ApiResourceContent(
             state,
+            retainedErrorMessage = { texts.extractionRefreshError(it.kind) },
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             enablePullToRefresh = active(),
             isDataEmpty = { it.series.isEmpty() },
@@ -185,7 +188,7 @@ internal fun EquipmentSeriesCard(kind: EquipmentKind, row: EquipmentRow, sort: E
         Text(series.name, style = MaterialTheme.typography.titleMedium.tacticalTabular(), fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             EquipmentQualityLabel(variant.quality, asBadge = true)
-            if (kind == EquipmentKind.GUNS && series.category.isNotBlank()) TacticalBadge(series.category)
+            if (kind == EquipmentKind.GUNS && series.category.isNotBlank()) TacticalBadge(texts.extractionLabel(series.category))
             TacticalBadge(texts.getString(R.string.combat_tiers, series.variants.size), tabular = true)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -248,7 +251,7 @@ internal fun EquipmentFilterPanel(
             ExtractionFilterGroup(label) {
                 TacticalFilterChip(texts.getString(R.string.combat_all, label), category == null, onClick = { onCategory(null) })
                 page.categories.forEach { value ->
-                    TacticalFilterChip(value, category == value, onClick = { onCategory(value.takeUnless { it == category }) })
+                    TacticalFilterChip(texts.extractionLabel(value), category == value, onClick = { onCategory(value.takeUnless { it == category }) })
                 }
             }
         }
@@ -258,7 +261,7 @@ internal fun EquipmentFilterPanel(
                 page.qualities.forEach { option ->
                     val selected = quality == option.code
                     TacticalFilterChip(
-                        option.label, selected, onClick = { onQuality(option.code.takeUnless { selected }) },
+                        texts.extractionLabel(option.label), selected, onClick = { onQuality(option.code.takeUnless { selected }) },
                         colorDot = equipmentQualityColor(option, extractionChoiceBackground(selected))
                     )
                 }
@@ -273,7 +276,7 @@ internal fun EquipmentFilterPanel(
                         else -> true
                     }
                 }.forEach { option ->
-                    val label = if (option == EquipmentSort.DEFAULT) option.label else texts.getString(R.string.combat_sort_descending, option.label)
+                    val label = if (option == EquipmentSort.DEFAULT) texts.extractionLabel(option.label) else texts.getString(R.string.combat_sort_descending, texts.extractionLabel(option.label))
                     TacticalFilterChip(label, sort == option, onClick = { onSort(option) })
                 }
             }

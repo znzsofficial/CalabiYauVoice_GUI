@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.equipment
 
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
@@ -62,7 +63,7 @@ internal fun EquipmentDetail(
     if (showImage && !image.isNullOrBlank() && isActive()) {
         ImagePreviewDialog(
             model = WikiImageUrls.originalFromThumbnail(image),
-            contentDescription = texts.getString(R.string.combat_equipment_image, series.name, item.quality.label),
+            contentDescription = texts.getString(R.string.combat_equipment_image, series.name, texts.extractionLabel(item.quality.label)),
             onDismiss = { if (isActive()) showImage = false }
         )
     }
@@ -99,7 +100,7 @@ internal fun EquipmentDetailPanel(
                 title = series.name,
                 accent = equipmentQualityColor(item.quality, colors.surfaceContainerLow),
                 artwork = if (item.imageUrl.isNullOrBlank()) null else { modifier ->
-                    EquipmentThumbnail(kind, item, modifier, previewLabel = texts.getString(R.string.combat_view_original_image_of_alt, series.name, item.quality.label), onPreview = onPreview)
+                    EquipmentThumbnail(kind, item, modifier, previewLabel = texts.getString(R.string.combat_view_original_image_of_alt, series.name, texts.extractionLabel(item.quality.label)), onPreview = onPreview)
                 }
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -114,7 +115,7 @@ internal fun EquipmentDetailPanel(
                 TacticalSectionHeader(texts.getString(R.string.combat_compare_rarities))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     VariantMenu(
-                        label = texts.getString(R.string.combat_current, item.quality.label),
+                        label = texts.getString(R.string.combat_current, texts.extractionLabel(item.quality.label)),
                         quality = item.quality,
                         variants = series.variants,
                         selectedId = item.id,
@@ -124,7 +125,7 @@ internal fun EquipmentDetailPanel(
                         onSelect(chosen)
                     }
                     VariantMenu(
-                        label = if (peer == null) texts.getString(R.string.combat_choose_rarity) else texts.getString(R.string.page_vs, peer.quality.label),
+                        label = if (peer == null) texts.getString(R.string.combat_choose_rarity) else texts.getString(R.string.page_vs, texts.extractionLabel(peer.quality.label)),
                         quality = peer?.quality,
                         variants = series.variants.filterNot { it.id == item.id },
                         selectedId = peer?.id,
@@ -214,7 +215,7 @@ private fun VariantMenu(
                 variants.forEach { variant ->
                     val selected = selectedId == variant.id
                     TacticalSelectionRow(
-                        title = variant.quality.label,
+                        title = LocalResources.current.extractionLabel(variant.quality.label),
                         selected = selected,
                         colorDot = equipmentQualityColor(variant.quality, extractionChoiceBackground(selected)),
                         onClick = { if (isActive()) { open = false; choose(variant) } }

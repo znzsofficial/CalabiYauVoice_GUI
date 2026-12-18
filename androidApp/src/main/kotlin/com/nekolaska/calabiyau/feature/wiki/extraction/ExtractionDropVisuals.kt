@@ -45,7 +45,7 @@ internal fun ExtractionDropQualityBadge(label: String, code: Int) {
     val colors = MaterialTheme.colorScheme
     val tint = color.copy(alpha = 0.10f)
     TacticalBadge(
-        text = label.ifBlank { if (code > 0) "Q$code" else texts.getString(R.string.combat_unknown_rarity) },
+        text = texts.extractionLabel(label).ifBlank { if (code > 0) "Q$code" else texts.getString(R.string.combat_unknown_rarity) },
         tabular = true,
         dotColor = catalogQualityMark(code, tint.compositeOver(colors.surfaceContainerLow), label = label),
         containerColor = tint,

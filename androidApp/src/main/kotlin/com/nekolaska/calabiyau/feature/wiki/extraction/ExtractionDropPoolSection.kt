@@ -146,7 +146,7 @@ internal fun ExtractionDetailItemRow(
                 if (qualityLabel.isNotBlank() || secondaryBadge != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (qualityLabel.isNotBlank()) ExtractionDropQualityBadge(label = qualityLabel, code = qualityCode)
-                        secondaryBadge?.let { TacticalBadge(it, dotColor = colors.tertiary) }
+                        secondaryBadge?.let { TacticalBadge(texts.extractionLabel(it), dotColor = colors.tertiary) }
                     }
                 }
             }

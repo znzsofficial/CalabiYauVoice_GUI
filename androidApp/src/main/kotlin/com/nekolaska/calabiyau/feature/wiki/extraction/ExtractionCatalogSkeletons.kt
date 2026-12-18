@@ -39,7 +39,7 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKi
 internal fun ExtractionCatalogSkeleton(kind: ExtractionCatalogKind, modifier: Modifier = Modifier) = ShimmerGroup {
     val texts = LocalResources.current
     val loading = modifier.clearAndSetSemantics {
-        contentDescription = texts.getString(R.string.combat_loading, kind.title)
+        contentDescription = texts.getString(R.string.combat_loading, texts.extractionLabel(kind.title))
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }
     LazyVerticalGrid(

@@ -11,11 +11,11 @@ class ExtractionDropMatchEvidenceTest {
                 ExtractionDropPoolGroup("Q2 精致", listOf("切割器"), 2)
             ))
         val evidence = assertNotNull(extractionDropMatchEvidence(entry, " 切割器 "))
-        assertEquals("候选物品：切割器（Q8 装备）、切割器（Q2 精致）", evidence.caption)
+        assertEquals("候选物品", evidence.label)
         assertEquals(listOf("Q8 装备", "Q2 精致"), evidence.items.map { it.qualityLabel })
-        assertFalse(evidence.snippet.contains("护甲"))
+        assertEquals(listOf("切割器", "切割器"), evidence.previewItems(null).map { it.name })
         val qualityMatch = assertNotNull(extractionDropMatchEvidence(entry, "Q8"))
-        assertEquals("物品品质：Q8 装备", qualityMatch.caption)
+        assertEquals("物品品质" to "Q8 装备", qualityMatch.label to qualityMatch.snippet)
         assertTrue(qualityMatch.items.isEmpty())
     }
 
@@ -24,15 +24,16 @@ class ExtractionDropMatchEvidenceTest {
             ExtractionField("本节掉落说明", "普通前文".repeat(30) + "Boss阶段需确认" + "普通后文".repeat(30))
         ))
         val evidence = assertNotNull(extractionDropMatchEvidence(entry, "boss"))
-        assertEquals("本节掉落说明：${evidence.snippet}", evidence.caption)
+        assertEquals("本节掉落说明", evidence.label)
         assertTrue(evidence.snippet.contains("Boss阶段需确认"))
         assertTrue(evidence.snippet.length < 100)
         assertTrue(evidence.items.isEmpty())
         val name = assertNotNull(extractionDropMatchEvidence(entry, "医疗"))
         assertTrue(name.isNameMatch)
-        assertNull(name.caption)
         val sameLabel = entry.copy(fields = listOf(ExtractionField("名称", "另一名称")))
-        assertEquals("名称：另一名称", extractionDropMatchEvidence(sameLabel, "另一")?.caption)
+        val field = assertNotNull(extractionDropMatchEvidence(sameLabel, "另一"))
+        assertFalse(field.isNameMatch)
+        assertEquals("名称" to "另一名称", field.label to field.snippet)
         assertNull(extractionDropMatchEvidence(entry, "切割器"))
         assertNull(extractionDropMatchEvidence(entry, " "))
     }
@@ -49,7 +50,7 @@ class ExtractionDropMatchEvidenceTest {
         val (pictured, image) = assertNotNull(dropPreviewArtwork(name, evidence, entry.dropPoolGroups, artwork))
         assertEquals("https://example.org/q4.png", image)
         assertEquals("Q4 完美", pictured.qualityLabel)
-        assertEquals("候选物品：自动维护（Q4 完美）、自动维护（Q8 特殊）", evidence.captionWithThumbnail(pictured))
+        assertEquals(listOf("Q4 完美", "Q8 特殊"), evidence.previewItems(pictured).map { it.qualityLabel })
         assertNull(dropPreviewArtwork("储运箱", extractionDropMatchEvidence(entry, "储运箱"), entry.dropPoolGroups, artwork))
     }
 

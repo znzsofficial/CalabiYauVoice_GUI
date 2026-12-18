@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.ui.wikiDiagnostic
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
@@ -32,7 +33,7 @@ import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
-import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
+
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.qualityCode
@@ -101,7 +102,7 @@ internal fun ExtractionItemDetailPanel(
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (entry.qualityLabel.isNotBlank()) ExtractionCatalogQualityBadge(entry.qualityLabel, entry.quality)
-                    if (entry.category.isNotBlank()) TacticalBadge(if (isAttachment) texts.getString(R.string.combat_slot, entry.category) else entry.category, tabular = true)
+                    if (entry.category.isNotBlank()) TacticalBadge(if (isAttachment) texts.getString(R.string.combat_slot, texts.extractionLabel(entry.category)) else texts.extractionLabel(entry.category), tabular = true)
                 }
             }
         }
@@ -223,7 +224,7 @@ internal fun ExtractionDetailSheet(
     }) {
         item(key = "title", contentType = "title") {
             val titleParts = entry.name.dropLabelParts()
-            ExtractionDetailHeader(titleParts.lastOrNull() ?: entry.name, headerAccent) {
+            ExtractionDetailHeader(texts.dropHeading(entry, titleParts), headerAccent) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val labels = (titleParts.dropLast(1) + listOf(difficulty.label, entry.category, entry.qualityLabel) + entry.tags)
                         .flatMap { it.dropLabelParts() }.distinct()
@@ -231,10 +232,10 @@ internal fun ExtractionDetailSheet(
                         val dot = if (label == entry.qualityLabel) {
                             catalogQualityMark(headerCode, colors.surfaceContainerHigh, label = entry.qualityLabel)
                         } else null
-                        TacticalBadge(label, tabular = true, dotColor = dot)
+                        TacticalBadge(texts.extractionLabel(label), tabular = true, dotColor = dot)
                     }
                 }
-                evidence?.caption?.let { caption ->
+                evidence?.displayCaption(texts)?.let { caption ->
                     Surface(
                         shape = TacticalStyle.badgeShape,
                         color = colors.primaryContainer,
@@ -293,7 +294,7 @@ internal fun ExtractionDetailSheet(
                 offlineAgeMs?.let { OfflineBanner(ageMs = it) }
                 refreshError?.let { error ->
                     val dataSubject = if (containerDetails) texts.getString(R.string.combat_container_drops) else subject
-                    val title = "$dataSubject：${retainedWikiPageError(error)}"
+                    val title = texts.getString(R.string.extraction_field, dataSubject, texts.extractionRefreshError(error.kind))
                     if (difficulty.isLegacy) {
                         Text(
                             title,
@@ -302,7 +303,7 @@ internal fun ExtractionDetailSheet(
                         )
                     } else {
                         WikiListGroupError(
-                            message = error.message,
+                            message = error.wikiDiagnostic(texts),
                             loading = false,
                             title = title,
                             modifier = Modifier,
@@ -325,7 +326,7 @@ internal fun ExtractionDetailSheet(
                                 when (reportedCount) {
                                     "暂不可用" -> texts.getString(R.string.combat_drop_count_probabilities_unavailable)
                                     null, "", "—" -> texts.getString(R.string.combat_unknown_drop_count)
-                                    else -> texts.getString(R.string.combat_unknown_drop_count_ncount_probabilities, reportedCount)
+                                    else -> texts.getString(R.string.combat_unknown_drop_count_ncount_probabilities, texts.extractionValue(reportedCount))
                                 },
                                 style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                 color = colors.onSurfaceVariant
@@ -525,7 +526,7 @@ private fun ExtractionPoolQualityFilter(qualities: List<Pair<String, Int?>>, sel
             summary = summary,
             label = texts.getString(R.string.combat_filter_by_rarity),
             onClick = { focus.clearFocus(); expanded = !expanded },
-            conditions = if (selectedQuality == null) emptyList() else listOf(ExtractionFilterCondition(selectedQuality) { onSelect(null) })
+            conditions = if (selectedQuality == null) emptyList() else listOf(ExtractionFilterCondition(texts.extractionLabel(selectedQuality)) { onSelect(null) })
         )
         if (expanded) FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -534,7 +535,7 @@ private fun ExtractionPoolQualityFilter(qualities: List<Pair<String, Int?>>, sel
             TacticalFilterChip(texts.getString(R.string.ui_rarity), selectedQuality == null, onClick = { onSelect(null); expanded = false })
             qualities.forEach { [label, code] ->
                 val selected = selectedQuality == label
-                TacticalFilterChip(label, selected, onClick = { onSelect(label); expanded = false },
+                TacticalFilterChip(texts.extractionLabel(label), selected, onClick = { onSelect(label); expanded = false },
                     colorDot = catalogQualityMark(code, extractionChoiceBackground(selected), label = label))
             }
         }

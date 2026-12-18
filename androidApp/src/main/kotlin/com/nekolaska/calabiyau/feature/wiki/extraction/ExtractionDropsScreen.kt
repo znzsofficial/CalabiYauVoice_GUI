@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.ui.wikiDiagnostic
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
 import androidx.activity.compose.BackHandler
@@ -85,7 +86,7 @@ import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
+
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.extractionDropRateApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.fetchExtractionDropPage
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.rememberDropArtwork
@@ -123,7 +124,7 @@ private fun dropLoadMessage(texts: android.content.res.Resources, subject: Strin
 }
 
 private fun dropSourceDiagnostics(texts: android.content.res.Resources, container: ApiResult.Error?, catalog: ApiResult.Error?) = listOfNotNull(
-    container?.let { texts.getString(R.string.combat_container_drops_alt, it.message) }, catalog?.let { texts.getString(R.string.combat_source_notes_alt, it.message) }
+    container?.let { texts.getString(R.string.combat_container_drops_alt, it.wikiDiagnostic(texts)) }, catalog?.let { texts.getString(R.string.combat_source_notes_alt, it.wikiDiagnostic(texts)) }
 ).joinToString("\n")
 
 @Composable
@@ -139,9 +140,9 @@ private fun DropLoadIssue(
         Text(texts.getString(R.string.combat_no_cached_data_for, subject), style = MaterialTheme.typography.bodySmall)
     } else {
         WikiListGroupError(
-            message = error.message,
+            message = error.wikiDiagnostic(texts),
             loading = false,
-            title = if (hasPreviousContent) "$subject：${retainedWikiPageError(error)}"
+            title = if (hasPreviousContent) texts.getString(R.string.extraction_field, subject, texts.extractionRefreshError(error.kind))
                 else dropLoadMessage(texts, subject, error.kind),
             modifier = Modifier,
             retryLabel = texts.getString(R.string.combat_retry, subject),
@@ -383,7 +384,7 @@ private fun DropDifficultyScreen(
                         val blockingError: (@Composable () -> Unit)? = if (activeError != null &&
                             !difficulty.isLegacy && location.itemName == null && active.data.isEmpty()) {
                             {
-                                ErrorState(message = activeError.message, kind = activeError.kind, onRetry = {
+                                ErrorState(message = activeError.wikiDiagnostic(texts), kind = activeError.kind, onRetry = {
                                     if (active.error === activeError) refreshResource(active)
                                 })
                             }
@@ -521,7 +522,8 @@ private fun DropDifficultyScreen(
             }
             sharedPool != null -> detailState.SaveableStateProvider(detailKey) {
                 ExtractionDetailSheet(
-                    sourcePoolDetail(source!!, sharedPool), location.query, resource = catalog, sharedSourceList = true,
+                    sourcePoolDetail(source!!, sharedPool, texts.getString(R.string.extraction_item_list, source.name)),
+                    location.query, resource = catalog, sharedSourceList = true,
                     artwork = artwork, onFindItem = { item -> navigate { it.openItem(item) } }, difficulty = difficulty,
                     onRefresh = { refreshResource(catalog) },
                     dismissLabel = texts.getString(R.string.combat_back_to_source_notes), onDismiss = ::goBack
@@ -612,9 +614,9 @@ private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Text(
-                difficulty.label,
+                texts.extractionLabel(difficulty.label),
                 Modifier.clearAndSetSemantics {
-                    contentDescription = if (difficulty.isLegacy) difficulty.label else texts.getString(R.string.combat_difficulty, difficulty.label)
+                    contentDescription = if (difficulty.isLegacy) texts.extractionLabel(difficulty.label) else texts.getString(R.string.combat_difficulty, texts.extractionLabel(difficulty.label))
                 },
                 style = MaterialTheme.typography.labelMedium
             )
@@ -626,7 +628,7 @@ private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean
             options.forEach { option ->
                 SelectableDropdownMenuItem(
                     selected = difficulty == option,
-                    text = { Text(option.label) },
+                    text = { Text(texts.extractionLabel(option.label)) },
                     shapes = MenuDefaults.itemShapes(),
                     onClick = {
                         expanded = false
@@ -665,7 +667,7 @@ private fun DropTaskSwitcher(selectedTask: DropTask, enabled: Boolean, onSelect:
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(androidx.compose.ui.res.stringResource(if (task == DropTask.ITEMS) R.string.combat_by_items else R.string.combat_by_sources), style = MaterialTheme.typography.labelMedium,
+                    Text(androidx.compose.ui.res.stringResource(task.displayRes), style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = textColor)
                 }
@@ -675,8 +677,8 @@ private fun DropTaskSwitcher(selectedTask: DropTask, enabled: Boolean, onSelect:
 }
 
 /** A shared pool proves membership only, even when two sources are in the same section. */
-internal fun sourcePoolDetail(source: ExtractionEntry, pool: ExtractionEntry): ExtractionEntry =
-    pool.copy(name = "${source.name}的物品清单", category = source.category, sourceCategory = source.category,
+internal fun sourcePoolDetail(source: ExtractionEntry, pool: ExtractionEntry, title: String = source.name): ExtractionEntry =
+    pool.copy(name = title, category = source.category, sourceCategory = source.category,
         description = source.description, sectionIntroduction = source.sectionIntroduction,
         containerId = null, dropCountState = source.dropCountState,
         fields = pool.fields.filter { it.label == "池规模" } +
@@ -710,7 +712,7 @@ internal fun ExtractionDropBrowser(
     val countSummary = if (view == ExtractionDropView.SOURCES && filtered.isNotEmpty()) {
         val pools = filtered.count { it.isContainer }
         val notes = filtered.size - pools
-        listOfNotNull(texts.getString(R.string.combat_containers, pools).takeIf { pools > 0 }, texts.getString(R.string.combat_source_notes_alt_alt, notes).takeIf { notes > 0 }).joinToString("，")
+        listOfNotNull(texts.getString(R.string.combat_containers, pools).takeIf { pools > 0 }, texts.getString(R.string.combat_source_notes_alt_alt, notes).takeIf { notes > 0 }).joinToString(texts.getString(R.string.extraction_separator))
     } else texts.getString(R.string.combat_drop_total, filtered.size, subject)
     val listState = rememberLazyListState()
     // A short skeleton or partial list can clamp a restored index before both sources are ready.
@@ -751,7 +753,7 @@ internal fun ExtractionDropBrowser(
                     label = texts.getString(R.string.combat_filter_categories),
                     onClick = { focus.clearFocus(); filters = true },
                     enabled = records.isNotEmpty(),
-                    conditions = listOfNotNull(category?.let { ExtractionFilterCondition(it) { category = null } })
+                    conditions = listOfNotNull(category?.let { ExtractionFilterCondition(texts.extractionLabel(it)) { category = null } })
                 )
                 status()
             }
@@ -785,7 +787,7 @@ internal fun ExtractionDropBrowser(
                 sharedPool = sharedPool,
                 artwork = artwork,
                 supportingLabel = texts.getString(R.string.combat_source_notes).takeIf { view == ExtractionDropView.SOURCES && !record.isContainer },
-                identityLabel = dropSourceIdentity(record.entry, duplicateNames),
+                identityLabel = texts.dropSourceIdentity(record.entry, duplicateNames),
                 onClick = { onSelect(record, query) }
             )
         }

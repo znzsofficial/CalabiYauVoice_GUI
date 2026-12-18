@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.feature.wiki.extraction.displayRes
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,22 +51,23 @@ import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_LABEL
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_URL
 
 internal val extractionEquipmentLinks = listOf(
-    ExtractionCatalogKind.LOOT.let { TopicLink(it.title, it.pageName, WikiRoute.ExtractionCatalog(it)) },
-    TopicLink("枪械图鉴", "$EXTRACTION_MODE_PAGE/枪械图鉴", WikiRoute.ExtractionGuns),
-    TopicLink("防具图鉴", "$EXTRACTION_MODE_PAGE/防具图鉴", WikiRoute.ExtractionArmor),
-    ExtractionCatalogKind.ATTACHMENTS.let { TopicLink(it.title, it.pageName, WikiRoute.ExtractionCatalog(it)) }
+    ExtractionCatalogKind.LOOT.let { TopicLink(R.string.extract_loot, it.title, it.pageName, WikiRoute.ExtractionCatalog(it)) },
+    TopicLink(R.string.extract_guns, "枪械图鉴", "$EXTRACTION_MODE_PAGE/枪械图鉴", WikiRoute.ExtractionGuns),
+    TopicLink(R.string.extract_armor, "防具图鉴", "$EXTRACTION_MODE_PAGE/防具图鉴", WikiRoute.ExtractionArmor),
+    ExtractionCatalogKind.ATTACHMENTS.let { TopicLink(R.string.extract_mods, it.title, it.pageName, WikiRoute.ExtractionCatalog(it)) }
 )
 
 internal val extractionGuideLinks = listOf(
-    TopicLink("模式介绍", EXTRACTION_MODE_PAGE, WikiRoute.ExtractionMode),
-    TopicLink("阵列芯元", "$EXTRACTION_MODE_PAGE/阵列芯元", null),
-    TopicLink("维里昂裂隙资料", RIFT_MAP, WikiRoute.MapDetail(RIFT_MAP, null)),
-    TopicLink(RIFT_WIDGET_LABEL, RIFT_MAP, null, originalUrl = RIFT_WIDGET_URL),
-    TopicLink("工坊", "$EXTRACTION_MODE_PAGE/工坊", WikiRoute.ExtractionWorkshop),
-    TopicLink("掉落表格（基点）", DropDifficulty.BASE.containersPage, null)
+    TopicLink(R.string.catalog_ui_overview, "模式介绍", EXTRACTION_MODE_PAGE, WikiRoute.ExtractionMode),
+    TopicLink(R.string.extract_cores, "阵列芯元", "$EXTRACTION_MODE_PAGE/阵列芯元", null),
+    TopicLink(R.string.extract_guide, "维里昂裂隙资料", RIFT_MAP, WikiRoute.MapDetail(RIFT_MAP, null)),
+    TopicLink(R.string.extract_widget, RIFT_WIDGET_LABEL, RIFT_MAP, null, originalUrl = RIFT_WIDGET_URL),
+    TopicLink(R.string.combat_workshop, "工坊", "$EXTRACTION_MODE_PAGE/工坊", WikiRoute.ExtractionWorkshop),
+    TopicLink(R.string.extract_table, "掉落表格（基点）", DropDifficulty.BASE.containersPage, null)
 )
 
 internal data class TopicLink(
+    val labelRes: Int,
     val label: String,
     val article: String,
     val route: WikiRoute?,
@@ -79,7 +83,7 @@ internal fun ExtractionHubScreen(
     backdrop: Backdrop
 ) {
     fun open(link: TopicLink) = link.route?.let(onNavigateTo) ?: onOpenWikiUrl(link.originalUrl)
-    AggregatePageScaffold(title = "弦溯战线", onBack = onBack, backdrop = backdrop) { insets, pageBackdrop ->
+    AggregatePageScaffold(title = stringResource(R.string.extraction), onBack = onBack, backdrop = backdrop) { insets, pageBackdrop ->
         Box(
             Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
             contentAlignment = Alignment.TopCenter
@@ -104,7 +108,7 @@ internal fun ExtractionHubScreen(
                 }
                 item("equipment") {
                     EquipmentModuleGridSection(
-                        title = "物资与装备",
+                        title = stringResource(R.string.extract_gear),
                         links = extractionEquipmentLinks,
                         backdrop = pageBackdrop,
                         fontScale = fontScale,
@@ -113,7 +117,7 @@ internal fun ExtractionHubScreen(
                 }
                 item("guides") {
                     GuideDirectoryCard(
-                        title = "玩法资料",
+                        title = stringResource(R.string.extract_info),
                         links = extractionGuideLinks,
                         backdrop = pageBackdrop,
                         open = ::open
@@ -161,12 +165,12 @@ private fun DropLookupHeroCard(
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
                 ) {
                     Text(
-                        "掉落查询",
+                        stringResource(R.string.combat_drop_lookup),
                         modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() },
                         style = AppTextStyles.sectionTitle
                     )
                     TacticalBadge(
-                        "维里昂裂隙",
+                        stringResource(R.string.extract_rift),
                         highlighted = true,
                         modifier = Modifier.align(Alignment.CenterVertically)
                     )
@@ -220,7 +224,7 @@ private fun DropActionButton(task: DropTask, modifier: Modifier, open: () -> Uni
         ) {
             Icon(Icons.Outlined.Search, null, Modifier.size(18.dp))
             Spacer(Modifier.width(AppSpacing.medium))
-            Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(task.displayRes), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
     } else {
         val surface = colors.surfaceContainerHigh
@@ -248,7 +252,7 @@ private fun DropActionButton(task: DropTask, modifier: Modifier, open: () -> Uni
         ) {
             Icon(Icons.Outlined.LocationOn, null, Modifier.size(18.dp), tint = primary)
             Spacer(Modifier.width(AppSpacing.medium))
-            Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(task.displayRes), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -372,7 +376,7 @@ private fun EquipmentModuleCard(
     val labels: @Composable (Modifier) -> Unit = { textModifier ->
         Column(textModifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                link.label,
+                stringResource(link.labelRes),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
@@ -504,14 +508,14 @@ private fun TopicDirectoryRow(link: TopicLink, open: () -> Unit) {
         if (isWeb) {
             BoxWithConstraints(Modifier.weight(1f)) {
                 val compact = maxWidth < 176.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-                val sourceLabel = "Wiki 原文"
+                val sourceLabel = stringResource(R.string.combat_chinese_wiki)
                 FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
                 ) {
                     Text(
-                        link.label,
+                        stringResource(link.labelRes),
                         Modifier.align(Alignment.CenterVertically).padding(end = AppSpacing.medium),
                         style = AppTextStyles.listItemTitle,
                         fontWeight = FontWeight.Medium
@@ -528,7 +532,7 @@ private fun TopicDirectoryRow(link: TopicLink, open: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.xSmall)
                         ) {
                             Text(
-                                if (compact) "原文" else sourceLabel,
+                                if (compact) stringResource(R.string.extract_source) else sourceLabel,
                                 modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(sourceLabel) },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSurfaceVariant
@@ -545,7 +549,7 @@ private fun TopicDirectoryRow(link: TopicLink, open: () -> Unit) {
             }
         } else {
             Text(
-                link.label,
+                stringResource(link.labelRes),
                 Modifier.weight(1f),
                 style = AppTextStyles.listItemTitle,
                 fontWeight = FontWeight.Medium
@@ -572,11 +576,12 @@ private fun equipmentModuleAccent(route: WikiRoute?): Color {
     }
 }
 
+@Composable
 private fun equipmentModuleSubtitle(route: WikiRoute?): String = when (route) {
-    WikiRoute.ExtractionGuns -> "品质档对比"
-    WikiRoute.ExtractionArmor -> "护甲与生命"
+    WikiRoute.ExtractionGuns -> stringResource(R.string.extract_compare)
+    WikiRoute.ExtractionArmor -> stringResource(R.string.extract_armor_hp)
     is WikiRoute.ExtractionCatalog ->
-        if (route.kind == ExtractionCatalogKind.ATTACHMENTS) "槽位与效果" else "价值与占格"
+        if (route.kind == ExtractionCatalogKind.ATTACHMENTS) stringResource(R.string.extract_effects) else stringResource(R.string.extract_space)
     else -> ""
 }
 

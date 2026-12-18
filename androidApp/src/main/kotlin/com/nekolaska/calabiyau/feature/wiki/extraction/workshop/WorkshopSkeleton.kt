@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ButtonDefaults
@@ -40,7 +41,7 @@ internal fun WorkshopSkeleton(
     val texts = LocalResources.current
     val recipeTab = tab == WorkshopTab.RECIPES
     Column(modifier.fillMaxSize().clearAndSetSemantics {
-        contentDescription = texts.getString(R.string.combat_loading_alt, tab.title)
+        contentDescription = texts.getString(R.string.combat_loading_alt, texts.extractionLabel(tab.title))
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }) {
         when (tab) {

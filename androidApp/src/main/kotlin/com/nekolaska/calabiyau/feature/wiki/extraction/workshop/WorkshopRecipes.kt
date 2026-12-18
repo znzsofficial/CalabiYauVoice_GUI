@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -104,7 +105,7 @@ private fun RecipeCard(match: RecipeMatch, query: String, onClick: () -> Unit) {
                 if (recipe.category.isNotBlank()) TacticalBadge(recipe.category, tabular = true)
             }
             if (match.materialTiers.isNotEmpty()) {
-                val qualities = match.materialTiers.joinToString("、") { it.quality }
+                val qualities = match.materialTiers.joinToString(texts.getString(R.string.extraction_separator)) { texts.extractionLabel(it.quality) }
                 Text(
                     texts.getString(R.string.combat_rarities_using_this_material, qualities),
                     style = MaterialTheme.typography.bodySmall.tacticalTabular(),
@@ -195,7 +196,7 @@ internal fun LazyListScope.workshopRecipeDetails(
                 val selected = option.quality == tier.quality
                 val background = if (selected) colors.primaryContainer else colors.surfaceContainerLow
                 TacticalFilterChip(
-                    label = option.quality,
+                    label = LocalResources.current.extractionLabel(option.quality),
                     selected = selected,
                     onClick = { onQuality(option.quality) },
                     colorDot = workshopQualityMark(option.quality, background)
@@ -237,7 +238,7 @@ private fun RecipeDetailHeader(recipe: WorkshopRecipe, tier: RecipeTier, onPrevi
     ) {
         WorkshopLabels {
             TacticalBadge(
-                text = texts.getString(R.string.combat_rarity_alt, tier.quality),
+                text = texts.getString(R.string.combat_rarity_alt, texts.extractionLabel(tier.quality)),
                 tabular = true,
                 dotColor = workshopQualityMark(tier.quality, colors.surfaceContainerHigh)
             )

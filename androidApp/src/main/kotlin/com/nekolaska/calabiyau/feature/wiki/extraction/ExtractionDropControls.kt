@@ -156,7 +156,7 @@ internal fun DropFilterSheetBody(
         }
         items(options, key = { "option:$it" }) { option ->
             TacticalSelectionRow(
-                title = option.ifBlank { texts.getString(R.string.combat_unknown_rarity) },
+                title = texts.extractionLabel(option).ifBlank { texts.getString(R.string.combat_unknown_rarity) },
                 selected = option == selected,
                 colorDot = qualityDot(option, option == selected),
                 onClick = { onSelect(option) }

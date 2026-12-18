@@ -272,7 +272,7 @@ internal fun ExtractionSpecGrid(fields: List<ExtractionField>) {
             fields.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     row.forEach { field ->
-                        TacticalSpecTile(field.label, field.value, Modifier.weight(1f).fillMaxHeight()
+                        TacticalSpecTile(LocalResources.current.extractionLabel(field.label), LocalResources.current.extractionValue(field.value), Modifier.weight(1f).fillMaxHeight()
                             .semantics(mergeDescendants = true) {})
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -286,7 +286,7 @@ internal fun ExtractionSpecGrid(fields: List<ExtractionField>) {
 internal fun ExtractionDetailField(label: String, value: String, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-        Text(value, style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = colors.onSurface)
+        Text(LocalResources.current.extractionLabel(label), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+        Text(LocalResources.current.extractionValue(value), style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = colors.onSurface)
     }
 }

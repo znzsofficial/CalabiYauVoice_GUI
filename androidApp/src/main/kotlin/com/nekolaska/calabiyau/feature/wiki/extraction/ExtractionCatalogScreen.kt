@@ -101,14 +101,14 @@ fun ExtractionCatalogScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     fun leaveSearch() { focus.clearFocus(); keyboard?.hide() }
     val conditions = buildList {
-        category?.let { add(ExtractionFilterCondition(it) { if (active()) category = null }) }
+        category?.let { add(ExtractionFilterCondition(texts.extractionLabel(it)) { if (active()) category = null }) }
         quality?.let { code ->
             val label = qualities.find { it.first == code }?.second ?: "Q$code"
-            add(ExtractionFilterCondition(label) { if (active()) quality = null })
+            add(ExtractionFilterCondition(texts.extractionLabel(label)) { if (active()) quality = null })
         }
-        materialTag?.let { add(ExtractionFilterCondition(it) { if (active()) materialTag = null }) }
+        materialTag?.let { add(ExtractionFilterCondition(texts.extractionLabel(it)) { if (active()) materialTag = null }) }
         if (sort != ExtractionSort.DEFAULT) {
-            add(ExtractionFilterCondition(texts.getString(R.string.combat_sort_order, sort.label, if (descending) texts.getString(R.string.combat_descending) else texts.getString(R.string.combat_ascending))) { if (active()) resetSort() })
+            add(ExtractionFilterCondition(texts.getString(R.string.combat_sort_order, texts.extractionLabel(sort.label), if (descending) texts.getString(R.string.combat_descending) else texts.getString(R.string.combat_ascending))) { if (active()) resetSort() })
         }
     }
     val wikiUrl = extractionArticleUrl(kind.pageName)
@@ -116,7 +116,7 @@ fun ExtractionCatalogScreen(
     val background = MaterialTheme.colorScheme.background
     Scaffold(containerColor = background, topBar = {
         WikiPageTopBar(
-            title = kind.title, onBack = { if (active()) onBack() },
+            title = texts.extractionLabel(kind.title), onBack = { if (active()) onBack() },
             onRefresh = { if (active()) state.reload(forceRefresh = true) }, refreshEnabled = !state.isLoading,
             wikiUrl = wikiUrl, onOpenWikiUrl = { if (active()) { leaveSearch(); onOpenWikiUrl(it) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = background)
@@ -124,6 +124,7 @@ fun ExtractionCatalogScreen(
     }) { padding ->
         ApiResourceContent(
             state,
+            retainedErrorMessage = { texts.extractionRefreshError(it.kind) },
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             enablePullToRefresh = active(),
             loading = { ExtractionCatalogSkeleton(kind = kind, modifier = it) }
@@ -231,7 +232,7 @@ internal fun ExtractionItemCardFrame(
 @Composable
 internal fun ExtractionCatalogQualityBadge(label: String, code: Int?) {
     val colors = MaterialTheme.colorScheme
-    TacticalBadge(label, tabular = true, dotColor = catalogQualityMark(code, colors.surfaceContainerHighest),
+    TacticalBadge(LocalResources.current.extractionLabel(label), tabular = true, dotColor = catalogQualityMark(code, colors.surfaceContainerHighest),
         containerColor = colors.surfaceContainerHighest, contentColor = colors.onSurface)
 }
 
@@ -247,7 +248,7 @@ internal fun ExtractionItemCard(kind: ExtractionCatalogKind, entry: ExtractionEn
         Text(entry.name, style = MaterialTheme.typography.titleSmall.tacticalTabular(), fontWeight = FontWeight.SemiBold,
             maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (kind == ExtractionCatalogKind.ATTACHMENTS) {
-            if (entry.category.isNotBlank()) TacticalBadge(entry.category, tabular = true)
+            if (entry.category.isNotBlank()) TacticalBadge(texts.extractionLabel(entry.category), tabular = true)
         } else {
             val value = entry.fields.firstOrNull { it.label == "价值" && it.value.isNotBlank() }?.value
             Text(texts.getString(R.string.combat_value, value ?: texts.getString(R.string.combat_unpublished)), style = MaterialTheme.typography.labelMedium.tacticalTabular(),

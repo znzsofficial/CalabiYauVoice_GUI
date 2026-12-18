@@ -2,6 +2,8 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.equipment
 
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionValue
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,11 +42,11 @@ internal fun EquipmentQualityLabel(quality: EquipmentQuality, asBadge: Boolean =
     val background = if (asBadge) colors.surfaceContainerHigh else colors.surfaceContainer
     val dot = equipmentQualityColor(quality, background)
     if (asBadge) {
-        TacticalBadge(quality.label, tabular = true, dotColor = dot, contentColor = colors.onSurface)
+        TacticalBadge(LocalResources.current.extractionLabel(quality.label), tabular = true, dotColor = dot, contentColor = colors.onSurface)
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             ExtractionQualityDot(dot)
-            Text(quality.label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+            Text(LocalResources.current.extractionLabel(quality.label), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium.tacticalTabular(),
                 fontWeight = FontWeight.SemiBold)
         }
     }
@@ -72,15 +74,15 @@ internal fun EquipmentValues(current: EquipmentQuality, fields: Map<String, Stri
                     ComparisonHeading(texts.getString(R.string.combat_compare), peer, Modifier.weight(1f))
                 }
                 labels.forEach { label ->
-                    val value = fields.valueForComparison(label)
-                    val other = comparison.valueForComparison(label)
+                    val value = texts.extractionValue(fields.valueForComparison(label))
+                    val other = texts.extractionValue(comparison.valueForComparison(label))
                     HorizontalDivider(color = TacticalStyle.dividerColor())
                     Row(
                         Modifier.fillMaxWidth().comparisonSemantics(texts, label, current, value, peer, other).padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        EquipmentFieldLabel(label, Modifier.weight(1f))
+                        EquipmentFieldLabel(texts.extractionLabel(label), Modifier.weight(1f))
                         ComparisonValueText(value, Modifier.weight(1f), emphasized = value != other)
                         ComparisonValueText(other, Modifier.weight(1f))
                     }
@@ -90,10 +92,10 @@ internal fun EquipmentValues(current: EquipmentQuality, fields: Map<String, Stri
             val twoColumns = effectiveWidth >= 285.dp
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 labels.forEach { label ->
-                    val value = fields.valueForComparison(label)
-                    val other = comparison.valueForComparison(label)
+                    val value = texts.extractionValue(fields.valueForComparison(label))
+                    val other = texts.extractionValue(comparison.valueForComparison(label))
                     TacticalSpecTileFrame(Modifier.fillMaxWidth().comparisonSemantics(texts, label, current, value, peer, other), highlighted = false) {
-                        EquipmentFieldLabel(label)
+                        EquipmentFieldLabel(texts.extractionLabel(label))
                         if (twoColumns) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 ComparisonTileValue(texts.getString(R.string.weapon_current), current, value, Modifier.weight(1f), emphasized = value != other)
@@ -118,7 +120,7 @@ private fun Map<String, String>.valueForComparison(label: String): String =
 private fun Modifier.comparisonSemantics(texts: android.content.res.Resources,
     label: String, current: EquipmentQuality, value: String, peer: EquipmentQuality, other: String
 ) = clearAndSetSemantics {
-    contentDescription = texts.getString(R.string.combat_current_compared_with, label, current.label, value, peer.label, other)
+    contentDescription = texts.getString(R.string.combat_current_compared_with, texts.extractionLabel(label), texts.extractionLabel(current.label), value, texts.extractionLabel(peer.label), other)
 }
 
 @Composable
@@ -137,7 +139,7 @@ private fun ComparisonTileValue(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             ExtractionQualityDot(equipmentQualityColor(quality, colors.surfaceContainer))
-            EquipmentFieldLabel("$role ${quality.label}", Modifier.weight(1f, fill = false))
+            EquipmentFieldLabel("$role ${LocalResources.current.extractionLabel(quality.label)}", Modifier.weight(1f, fill = false))
         }
         ComparisonValueText(value, emphasized = emphasized, alignment = TextAlign.Start)
     }
@@ -170,7 +172,7 @@ internal fun EquipmentSkeleton(kind: EquipmentKind, modifier: Modifier = Modifie
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     LazyColumn(
         modifier.fillMaxSize().clearAndSetSemantics {
-            contentDescription = texts.getString(R.string.combat_loading, kind.title)
+            contentDescription = texts.getString(R.string.combat_loading, texts.extractionLabel(kind.title))
             progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
         },
         contentPadding = equipmentListPadding,

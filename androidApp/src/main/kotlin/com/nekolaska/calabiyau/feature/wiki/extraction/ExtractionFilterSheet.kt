@@ -38,7 +38,7 @@ internal fun ExtractionFilterSheet(
                 ExtractionFilterGroup(label) {
                     TacticalFilterChip(texts.getString(R.string.combat_all, label), category == null, onClick = { onCategory(null) })
                     categories.forEach { value ->
-                        TacticalFilterChip(value.dropLabelParts().joinToString(" "), value == category, onClick = { onCategory(value.takeUnless { it == category }) })
+                        TacticalFilterChip(value.dropLabelParts().joinToString(" ") { texts.extractionLabel(it) }, value == category, onClick = { onCategory(value.takeUnless { it == category }) })
                     }
                 }
             }
@@ -48,7 +48,7 @@ internal fun ExtractionFilterSheet(
                     qualities.forEach { [code, label] ->
                         val selected = code == quality
                         TacticalFilterChip(
-                            label, selected, onClick = { onQuality(code.takeUnless { selected }) },
+                            texts.extractionLabel(label), selected, onClick = { onQuality(code.takeUnless { selected }) },
                             colorDot = catalogQualityMark(code, extractionChoiceBackground(selected))
                         )
                     }
@@ -59,7 +59,7 @@ internal fun ExtractionFilterSheet(
             }
             if (sorts.size > 1) item("sort") {
                 ExtractionFilterGroup(texts.getString(R.string.combat_sort_by)) {
-                    sorts.forEach { TacticalFilterChip(it.label, it == sort, onClick = { onSort(it) }) }
+                    sorts.forEach { TacticalFilterChip(texts.extractionLabel(it.label), it == sort, onClick = { onSort(it) }) }
                 }
             }
             if (sort != ExtractionSort.DEFAULT) item("direction") {
@@ -95,7 +95,7 @@ internal fun MaterialTagFilter(options: List<String>, selected: String?, onSelec
     ExtractionFilterGroup(texts.getString(R.string.combat_material_tags)) {
         TacticalFilterChip(texts.getString(R.string.combat_all_tags), selected == null, onClick = { onSelect(null) })
         options.forEach { tag ->
-            TacticalFilterChip(tag, selected == tag, onClick = { onSelect(tag.takeUnless { it == selected }) })
+            TacticalFilterChip(texts.extractionLabel(tag), selected == tag, onClick = { onSelect(tag.takeUnless { it == selected }) })
         }
     }
 }

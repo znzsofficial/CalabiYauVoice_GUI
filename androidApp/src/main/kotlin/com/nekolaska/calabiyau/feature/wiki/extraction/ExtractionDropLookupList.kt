@@ -158,7 +158,7 @@ internal fun ExtractionDropLookupList(
                         onClick = { showFilters = true },
                         enabled = selected != null,
                         conditions = listOfNotNull(
-                            sourceCategory?.let { ExtractionFilterCondition(it) { sourceCategory = null } },
+                            sourceCategory?.let { ExtractionFilterCondition(texts.extractionLabel(it)) { sourceCategory = null } },
                             ExtractionFilterCondition(texts.getString(R.string.combat_including_zero_drop_sources)) { includeZero = false }.takeIf { includeZero }
                         )
                     )
@@ -193,7 +193,7 @@ internal fun ExtractionDropLookupList(
                         onClick = { focus.clearFocus(); showFilters = true },
                         enabled = lookup.isNotEmpty(),
                         conditions = listOfNotNull(currentQuality?.let {
-                            ExtractionFilterCondition(it.ifBlank { texts.getString(R.string.combat_unknown_rarity) }) { quality = null }
+                            ExtractionFilterCondition(texts.extractionLabel(it).ifBlank { texts.getString(R.string.combat_unknown_rarity) }) { quality = null }
                         })
                     )
                 }
@@ -248,9 +248,9 @@ internal fun ExtractionDropLookupList(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                listOfNotNull(hit.source.filterCategory,
-                                    dropSourceIdentity(hit.source, duplicateNames),
-                                    dropCandidateSummary(hit.source, isContainer = true)).joinToString("，"),
+                                listOfNotNull(texts.extractionLabel(hit.source.filterCategory),
+                                    texts.dropSourceIdentity(hit.source, duplicateNames),
+                                    texts.dropCandidateSummary(hit.source, isContainer = true)).joinToString(texts.getString(R.string.extraction_separator)),
                                 style = MaterialTheme.typography.bodySmall.tacticalTabular(),
                                 color = colors.onSurfaceVariant
                             )

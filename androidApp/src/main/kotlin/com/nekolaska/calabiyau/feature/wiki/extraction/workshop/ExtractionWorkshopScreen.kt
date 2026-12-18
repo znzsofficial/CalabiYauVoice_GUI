@@ -31,6 +31,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionRefreshError
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
@@ -103,7 +105,8 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
     }) { padding ->
         ApiResourceContent(
             state,
-            Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+            retainedErrorMessage = { texts.extractionRefreshError(it.kind) },
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             isDataEmpty = { it.recipes.isEmpty() },
             enablePullToRefresh = active,
             loading = { WorkshopSkeleton(tab, it, staffGroup = staffGroup, decorGroup = decorGroup) }
@@ -182,10 +185,10 @@ internal fun WorkshopTabs(tab: WorkshopTab, onSelect: (WorkshopTab) -> Unit) {
                 selected = tab == choice,
                 onClick = { onSelect(choice) },
                 text = {
-                    val label = if (choice == WorkshopTab.DECOR) texts.getString(R.string.combat_decor) else choice.title
+                    val label = if (choice == WorkshopTab.DECOR) texts.getString(R.string.combat_decor) else texts.extractionLabel(choice.title)
                     Text(
                         label,
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = choice.title },
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = texts.extractionLabel(choice.title) },
                         fontWeight = if (tab == choice) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         softWrap = false,

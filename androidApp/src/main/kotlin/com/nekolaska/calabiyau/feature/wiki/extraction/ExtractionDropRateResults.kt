@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.ui.wikiDiagnostic
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -24,7 +26,6 @@ import com.nekolaska.calabiyau.core.ui.TacticalFilterChip
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
-import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropRate
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropRateSelection
@@ -43,9 +44,9 @@ internal fun LazyListScope.dropRateItems(
             if (usingOfflineData) OfflineBanner(ageMs = state.cacheAgeMs)
             when {
                 onRefresh != null && error != null -> WikiListGroupError(
-                    message = error.message,
+                    message = error.wikiDiagnostic(LocalResources.current),
                     loading = false,
-                    title = if (selection.rows.isEmpty()) stringResource(R.string.combat_per_draw_chances_unavailable) else retainedWikiPageError(error),
+                    title = if (selection.rows.isEmpty()) stringResource(R.string.combat_per_draw_chances_unavailable) else LocalResources.current.extractionRefreshError(error.kind),
                     modifier = Modifier,
                     retryLabel = stringResource(R.string.combat_retry_per_draw_chances),
                     tactical = true,
@@ -117,7 +118,8 @@ internal fun LazyListScope.dropRateItems(
                 }
             )
             val grade = qualityLabel.takeIf { rate.quality != null && it.isNotBlank() } ?: stringResource(R.string.combat_unknown_rarity)
-            Text(listOfNotNull(rate.type, rate.pool, grade, rate.exclusiveLabel).joinToString("，"),
+            val texts = LocalResources.current
+            Text(listOfNotNull(rate.type, rate.pool, grade, rate.exclusiveLabel).joinToString(texts.getString(R.string.extraction_separator)) { texts.extractionLabel(it) },
                 style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = colors.onSurfaceVariant)
         }
     }
