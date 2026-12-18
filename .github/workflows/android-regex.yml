@@ -7,6 +7,9 @@ on:
       - 'shared/src/commonMain/kotlin/**'
       - 'shared/src/androidMain/kotlin/**'
       - 'scripts/*android_icu_regex.py'
+      - 'scripts/*android_i18n.py'
+      - 'androidApp/src/main/res/values*/**'
+      - 'downloadPage/src/i18n/data/**'
       - '.github/workflows/android-regex.yml'
   pull_request:
     paths:
@@ -14,6 +17,9 @@ on:
       - 'shared/src/commonMain/kotlin/**'
       - 'shared/src/androidMain/kotlin/**'
       - 'scripts/*android_icu_regex.py'
+      - 'scripts/*android_i18n.py'
+      - 'androidApp/src/main/res/values*/**'
+      - 'downloadPage/src/i18n/data/**'
       - '.github/workflows/android-regex.yml'
 
 permissions:
@@ -25,6 +31,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Check bilingual resources and game terms
+        run: python3 -B scripts/check_android_i18n.py
       - name: Check Android regex literals against system ICU
         run: |
           python3 -B -m unittest discover -s scripts -p 'test_check_android_icu_regex.py'
