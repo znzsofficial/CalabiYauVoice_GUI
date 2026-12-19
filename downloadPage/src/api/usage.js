@@ -4,6 +4,8 @@ import { gateCondition, writeGate, requireClaim } from "./writes.js";
 
 const outcomes = ["ok", "network", "data", "other"];
 const outcomeMetrics = feature => outcomes.map(outcome => `${feature}_${outcome}`);
+const voteReasons = ["verify", "not_sent", "changed", "unconfirmed", "unchanged", "partial", "participation"];
+const voteDetails = voteReasons.map(reason => `vote_reason_${reason}`);
 const featureInstallMetrics = {
   cards: outcomeMetrics("cards"),
   vote: outcomeMetrics("vote"),
@@ -26,6 +28,12 @@ const wikiMetrics = ["start", "other", "http567", "blocked", "memory", "joined",
 // Preserve the event version through a same-day upgrade, independently of the latest active version.
 function snapshotCounts(entries) {
   const counts = Object.fromEntries(entries.filter(([key]) => metrics.includes(key)));
+  // Reasons subdivide failed batches. Inconsistent detail must not distort the primary counters.
+  const details = entries.filter(([key]) => voteDetails.includes(key));
+  const failed = (counts.vote_network ?? 0) + (counts.vote_data ?? 0) + (counts.vote_other ?? 0);
+  if (details.reduce((sum, [, value]) => sum + value, 0) <= failed) {
+    Object.assign(counts, Object.fromEntries(details));
+  }
   const wiki = new Map();
   for (const [key, value] of entries) {
     const match = /^wiki_(\d{1,3}\.\d{1,3}\.\d{1,3})_([a-z0-9]+)$/.exec(key);
@@ -131,7 +139,7 @@ export async function recordUsage(request, env) {
 export async function usageSummary(db) {
   const end = today(), start = end - 29;
   const metricValue = key => `json_extract(counts,'$.${key}')`;
-  const sums = metrics.map(key => `COALESCE(SUM(${metricValue(key)}),0) AS ${key}`);
+  const sums = [...metrics, ...voteDetails].map(key => `COALESCE(SUM(${metricValue(key)}),0) AS ${key}`);
   const distinctInstalls = Object.entries(featureInstallMetrics).map(([feature, keys]) => {
     const positive = keys.map(key => `${metricValue(key)} > 0`).join(" OR ");
     return `COUNT(DISTINCT install_key) FILTER (WHERE ${positive}) AS ${feature}`;
@@ -157,6 +165,9 @@ export async function usageSummary(db) {
   const dailyByDay=new Map(daily.results.map(r=>[r.day,r]));
   const [featureRow] = featureStats.results;
   const totals = Object.fromEntries(metrics.map(key => [key, featureRow[key]]));
+  const voteFailures = Object.fromEntries(voteReasons.map(reason => [reason, featureRow[`vote_reason_${reason}`]]));
+  voteFailures.unknown = totals.vote_network + totals.vote_data + totals.vote_other
+    - Object.values(voteFailures).reduce((sum, n) => sum + n, 0);
   const featureInstalls = Object.fromEntries(Object.keys(featureInstallMetrics).map(feature => [feature, featureRow[feature]]));
   const days=Array.from({length:30},(_,i)=>{
     const day=start+i, row=dailyByDay.get(day);
@@ -167,5 +178,5 @@ export async function usageSummary(db) {
   const first = since ?? (daily.results.length ? Math.min(...daily.results.map(r => r.day)) : null);
   const lifetime = {since:first === null ? null : new Date(first*86400000).toISOString().slice(0,10),
     starts:starts+days.reduce((n,d)=>n+d.starts,0), newInstalls:newInstalls+days.reduce((n,d)=>n+d.newInstalls,0)};
-  return json({days, versions:versions.results, totals, lifetime, featureInstalls, wiki:wiki.results});
+  return json({days, versions:versions.results, totals, lifetime, featureInstalls, voteFailures, wiki:wiki.results});
 }

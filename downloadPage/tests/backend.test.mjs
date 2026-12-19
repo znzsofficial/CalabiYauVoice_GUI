@@ -114,7 +114,8 @@ test("app usage upserts daily snapshots and deduplicates feature use without exp
   const today = Math.floor((Date.now()+28800000)/86400000), cohort=today-8;
   const day = (date, seq, starts, counts = {}) => ({day:date,version:"2.2.4",seq,active:1,starts,counts});
   const counts = {
-    vote_ok: 2, cards_network: 1, cards_recovered: 1,
+    vote_ok: 2, vote_other: 3, vote_reason_verify: 2, vote_reason_participation: 1,
+    cards_network: 1, cards_recovered: 1,
     balance_trend_open: 2,
   };
   const submittedCounts = { ...counts, subtitle_ok: 4, subtitle_other: 1, future_metric_ok: 6 };
@@ -142,7 +143,7 @@ test("app usage upserts daily snapshots and deduplicates feature use without exp
     edgeRow.bind(today-29, "at-window-start", today-31, JSON.stringify({vote_data:1,subtitle_ok:7})),
     edgeRow.bind(today-30, "before-window-start", today-31, JSON.stringify({cards_ok:1,vote_ok:1,download_ok:1,balance_trend_open:1})),
   ]);
-  const zeros = {cards_data:0,vote_network:0,download_ok:0,balance_trend_open:0};
+  const zeros = {cards_data:0,vote_network:0,download_ok:0,balance_trend_open:0,vote_reason_partial:9};
   const newInstall={...body,install:crypto.randomUUID(),cohort:today,days:[day(today,1,1,zeros)]};
   assert.equal((await post(newInstall,5)).status,200);
   // Background downloads count without contributing an activation. Recoveries and trend outcomes may follow an earlier visit.
@@ -164,11 +165,14 @@ test("app usage upserts daily snapshots and deduplicates feature use without exp
   assert.equal(summary.days.at(-3).d1,0); assert.equal(summary.days.at(-2).dau,1);
   assert.deepEqual(summary.totals, {
     cards_ok: 2, cards_network: 1, cards_data: 0, cards_other: 0, cards_recovered: 2,
-    vote_ok: 2, vote_network: 0, vote_data: 1, vote_other: 1,
+    vote_ok: 2, vote_network: 0, vote_data: 1, vote_other: 4,
     download_ok: 0, download_network: 1, download_data: 0, download_other: 0,
     balance_trend_open: 3, balance_trend_ok: 2, balance_trend_empty: 1, balance_trend_error: 1,
   });
   assert.deepEqual(summary.featureInstalls, {cards:1,vote:2,download:1,balance_trend:1});
+  assert.deepEqual(summary.voteFailures, {
+    verify:2, not_sent:0, changed:0, unconfirmed:0, unchanged:0, partial:0, participation:1, unknown:2,
+  });
   assert.equal(summary.lifetime.starts,5); assert.equal(summary.lifetime.newInstalls,3);
   assert.deepEqual(summary.versions,[{version:"2.2.4",installs:2}]); assert.ok(!JSON.stringify(summary).includes(saved.install_key));
   assert.equal((await call("/api/admin/usage")).status,401);

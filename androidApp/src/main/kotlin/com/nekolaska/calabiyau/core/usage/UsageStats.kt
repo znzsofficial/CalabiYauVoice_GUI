@@ -25,8 +25,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
-internal enum class UsageFeature(val key: String) { CARDS("cards"), VOTE("vote"), DOWNLOAD("download") }
+internal enum class UsageFeature(val key: String) { CARDS("cards"), DOWNLOAD("download") }
 internal enum class Outcome(val key: String) { OK("ok"), NETWORK("network"), DATA("data"), OTHER("other") }
+internal enum class VoteFailure(val key: String) {
+    VERIFY("verify"), NOT_SENT("not_sent"), CHANGED("changed"), UNCONFIRMED("unconfirmed"),
+    UNCHANGED("unchanged"), PARTIAL("partial"), PARTICIPATION("participation")
+}
 internal enum class BalanceTrendLoadOutcome(val key: String) { READY("ok"), EMPTY("empty"), FAILED("error") }
 internal fun ApiResult<*>.usageOutcome() = when (this) {
     is ApiResult.Success -> Outcome.OK // Includes usable offline data.
@@ -118,6 +122,9 @@ internal object UsageStats {
         mark(active = true, cold = cold)
     }
     fun result(feature: UsageFeature, outcome: Outcome) = mark(metric = "${feature.key}_${outcome.key}")
+    fun voteResult(outcome: Outcome, failure: VoteFailure?) {
+        mark(metric = "vote_${outcome.key}", voteFailure = failure)
+    }
     fun cardRecovered() = mark(metric = "cards_recovered")
     fun balanceTrendOpened() = mark(metric = "balance_trend_open")
     fun balanceTrendLoaded(outcome: BalanceTrendLoadOutcome) = mark(metric = "balance_trend_${outcome.key}")
@@ -125,7 +132,8 @@ internal object UsageStats {
     fun wikiRead(event: WikiReadEvent) = wiki(event.metric())
     fun wiki(metric: WikiMetric) = mark(wiki = metric)
 
-    private fun mark(active: Boolean = false, cold: Boolean = false, metric: String? = null, wiki: WikiMetric? = null) {
+    private fun mark(active: Boolean = false, cold: Boolean = false, metric: String? = null,
+        wiki: WikiMetric? = null, voteFailure: VoteFailure? = null) {
         val generation = epoch
         if (!attached || !enabled) return
         val date = day()
@@ -148,7 +156,14 @@ internal object UsageStats {
                 r.seq = (r.seq + 1).coerceAtMost(1000000); r.version = version
                 if (active) r.active = 1
                 if (cold) r.starts = (r.starts + 1).coerceAtMost(10000)
-                if (metric != null) r.counts[metric] = ((r.counts[metric] ?: 0) + 1).coerceAtMost(100000)
+                if (metric != null && (r.counts[metric] ?: 0) < 100000) {
+                    r.counts[metric] = (r.counts[metric] ?: 0) + 1
+                    // Keep the reason and its parent outcome in the same daily snapshot and sequence.
+                    if (voteFailure != null) {
+                        val key = "vote_reason_${voteFailure.key}"
+                        r.counts[key] = ((r.counts[key] ?: 0) + 1).coerceAtMost(100000)
+                    }
+                }
                 // Coalesce bursts from a page into one disk write on the existing serial executor.
                 if (!wikiChanged) save(state)
                 else if (pendingSave == null) pendingSave = serial.schedule({

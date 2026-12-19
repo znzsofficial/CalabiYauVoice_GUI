@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.voting
 
 import com.nekolaska.calabiyau.feature.wiki.voting.model.*
 import com.nekolaska.calabiyau.core.usage.Outcome
+import com.nekolaska.calabiyau.core.usage.VoteFailure
 import com.nekolaska.calabiyau.core.wiki.WikiWriteOwner
 import com.nekolaska.calabiyau.feature.wiki.voting.api.VotingApi
 import com.nekolaska.calabiyau.feature.wiki.voting.source.VoteSubmitResult
@@ -48,7 +49,8 @@ class VotingScreenStateTest {
         var writes = 0
         val state = VotingScreenState(loggedIn = { true }, fetchConfig = { ApiResult.Success(config) },
             fetchVotes = { reads++; ApiResult.Success(votes(if (reads > 1) "乙" else null)) },
-            writeVotes = { _, _ -> writes++; ApiResult.Error("partial") })
+            writeVotes = { _, _ -> writes++; ApiResult.Error("partial") },
+            record = { _, reason -> assertEquals(VoteFailure.PARTIAL, reason) })
         state.load()
         state.toggle("甲")
         state.toggle("乙")
@@ -87,7 +89,10 @@ class VotingScreenStateTest {
                 { reads++; ApiResult.Success(votes()) },
                 { before, selected -> VotingApi.submit(before, selected, WikiWriteOwner { true },
                     { if (failure) throw java.net.SocketTimeoutException() else null },
-                    { _, _ -> error("Unexpected write") }) }, { outcomes += it })
+                    { _, _ -> error("Unexpected write") }) }, { outcome, reason ->
+                    assertEquals(VoteFailure.VERIFY, reason)
+                    outcomes += outcome
+                })
             state.load()
             state.toggle("甲")
             assertEquals("投票未提交，暂时无法验证登录状态", state.submit())
@@ -108,7 +113,8 @@ class VotingScreenStateTest {
             val state = VotingScreenState({ true }, { ApiResult.Success(config) },
                 { ApiResult.Success(if (reads++ == 0) before else after) },
                 { current, names -> VotingApi.submit(current, names, WikiWriteOwner { true },
-                    { "fixture" }, { _, _ -> writes++; VoteSubmitResult(false, 200) }) }, { outcomes += it })
+                    { "fixture" }, { _, _ -> writes++; VoteSubmitResult(false, 200) }) },
+                { outcome, reason -> assertNull(reason); outcomes += outcome })
             state.load()
             state.toggle("甲")
             assertEquals(if (cancel) "已取消投票" else "投票成功", state.submit())
@@ -124,7 +130,9 @@ class VotingScreenStateTest {
             var reads = 0
             val state = VotingScreenState({ true }, { ApiResult.Success(config) },
                 { ApiResult.Success(if (reads++ == 0 || !selected) votes() else votes("甲").copy(userVotedTotal = false)) },
-                { _, _ -> ApiResult.Error("HTTP 200") })
+                { _, _ -> ApiResult.Error("HTTP 200") }, { _, reason ->
+                    assertEquals(if (selected) VoteFailure.PARTICIPATION else VoteFailure.UNCHANGED, reason)
+                })
             state.load()
             state.toggle("甲")
             assertEquals(if (selected) "投票成功，参与人数尚未同步" else "投票未生效", state.submit())
@@ -137,11 +145,30 @@ class VotingScreenStateTest {
         val results = mutableListOf<Outcome>()
         val state = VotingScreenState({ true }, { ApiResult.Success(config) },
             { ApiResult.Success(if (reads++ == 0) votes() else votes("甲").copy(totalPollId = "different")) },
-            { _, _ -> ApiResult.Success(Unit) }, { results += it })
+            { _, _ -> ApiResult.Success(Unit) }, { outcome, reason ->
+                assertEquals(VoteFailure.CHANGED, reason)
+                results += outcome
+            })
         state.load()
         state.toggle("甲")
         assertTrue(state.submit().orEmpty().contains("无法确认"))
         assertNull(state.votes)
         assertNotEquals(Outcome.OK, results.single())
+    }
+
+    @Test fun noReceiptAndFailedReadAreDistinctFromAnUnsentVote() = runBlocking {
+        for (sent in listOf(false, true)) {
+            var reads = 0
+            val reasons = mutableListOf<VoteFailure?>()
+            val state = VotingScreenState({ true }, { ApiResult.Success(config) },
+                { if (++reads == 1) ApiResult.Success(votes()) else ApiResult.Error("offline") },
+                { _, _ -> ApiResult.Error("error", apiCode = if (sent) null else VotingApi.NOT_SENT) },
+                { _, reason -> reasons += reason })
+            state.load()
+            state.toggle("甲")
+            state.submit()
+            assertEquals(if (sent) VoteFailure.UNCONFIRMED else VoteFailure.NOT_SENT, reasons.single())
+            assertEquals(if (sent) 2 else 1, reads)
+        }
     }
 }

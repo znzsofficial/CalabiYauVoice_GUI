@@ -18,6 +18,7 @@ import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 object VotingApi {
 
     internal const val NOT_SENT = "vote_not_sent"
+    internal const val VERIFY_FAILED = "vote_verify_failed"
     private const val VOTE_PAGE = "角色时装投票"
 
     suspend fun fetchPollConfig(): ApiResult<PollConfig> = ioApiCall(voteText(R.string.extras_v_config, "获取投票页失败")) {
@@ -118,7 +119,7 @@ object VotingApi {
         }
         if (attempted || result !is ApiResult.Error) return result
         return result.copy(
-            apiCode = NOT_SENT,
+            apiCode = if (verifying) VERIFY_FAILED else NOT_SENT,
             message = if (verifying) voteText(R.string.extras_v_verify, "投票未提交，暂时无法验证登录状态") else result.message
         )
     }

@@ -1661,6 +1661,16 @@
                 </table>
               </div>
               <p class="hint" id="usageRecovered" style="margin-top: 10px; margin-bottom: 0"></p>
+              <details class="wiki-detail" id="voteBreakdown" hidden>
+                <summary id="voteBreakdownTitle">投票失败与未确认明细</summary>
+                <p class="hint">每次提交只计一次。部分选票可能已生效，旧版未上报原因的记录归入「未分类」。</p>
+                <div class="table-frame usage-table">
+                  <table aria-labelledby="voteBreakdownTitle">
+                    <thead><tr><th>提交结果</th><th>次数</th></tr></thead>
+                    <tbody id="voteFailureRows"></tbody>
+                  </table>
+                </div>
+              </details>
             </section>
 
             <section class="subcard">
@@ -2383,7 +2393,7 @@
             return;
           }
           if (!response.ok) throw new Error(`读取统计失败（HTTP ${response.status}）`);
-          const { days, versions, totals, lifetime, featureInstalls, wiki = [] } = await response.json();
+          const { days, versions, totals, lifetime, featureInstalls, voteFailures = {}, wiki = [] } = await response.json();
           if (ticket !== usageVersion) return;
           if (lifetime.since === null) {
             $("usageContent").hidden = true;
@@ -2449,6 +2459,14 @@
           }).join("");
 
           $("usageRecovered").textContent = `卡牌首开失败后，在同次访问刷新成功：${totals.cards_recovered} 次`;
+          const voteRows = [
+            ["登录验证失败", voteFailures.verify], ["其他提交前检查未通过", voteFailures.not_sent],
+            ["账号或投票已变更", voteFailures.changed], ["回执与刷新均未确认", voteFailures.unconfirmed],
+            ["本人选票未变化", voteFailures.unchanged], ["部分选票生效", voteFailures.partial],
+            ["选票已生效，参与状态未同步", voteFailures.participation], ["未分类", voteFailures.unknown],
+          ].filter(([, count]) => count > 0);
+          rows("voteFailureRows", voteRows);
+          $("voteBreakdown").hidden = !voteRows.length;
           rows("usageTrend", [[
             featureInstalls?.balance_trend ?? "—",
             ...["open", "ok", "empty", "error"].map((k) => totals[`balance_trend_${k}`] ?? "—"),
