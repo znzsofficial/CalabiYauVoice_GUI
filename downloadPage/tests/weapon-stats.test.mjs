@@ -75,12 +75,12 @@ test('local aliases, display states and empty search causes', () => {
   assert.ok(search('射速',false).length > 0);
   assert.equal(search('伤害 + 三觉',false)[0].row.name, '米雪儿');
   assert.equal(search('constructor').length, 0);
-  assert.equal(isUnlistedWeapon('心夏'),true);
-  assert.equal(isUnlistedWeapon('谢幕曲'),true);
-  assert.equal(isUnlistedWeapon(' Quasar '),true);
-  assert.equal(isUnlistedWeapon('FINALE'),true);
-  assert.equal(isUnlistedWeapon('Quasar.mp3'),false);
-  assert.equal(isUnlistedWeapon(''),false);
+  assert.equal(isUnlistedWeapon(data,'心夏'),true);
+  assert.equal(isUnlistedWeapon(data,'谢幕曲'),true);
+  assert.equal(isUnlistedWeapon(data,' Quasar '),true);
+  assert.equal(isUnlistedWeapon(data,'FINALE'),true);
+  assert.equal(isUnlistedWeapon(data,'Quasar.mp3'),false);
+  assert.equal(isUnlistedWeapon(data,''),false);
   assert.equal(resolveWeaponAvatarId('静风'),null);
   assert.equal(resolveWeaponAvatarId('珐格兰斯'),120);
   assert.equal(new Set(data.rows.map(weaponKey)).size,95);
@@ -92,9 +92,52 @@ test('missing distances stay absent and comparison sign follows side order', () 
   assert.equal(sampleAt(b,15),null);
   assert.equal(sampleAt(a,40),null);
   assert.equal(nearestDistance(b,15),10);
-  assert.equal(distanceNotice(10,true),null);
-  assert.match(distanceNotice(15,true),/腰射/);
-  assert.match(distanceNotice(50,false),/独头弹/);
+  assert.equal(distanceNotice(data,10,true),null);
+  assert.match(distanceNotice(data,15,true),/腰射/);
+  assert.match(distanceNotice(data,50,false),/独头弹/);
   assert.equal(deltaFrom(sampleAt(a,10),b.ttk210[0],'ttk210'),-deltaFrom(sampleAt(b,10),a.ttk210[0],'ttk210'));
   assert.equal(deltaFrom(sampleAt(a,10),a.dps[0],'dps'),0);
+});
+
+test('only verified weapon mappings follow new rows and range coverage', () => {
+  const next = structuredClone(data);
+  const row = {...data.rows.find(r => r.state === '无'), name: '心夏'};
+  next.rows.push(row);
+  next.stateCount++;
+  next.sampleCount += row.meters.length;
+  next.revision++;
+  assert.deepEqual(rankWeapons(parseWeaponTable(next,data),'dps',10,true,'Quasar'),[]);
+  assert.equal(isUnlistedWeapon(next,'空境'),true);
+  next.ranking.weapons.find(w => w.zh === '空境').target = '心夏';
+  next.ranking.weapons.push({zh:'测试武器',en:'New Weapon',target:'千代'});
+  next.ranking.weaponCount++;
+  next.ranking.ranges[15] = 'STANDARD';
+  next.ranking.ranges[20] = 'HIP_FIRE_ONLY';
+  const parsed = parseWeaponTable(next,data);
+  for (const q of ['心夏','Kokona','空境',' Quasar ','测试武器','new_weapon']) {
+    const name = ['测试武器','new_weapon'].includes(q) ? '千代' : '心夏';
+    assert.deepEqual(rankWeapons(parsed,'dps',10,true,q).map(s => s.row.name),[name]);
+    assert.equal(isUnlistedWeapon(parsed,q),false);
+  }
+  assert.equal(distanceNotice(parsed,15,true),null);
+  assert.match(distanceNotice(parsed,20,true,true),/hip fire/);
+});
+
+test('legacy snapshots remain readable; damaged metadata cannot replace a valid table', () => {
+  const {ranking, ...legacy} = data;
+  assert.deepEqual(rankWeapons(parseWeaponTable(legacy),'dps',10,true,'Inspector').map(s => s.row.name),['米雪儿']);
+  assert.equal(isUnlistedWeapon(legacy,'Quasar'),true);
+  assert.throws(() => parseWeaponTable(legacy,data));
+  const removed = structuredClone(data);
+  removed.ranking.weapons.find(w => w.zh === '警探').target = null;
+  assert.equal(isUnlistedWeapon(parseWeaponTable(removed,data),'Inspector'),true);
+  assert.deepEqual(rankWeapons(removed,'dps',10,true,'警探'),[]);
+  for (const change of [r => delete r.ranges, r => delete r.ranges[10], r => r.ranges[15] = 'UNKNOWN',
+      r => r.weapons.pop(), r => delete r.weapons[0].target, r => r.weapons[0].target = '心夏',
+      r => r.weapons[0].target = '信', r => r.weapons[0].en = 'QUA_sar', r => r.weapons[0].en = 'Kokona']) {
+    const invalid = structuredClone(ranking);
+    change(invalid);
+    assert.throws(() => parseWeaponTable({...data,revision:data.revision+1,ranking:invalid},data));
+  }
+  assert.throws(() => parseWeaponTable({...data,ranking:null}));
 });

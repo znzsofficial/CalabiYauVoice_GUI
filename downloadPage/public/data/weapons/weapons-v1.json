@@ -7,6 +7,37 @@
   "author": "帕瑟",
   "source": "https://wiki.biligame.com/klbq/主武器理论数据表",
   "revision": 122528,
+  "ranking": {
+    "weaponCount": 22,
+    "weapons": [
+      {"zh":"警探","en":"Inspector","target":"米雪儿"},
+      {"zh":"审判官","en":"Judge","target":"信"},
+      {"zh":"空境","en":"Quasar","target":null},
+      {"zh":"幻霜","en":"Beareas","target":"伊薇特"},
+      {"zh":"独舞","en":"Solo","target":"芙拉薇娅"},
+      {"zh":"隼","en":"Falcon","target":"梅瑞狄斯"},
+      {"zh":"逆焰","en":"Rebelflame","target":"明"},
+      {"zh":"影袭","en":"Shadow Assault","target":"拉薇"},
+      {"zh":"破晓","en":"Dawn","target":"令"},
+      {"zh":"谢幕曲","en":"Finale","target":null},
+      {"zh":"鸣火","en":"Wildfire","target":"艾卡"},
+      {"zh":"齿锋","en":"Sawtooth","target":"绯莎"},
+      {"zh":"北极星","en":"Polaris","target":"星绘"},
+      {"zh":"卫冕","en":"Champion","target":"奥黛丽"},
+      {"zh":"自由意志","en":"Freedom Reign","target":"白墨"},
+      {"zh":"彩绘","en":"Chroma","target":"玛德蕾娜"},
+      {"zh":"绽放","en":"Blossom","target":"珐格兰斯"},
+      {"zh":"欺诈师","en":"Gambit","target":"加拉蒂亚"},
+      {"zh":"绝对执行","en":"Retribution","target":"忧雾"},
+      {"zh":"校准仪","en":"Calibrator","target":"蕾欧娜"},
+      {"zh":"夜镰","en":"Night Scythe","target":"玛拉"},
+      {"zh":"静风","en":"Whisperwind","target":"静风"}
+    ],
+    "ranges": {
+      "10":"STANDARD", "15":"HIP_FIRE_ONLY", "20":"STANDARD", "25":"HIP_FIRE_ONLY",
+      "30":"STANDARD", "40":"ADS_AND_SLUGS", "50":"ADS_AND_SLUGS"
+    }
+  },
   "images": [
     "https://patchwiki.biligame.com/images/klbq/d/d3/cm55u1b9juhjjzj9vy9kykledoiir23.png",
     "https://patchwiki.biligame.com/images/klbq/9/9e/kffltdic41s3wn1dlxrhe0fenxgup46.png",

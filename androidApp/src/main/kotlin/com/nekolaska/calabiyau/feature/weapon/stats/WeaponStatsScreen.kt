@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.weapon.stats
 
 import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.core.i18n.isEnglishUi
 import com.nekolaska.calabiyau.core.i18n.gameTerms
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
@@ -36,7 +37,6 @@ import com.nekolaska.calabiyau.core.ui.SearchBar
 import data.WeaponMetric
 import data.WeaponSample
 import data.WeaponStats
-import data.isUnlistedWeapon
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -63,7 +63,9 @@ internal fun WeaponStatsScreen(onBack: () -> Unit, initialWeapon: String? = null
     var linkedWeapon by rememberSaveable { mutableStateOf(initialWeapon) }
     var typedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     val editing = typedQuery != null
-    val query = typedQuery ?: linkedWeapon?.let { gameName(it) }.orEmpty()
+    val query = typedQuery ?: linkedWeapon?.let {
+        if (isEnglishUi()) table?.weapon(it)?.en ?: gameName(it) else it
+    }.orEmpty()
     val stopSearch = { linkedWeapon = null; typedQuery = null }
     BackHandler(enabled = editing, onBack = stopSearch)
     val background = MaterialTheme.colorScheme.background
@@ -133,7 +135,7 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var compareTargetKey by rememberSaveable { mutableStateOf<String?>(null) }
     val distances = remember(table) { table.rows.flatMap { it.meters }.distinct().sorted() }
-    val matches = remember(query) { gameTerms.weaponMatcher(query) }
+    val matches = remember(table, query) { gameTerms.weaponMatcher(table, query) }
     val ranking = remember(table, metric, distance, base, query) { table.ranking(metric, distance, base, matches) }
     val baselineRow = remember(table, baselineKey) { table.rows.find { it.key == baselineKey } }
     val baseline = baselineRow?.sampleAt(distance)
@@ -199,7 +201,7 @@ private fun WeaponTable(table: WeaponStats, exporter: CsvExporter, query: String
                         }
                     } else {
                         TacticalEmptyResults(
-                            if (isUnlistedWeapon(gameTerms.rankingQuery(query))) stringResource(R.string.weapon_absent) else stringResource(R.string.no_match),
+                            if (gameTerms.isUnlistedWeapon(table, query)) stringResource(R.string.weapon_absent) else stringResource(R.string.no_match),
                             actionLabel = stringResource(R.string.clear_search), onClear = clearQuery)
                     }
                 }

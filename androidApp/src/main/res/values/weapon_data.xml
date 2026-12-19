@@ -75,7 +75,7 @@
     <string name="csv_fields">包含字段（%1$d 列）</string>
     <string name="csv_expanded">已展开</string>
     <string name="csv_collapsed">已收起</string>
-    <string name="range_hip">%1$d 米仅收录霰弹枪腰射数据，其余主武器按每 10 米统计。</string>
+    <string name="range_hip">%1$d 米仅收录霰弹枪腰射数据。</string>
     <string name="range_no_hip">%1$d 米没有霰弹枪腰射数据。切换到「含强化与技能」可查看开镜收束和独头弹。</string>
     <string name="range_ads">%1$d 米的霰弹枪只收录开镜收束和独头弹。</string>
     <plurals name="weapon_shots">

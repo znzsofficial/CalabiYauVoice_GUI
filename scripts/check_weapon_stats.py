@@ -12,6 +12,46 @@ DIGESTS = {
 }
 
 
+def validate_ranking(table):
+    rows = table["rows"]
+    names = {r["name"] for r in rows}
+    bases = [r["name"] for r in rows if r["state"] in ("无", "无/多重射击")]
+    if len(bases) != len(names) or set(bases) != names:
+        raise ValueError("Missing or duplicate base state")
+    ranking = table["ranking"]
+    ranges = ranking["ranges"]
+    if set(ranges) != {str(m) for r in rows for m in r["meters"]} or not set(ranges.values()) <= {
+            "STANDARD", "HIP_FIRE_ONLY", "ADS_AND_SLUGS"}:
+        raise ValueError("Missing or unknown distance coverage")
+    weapons = ranking["weapons"]
+    if not weapons or len(weapons) != ranking["weaponCount"]:
+        raise ValueError("Incomplete weapon index")
+
+    def key(name):
+        return ''.join(c for c in name.lower() if not c.isspace() and c not in '-_')
+
+    terms = json.loads((TABLE.parents[3] / 'src/i18n/data/glossary.json').read_text(encoding='utf-8'))
+    if len({key(name) for name in names}) != len(names):
+        raise ValueError('Conflicting row names')
+    entities = {key(name): t for t in terms for name in (t['zh'], t['en'], *t.get('aliases', []))}
+    keys, targets = set(), set()
+    for weapon in weapons:
+        zh, en, target = weapon['zh'], weapon['en'], weapon['target']
+        for name in (zh, en):
+            term = entities.get(key(name))
+            if (not key(name) or name.strip() != name or key(name) in keys or
+                    term and (term['kind'] != 'weapon' or term['zh'] != zh) or
+                    any(key(base) == key(name) and base != target for base in names)):
+                raise ValueError(('Conflicting weapon name', name))
+            keys.add(key(name))
+        if target is not None:
+            if target not in names or target in targets:
+                raise ValueError(('Invalid ranking target', zh, target))
+            targets.add(target)
+    if not {t['zh'] for t in terms if t['kind'] == 'weapon'} <= {w['zh'] for w in weapons}:
+        raise ValueError('Missing known weapon; use explicit null for unlisted weapons')
+
+
 def validate(table):
     """Independent consistency checks only. Do not fill missing cells by extrapolation."""
     rows = table["rows"]
@@ -19,6 +59,7 @@ def validate(table):
         raise ValueError("Invalid schema, empty table or duplicate key")
     if table["stateCount"] != len(rows) or table["sampleCount"] != sum(len(r["meters"]) for r in rows):
         raise ValueError("Snapshot counts differ from reviewed totals")
+    validate_ranking(table)
     for r in rows:
         key = (r["name"], r["state"])
         distances = r["meters"]

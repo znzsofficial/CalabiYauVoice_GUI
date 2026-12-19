@@ -15,8 +15,8 @@ class WeaponRankingTest {
         assertTrue(search("伤害 + 三觉", true).isEmpty())
         assertEquals(search("伤害-三觉"),search("伤害 + 三觉"))
         assertEquals("米雪儿", search("伤害 + 三觉").single().row.name)
-        assertTrue(isUnlistedWeapon("心夏"))
-        assertFalse(isUnlistedWeapon("未知"))
+        assertEquals("米雪儿", search(" Inspector ", true).single().row.name)
+        assertTrue(search("Quasar").isEmpty())
         assertEquals(95, table.rows.map { it.key }.distinct().size)
     }
 

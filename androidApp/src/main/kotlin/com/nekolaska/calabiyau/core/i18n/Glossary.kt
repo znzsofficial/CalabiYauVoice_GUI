@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.core.i18n
 
 import data.WeaponStat
+import data.WeaponStats
 import data.formatWeaponState
 import kotlinx.serialization.Serializable
 
@@ -11,7 +12,7 @@ internal data class GameTerm(
     val en: String,
     val aliases: List<String> = emptyList(),
     val rankingName: String = zh,
-    // Verified weapon row key, never an alias of the weapon itself.
+    // Frozen fallback for v1 snapshots without ranking metadata.
     val rankingTarget: String? = null,
 )
 
@@ -44,17 +45,41 @@ internal class Glossary(
         return normalized.isNotEmpty() && english(name)?.let { normalize(it).contains(normalized) } == true
     }
     fun buildName(state: String) = formatWeaponState(state).split(" + ").joinToString(" + ") { builds[it] ?: it }
-    fun isRankedWeapon(name: String): Boolean {
-        val term = entity(name) ?: return false
-        return term.kind == "weapon" && !term.rankingTarget.isNullOrBlank()
+    fun validateRanking(table: WeaponStats) {
+        if (!table.hasRanking) return
+        for (binding in table.ranking.weapons) {
+            for (name in listOf(binding.zh, binding.en)) {
+                entity(name)?.let { require(it.kind == "weapon" && it.zh == binding.zh) }
+            }
+        }
+        require(byName.values.all { it.kind != "weapon" || table.weapon(it.zh)?.zh == it.zh })
     }
 
-    fun rankingQuery(input: String) = entity(input)?.let { it.rankingTarget ?: it.rankingName } ?: input
+    private fun binding(table: WeaponStats, input: String): WeaponStats.Binding? {
+        table.weapon(input)?.let { return it }
+        val term = entity(input)?.takeIf { it.kind == "weapon" } ?: return null
+        if (table.hasRanking) return table.weapon(term.zh)
+        return WeaponStats.Binding(term.zh, term.en, term.rankingTarget?.takeIf { target -> table.rows.any { it.name == target } })
+    }
+
+    fun isRankedWeapon(table: WeaponStats, input: String) = binding(table, input)?.target != null
+
+    fun isUnlistedWeapon(table: WeaponStats, input: String): Boolean {
+        binding(table, input)?.let { return it.target == null }
+        val agent = entity(input)?.takeIf { it.kind == "character" } ?: return false
+        return table.rows.none { it.name == agent.rankingName }
+    }
+
+    fun rankingQuery(table: WeaponStats, input: String): String? {
+        binding(table, input)?.let { return it.target }
+        return entity(input)?.rankingName
+    }
 
     // Keep source keys intact: the same predicate drives ranking, comparison and range suggestions.
-    fun weaponMatcher(input: String): (WeaponStat) -> Boolean {
+    fun weaponMatcher(table: WeaponStats, input: String): (WeaponStat) -> Boolean {
         val term = normalize(input)
-        val source = entity(input)?.let { it.rankingTarget ?: it.rankingName }
+        val source = rankingQuery(table, input)
+        if (source == null && binding(table, input) != null) return { false }
         return { row ->
             when {
                 source != null -> row.name == source

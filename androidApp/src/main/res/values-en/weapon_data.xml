@@ -75,7 +75,7 @@
     <string name="csv_fields">Fields (columns: %1$d)</string>
     <string name="csv_expanded">Expanded</string>
     <string name="csv_collapsed">Collapsed</string>
-    <string name="range_hip">Only shotgun hip fire is recorded at %1$d m. Other weapons use 10 m intervals.</string>
+    <string name="range_hip">Only shotgun hip fire is recorded at %1$d m.</string>
     <string name="range_no_hip">No shotgun hip fire at %1$d m. Choose All builds for ADS choke and slugs.</string>
     <string name="range_ads">Shotgun data at %1$d m only covers ADS choke and slugs.</string>
     <plurals name="weapon_shots">

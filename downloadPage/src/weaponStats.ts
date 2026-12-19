@@ -1,4 +1,5 @@
-import { englishName, normalizeTerm, rankingSource } from './i18n/glossary';
+import { englishName, normalizeTerm, gameTerm } from './i18n/glossary';
+import terms from './i18n/data/glossary.json';
 import type { Cell } from './csv';
 import builds from './i18n/data/builds.json';
 import { TITLE_ALIASES, SYNONYM_MAP } from './nav/searchAliases';
@@ -14,9 +15,15 @@ export interface Weapon {
   head210: (number | null)[]; head230: (number | null)[];
   btk210: (number | null)[]; btk230: (number | null)[];
 }
+interface Ranking {
+  weaponCount: number;
+  weapons: {zh: string; en: string; target: string | null}[];
+  ranges: Record<string, 'STANDARD' | 'HIP_FIRE_ONLY' | 'ADS_AND_SLUGS'>;
+}
 export interface WeaponTable {
   schema: number; stateCount: number; sampleCount: number; version: string; seasons: string; author: string; source: string;
   revision: number; notes: Record<string, string>; rows: Weapon[];
+  ranking?: Ranking;
 }
 interface Reading { row: Weapon; i: number }
 export interface Sample extends Reading { rank: number }
@@ -42,15 +49,15 @@ export function statesForCharacter(table: WeaponTable, name: string) {
   return table.rows.filter(row => row.name === name);
 }
 
-export function distanceNotice(distance: number, baseOnly: boolean, english = false): string | null {
+export function distanceNotice(table: WeaponTable, distance: number, baseOnly: boolean, english = false): string | null {
+  const coverage = table.ranking?.ranges[distance];
+  if (!coverage || coverage === 'STANDARD') return null;
   if (english) {
-    if (distance === 15 || distance === 25) return `Only shotgun hip fire is recorded at ${distance} m.`;
-    if (distance !== 40 && distance !== 50) return null;
+    if (coverage === 'HIP_FIRE_ONLY') return `Only shotgun hip fire is recorded at ${distance} m.`;
     return baseOnly ? 'No shotgun hip fire at this range. Choose All builds for ADS choke and slugs.'
       : 'Shotgun data at this range only covers ADS choke and slugs.';
   }
-  if (distance === 15 || distance === 25) return distance + ' 米仅收录霰弹枪腰射数据，其余主武器按每 10 米统计。';
-  if (distance !== 40 && distance !== 50) return null;
+  if (coverage === 'HIP_FIRE_ONLY') return distance + ' 米仅收录霰弹枪腰射数据。';
   return distance + (baseOnly
     ? ' 米没有霰弹枪腰射数据。切换到「含强化与技能」可查看开镜收束和独头弹。'
     : ' 米的霰弹枪只收录开镜收束和独头弹。');
@@ -89,9 +96,18 @@ function nameMatches(name: string, term: string) {
     || targets.some(target => canonical(target) === title);
 }
 
-export function matchesWeapon(row: Weapon, query: string) {
-  const source = rankingSource(query);
-  if (source) return row.name === source;
+// null is an explicitly unlisted weapon; undefined allows free text and nickname search.
+function rankingSource(table: WeaponTable, query: string): string | null | undefined {
+  const entity = gameTerm(query);
+  const key = normalizeTerm(query);
+  const weapon = table.ranking?.weapons.find(w => w.zh === query.trim() || normalizeTerm(w.en) === key
+    || (entity?.kind === 'weapon' && entity.zh === w.zh));
+  if (weapon) return weapon.target;
+  if (entity?.kind === 'weapon') return table.ranking ? null : entity.rankingTarget ?? null;
+  return entity?.rankingName ?? entity?.zh;
+}
+
+function matchesWeapon(row: Weapon, query: string) {
   const term = query.trim().toLowerCase().replace('珐格兰斯', '珐格兰丝');
   const normalized = normalizeTerm(term);
   const display = formatWeaponState(row.state).toLowerCase();
@@ -102,16 +118,50 @@ export function matchesWeapon(row: Weapon, query: string) {
       || normalizeTerm(englishBuild(row.state)).includes(normalized)));
 }
 
-export function isUnlistedWeapon(query: string) {
+export function isUnlistedWeapon(table: WeaponTable, query: string) {
   const term = query.trim().toLowerCase();
-  const source = rankingSource(query);
-  if (source) return ['心夏', '香奈美', '空境', '谢幕曲'].includes(source);
-  return !!term && ['心夏', '香奈美'].some(name => nameMatches(name, term));
+  const source = rankingSource(table, query);
+  if (source === null) return true;
+  if (source) return gameTerm(query)?.kind !== 'map' && !table.rows.some(row => row.name === source);
+  return !!term && terms.some(t => t.kind === 'character' && nameMatches(t.zh, term)
+    && !table.rows.some(row => row.name === (t.rankingName ?? t.zh)));
 }
 
-export function parseWeaponTable(table: WeaponTable, minimumRevision = 1) {
+function validateRanking(table: WeaponTable, bases: Set<string>, previous?: Ranking) {
+  const ranking = table.ranking;
+  if (!('ranking' in table) && !previous) return;
+  if (!ranking || !Array.isArray(ranking.weapons) || ranking.weaponCount !== ranking.weapons.length ||
+      !ranking.ranges || typeof ranking.ranges !== 'object' || Array.isArray(ranking.ranges)) throw new Error('排行索引不完整');
+  const keys = new Set<string>(), targets = new Set<string>(), weapons = new Set<string>();
+  const rowKeys = new Map([...bases].map(name => [normalizeTerm(name), name] as const));
+  if (rowKeys.size !== bases.size) throw new Error('排行名称冲突');
+  for (const {zh, en, target} of ranking.weapons) {
+    for (const name of [zh, en]) {
+      const key = normalizeTerm(name);
+      const entity = gameTerm(name);
+      if (!key || name !== name.trim() || keys.has(key) || (entity && (entity.kind !== 'weapon' || entity.zh !== zh)) ||
+          (rowKeys.has(key) && rowKeys.get(key) !== target)) throw new Error('武器名称冲突');
+      keys.add(key);
+    }
+    weapons.add(zh);
+    if (target === null) continue;
+    if (!bases.has(target) || targets.has(target)) throw new Error('排行归属缺失或冲突');
+    targets.add(target);
+  }
+  if (terms.some(t => t.kind === 'weapon' && !weapons.has(t.zh)) || previous?.weapons.some(w => !weapons.has(w.zh))) {
+    throw new Error('武器索引缺失');
+  }
+  const meters = new Set(table.rows.flatMap(r => r.meters));
+  if (Object.keys(ranking.ranges).length !== meters.size || [...meters].some(m =>
+      !['STANDARD','HIP_FIRE_ONLY','ADS_AND_SLUGS'].includes(ranking.ranges[m]))) throw new Error('距离说明不完整');
+}
+
+export function parseWeaponTable(table: WeaponTable, minimum: number | WeaponTable = 1) {
+  const minimumRevision = typeof minimum === 'number' ? minimum : minimum.revision;
   const nonNegative = (n: number) => Number.isSafeInteger(n) && n >= 0;
   if (table.schema !== 1 || !table.version?.trim() || !table.seasons?.trim() ||
+      typeof table.author !== 'string' || typeof table.source !== 'string' || !table.notes ||
+      typeof table.notes !== 'object' || Array.isArray(table.notes) || Object.values(table.notes).some(v => typeof v !== 'string') ||
       !Number.isSafeInteger(table.revision) || table.revision < minimumRevision ||
       !table.rows.length || table.rows.length !== table.stateCount ||
       table.rows.reduce((total,row) => total + row.meters.length, 0) !== table.sampleCount ||
@@ -130,16 +180,18 @@ export function parseWeaponTable(table: WeaponTable, minimumRevision = 1) {
   if (uniqueBases.size !== baseNames.length || table.rows.some(r => !uniqueBases.has(r.name))) {
     throw new Error('武器基础状态缺失或重复');
   }
+  validateRanking(table, uniqueBases, typeof minimum === 'number' ? undefined : minimum.ranking);
   return table;
 }
 
 export function rankWeapons(table: WeaponTable, metric: Metric, distance: number, base: boolean, query: string,
     direction: 'asc' | 'desc' = metric === 'dps' ? 'desc' : 'asc'): Sample[] {
   const samples: Reading[] = [];
+  const source = rankingSource(table, query);
   for (const row of table.rows) {
     if (base && !isBaseState(row.state)) continue;
     const sample = sampleAt(row, distance);
-    if (sample && matchesWeapon(row, query)) samples.push(sample);
+    if (sample && (source === undefined ? matchesWeapon(row, query) : row.name === source)) samples.push(sample);
   }
   samples.sort((a,b) => (direction === 'desc' ? -1 : 1) * (a.row[metric][a.i] - b.row[metric][b.i]));
   let rank = 0;

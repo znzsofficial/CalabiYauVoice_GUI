@@ -36,7 +36,7 @@
   const cards = $derived(width <= 640 && !landscape);
   const distances = $derived([...new Set(table?.rows.flatMap(r => r.meters))].sort((a,b) => a-b));
   const samples = $derived(table ? rankWeapons(table, metric, distance, base, query) : []);
-  const notice = $derived(distanceNotice(distance,base,$english));
+  const notice = $derived(table && distanceNotice(table,distance,base,$english));
   const pinned = $derived(table?.rows.find(row => weaponKey(row) === pin));
   const baseline = $derived(pinned ? sampleAt(pinned,distance) : null);
   const allCount = $derived(table?.rows.reduce((n,row) => n+row.meters.length, 0) ?? 0);
@@ -67,7 +67,7 @@
     try {
       const response = await fetch('/data/weapons/weapons-v1.json');
       if (!response.ok) throw new Error();
-      table = parseWeaponTable(await response.json(), table?.revision);
+      table = parseWeaponTable(await response.json(), table);
       if (!distances.includes(distance)) distance = 10;
       if (!pinned) pin = '';
     } catch { error = true; }
@@ -157,7 +157,7 @@
         <div class="wd-distances" role="group" aria-label={$t('range')} bind:this={track}>
           <span>{$t('distance')}</span>
           {#each distances as d}
-            <button type="button" aria-pressed={distance===d} aria-label={d+($english?' m':' 米')} title={distanceNotice(d,base,$english) ?? undefined}
+            <button type="button" aria-pressed={distance===d} aria-label={d+($english?' m':' 米')} title={distanceNotice(table,d,base,$english) ?? undefined}
                 onclick={()=>distance=d}>{d}m</button>
           {/each}
         </div>
@@ -213,7 +213,7 @@
               oncompare={compare} onmove={moveDetail}/>
           {:else}
             <div class="wd-empty" role="status">
-              <strong>{alternatives ? $t('noResults') : isUnlistedWeapon(query) ? $t('unlisted') : $t('unknown')}</strong>
+              <strong>{alternatives ? $t('noResults') : isUnlistedWeapon(table,query) ? $t('unlisted') : $t('unknown')}</strong>
               {#if alternatives}
                 <button type="button" class="wd-link" onclick={showAlternative}>
                   {alternatives.distance===distance ? $t('showAll') : $weaponText.show(alternatives.distance)}

@@ -9,6 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.nekolaska.calabiyau.feature.weapon.stats.WeaponStatsRepository
+import kotlinx.coroutines.CancellationException
 import com.nekolaska.calabiyau.core.i18n.gameTerms
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailScreen
 import com.nekolaska.calabiyau.feature.character.list.CharacterListScreen
@@ -133,6 +136,18 @@ internal fun HubPageScope.WeaponsPage() {
 @Composable
 internal fun HubPageScope.WeaponPage(route: WikiRoute.WeaponDetail) {
     val selection = LocalHubSearchNavigation.current
+    val context = LocalContext.current.applicationContext
+    val active = isPageInteractive()
+    var ranked by remember(route.name) { mutableStateOf(false) }
+    LaunchedEffect(route.name, active) {
+        if (active) ranked = try {
+            gameTerms.isRankedWeapon(WeaponStatsRepository.local(context), route.name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
     val characterByName = remember(factions) {
         factions.asSequence()
             .flatMap { it.characters.asSequence() }
@@ -152,7 +167,7 @@ internal fun HubPageScope.WeaponPage(route: WikiRoute.WeaponDetail) {
     WeaponDetailScreen(
         weaponName = route.name,
         imageUrl = detailImage,
-        onOpenRanking = if (gameTerms.isRankedWeapon(route.name)) ({
+        onOpenRanking = if (ranked) ({
             if (isPageInteractive()) {
                 selection?.prepare(HubSearchSelection(WikiRoute.WeaponRanking, route.name))
                 navigateTo(WikiRoute.WeaponRanking)

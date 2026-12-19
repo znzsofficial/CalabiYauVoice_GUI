@@ -137,7 +137,7 @@ private fun WeaponPicker(
     var query by rememberSaveable(slot) { mutableStateOf("") }
     val priority = current?.name ?: other?.name
     val choices = remember(table, query, priority, other) {
-        val matches = gameTerms.weaponMatcher(query)
+        val matches = gameTerms.weaponMatcher(table, query)
         table.rows.filter { it.key != other?.key && matches(it) }
             .sortedByDescending { it.name == priority }
     }
