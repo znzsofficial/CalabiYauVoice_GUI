@@ -89,6 +89,34 @@ class WebReleaseTest {
     }
 
     @Test
+    fun newVersionMustAdvancePastPublishedHeadAndEveryArchiveEntry() {
+        fun entry(version: String, code: Int, size: Long = 99) = mapOf(
+            "versionName" to version, "versionCode" to code, "apkSize" to size, "publishedAt" to "2026-12-18",
+            "apkUrl" to "/downloads/CalabiYauVoice-$version.apk?build=a001a001a001a001"
+        )
+        val latest = entry("3.4.4", 80)
+        val older = entry("3.4.3", 79)
+        fun prepare(head: Map<String, Any>, archive: List<Map<String, Any>>, candidate: ReleaseApkIdentity = identity) =
+            nextLatestJson(JsonOutput.toJson(head + ("releases" to archive)), candidate, 99, "a001a001a001a001", "2026-12-19")
+
+        for (code in listOf(79, 80)) {
+            val candidate = identity.copy(versionCode = code)
+            assertThrows(IllegalArgumentException::class.java) { prepare(latest, listOf(older), candidate) }
+            assertThrows(IllegalArgumentException::class.java) { prepare(older, listOf(older, latest), candidate) }
+        }
+        // Neither a byte-identical older APK nor a renamed version code may repoint latest.
+        assertThrows(IllegalArgumentException::class.java) {
+            prepare(latest, listOf(older), identity.copy(versionName = "3.4.3", versionCode = 79))
+        }
+        assertThrows(IllegalArgumentException::class.java) { prepare(latest, emptyList(), identity.copy(versionName = "3.4.4")) }
+        assertThrows(IllegalArgumentException::class.java) { prepare(latest, listOf(older - "versionCode")) }
+        val draft = entry(identity.versionName, identity.versionCode, 0)
+        val published = prepare(draft, listOf(latest, older))
+        assertEquals(JsonSlurper().parseText(published), JsonSlurper().parseText(prepare(latest, listOf(older))))
+        assertThrows(IllegalArgumentException::class.java) { prepare(draft, listOf(latest), identity.copy(versionCode = 80)) }
+    }
+
+    @Test
     fun replacesLatestOnlyAfterApkPublicationSucceeds() {
         val latest = temporary.newFile("latest.json").toPath()
         Files.writeString(latest, "旧清单")

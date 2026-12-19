@@ -7,7 +7,7 @@ This project currently stores the app release version in a few separate places. 
 ## Version Fields
 
 - `androidApp/build.gradle.kts`
-  - `defaultConfig.versionCode`: Android monotonically increasing integer, for example `30`.
+  - `defaultConfig.versionCode`: each new APK must exceed every published code in the current manifest and its archive. `nextLatestJson` checks this before either upload. A draft head with `apkSize: 0` is excluded; keep the last published version in `releases`. Regenerating the same latest entry requires the same name, code, fingerprint and size.
   - `defaultConfig.versionName`: user-facing Android version, for example `"2.1.0"`.
 
 - `desktopApp/build.gradle.kts`

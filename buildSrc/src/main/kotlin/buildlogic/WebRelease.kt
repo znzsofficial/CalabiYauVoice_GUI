@@ -85,13 +85,25 @@ internal fun nextLatestJson(
     }
     val apkPath = "/downloads/${identity.fileName}"
     val apkUrl = "$apkPath?build=$fingerprint"
-    // The first upload must not change bytes referred to by the still-current release index.
-    val replacesPublishedApk = (listOf(previous) + existing).any { release ->
+    // A zero-size head stages the next changelog. Published entries have immutable names and codes.
+    val publishedHead = previous.takeIf { (it["apkSize"] as? Number)?.toLong() != 0L && it["versionName"] != null }
+    val published = listOfNotNull(publishedHead) + existing
+    for (release in published) {
+        val code = release["versionCode"]?.toString()?.toIntOrNull()
+        require(code != null && code > 0) { "Invalid published versionCode for ${release["versionName"]}" }
         val url = release["apkUrl"] as? String
-        val size = (release["apkSize"] as? Number)?.toLong() ?: 0
-        url?.substringBefore('?') == apkPath && size > 0 && (url != apkUrl || size != apkSize)
+        val sameName = release["versionName"] == identity.versionName
+        if (sameName || url?.substringBefore('?') == apkPath) {
+            require(sameName && code == identity.versionCode && url == apkUrl &&
+                (release["apkSize"] as? Number)?.toLong() == apkSize) {
+                "${identity.fileName} is already published; use a new version"
+            }
+        } else {
+            require(identity.versionCode > code) {
+                "New versionCode ${identity.versionCode} must exceed published versionCode $code"
+            }
+        }
     }
-    require(!replacesPublishedApk) { "${identity.fileName} is already archived with different bytes; use a new version" }
 
     val current = linkedMapOf(
         "versionName" to identity.versionName,
@@ -100,12 +112,8 @@ internal fun nextLatestJson(
         "apkSize" to apkSize,
         "publishedAt" to publishedAt,
     )
-    val previousName = previous["versionName"] as? String
-    val previousLatest = if (!previousName.isNullOrBlank() && previousName != identity.versionName && existing.none { it["versionName"] == previousName }) {
-        listOf(current.keys.associateWith { previous[it] })
-    } else {
-        emptyList()
-    }
+    val previousLatest = publishedHead?.takeUnless { head -> existing.any { it["versionName"] == head["versionName"] } }
+        ?.let { head -> current.keys.associateWith { head[it] } }
     val next = linkedMapOf(
         "versionName" to identity.versionName,
         "versionCode" to identity.versionCode,
@@ -114,7 +122,7 @@ internal fun nextLatestJson(
         "releaseUrl" to "/",
         "changelog" to (previous["changelog"] ?: emptyList<String>()),
         "publishedAt" to publishedAt,
-        "releases" to (listOf(current) + previousLatest + existing).distinctBy { it["versionName"] },
+        "releases" to (listOfNotNull(current, previousLatest) + existing).distinctBy { it["versionName"] },
     )
     // Preserve readable Chinese text and valid JSON escaping for quotes and literal backslashes.
     return JsonOutput.prettyPrint(JsonOutput.toJson(next), true) + "\n"
