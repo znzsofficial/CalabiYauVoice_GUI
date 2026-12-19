@@ -405,8 +405,10 @@
     <string name="ui_starting">Starting…</string>
     <string name="ui_retry_download">Retry download</string>
     <string name="ui_download_apk">Download APK</string>
-    <string name="ui_browser">Browser</string>
-    <string name="ui_later">Later</string>
+    <string name="ui_browser">Open in browser</string>
+    <string name="ui_skip_version">Skip this version</string>
+    <string name="ui_remind_in_week">Remind me in a week</string>
+    <string name="ui_update_check_failed">Unable to check for updates right now</string>
     <string name="ui_current">Current version %1$s</string>
     <string name="ui_download_interrupted_try_again">Download interrupted. Try again.</string>
     <string name="ui_storage_unavailable">Storage unavailable</string>

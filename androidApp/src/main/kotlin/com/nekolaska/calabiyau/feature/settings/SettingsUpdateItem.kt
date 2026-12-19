@@ -15,7 +15,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppSizes
 
 @Composable
@@ -73,19 +72,17 @@ internal fun SettingsUpdateItem(isActive: () -> Boolean) {
             try {
                 val result = read()
                 if (!pageIsActive()) return@LaunchedEffect
+                updates.accept(result, manual = true)
                 when (result) {
                     is UpdateApi.Result.NewVersion -> {
                         discoveredVersion = result.info.versionName
                         status = strings.getString(R.string.ui_update_available, result.info.versionName)
-                        updates.available = result.info
-                        AppPrefs.lastUpdateCheck = System.currentTimeMillis()
                     }
                     UpdateApi.Result.AlreadyLatest -> {
                         discoveredVersion = null
                         status = strings.getString(R.string.ui_up_to_date)
-                        AppPrefs.lastUpdateCheck = System.currentTimeMillis()
                     }
-                    is UpdateApi.Result.Error -> status = result.message
+                    is UpdateApi.Result.Error -> status = strings.getString(R.string.ui_update_check_failed)
                 }
             } finally {
                 request = null

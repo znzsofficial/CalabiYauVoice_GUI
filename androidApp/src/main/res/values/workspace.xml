@@ -405,8 +405,10 @@
     <string name="ui_starting">正在开始…</string>
     <string name="ui_retry_download">重试下载</string>
     <string name="ui_download_apk">下载安装包</string>
-    <string name="ui_browser">浏览器</string>
-    <string name="ui_later">稍后</string>
+    <string name="ui_browser">在浏览器中下载</string>
+    <string name="ui_skip_version">跳过此版本</string>
+    <string name="ui_remind_in_week">一周后提醒</string>
+    <string name="ui_update_check_failed">暂时无法检查更新</string>
     <string name="ui_current">当前版本 %1$s</string>
     <string name="ui_download_interrupted_try_again">下载中断，请重试</string>
     <string name="ui_storage_unavailable">存储不可用</string>

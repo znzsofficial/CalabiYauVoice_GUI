@@ -238,6 +238,15 @@ object AppPrefs {
     fun flushMessageBoardDrafts(): Boolean = prefs.edit().putString("messageBoardDraftsJson", messageBoardDraftsJson).commit()
     var lastUpdateCheck by longPref(0L)
 
+    val dismissedUpdateKey: String? get() = prefs.getString("dismissedUpdateKey", null)
+    val deferredUpdateAt: Long? get() = prefs.getLong("deferredUpdateAt", 0L).takeIf { it > 0L }
+
+    /** A dismissed version without a reminder time was explicitly skipped. */
+    fun saveUpdateReminder(key: String, deferredAt: Long?) = prefs.edit {
+        putString("dismissedUpdateKey", key)
+        if (deferredAt == null) remove("deferredUpdateAt") else putLong("deferredUpdateAt", deferredAt)
+    }
+
     val homeQuickEntryIdsState = quickEntryIds.asStateFlow()
     val homeQuickEntryLayoutState = quickEntryLayout.asStateFlow()
     val homeQuickEntryIds get() = homeQuickEntryIdsState.value

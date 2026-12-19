@@ -6,7 +6,9 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -17,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
@@ -49,6 +53,26 @@ internal fun WallpaperSettingsPreview() = RestoredSettingsPreview(SettingsPage.W
 @SettingsSizes
 @Composable
 internal fun DownloadSettingsPreview() = RestoredSettingsPreview(SettingsPage.DOWNLOADS)
+
+@Preview(name = "更新提醒", widthDp = 393, heightDp = 780, locale = "zh-rCN")
+@Preview(name = "更新提醒 · 深色", widthDp = 393, heightDp = 780, locale = "en", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "更新提醒 · 窄屏大字", widthDp = 320, heightDp = 760, fontScale = 1.5f, locale = "en")
+@Composable
+internal fun UpdateReminderPreview() = PreviewEnvironment { UpdateExample() }
+
+@Preview(name = "更新提醒 · 纯黑", widthDp = 393, heightDp = 780, locale = "zh-rCN", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+internal fun UpdateReminderAmoledPreview() = PreviewEnvironment(amoled = true) { UpdateExample() }
+
+@Composable
+private fun UpdateExample() {
+    Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+        val info = UpdateApi.UpdateInfo("v2.6.0", "2.6.0", 79L,
+            "支持用英文名称查找角色、武器和部分地图。\n角色技能可以同时展开。", "", null)
+        UpdateDialogContent("2.5.2", info, UpdateDownloadState(),
+            onDownload = {}, onInstall = {}, onCancel = {}, onOpenBrowser = {}, onDismiss = {}, onSkip = {})
+    }
+}
 
 @Preview(name = "离线资料", widthDp = 393, heightDp = 680, locale = "zh-rCN")
 @Preview(name = "离线资料 · 深色", widthDp = 393, heightDp = 680, locale = "zh-rCN", uiMode = Configuration.UI_MODE_NIGHT_YES)
@@ -90,7 +114,7 @@ internal fun DownloadHistoryPreview() = PreviewEnvironment {
 }
 
 @Composable
-private fun PreviewEnvironment(content: @Composable () -> Unit) {
+private fun PreviewEnvironment(amoled: Boolean = false, content: @Composable () -> Unit) {
     check(LocalInspectionMode.current)
     val context = LocalContext.current
     val ready = remember(context) { mutableStateOf(false) }
@@ -104,6 +128,7 @@ private fun PreviewEnvironment(content: @Composable () -> Unit) {
             DownloadRecord("文件搜索 (12个)", 12, 1795213800000L)
         ))
         val snapshot = object : SharedPreferences by defaults {
+            override fun getBoolean(key: String?, defValue: Boolean) = if (key == "amoledDark") amoled else defaults.getBoolean(key, defValue)
             override fun getString(key: String?, defValue: String?): String? = when (key) {
                 "downloadHistoryJson" -> history
                 "savePath" -> "/storage/emulated/0/Download/CalabiYauVoice"

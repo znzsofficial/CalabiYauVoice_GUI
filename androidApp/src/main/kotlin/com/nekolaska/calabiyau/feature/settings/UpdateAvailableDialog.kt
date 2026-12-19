@@ -1,75 +1,39 @@
 package com.nekolaska.calabiyau.feature.settings
 
-import androidx.compose.ui.platform.LocalResources
-import com.nekolaska.calabiyau.R
 import android.app.DownloadManager
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.InstallMobile
-import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import android.net.Uri
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.feature.tools.getFileUri
+import java.io.File
+import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import com.nekolaska.calabiyau.core.preferences.AppPrefs
-import java.io.File
-import java.util.Locale
-import kotlin.time.Duration.Companion.milliseconds
-
-private enum class ApkDownloadUi {
-    Idle, Downloading, Paused, Ready, Failed
-}
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun UpdateAvailableDialog(
@@ -77,6 +41,7 @@ internal fun UpdateAvailableDialog(
     install: UpdateInstallFlight,
     currentVersion: String,
     onDismiss: () -> Unit,
+    onSkip: (() -> Unit)?,
     onOpenBrowser: () -> Unit,
 ) {
     val strings = LocalResources.current
@@ -223,190 +188,42 @@ internal fun UpdateAvailableDialog(
         }
     }
 
+    fun startDownload() {
+        if (reconciling || ui == ApkDownloadUi.Downloading || install.busy) return
+        reconciling = true
+        scope.launch {
+            try {
+                errorText = null
+                pausedReason = null
+                apkFilePath = null
+                progress = 0f
+                progressText = strings.getString(R.string.ui_starting)
+                ui = ApkDownloadUi.Downloading
+                val started = withContext(Dispatchers.IO) { checkNotNull(UpdateDownloadOwner.resolve(context, info, true)) }
+                downloadFilePath = started.file.absolutePath
+                downloadId = started.id
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                ui = ApkDownloadUi.Failed
+                errorText = e.message ?: e.javaClass.simpleName
+            } finally { reconciling = false }
+        }
+    }
+
     Dialog(
         onDismissRequest = { if (!install.busy) onDismiss() },
         properties = DialogProperties(dismissOnBackPress = ui != ApkDownloadUi.Downloading && !install.busy,
             dismissOnClickOutside = ui != ApkDownloadUi.Downloading && !install.busy),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 420.dp),
-            shape = smoothCornerShape(30.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 6.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Surface(
-                        shape = smoothCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ) {
-                        Icon(
-                            Icons.Outlined.SystemUpdate,
-                            contentDescription = null,
-                            modifier = Modifier.padding(13.dp).size(26.dp)
-                        )
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            strings.getString(R.string.ui_update_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            strings.getString(R.string.ui_current, currentVersion),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        shape = smoothCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ) {
-                        Text(
-                            info.versionName,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                UpdateContent(info.body)
-
-                if (ui == ApkDownloadUi.Downloading) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (progress > 0f) {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(smoothCornerShape(3.dp)),
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(smoothCornerShape(3.dp)),
-                            )
-                        }
-                        Text(
-                            progressText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if ((ui == ApkDownloadUi.Failed || ui == ApkDownloadUi.Paused) && (errorText ?: pausedReason) != null) {
-                    Text(
-                        errorText ?: pausedReason.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (ui == ApkDownloadUi.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when (ui) {
-                        ApkDownloadUi.Ready -> {
-                            FilledTonalButton(
-                                enabled = !install.busy,
-                                onClick = ::installReadyFile,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = smoothCornerShape(16.dp)
-                            ) {
-                                Icon(Icons.Outlined.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(strings.getString(R.string.ui_install))
-                            }
-                        }
-                        ApkDownloadUi.Downloading -> {
-                            FilledTonalButton(
-                                onClick = {},
-                                enabled = false,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = smoothCornerShape(16.dp)
-                            ) {
-                                Text(strings.getString(R.string.ui_downloading))
-                            }
-                        }
-                        ApkDownloadUi.Paused -> {
-                            FilledTonalButton(onClick = ::cancelActiveDownload, enabled = !reconciling,
-                                modifier = Modifier.fillMaxWidth(), shape = smoothCornerShape(16.dp)) { Text(strings.getString(R.string.ui_cancel_download)) }
-                        }
-                        else -> {
-                            FilledTonalButton(
-                                enabled = !reconciling,
-                                onClick = {
-                                    reconciling = true
-                                    scope.launch {
-                                    try {
-                                        errorText = null
-                                        pausedReason = null
-                                        apkFilePath = null
-                                        progress = 0f
-                                        progressText = strings.getString(R.string.ui_starting)
-                                        ui = ApkDownloadUi.Downloading
-                                        val started = withContext(Dispatchers.IO) { checkNotNull(UpdateDownloadOwner.resolve(context, info, true)) }
-                                        downloadFilePath = started.file.absolutePath
-                                        downloadId = started.id
-                                    } catch (e: CancellationException) { throw e }
-                                    catch (e: Exception) {
-                                        ui = ApkDownloadUi.Failed
-                                        errorText = e.message ?: e.javaClass.simpleName
-                                    } finally { reconciling = false }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = smoothCornerShape(16.dp)
-                            ) {
-                                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    when (ui) {
-                                        ApkDownloadUi.Failed -> strings.getString(R.string.ui_retry_download)
-                                        else -> strings.getString(R.string.ui_download_apk)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(
-                            onClick = onOpenBrowser,
-                            modifier = Modifier.weight(1f),
-                            enabled = ui != ApkDownloadUi.Downloading && !install.busy,
-                            shape = smoothCornerShape(16.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.getString(R.string.ui_browser))
-                        }
-                        TextButton(
-                            enabled = !install.busy,
-                            onClick = {
-                                if (install.busy) return@TextButton
-                                if (ui == ApkDownloadUi.Downloading) cancelActiveDownload()
-                                else onDismiss()
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = smoothCornerShape(16.dp)
-                        ) {
-                            Text(if (ui == ApkDownloadUi.Downloading) strings.getString(R.string.ui_cancel_download) else strings.getString(R.string.ui_later))
-                        }
-                    }
-                }
+        UpdateDialogContent(
+            currentVersion = currentVersion, info = info,
+            download = UpdateDownloadState(ui, progress, progressText, errorText ?: pausedReason, reconciling, install.busy),
+            onDownload = ::startDownload, onInstall = ::installReadyFile,
+            onCancel = ::cancelActiveDownload, onOpenBrowser = onOpenBrowser, onDismiss = onDismiss,
+            onSkip = onSkip?.let { skip ->
+                { if (!reconciling && (ui == ApkDownloadUi.Idle || ui == ApkDownloadUi.Failed)) skip() }
             }
-        }
+        )
     }
 }
 
@@ -471,75 +288,4 @@ private fun downloadPausedMessage(strings: android.content.res.Resources, reason
     DownloadManager.PAUSED_WAITING_TO_RETRY -> strings.getString(R.string.ui_download_paused_retrying_soon)
     DownloadManager.PAUSED_UNKNOWN -> strings.getString(R.string.ui_download_paused)
     else -> strings.getString(R.string.ui_pause_reason, reason)
-}
-
-@Composable
-private fun UpdateContent(body: String) {
-    val strings = LocalResources.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            strings.getString(R.string.ui_release_notes),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = smoothCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 240.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val lines = updateLines(body)
-                if (lines.isEmpty()) {
-                    Text(
-                        strings.getString(R.string.ui_a_new_version_is_ready_to_download),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    lines.forEach { line -> UpdateLine(line) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun UpdateLine(line: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Box(
-            modifier = Modifier
-                .padding(top = 7.dp)
-                .size(6.dp)
-                .clip(smoothCornerShape(3.dp))
-        ) {
-            Surface(
-                modifier = Modifier.size(6.dp),
-                shape = smoothCornerShape(3.dp),
-                color = MaterialTheme.colorScheme.primary
-            ) {}
-        }
-        Text(
-            line.removePrefix("•").removePrefix("-").trim(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-private fun updateLines(body: String): List<String> {
-    return body
-        .lineSequence()
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
-        .map { line -> line.removePrefix("•").removePrefix("-").trim() }
-        .filter { it.isNotBlank() }
-        .toList()
 }

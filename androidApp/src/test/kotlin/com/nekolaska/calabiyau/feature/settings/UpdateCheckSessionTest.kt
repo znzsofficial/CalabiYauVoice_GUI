@@ -19,6 +19,31 @@ import kotlin.test.assertTrue
 class UpdateCheckSessionTest {
     private val newer = UpdateApi.Result.NewVersion(UpdateApi.UpdateInfo("v3", "3", 67L, "", "", null))
 
+    @Test fun dailyChecksDoNotRestartTheWeekAfterLater() {
+        val day = 86_400_000L
+        val now = 1_800_000_000_000L
+        val key = UpdateReminder.key(newer.info)
+        assertFalse(UpdateReminder.checkDue(now, now + day - 1))
+        assertTrue(UpdateReminder.checkDue(now, now + day))
+        assertTrue(UpdateReminder.checkDue(now, now - 1))
+        assertFalse(UpdateReminder.shouldShow(newer.info, false, key, now, now + 7 * day - 1))
+        assertTrue(UpdateReminder.shouldShow(newer.info, false, key, now, now + 7 * day))
+        assertTrue(UpdateReminder.shouldShow(newer.info, true, key, now, now + 1))
+        assertTrue(UpdateReminder.shouldShow(newer.info.copy(versionCode = 68), false, key, now, now + day))
+    }
+
+    @Test fun skipOnlySilencesAutomaticChecksForThatArtifactVersion() {
+        val info = newer.info
+        val skipped = UpdateReminder.key(info)
+        assertFalse(UpdateReminder.shouldShow(info.copy(apkUrl = "/new-url.apk"), false, skipped, null, Long.MAX_VALUE))
+        assertTrue(UpdateReminder.shouldShow(info, true, skipped, null, 1))
+        assertTrue(UpdateReminder.shouldShow(info.copy(versionCode = 68), false, skipped, null, 1))
+        val legacy = info.copy(versionCode = 0)
+        val key = UpdateReminder.key(legacy)
+        assertFalse(UpdateReminder.shouldShow(legacy, false, key, null, 1))
+        assertTrue(UpdateReminder.shouldShow(legacy.copy(versionName = "4"), false, key, null, 1))
+    }
+
     @Test fun manualTapClaimsSlowStartupBeforeThePageEffectRuns() = runBlocking {
         val session = UpdateCheckSession()
         val started = CompletableDeferred<Unit>()

@@ -44,6 +44,7 @@ import com.nekolaska.calabiyau.feature.download.SearchViewModel
 import com.nekolaska.calabiyau.feature.settings.UpdateAvailableDialog
 import com.nekolaska.calabiyau.feature.settings.LocalUpdateCheckSession
 import com.nekolaska.calabiyau.feature.settings.UpdateCheckSession
+import com.nekolaska.calabiyau.feature.settings.UpdateReminder
 import com.nekolaska.calabiyau.feature.settings.openExternalUri
 import com.nekolaska.calabiyau.core.webkit.WebViewWarmup
 import data.PortraitRepository
@@ -125,10 +126,7 @@ class MainActivity : AppCompatActivity() {
                 val context = LocalContext.current
                 val updates: UpdateCheckSession = viewModel { UpdateCheckSession() }
                 LaunchedEffect(Unit) {
-                    val now = System.currentTimeMillis()
-                    val lastCheck = AppPrefs.lastUpdateCheck
-                    val oneDayMs = 24 * 60 * 60 * 1000L
-                    if (now - lastCheck < oneDayMs) return@LaunchedEffect
+                    if (!UpdateReminder.checkDue(AppPrefs.lastUpdateCheck, System.currentTimeMillis())) return@LaunchedEffect
                     val packageInfo = try {
                         context.packageManager.getPackageInfo(context.packageName, 0)
                     } catch (_: Exception) { return@LaunchedEffect }
@@ -140,14 +138,7 @@ class MainActivity : AppCompatActivity() {
                         packageInfo.versionCode.toLong()
                     }
                     updates.checkAtStartup({ UpdateApi.checkUpdate(currentVersion, currentVersionCode) }) { result ->
-                        when (result) {
-                            is UpdateApi.Result.NewVersion -> {
-                                updates.available = result.info
-                                AppPrefs.lastUpdateCheck = now
-                            }
-                            UpdateApi.Result.AlreadyLatest -> AppPrefs.lastUpdateCheck = now
-                            is UpdateApi.Result.Error -> { /* 静默失败 */ }
-                        }
+                        updates.accept(result, manual = false)
                     }
                 }
 
@@ -181,7 +172,8 @@ class MainActivity : AppCompatActivity() {
                         info = info,
                         install = updates.install,
                         currentVersion = curVer,
-                        onDismiss = { updates.available = null },
+                        onDismiss = { updates.dismiss(info) },
+                        onSkip = if (updates.skipped(info)) null else ({ updates.dismiss(info, skip = true) }),
                         onOpenBrowser = {
                             openExternalUri(context, UpdateApi.resolveApkUrl(info).toUri(), onError = {
                                 Toast.makeText(context, R.string.core_ui_browser, Toast.LENGTH_SHORT).show()
