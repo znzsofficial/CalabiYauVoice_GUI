@@ -95,7 +95,7 @@
     <string name="page_old_settings">筛选设置刷新失败，仍使用上次设置</string>
     <string name="page_old_ranking">排名刷新失败，仍显示上次结果</string>
     <string name="page_partial">部分数据未能更新</string>
-    <string name="page_partial_read">部分资料无法读取，已显示可用内容</string>
+    <string name="page_partial_read">部分资料暂时无法读取</string>
     <string name="page_failed_settings">筛选设置未能更新</string>
     <string name="page_failed_rank">排名数据未能更新</string>
     <string name="page_failed_compare">对比赛季未能更新</string>

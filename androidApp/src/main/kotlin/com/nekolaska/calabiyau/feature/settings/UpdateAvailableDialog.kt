@@ -104,7 +104,10 @@ internal fun UpdateAvailableDialog(
                 ui = ApkDownloadUi.Downloading
             } else if (downloadId < 0L) ui = ApkDownloadUi.Idle
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { errorText = e.message; ui = ApkDownloadUi.Failed }
+        catch (_: Exception) {
+            errorText = strings.getString(R.string.ui_cannot_read_system_download_history)
+            ui = ApkDownloadUi.Failed
+        }
         finally { reconciling = false }
     }
 
@@ -203,16 +206,17 @@ internal fun UpdateAvailableDialog(
                 downloadFilePath = started.file.absolutePath
                 downloadId = started.id
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
+            catch (_: Exception) {
                 ui = ApkDownloadUi.Failed
-                errorText = e.message ?: e.javaClass.simpleName
+                errorText = strings.getString(R.string.ui_download_failed)
             } finally { reconciling = false }
         }
     }
 
     Dialog(
         onDismissRequest = { if (!install.busy) onDismiss() },
-        properties = DialogProperties(dismissOnBackPress = ui != ApkDownloadUi.Downloading && !install.busy,
+        properties = DialogProperties(usePlatformDefaultWidth = false,
+            dismissOnBackPress = ui != ApkDownloadUi.Downloading && !install.busy,
             dismissOnClickOutside = ui != ApkDownloadUi.Downloading && !install.busy),
     ) {
         UpdateDialogContent(

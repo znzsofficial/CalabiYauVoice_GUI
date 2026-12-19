@@ -55,6 +55,8 @@
 
 `UpdateCheckSession` 由 Activity 的 ViewModel 持有。设置页接管检查后，即使玩家放弃手动操作，先前的启动结果也不会重复弹出。配置重建保留当前提示，进程结束后重新检查。`UpdateDialogContent.kt` 负责显示，`UpdateAvailableDialog.kt` 按版本和 URL 向系统 DownloadManager 核对已有任务。连续点安装只写一次记录并打开一次安装器；取消返回后可重试。
 
+下载、重试或安装与浏览器入口同排，提醒选择另排。浏览器按钮有长按提示和读屏名称。下载期间显示进度与取消操作，暂停或失败的原因紧邻操作区。正文过长时单独滚动；横屏等高度不足的窗口改为整体滚动。用 `SettingsLayoutPreviews.kt` 的五种更新状态检查布局。
+
 - 更新 APK 保存在应用私有外部目录。安装前将目标 versionCode、版本名和 APK 路径同步写入 SharedPreferences；下次启动由 PackageManager 确认已安装版本达到目标，且 DownloadManager 能排除该路径仍在下载时，才清理记录中的 APK 并移除对应任务记录。
   已达到安装版本时，无效或不归应用拥有的路径只丢弃安装记录；清理只消费自己读取的记录，不能抹掉并发登记的新安装任务。
   启动时还迁移清理旧版本遗留的 app-owned updater APK：必须满足文件名、APK 包名和 archive versionCode 均匹配；活跃下载、未来版本、外部/嵌套路径、非 updater 文件、其他包 APK，以及 DownloadManager 状态未知时保留。

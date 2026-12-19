@@ -59,6 +59,11 @@ internal fun AchievementAmoledWallpaperPreview() = AchievementPreview(loading = 
 @Composable
 internal fun AchievementPartialPreview() = AchievementPreview(loading = false, partial = true)
 
+@Preview(name = "部分资料 · AMOLED 壁纸", widthDp = 390, heightDp = 760,
+    uiMode = Configuration.UI_MODE_NIGHT_YES, locale = "zh-rCN")
+@Composable
+internal fun AchievementPartialWallpaperPreview() = AchievementPreview(loading = false, amoledWallpaper = true, partial = true)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalCoilApi::class)
 @Composable
 private fun AchievementPreview(loading: Boolean, amoledWallpaper: Boolean = false, partial: Boolean = false) {

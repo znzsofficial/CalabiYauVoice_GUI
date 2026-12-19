@@ -8,7 +8,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -20,10 +19,11 @@ import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppTheme
@@ -64,13 +64,40 @@ internal fun UpdateReminderPreview() = PreviewEnvironment { UpdateExample() }
 @Composable
 internal fun UpdateReminderAmoledPreview() = PreviewEnvironment(amoled = true) { UpdateExample() }
 
+@Preview(name = "更新 · 下载中", widthDp = 360, heightDp = 640, locale = "zh-rCN")
 @Composable
-private fun UpdateExample() {
-    Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+internal fun UpdateProgressPreview() = PreviewEnvironment {
+    UpdateExample(UpdateDownloadState(ApkDownloadUi.Downloading, .62f, "3.2 MB / 5.2 MB (62%)"))
+}
+
+@Preview(name = "更新 · 已暂停", widthDp = 320, heightDp = 600, fontScale = 1.5f, locale = "en")
+@Composable
+internal fun UpdatePausedPreview() = PreviewEnvironment {
+    UpdateExample(UpdateDownloadState(ApkDownloadUi.Paused, message = stringResource(R.string.ui_waiting_for_wi_fi)))
+}
+
+@Preview(name = "更新 · 重试", widthDp = 320, heightDp = 600, fontScale = 1.5f, locale = "en")
+@Composable
+internal fun UpdateFailedPreview() = PreviewEnvironment {
+    UpdateExample(UpdateDownloadState(ApkDownloadUi.Failed, message = stringResource(R.string.ui_download_interrupted_try_again)))
+}
+
+@Preview(name = "更新 · 手动安装", widthDp = 360, heightDp = 640, locale = "zh-rCN")
+@Composable
+internal fun UpdateInstallPreview() = PreviewEnvironment {
+    UpdateExample(UpdateDownloadState(ApkDownloadUi.Ready), skipped = true)
+}
+
+@Composable
+private fun UpdateExample(download: UpdateDownloadState = UpdateDownloadState(), skipped: Boolean = false) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val info = UpdateApi.UpdateInfo("v2.6.0", "2.6.0", 79L,
-            "支持用英文名称查找角色、武器和部分地图。\n角色技能可以同时展开。", "", null)
-        UpdateDialogContent("2.5.2", info, UpdateDownloadState(),
-            onDownload = {}, onInstall = {}, onCancel = {}, onOpenBrowser = {}, onDismiss = {}, onSkip = {})
+            "支持用英文名称查找角色、武器和部分地图，保留中文名称与昵称搜索。\n" +
+                "武器排行、对比和平衡数据支持英文显示。统计仍来自国服，CSV 保留原始表头和数据。\n" +
+                "角色技能可以同时展开，查看下一项时不再自动收起上一项。", "", null)
+        UpdateDialogContent("2.5.2", info, download,
+            onDownload = {}, onInstall = {}, onCancel = {}, onOpenBrowser = {}, onDismiss = {},
+            onSkip = if (skipped) null else ({}))
     }
 }
 
