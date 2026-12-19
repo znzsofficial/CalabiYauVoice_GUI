@@ -2,17 +2,29 @@ import { HttpError } from "./http.js";
 
 /** Only call with identity verified by MediaWiki, never with a client-supplied ID. */
 export async function recordWikiIdentity(db, user) {
-  const collision = await db.prepare(`SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?
-    UNION ALL SELECT wiki_user_id FROM user_profiles WHERE bid=? AND wiki_user_id IS NOT NULL`)
-    .bind(user.bid, user.bid).all();
-  if (collision.results.some(row => row.wiki_user_id !== user.wikiUserId)) {
+  // Recheck ownership on every verified request, including legacy rows added after a rename.
+  const { results: [state] } = await db.prepare(`WITH aliases AS (SELECT bid FROM wiki_user_aliases WHERE wiki_user_id=?2)
+    SELECT (SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?1) AS aliasOwner,
+      (SELECT wiki_user_id FROM user_profiles WHERE bid=?1) AS profileOwner,
+      (SELECT current_bid FROM wiki_user_names WHERE wiki_user_id=?2) AS currentName,
+      EXISTS(SELECT 1 FROM user_profiles WHERE bid=?1 AND wiki_user_id IS NULL
+        AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE wiki_user_id=?2))
+      OR EXISTS(SELECT 1 FROM profile_comments WHERE author_wiki_user_id IS NULL
+        AND author_bid<>'anon' AND author_bid IN (SELECT bid FROM aliases))
+      OR EXISTS(SELECT 1 FROM reply_notifications WHERE recipient_wiki_user_id IS NULL
+        AND recipient_bid<>'anon' AND recipient_bid IN (SELECT bid FROM aliases))
+      OR EXISTS(SELECT 1 FROM profile_likes WHERE author_wiki_user_id IS NULL
+        AND author_bid IN (SELECT bid FROM aliases)) AS pending`).bind(user.bid, user.wikiUserId).all();
+  if ([state.aliasOwner, state.profileOwner].some(id => id != null && id !== user.wikiUserId)) {
     throw new HttpError(409, "账号名称与历史档案冲突，请联系管理员核对", {}, "IDENTITY_CONFLICT");
   }
+  if (state.aliasOwner === user.wikiUserId && state.currentName === user.bid && !state.pending) return;
   const results = await db.batch([
     db.prepare("INSERT INTO wiki_user_aliases(bid,wiki_user_id) VALUES(?,?) ON CONFLICT DO NOTHING").bind(user.bid, user.wikiUserId),
     db.prepare(`INSERT INTO wiki_user_names(wiki_user_id,current_bid) SELECT ?,? WHERE EXISTS(
       SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?)
-      ON CONFLICT(wiki_user_id) DO UPDATE SET current_bid=excluded.current_bid`).bind(user.wikiUserId, user.bid, user.bid, user.wikiUserId),
+      ON CONFLICT(wiki_user_id) DO UPDATE SET current_bid=excluded.current_bid
+      WHERE current_bid<>excluded.current_bid`).bind(user.wikiUserId, user.bid, user.bid, user.wikiUserId),
     db.prepare(`UPDATE user_profiles SET wiki_user_id=? WHERE bid=? AND wiki_user_id IS NULL
       AND EXISTS(SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?)
       AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE wiki_user_id=?)`)

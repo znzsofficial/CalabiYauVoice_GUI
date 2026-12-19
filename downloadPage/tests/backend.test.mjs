@@ -7,6 +7,8 @@ import { Miniflare } from "miniflare";
 import { guestIdentity, hmac, sha256 } from "../src/api/auth.js";
 import { cleanupAvatars, retireAvatar } from "../src/api/avatars.js";
 import { deleteComment } from "../src/api/comments.js";
+import { listComments } from "../src/api/commentQueries.js";
+import { recordWikiIdentity } from "../src/api/identity.js";
 import { likes } from "../src/api/likes.js";
 import { notifications } from "../src/api/notifications.js";
 import { patchProfile } from "../src/api/profiles.js";
@@ -70,7 +72,7 @@ before(async () => {
   const bundle = await build({ entryPoints: ["src/api/_worker.js"], bundle: true, format: "esm", write: false, platform: "browser" });
   mf = new Miniflare({
     modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-05-25",
-    d1Databases: ["DB", "MIGRATION_DB", "LEGACY_NOTIFICATION_DB"], r2Buckets: ["USER_ASSETS", "RELEASES"],
+    d1Databases: ["DB", "MIGRATION_DB", "LEGACY_NOTIFICATION_DB", "INDEX_DB"], r2Buckets: ["USER_ASSETS", "RELEASES"],
     bindings: { ADMIN_PASSWORD: "test-admin", GUEST_SECRET: secret },
     outboundService: async (request) => {
       const url = new URL(request.url);
@@ -536,6 +538,96 @@ test("failed business write rolls back the throttle claim", async () => {
   } finally { await db.prepare("DROP TRIGGER reject_test_comment").run(); }
 });
 
+test("0015 preserves boards and pending ownership on an existing 0014 database", async () => {
+  const DB = await mf.getD1Database('INDEX_DB');
+  await migrate(DB, { through: '0014' });
+  await DB.batch([
+    DB.prepare("INSERT INTO profile_comments(target_bid,author_bid,content) VALUES('__public__','Alice','post'),('__public__','anon','guest')"),
+    DB.prepare("INSERT INTO profile_likes(target_bid,author_bid) VALUES('__public__','Alice')"),
+    DB.prepare("INSERT INTO reply_notifications(recipient_bid,comment_id,root_id) VALUES('Alice',2,1)"),
+  ]);
+  const url = new URL('/api/user/comments?bid=__public__', base);
+  const board = async () => (await listComments(new Request(url), { DB }, url)).json();
+  const before = await board();
+  await migrate(DB, { from: '0015', through: '0015' });
+  assert.deepEqual(await board(), before);
+  await recordWikiIdentity(DB, { wikiUserId: 101, bid: 'Alice' });
+  assert.deepEqual((await board()).comments.map(c => c.authorWikiUserId), [null, 101]);
+  assert.equal(await DB.prepare('SELECT author_wiki_user_id FROM profile_likes').first('author_wiki_user_id'), 101);
+  assert.equal(await DB.prepare('SELECT recipient_wiki_user_id FROM reply_notifications').first('recipient_wiki_user_id'), 101);
+});
+
+test("board read costs and pagination contract on a populated database", async t => {
+  await reset();
+  mockWikiUser(t, 101, "Alice");
+  await seed("Alice");
+  await recordWikiIdentity(db, { wikiUserId: 101, bid: "Alice" });
+  const series = `WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<500)`;
+  await db.batch([
+    db.prepare(`${series} INSERT INTO profile_comments(id,target_bid,author_bid,author_wiki_user_id,content,created_at,pinned_at)
+      SELECT i,'__public__',CASE WHEN i%2 THEN 'anon' ELSE 'Alice' END,CASE WHEN i%2=0 THEN 101 END,'post',1000+i/5,CASE WHEN i<=3 THEN i END FROM seq`),
+    db.prepare(`${series} INSERT INTO profile_likes(target_bid,author_bid,author_wiki_user_id) SELECT 'Alice','other'||i,i+200 FROM seq`),
+    db.prepare(`${series} INSERT INTO reply_notifications(recipient_bid,recipient_wiki_user_id,comment_id,root_id)
+      SELECT 'Alice',101,i,1 FROM seq`),
+  ]);
+  async function measure(name, handler, path) {
+    const calls = [];
+    const track = results => { calls.push(results); return results; };
+    const DB = {
+      batch: async statements => track(await db.batch(statements.map(s => s.statement ?? s))),
+      prepare(sql) {
+        const stmt = db.prepare(sql);
+        return { bind(...args) {
+          const statement = stmt.bind(...args);
+          return { statement, all: async () => track([await statement.all()])[0] };
+        } };
+      },
+    };
+    const url = new URL(path, base);
+    const response = await handler(new Request(url, { headers: user("Alice") }), { DB }, url);
+    const bytes = await response.arrayBuffer();
+    const sum = key => calls.flat().reduce((n, r) => n + r.meta[key], 0);
+    t.diagnostic(`${name}: ${calls.length} calls, ${calls.flat().length} statements, ${sum('rows_read')} reads, ${sum('rows_written')} writes, ${bytes.byteLength} bytes`);
+    assert.equal(sum('rows_written'), 0);
+    // One exact count of 500 rows is required. Reject a second full scan, not small plan differences.
+    assert.ok(sum('rows_read') < 1000, name);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  const path = '/api/user/comments?bid=__public__';
+  const first = await measure('first', listComments, path);
+  const next = await measure('next', listComments, `${path}&before=${first.nextCursor}`);
+  assert.equal(first.total, 500);
+  assert.equal(next.total, first.total);
+  assert.equal(first.pinnedComments.length, 3);
+  assert.deepEqual(next.pinnedComments, first.pinnedComments);
+  assert.deepEqual(next.comments, (await (await call(`${path}&page=2`)).json()).comments);
+  const inbox = await measure('notifications', notifications, '/api/user/notifications');
+  assert.equal(inbox.notifications.length, 20);
+  assert.equal(inbox.unreadCount, 500);
+  const older = await measure('older notifications', notifications, `/api/user/notifications?before=${inbox.nextCursor}`);
+  assert.equal(older.latestId, inbox.latestId);
+  assert.equal(older.notifications[0].id, inbox.latestId - 20);
+});
+
+test("unchanged Wiki login still repairs late legacy records across aliases without claiming guests", async () => {
+  await reset();
+  const current = { wikiUserId: 101, bid: 'Alice' };
+  await recordWikiIdentity(db, { ...current, bid: 'Before' });
+  await recordWikiIdentity(db, current);
+  for (const [insert, query] of [
+    ["INSERT INTO user_profiles(bid) VALUES('Alice')", 'SELECT wiki_user_id AS owner FROM user_profiles'],
+    ["INSERT INTO profile_comments(target_bid,author_bid,content) VALUES('__public__','Before','old'),('__public__','anon','guest')",
+      "SELECT author_wiki_user_id AS owner FROM profile_comments WHERE author_bid='Before'"],
+    ["INSERT INTO profile_likes(target_bid,author_bid) VALUES('__public__','Before')", 'SELECT author_wiki_user_id AS owner FROM profile_likes'],
+    ["INSERT INTO reply_notifications(recipient_bid,comment_id,root_id) VALUES('Before',1,1)", 'SELECT recipient_wiki_user_id AS owner FROM reply_notifications'],
+  ]) {
+    await db.prepare(insert).run();
+    await recordWikiIdentity(db, current);
+    assert.equal(await db.prepare(query).first('owner'), current.wikiUserId);
+  }
+  assert.equal(await db.prepare("SELECT author_wiki_user_id FROM profile_comments WHERE author_bid='anon'").first('author_wiki_user_id'), null);
+});
+
 test("cursor pages neither repeat nor skip when new posts and deletions shift offsets", async () => {
   await reset();
   for (let i = 0; i < 6; i++) await db.prepare("INSERT INTO profile_comments(target_bid,author_bid,content,created_at) VALUES('__public__','anon',?,100)").bind(String(i)).run();
@@ -658,10 +750,11 @@ test("like mutations recheck the board after resolution in the write batch", asy
   await reset();
   mockWikiUser(t, 102, "Bob");
   const url = new URL("/api/user/likes", base);
+  await recordWikiIdentity(db, { wikiUserId: 102, bid: "Bob" });
   for (const method of ["PUT", "POST", "DELETE"]) {
     await seed("Alice");
-    // The first batch records the verified identity; remove the board before the next batch.
-    const DB = beforeBatch(() => db.prepare("DELETE FROM user_profiles WHERE bid='Alice'").run(), 2);
+    // An unchanged identity needs only a read. Remove the board just before the write batch.
+    const DB = beforeBatch(() => db.prepare("DELETE FROM user_profiles WHERE bid='Alice'").run());
     const request = new Request(url, { method, body: JSON.stringify({ targetBid: "Alice" }), headers: user("Bob") });
     await assert.rejects(() => likes(request, { DB }, url), { status: 404, message: "目标用户不存在" });
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM profile_likes").first()).n, 0);
@@ -1234,6 +1327,9 @@ test("stable Wiki IDs survive rename for notifications, ownership and self-reply
   let notifications = await (await call("/api/user/notifications", "GET", null, aliceV2)).json();
   assert.equal(notifications.unreadCount, 1);
   assert.equal(notifications.notifications[0].authorName, "Bob");
+  await call('/api/user/session', 'GET', null, renamedUser(7002, 'BobRenamed'));
+  const renamed = await (await call('/api/user/notifications', 'GET', null, aliceV2)).json();
+  assert.equal(renamed.notifications[0].authorBid, 'BobRenamed');
   assert.equal((await call(`/api/user/comments?id=${root.id}`, "DELETE", null, aliceV2)).status, 200);
   await db.prepare("DELETE FROM write_throttle").run();
   const renamedRoot = (await (await call("/api/user/comments", "POST", { targetBid: "__public__", content: "new name" }, aliceV2)).json()).comment;

@@ -30,6 +30,7 @@
 | [0011](../downloadPage/migrations/0011_app_usage.sql)–[0012](../downloadPage/migrations/0012_app_usage_history.sql) | 安装日明细和不可回溯安装身份的历史日汇总。见[统计依赖顺序](app-usage.md#d1-和上线顺序) |
 | [0013](../downloadPage/migrations/0013_limit_merged_board_pins.sql) | 合并后的留言板按置顶时间、ID 倒序保留前三条可见主留言，清除多余标记，保留正文和普通排序 |
 | [0014](../downloadPage/migrations/0014_app_crash_reports.sql) | [主动发送的崩溃报告](user-system-backend.md#崩溃报告)分组及去重收据 |
+| [0015](../downloadPage/migrations/0015_legacy_identity_lookups.sql) | 仅为待补归属的留言、点赞和通知增加局部索引，不改业务行。按下方流程先备份、应用索引再部署 Worker；旧 Worker 可保留索引运行。建索引仍需扫描原表。 |
 
 ## 部署与运维
 

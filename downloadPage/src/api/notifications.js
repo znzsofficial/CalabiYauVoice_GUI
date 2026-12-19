@@ -1,6 +1,12 @@
 import { HttpError, integer, json, readJson } from "./http.js";
 import { wikiUser } from "./auth.js";
 
+// Disjoint owner sets let each branch seek by recipient and ID before loading any content.
+const CURRENT = 'recipient_wiki_user_id=?1';
+const LEGACY = 'recipient_wiki_user_id IS NULL AND recipient_bid=?2';
+const UNREAD = `(SELECT COUNT(*) FROM reply_notifications WHERE ${CURRENT} AND read_at IS NULL)
+  + (SELECT COUNT(*) FROM reply_notifications WHERE ${LEGACY} AND read_at IS NULL)`;
+
 // Created in the SAME transaction as the reply and its idempotency record.
 // Only the immediately preceding successful request-record INSERT may notify.
 export function replyNotificationStatement(db, actor, requestKey) {
@@ -29,33 +35,34 @@ export async function notifications(request, env, url) {
       env.DB.prepare(`UPDATE reply_notifications SET read_at=unixepoch()
         WHERE (recipient_wiki_user_id=? OR (recipient_wiki_user_id IS NULL AND recipient_bid=?))
         AND read_at IS NULL AND id ${id != null ? "=" : "<="} ?`).bind(user.wikiUserId, user.bid, value),
-      env.DB.prepare(`SELECT COUNT(*) AS count FROM reply_notifications
-        WHERE (recipient_wiki_user_id=? OR (recipient_wiki_user_id IS NULL AND recipient_bid=?)) AND read_at IS NULL`).bind(user.wikiUserId, user.bid),
+      env.DB.prepare(`SELECT ${UNREAD} AS count`).bind(user.wikiUserId, user.bid),
     ]);
     // A foreign/nonexistent ID is an idempotent no-op: no existence information leaks.
     return json({ success: true, changed: changed.meta.changes, unreadCount: count.results[0].count });
   }
   const size = integer(url.searchParams.get("size"), 20, 50);
   const before = integer(url.searchParams.get("before"), null);
-  const [unread, latest, rows] = await env.DB.batch([
-    env.DB.prepare(`SELECT COUNT(*) AS unreadCount FROM reply_notifications
-      WHERE (recipient_wiki_user_id=? OR (recipient_wiki_user_id IS NULL AND recipient_bid=?)) AND read_at IS NULL`).bind(user.wikiUserId, user.bid),
-    env.DB.prepare(`SELECT MAX(id) AS latestId FROM reply_notifications
-      WHERE recipient_wiki_user_id=? OR (recipient_wiki_user_id IS NULL AND recipient_bid=?)`).bind(user.wikiUserId, user.bid),
-    env.DB.prepare(`SELECT n.id,n.root_id AS rootId,n.comment_id AS commentId,n.created_at AS createdAt,n.read_at AS readAt,
+  const older = before ? 'AND id<?3' : '';
+  const [summary, rows] = await env.DB.batch([
+    env.DB.prepare(`SELECT ${UNREAD} AS unreadCount, MAX(lastId) AS latestId FROM (
+      SELECT MAX(id) AS lastId FROM reply_notifications WHERE ${CURRENT}
+      UNION ALL SELECT MAX(id) FROM reply_notifications WHERE ${LEGACY})`).bind(user.wikiUserId, user.bid),
+    env.DB.prepare(`WITH page AS (
+      SELECT id FROM reply_notifications WHERE ${CURRENT} ${older}
+      UNION ALL SELECT id FROM reply_notifications WHERE ${LEGACY} ${older}
+      ORDER BY id DESC LIMIT ?)
+      SELECT n.id,n.root_id AS rootId,n.comment_id AS commentId,n.created_at AS createdAt,n.read_at AS readAt,
       CASE WHEN c.id IS NULL OR root.id IS NULL THEN 'unavailable'
         WHEN c.hidden_at IS NOT NULL OR root.hidden_at IS NOT NULL OR parent.hidden_at IS NOT NULL THEN 'hidden'
         WHEN c.deleted_at IS NOT NULL OR root.deleted_at IS NOT NULL OR parent.deleted_at IS NOT NULL THEN 'deleted' ELSE 'available' END AS status,
-      c.content,c.author_bid AS authorBid,c.author_tag AS authorTag,
-      COALESCE(NULLIF((SELECT up.custom_name FROM user_profiles up WHERE up.wiki_user_id=c.author_wiki_user_id
-        ORDER BY up.updated_at DESC LIMIT 1),''),c.author_name,c.author_bid) AS authorName,
-      (SELECT up.avatar_url FROM user_profiles up WHERE up.wiki_user_id=c.author_wiki_user_id
-        ORDER BY up.updated_at DESC LIMIT 1) AS authorAvatarUrl
-      FROM reply_notifications n LEFT JOIN profile_comments c ON c.id=n.comment_id
+      c.content,COALESCE(names.current_bid,c.author_bid) AS authorBid,c.author_tag AS authorTag,
+      COALESCE(NULLIF(p.custom_name,''),c.author_name,c.author_bid) AS authorName,p.avatar_url AS authorAvatarUrl
+      FROM page JOIN reply_notifications n ON n.id=page.id LEFT JOIN profile_comments c ON c.id=n.comment_id
+      LEFT JOIN user_profiles p ON p.wiki_user_id=c.author_wiki_user_id
+      LEFT JOIN wiki_user_names names ON names.wiki_user_id=c.author_wiki_user_id
       LEFT JOIN profile_comments root ON root.id=n.root_id
       LEFT JOIN profile_comments parent ON parent.id=c.reply_to_id
-       WHERE (n.recipient_wiki_user_id=? OR (n.recipient_wiki_user_id IS NULL AND n.recipient_bid=?))
-       ${before ? "AND n.id<?" : ""} ORDER BY n.id DESC LIMIT ?`)
+      ORDER BY n.id DESC`)
       .bind(user.wikiUserId, user.bid, ...(before ? [before] : []), size + 1),
   ]);
   const hasMore = rows.results.length > size;
@@ -69,5 +76,5 @@ export async function notifications(request, env, url) {
       authorTag: available ? row.authorTag : null,
       authorAvatarUrl: available ? (row.authorAvatarUrl?.startsWith("/") ? url.origin + row.authorAvatarUrl : row.authorAvatarUrl) : null };
   });
-  return json({ ...unread.results[0], ...latest.results[0], notifications: items, nextCursor: hasMore ? String(items.at(-1).id) : null });
+  return json({ ...summary.results[0], notifications: items, nextCursor: hasMore ? String(items.at(-1).id) : null });
 }

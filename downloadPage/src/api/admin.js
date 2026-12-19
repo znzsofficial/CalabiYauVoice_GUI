@@ -3,6 +3,7 @@ import { requireAdmin } from "./auth.js";
 import { PROFILE_COLUMNS, patchProfile, getProfile } from "./profiles.js";
 import { storedProfileBid } from "./identity.js";
 import { deleteComment } from "./comments.js";
+import { AUTHOR_JOIN } from "./commentQueries.js";
 import { retireAvatar, cleanupAvatars } from "./avatars.js";
 import { moderate, auditList, auditStatement } from "./moderation.js";
 import { usageSummary, archiveUsage } from "./usage.js";
@@ -78,9 +79,7 @@ async function deleteProfile(env, url, ctx) {
   return json({ success: true, deleted: deleted.meta.changes > 0 });
 }
 
-const ADMIN_COMMENT_FROM = `FROM profile_comments c LEFT JOIN user_profiles p
-  ON p.wiki_user_id=c.author_wiki_user_id
-    OR (c.author_wiki_user_id IS NULL AND c.author_bid<>'anon' AND p.bid=c.author_bid)`;
+const ADMIN_COMMENT_FROM = `FROM profile_comments c ${AUTHOR_JOIN}`;
 const ADMIN_COMMENT_COLUMNS = `c.id,c.target_bid AS targetBid,c.author_bid AS authorBid,
   COALESCE(NULLIF(p.custom_name,''),c.author_name,c.author_bid) AS authorName,c.author_tag AS authorTag,
   CASE WHEN c.deleted_at IS NULL THEN c.content ELSE '该留言已删除' END AS content,

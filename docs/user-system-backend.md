@@ -25,7 +25,7 @@
 
 Worker 按职责拆分：[`_worker.js`](../downloadPage/src/api/_worker.js) 只负责路由和统一错误处理；`http.js` 负责限量读取与参数校验，
 `auth.js` 负责 Wiki/管理员鉴权及访客 HMAC，`identity.js` 负责已验证名字别名及旧行归属补全，`writes.js` 负责原子写入门禁，
-`profiles.js`、`avatars.js`、`comments.js`、`likes.js`、`notifications.js`、`moderation.js`、`admin.js` 处理账号及管理业务，`usage.js` 处理独立的安装日统计与归档，
+`profiles.js`、`avatars.js` 处理档案与头像；`commentQueries.js` 负责留言读取、分页、作者展示和幂等结果查询，`comments.js` 负责发布、回复与删除。`likes.js`、`notifications.js`、`moderation.js`、`admin.js` 处理互动及管理业务，`usage.js` 处理独立的安装日统计与归档，
 `crashes.js` 处理崩溃报告，`releases.js` 负责 APK Range/HEAD/ETag，`proxy.js` 负责上游代理。
 
 ## 稳定身份与归属
@@ -41,6 +41,7 @@ Worker 按职责拆分：[`_worker.js`](../downloadPage/src/api/_worker.js) 只�
 - `wiki_user_aliases` 保存已验证的 BID → Wiki ID 映射；`wiki_user_names` 保存最近验证的名字。
   正常鉴权成功后同步映射，并补全这些别名下的旧留言/通知/点赞归属；不依赖用户是否建过自定义档案。
   名字与另一个非空 Wiki ID 冲突时返回 `IDENTITY_CONFLICT`，不能覆盖或自动合并对方档案。
+- 每次仍向 Wiki 验证身份。已匹配的别名与当前名在无待补记录时只做一次 D1 查询。`0015` 的局部索引覆盖待补的留言、点赞与通知；旧别名下后来出现的记录也要检查。首次登录、改名或发现缺失归属时执行原子补全。
 - `avatar_assets.owner_wiki_user_id` 与 `profile_likes.author_wiki_user_id` 优先用于所有权判断。
   老头像按精确文件名/已验证别名兼容，不能使用另一个用户的对象；改名不会重置档案/头像限流。
 - 一个非空 Wiki ID 只保留一个活动档案。已有重复档案按 `updated_at DESC,bid ASC` 确定活动版本，
@@ -116,6 +117,7 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 
 新客户端使用 `before=<createdAt>:<id>` 游标，首屏不传；响应含 `hasMore`、`nextCursor`。
 旧客户端的 `page/size` 继续可用。新插入、删除不会使游标翻页偏移。
+主列表每页保留 `total` 和 `pinnedComments`，现有 Android 翻页时会替换这两个值。游标按 `(created_at,id)` 严格向前查，定位回复时包含目标本身。
 发帖请求可带 `Idempotency-Key`（8–128 位字母、数字、下划线或连字符）；网络重试必须复用该值。
 相同身份及 key 重放原留言，不再次计数；修改内容复用 key 返回 409，原留言已删除返回 410。
 旧客户端不传 key 仍可发帖，但无法保证跨请求重试去重。
@@ -167,6 +169,8 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 - 未读数在进入留言板、刷新、打开通知列表时拉取；本阶段不包含后台系统推送或长连接。
 - 通知按不可变的 Wiki 用户 ID（`recipient_wiki_user_id`）归属；迁移前的旧行按 `recipient_bid` 兼容读取，
   0009 回填后改名不影响归属。
+- 通知分页分别取稳定 ID 和无 ID 的旧收件人记录，合并后只查当前页及一条后续记录的内容。`latestId` 和未读数始终覆盖全部页面。`authorBid` 与留言列表一样使用最近验证的名字。
+- 本地回归：`node --test --test-name-pattern="board read costs|0015 preserves" tests/backend.test.mjs`（在 `downloadPage/` 下）。500 条主留言、500 条点赞和 500 条未读通知的夹具分别记录 SQL 条数、读写行数与响应字节数，检查兼容翻页与稳定账号读取无写入。行数用于对比本地查询计划，不作为线上延迟或费用估算。
 - 没有可回填 Wiki ID 的旧实名留言仍可按非匿名 BID 生成通知；收件人验证登录后再补全稳定归属。
 
 公共留言板 `target_bid = "__public__"`；个人档案留言板 `target_bid = <该用户 bid>`。
