@@ -1,18 +1,8 @@
-# 用户系统后端实现（Cloudflare）
+# 用户系统：账号、留言、管理与崩溃报告
 
-本文档记录自定义 Wiki 用户档案、留言板与点赞功能的完整后端实现，
-包括云资源配置、数据库结构、API 契约、鉴权模型与运维操作。
+从侧栏「留言板」、用户档案弹窗和网页管理后台 `/admin` 进入。[Worker 配置、D1 迁移与运维](worker-operations.md)单独维护。应用统计只复用管理员鉴权，独立接口和口径见[匿名使用统计](app-usage.md)。
 
-前端入口：
-- 侧栏「留言板」页（公共留言板，匿名可发）
-- 用户信息弹窗（自定义资料编辑 + 点赞）
-- 网页管理后台 `/admin`
-
-后台的“应用统计”沿用管理员鉴权，但统计记录不关联 Wiki 账号或留言档案。独立接口、D1 迁移及归档规则见 [Android 匿名使用统计](app-usage.md)。
-
----
-
-## 1. 架构概览
+## 架构概览
 
 ```
 客户端 (Android / Desktop / Web)
@@ -33,108 +23,20 @@
 - 客户端共享封装：`shared/src/commonMain/kotlin/data/CustomUserApi.kt`
 - 数据模型：`shared/src/commonMain/kotlin/data/CustomUserProfile.kt`
 
-Worker 按职责拆分：`_worker.js` 只负责路由和统一错误处理；`http.js` 负责限量读取与参数校验，
+Worker 按职责拆分：[`_worker.js`](../downloadPage/src/api/_worker.js) 只负责路由和统一错误处理；`http.js` 负责限量读取与参数校验，
 `auth.js` 负责 Wiki/管理员鉴权及访客 HMAC，`identity.js` 负责已验证名字别名及旧行归属补全，`writes.js` 负责原子写入门禁，
-`profiles.js`、`avatars.js`、`comments.js`、`likes.js`、`admin.js` 处理账号及管理业务，`usage.js` 处理独立的安装日统计与归档，
-`releases.js` 负责 APK Range/HEAD/ETag，`proxy.js` 负责上游代理。
-Wiki API、平衡数据和文件下载在 Vite 与 Pages 中共用 `downloadPage/src/api/proxy.js` 的上游规则；Vite 只负责把本地 HTTP 请求与流转换成 Web `Request`／`Response`。Vite 不模拟用户 API、D1 或 R2 APK；发布时的 Worker 打包与静态文件复制见[站点构建](release-version-checklist.md#site-build)。
+`profiles.js`、`avatars.js`、`comments.js`、`likes.js`、`notifications.js`、`moderation.js`、`admin.js` 处理账号及管理业务，`usage.js` 处理独立的安装日统计与归档，
+`crashes.js` 处理崩溃报告，`releases.js` 负责 APK Range/HEAD/ETag，`proxy.js` 负责上游代理。
 
-## 2. 云资源与配置
+## 稳定身份与归属
 
-| 资源 | 名称 / ID | 绑定 | 用途 |
-|---|---|---|---|
-| D1 | `calabiyau-db` | `DB` | 档案、留言、点赞、通知、限流、管理审计；另有独立的应用统计表 |
-| R2 | `calabiyau-releases` | `RELEASES` | APK 分发 |
-| R2 | `calabiyau-user-assets` | `USER_ASSETS` | 用户头像 |
-| Pages 密钥 | `ADMIN_PASSWORD` | `env.ADMIN_PASSWORD` | 管理后台密码 |
-| Pages 密钥 | `GUEST_SECRET` | `env.GUEST_SECRET` | 至少 32 字符的独立随机密钥；访客编号和统计使用不同 HMAC 输入，不复用管理员密码 |
-| Pages 密钥 | `GITHUB_TOKEN` | `env.GITHUB_TOKEN` | Star 计数（既有） |
-
-配置见 `downloadPage/wrangler.jsonc`（含 `migrations_dir: ./migrations`）。
-
-密钥在 Pages 项目 `calabiyauwiki` 的生产环境管理，不写入 `wrangler.jsonc`。不要提交从控制台下载的 `downloadPage/wrangler.toml`：它可能包含密钥，已由 Git 忽略。常规部署保留现有 `GUEST_SECRET`；轮换会改变访客编号，也会中断统计的跨日去重与留存关联。
-
-## 3. 数据库结构
-
-迁移脚本在 `downloadPage/migrations/`，依次：
-
-### 0001_create_user_profiles.sql — 用户档案
-
-```sql
-CREATE TABLE user_profiles (
-    bid TEXT PRIMARY KEY,            -- B站 UID（Wiki 用户名）
-    wiki_user_id INTEGER,            -- MediaWiki 内部 ID
-    custom_name TEXT,                -- 自定义昵称（≤30 字）
-    avatar_url TEXT,                 -- 头像相对路径（/api/user/avatar/...）
-    bio TEXT,                        -- 签名（≤200 字）
-    badge TEXT,                      -- 徽章（≤20 字）
-    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-);
-CREATE INDEX idx_user_profiles_wiki_id ON user_profiles(wiki_user_id);  -- 初始结构；0010 另加唯一索引
-```
-
-- `bid` 是档案的稳定存储主键，不再因改名重建档案。0010 通过 Wiki ID 与已验证名字别名查找同一档案；对外返回最近验证过的名字。
-- 头像只存相对路径，读取时由 Worker 拼请求 origin 返回绝对 URL。
-
-### 0002_create_comments_likes.sql — 留言板与点赞
-
-```sql
-CREATE TABLE profile_comments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    target_bid TEXT NOT NULL,        -- 被留言的用户；公共板为 "__public__"
-    author_bid TEXT NOT NULL,        -- 作者 BID；匿名固定为 "anon"
-    author_name TEXT,                -- 匿名昵称（0003 新增；登录用户为 NULL）
-    author_ip_hash TEXT,             -- 匿名限流用 IP 哈希（0003 新增）
-    content TEXT NOT NULL,           -- ≤200 字
-    created_at INTEGER NOT NULL DEFAULT (unixepoch())
-);
-CREATE INDEX idx_profile_comments_target ON profile_comments(target_bid, created_at DESC);
-
-CREATE TABLE profile_likes (
-    target_bid TEXT NOT NULL,
-    author_bid TEXT NOT NULL,        -- 每人对每目标唯一 → 点赞/取消
-    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-    PRIMARY KEY (target_bid, author_bid)
-);
-```
-
-### 0003_anonymous_comments.sql — 匿名限流
-
-```sql
-CREATE TABLE write_throttle (
-    key TEXT PRIMARY KEY,            -- "bid:<bid>" 或 "ip:<sha256>"
-    last_at INTEGER NOT NULL
-);
-```
-
-### 0004–0009 — 匿名编号、写入一致性、回复与通知
-
-`0004_anonymous_tag.sql` 增加匿名展示编号 `author_tag`。
-`0005_backend_consistency.sql` 增加：
-- `write_throttle.token`：标识一次成功取得写权限的请求，并索引过期时间。
-- `write_requests`：按 `(actor, request_key)` 保存留言指纹及 ID，支持 7 天内幂等重放。
-- `avatar_assets`：记录对象归属、创建时间和 active/deleting 状态，避免并发清理误删。
-- `maintenance_state`：保存旧 R2 对象扫描游标；每次维护只处理一页。
-- `(target_bid, created_at DESC, id DESC)` 留言游标索引。
-
-`0006_comment_replies.sql` 增加 `root_id`、`reply_to_id`、`deleted_at` 及讨论索引。
-旧留言的 `root_id` 为空，保持主留言语义；回复只归属顶层主留言，没有无限嵌套。
-
-`0007_comment_moderation.sql` 增加 `hidden_at`、`pinned_at` 和 `admin_audit` 操作记录。
-此迁移必须先于内容管理 Worker 部署执行。
-
-`0008_reply_notifications.sql` 增加登录用户回复通知表。回复写入和通知生成在同一个 D1 batch 中；
-通知只发送给直接被回复的登录用户，匿名收件人、自回复不产生通知；匿名作者回复登录用户仍会通知。通知不保存原文快照，
-内容在读取时按当前隐藏/删除状态返回。
+`bid` 是档案的存储主键。`0010` 通过 Wiki ID 与已验证名字别名查找同一档案，对外返回最近验证过的名字。
 
 `0009_stable_user_identity.sql` 将留言作者和通知收件人绑定到不可变的 MediaWiki 用户 ID：
 留言保存 `author_wiki_user_id`，通知保存 `recipient_wiki_user_id`；删除归属、自回复判断、
 通知读写都优先按 Wiki 用户 ID 匹配，BID 仅用于显示和迁移前旧行的兼容回退。
 迁移按 `user_profiles.wiki_user_id` 回填旧行，用户改名后仍能读取旧通知、删除自己的旧留言，
 也不会因 BID 变化被误当成新身份。不同 Wiki ID 不能仅因 BID 相同而合并。
-
-### 0010_account_identity.sql — 档案、头像、点赞的稳定归属
 
 - `wiki_user_aliases` 保存已验证的 BID → Wiki ID 映射；`wiki_user_names` 保存最近验证的名字。
   正常鉴权成功后同步映射，并补全这些别名下的旧留言/通知/点赞归属；不依赖用户是否建过自定义档案。
@@ -146,17 +48,9 @@ CREATE TABLE write_throttle (
   归档是资料元数据备份，不是 R2 文件备份；不用的头像仍遵循既有孤儿清理规则。
 - 匿名身份判定是 `author_wiki_user_id IS NULL AND author_bid='anon'`，不能仅凭字符串判定。
   BID 兼容授权和旧留言档案关联均排除匿名占位，真实同名账号只可操作其 Wiki ID 所属留言。
-- **在尚未应用 0010 的环境，先备份 D1，检查重复 Wiki ID 与名字冲突，再应用迁移；随后部署 Worker，最后发布客户端。** 名字冲突应由管理员核对，不能直接改写归属 ID。生产库已应用 0010，见[2.1.21 发布记录](releases/2.1.21.md#兼容性与边界)。
+- 未应用 `0010` 的环境先[备份并核对数据](worker-operations.md#部署与运维)。名字冲突由管理员核对，不能直接改写归属 ID。生产库已应用 `0010`，见[2.1.21 发布记录](releases/2.1.21.md#兼容性与边界)。
 
-### 0011–0012 — 匿名使用统计
-
-[`0011`](../downloadPage/migrations/0011_app_usage.sql) 建立安装日明细，[`0012`](../downloadPage/migrations/0012_app_usage_history.sql) 建立不含安装标识的历史日汇总。统计上报走 `POST /api/app/usage`，不经过 Wiki 账号接口。保留期限与两张表的关系见[统计专题](app-usage.md#保存什么)。
-
-### 0013 — 合并留言板后的置顶上限
-
-[`0013`](../downloadPage/migrations/0013_limit_merged_board_pins.sql) 修正旧档案合并时遗留的超额置顶：每板按置顶时间、留言 ID 倒序保留前三条仍可见的主留言，清除多余置顶标记，正文与普通排序不变。
-
-### 崩溃报告
+## 崩溃报告
 
 [`0014`](../downloadPage/migrations/0014_app_crash_reports.sql) 保存按应用版本和堆栈合并的诊断。Android 在[崩溃恢复页](android-architecture.md#崩溃恢复页)预览后，由用户确认向 `POST /api/app/crashes` 发送独立报告。服务端只接收崩溃时的版本名和版本号、Android API、异常类型及最多 12 个经过筛选的栈帧（类、方法、行号）。不传完整日志、异常消息、近期页面、Wiki 凭据或安装标识。
 
@@ -164,7 +58,7 @@ CREATE TABLE write_throttle (
 
 最后收到满 30 天的组从管理列表排除；接收新报告及后台维护都会分批清理过期样本和收据。同一问题在过期后再次出现时作为新一组计数。首次上线先备份 D1、应用 `0014` 并部署 Worker，然后发布带发送入口的 APK。生产验证只读管理列表；测试发送走本地 Worker。发布时在仓库外按版本保留对应的 R8 映射，以便还原栈帧。
 
-## 4. 用户 API（/api/user/*）
+## 用户 API（/api/user/*）
 
 所有响应带 CORS 头；错误统一为 `{"error": "..."}` + 非 200；业务错误额外带结构化
 `errorCode`（如 `DISCUSSION_UNAVAILABLE`、`FOCUS_UNAVAILABLE`、`REPLY_TARGET_UNAVAILABLE`、
@@ -288,7 +182,7 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 | DELETE | `/api/user/likes` | Cookie | `{targetBid}`；取消点赞，重复请求不反转 |
 | POST | `/api/user/likes` | Cookie | 兼容 2.1.10 的 toggle；在单个事务中执行；新客户端不用此入口 |
 
-## 5. 管理后台（/api/admin/*，/admin 页面）
+## 管理后台（/api/admin/*，/admin 页面）
 
 ### 内容管理
 
@@ -330,7 +224,7 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 
 列表只接受最新请求的结果。切换档案或离开档案页后，旧读取不能打开编辑窗口或覆盖正在编辑的资料。保存档案和处理留言期间保留当前弹层，收到响应后显示结果；删除先确认。手机宽度不足时，表格在自己的区域内横向滚动。
 
-## 6. 鉴权与限流模型
+## 鉴权与限流模型
 
 - **用户写操作**（改档案、传头像、发留言、点赞、删自己的留言）：
   仅将显式请求头 `X-Wiki-Cookie` 转发到
@@ -353,7 +247,7 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
   旧留言保留原编号；轮换 GUEST_SECRET 会改变新留言编号。
 - **请求校验**：JSON 实际读取上限 16KB；类型/格式错误 400，超限 413。
 
-## 7. 客户端契约要点
+## 客户端契约要点
 
 - 字段命名（camelCase）：`bid` / `wikiUserId` / `customName` / `avatarUrl` /
   `bio` / `badge` / `updatedAt`。
@@ -363,42 +257,12 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
   `AvatarCropDialog.kt`）→ 限制 512px →
   WEBP 质量 85（API 30+ 用 `WEBP_LOSSY`）→ 上传。
 - 侧栏 `WikiAccountState` 按 Cookie 和代数隔离身份、档案响应；切换账号会关闭旧编辑窗口。
-  资料加载失败不等于“未建档”，需载入成功后才可打开编辑，编辑时固定资料快照避免刷新清空输入。
+  资料加载失败时保留错误状态，载入成功后才可打开编辑，编辑时固定资料快照避免刷新清空输入。
   保存成功会使在途旧档案读取失效，身份临时请求失败可在 20 秒退避后重试。
 - 账号读取缓存随写入失效，不能只等 TTL：`CustomUserApi.updateProfile` 保存成功后清空 60 秒的 `profileCache` 并递增代数，旧读取不能回填；Android `WikiAuthHelper.syncResponseCookies` 处理响应 Cookie 后清空 500 毫秒的 `cookieMemo`。Cookie 回写资格见 [Cookie 会话边界](android-webview-auth.md#cookie-会话边界)。
 - 桌面端编辑窗口固定 Wiki ID；导入新账号时关闭旧窗口。上传/保存前重新验证身份，并向保存接口发送
   `expectedWikiUserId`；旧账号操作完成后不能把结果写入新账号 UI。
 
-## 8. 部署与运维
+## 本地验证
 
-在 `downloadPage/` 下用 `pnpm exec wrangler d1 migrations list calabiyau-db --remote` 核对生产库待迁移清单。新环境需按顺序应用[迁移目录](../downloadPage/migrations/)中的脚本；统计迁移的上线顺序与生产记录见[统计专题](app-usage.md#d1-和上线顺序)。
-
-若本次发布依赖新迁移，先备份数据库（`d1 export` 的输出放在仓库外）；涉及 `0010` 时先按上面的身份冲突规则核对旧数据。确认待应用项后，执行 `pnpm exec wrangler d1 migrations apply calabiyau-db --remote`，确认成功且生产密钥已配置，再从项目根目录运行 `.\gradlew.bat webPush`。一并发布 Android 时遵循[版本发布清单](release-version-checklist.md)。
-
-日常维护：
-- 测试：downloadPage 目录 `pnpm test:worker`（Miniflare/workerd + 本地 D1/R2），`pnpm check`、`pnpm build`。
-- `node -c` 只能验证语法，不能替代并发、鉴权、事务和 Range 回归测试。
-- 维护调用不会自动调度；部署后定期使用管理凭据调用 `/api/admin/maintenance`。
-  每次批量扫描最多 100 个 R2 对象、回收最多 100 个失去引用的过期对象；旧对象的登记与扫描游标同批提交。对象标记为 `deleting` 后才删除 R2，失败可继续清理。
-  仍被引用的头像一律保留，包括保存在旧档案中的编码路径或不同站点域名下的完整链接。新保存的头像继续使用本站相对路径。
-  头像与数据库维护独立执行，失败时响应的 `steps` 可区分哪一部分需要重试。
-  每次最多清理限流记录（24 小时）、幂等记录（7 天）、已读通知（读后 90 天）各 1,000 条，并将最多 500 条过期安装日记录汇总后删除。普通统计上报也会小批量归档；清理积压时可重复维护，不会重复增加历史总数。
-- APK 接口支持 GET/HEAD、单范围与 suffix Range、If-Range、ETag/304 和 416；HEAD 返回完整大小。
-- 匿名 Wiki 元数据与媒体代理共享 D1 `maintenance_state` 中的 `wiki_upstream:<host>` 状态，无需新迁移。BWiki 与媒体 CDN 分别冷却；上游 `403`、`429`、`503`、`567` 或 Wiki 接口限流会暂停回源，优先遵守上游 `Retry-After`。缺省为 5 分钟（访问拦截）、1 分钟（限频）或 30 秒（服务不可用）。冷却到期仅一条请求可作为恢复探测；并发请求返回 `wiki_upstream_busy`，失败的探测延后再试，晚到的成功不能清除新的冷却。健康时仍由浏览器调度器控制搜索请求节奏。
-- 媒体探测返回 `404`、`410` 时结束主机冷却，并保持该文件的原状态码。使用 `enable_request_signal` 将客户端取消传至 Worker；探测收到取消信号时释放槽位，不延长冷却。共享状态读取失败时，已有的公开缓存仍可读；未命中返回带 `Retry-After` 的明确 `503`，不在状态未知时回源。
-- 公开缓存只收录白名单内校验通过、无需继续翻页的资料。普通读取回退时以 `X-Wiki-Cache: stale` 标明，旧内容不续期。显式刷新跳过边缘读取；允许回源时把 `Cache-Control: no-cache` 传给上游，冷却期间仍遵守共享限制。台词缓存接口只读取已通过校验的已有章节，未命中不回源。
-
-## 9. 快速验证
-
-```powershell
-# 读（公开）
-curl.exe "https://wiki.nekolaska.vip/api/user/profile?bid=123456789"
-curl.exe "https://wiki.nekolaska.vip/api/user/comments?bid=__public__"
-curl.exe "https://wiki.nekolaska.vip/api/user/likes?bid=123456789"
-
-# 写（应 401）
-curl.exe -X PUT -H "Content-Type: application/json" -d "{}" "https://wiki.nekolaska.vip/api/user/profile"
-
-# 管理（应 200）
-curl.exe -H "X-Admin-Password: <密码>" "https://wiki.nekolaska.vip/api/admin/profiles?page=1"
-```
+在 `downloadPage/` 运行 `pnpm test:worker`，用本地数据验证读写、匿名与登录身份、越权拒绝、幂等和并发。生产环境的崩溃统计只做只读核对。涉及管理接口、代理与维护任务时另查[运维说明](worker-operations.md#日常维护)。

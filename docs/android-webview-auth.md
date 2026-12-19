@@ -1,6 +1,6 @@
 # Android WebView、Cookie 与文件选择
 
-本文记录 WebView 身份、导航及宿主生命周期约束。原生投票与卡组提交的会话检查见[二次复审](android-architecture-round-two.md)；历史回归数字仅对应各阶段，当前发布结果见[发布索引](README.md#发布记录)，设备验证见[清单](device-acceptance.md)。
+本页维护浏览器宿主、Wiki 登录与原生账号写入。自定义档案、留言与通知见[用户系统](user-system-backend.md)，设备验证见[清单](device-acceptance.md)。
 
 ## 登录入口与原生导航
 
@@ -9,13 +9,6 @@
 - 登录视图屏蔽外部应用跳转和下载。B 站首页回跳或手动「返回 Wiki」只负责载入 BWiki，成功以 WikiAccountState 核实当前会话的 userinfo 为准。未确认时保留页面，不用跳转域名或 Cookie 存在与否判定成功。
 - Hub完整导航可把已支持的文章转到原生路由，但不改WebView内部策略。原文按钮、带锚点/编辑/旧版本的URL、未知页面继续原地址；见[导航分流](native-mechanics-pages.md#完整导航的原生分流)。
 - 「游戏延伸 → 实用指南 → Wiki 客户端」打开 Wiki 的 `WIKI APP` 原文。跨平台项目和下载链接随原文更新；本应用的版本与更新入口仍使用自己的发布清单。
-
-## 修复范围（2026-10-20）
-
-本轮处理 WebView/登录链路审查的 8 项：旧 Cookie 回写、opaque intent 崩溃、导航规则旁路、
-userinfo 临时错误不恢复、文件选择串回调、临时 WebView 生命周期、CSRF 缓存 hash 冲突和渲染恢复缩放失配。
-实现纳入 2.1.21（51），最终交付与验证状态见 [发布记录](releases/2.1.21.md)。
-`didCrash()` 本身不是本轮发现的运行时 bug；局部 SDK 判断仅保留给 Lint 识别。
 
 ## Cookie 会话边界
 
@@ -28,8 +21,7 @@ userinfo 临时错误不恢复、文件选择串回调、临时 WebView 生命�
 - CSRF 缓存按 API 地址 + **完整 Cookie 的 SHA-256** 分区，不再使用 String.hashCode；
   获取令牌期间会话变化时不缓存或继续复用旧票据的结果，需要用户重新确认后重试。
 - UI 的 `hasWikiLoginCookie` 只是提示；服务端鉴权才是写入权限依据。
-  此客户端保护不等于撤销已到达服务器的写请求，也不是服务器端注销。
-- 投票不再用完整 Cookie 头判断是否换人。进入时读取 MediaWiki `userinfo`；读取选票、申请 CSRF 和每次提交均使用新取的传输票据，并向 Wiki 声明 `assert=user` 与核实过的 `assertuser`。同一哔哩哔哩登录下普通 Cookie 变化、Wiki 会话续期或 Cookie 顺序变化不应让投票页失效。切号、退出或登录凭据替换会废止旧投票操作。响应的 Set-Cookie 仍只能通过原传输票据回写，投票不复用通用 CSRF 缓存、不自动重投。
+  退出只清理本机会话，已发往服务器的请求仍可能生效。
 
 ## Wiki 身份解析与重试
 
@@ -37,6 +29,19 @@ userinfo 临时错误不恢复、文件选择串回调、临时 WebView 生命�
   不能把 maxlag 等错误变成 Success(null)，也不能把贡献/监视列表的接口错误当成空结果。
 - `WikiAccountState` 对失败、null 身份及匿名身份使用 20 秒重试间隔，Cookie 不变时也可恢复；
   仍以 Cookie + revision 防止旧账号结果覆盖新账号，不移除此保护。
+
+## Wiki 写入与投票
+
+投票与[生化卡组](wiki-cards.md#编辑与提交)绑定操作开始时的会话，在新请求前检查账号和取消状态。
+
+- 投票不再用完整 Cookie 头判断是否换人。进入时读取 MediaWiki `userinfo`；读取选票、申请 CSRF 和每次提交均使用新取的传输票据，并向 Wiki 声明 `assert=user` 与核实过的 `assertuser`。同一哔哩哔哩登录下普通 Cookie 变化、Wiki 会话续期或 Cookie 顺序变化不应让投票页失效。切号、退出或登录凭据替换会废止旧投票操作。响应的 Set-Cookie 仍只能通过原传输票据回写，投票不复用通用 CSRF 缓存、不自动重投。
+
+`VotingScreenState` 管理配置、登录读取、选中项、显式提交及提交后的状态同步：
+
+- 游客只读配置；提交期间阻止第二次提交和刷新覆盖写入状态。
+- 每项投票写入只发一次，不自动重试。发出前验证失败保留勾选，不用刷新覆盖草稿。已尝试写入时，按同一账号、同一投票和候选项 ID 回读核对本人选项与参与状态，不依赖 HTTP 状态码或全站票数。回读不完整不能视为撤票成功；选项生效但参与状态未同步时，手动提交只补尚未生效的操作。
+- 写入成功但刷新失败，保留已提交选择对应的乐观状态并准确提示，不谎称写入失败后自动补发。
+- 取消继续传播，finally 释放 busy。纯选择比较／票数映射在 `VoteSelection.kt`，不再藏在屏幕文件中供状态层反向依赖。
 
 ## 导航策略
 
@@ -92,12 +97,5 @@ userinfo 临时错误不恢复、文件选择串回调、临时 WebView 生命�
 - `WikiWebLoadStateTest` / `WikiWebLoadErrorTest`：错误后停止与迟到回调、GET 重试、表单返回路径、同文档锚点、错误分类和诊断脱敏。
 - `WikiFileChooserStateTest`：重叠请求、同实例换页、渲染恢复、重建墓碑、启动失败及 dispose。
 - `WikiWebViewLifetimeTest`：父子释放、迟到实例、渲染退出、定时器清理和窗口数量上限。
-- 外部临时 `webview-review-20261020/WebViewAuthRegressionTest` 用本机 HTTP 服务执行实际原生请求/回写链路，
-  仅 CookieManager 和时钟使用测试替身；已验证旧响应不覆盖 B、退出 ABA 票据失效、hash 冲突分别取 token、maxlag 后可重试。
-  这些 Android 包名替身**不入库、不随 App 打包**；旧异常证据用例不应当成修复后的回归断言。
 
-2026-10-20 阶段未请求线上 Wiki，也未连接真机。当前错误恢复、登录、文件选择及渲染恢复的设备场景统一记录在[设备验收清单](device-acceptance.md)。
-
-2026-10-20阶段验证：Android 237 项（9 项可选测试跳过）、shared JVM 42 项、Desktop 28 项，均无失败或错误。
-新增的 26 项正式回归及 3 项临时实际 HTTP 链路回归通过；assembleDebug 成功，lintDebug 0 errors / 20 warnings。
-复审补齐了同实例换页取消、恢复墓碑、fallback 必须解析后再加载、非法 fallback 失败关闭，以及未 attach 弹窗的 Handler 超时清理。
+历史故障、外部回环 HTTP 结果及适用范围见 [2.1.21 发布记录](releases/2.1.21.md)。

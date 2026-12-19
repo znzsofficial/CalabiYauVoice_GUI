@@ -1,17 +1,8 @@
-# Android Wiki Feature Guide
+# Android Wiki 分层与正文校验
 
-This document records the conventions used by native Android Wiki pages. Use it when adding or refactoring pages under `androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki`.
+适用于 [`feature/wiki`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/) 的原生阅读页。新增页面先找[同类专题](README.md#wiki-功能专题)。请求调度和磁盘写入见[网络与缓存](android-wiki-network.md)，显示与交互见[公共 UI](android-wiki-ui-architecture.md)。
 
-## Goals
-
-- Keep native Wiki pages predictable to maintain.
-- Separate network/cache, parsing, data models, API orchestration, and UI.
-- Make parser failures diagnosable because BWiki HTML is not a stable API.
-- Prefer small page-specific implementations over a new generic abstraction unless at least two pages benefit immediately.
-
-## Standard Package Layout
-
-Most native Wiki features should use this layout:
+## 页面结构
 
 ```text
 feature/wiki/<feature>/
@@ -26,153 +17,47 @@ feature/wiki/<feature>/
     └── <Feature>RemoteSource.kt
 ```
 
-Use shorter layouts only for genuinely tiny pages. If a file starts mixing network requests, parsing, models, and UI, split it before adding more behavior.
+`model` 放不可变数据和页面常量。带来源、说明或分区的资料用页面模型，如 `AchievementPage`。筛选、弹层和定位目标属于页面状态。小页面可合并文件，保持读取、解析、展示的职责清晰。
 
-## Responsibilities
+## source
 
-### `model`
+Source 管理请求、磁盘键和发布前校验。键按内容身份隔离；旧副本无法安全重读时才升级键或迁移。普通文章优先走 [WikiParseSource](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/wiki/WikiParseSource.kt)：
 
-- Contains immutable data classes and page constants.
-- Keep UI-only state out of model files.
-- Prefer explicit page objects such as `AchievementPage` or `PlayerLevelPage` over raw lists when the page has metadata, source URL, notes, or sections.
-- If the screen uses `ApiResourceContent`, define what "empty" means in the screen with `isDataEmpty` when the model is not a `Collection` or `Map`.
+| 场景 | 使用入口 | 校验要求 |
+| --- | --- | --- |
+| 单篇资料页 | [ReadableWikiArticle 与 WikiArticleApi](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/ReadableWikiArticle.kt) | 解析器用 `ParsedWikiPage(value, readable, complete)` 分别报告能否阅读、能否替换副本 |
+| 需要同一修订的源码和 HTML | `readArticle`，需要展示部分内容时用 `readArticleWithCompleteness` | `WikiArticleRequest` 默认要 `wikitext` 和 `text` 两份视图。单视图文章明确指定 `prop` |
+| 必须保留原始 HTML | `readHtml` | 只请求 `text`，必须提供 `acceptHtml`。刷新、回退和仅读盘执行同一正文校验 |
+| 模板渲染、`action=ask`、`allmessages`、投票等 | 功能专用 Source | 按接口实际身份、字段和分页检查；不能套用单篇文章的页名判断 |
 
-### `source`
+网络结果必须是无 MediaWiki 错误的有效响应，`parse.title` 与当前页名一致，所需视图为非空字符串。磁盘旧格式可由对应解析器识别单视图；只有维护者确认过的旧页名或缺标题格式才加入 `legacyDiskTitles`，如弦溯「物品图鉴」迁为「物资图鉴」。已提供但类型错误的标题或视图始终拒收。
 
-- Owns remote access and disk cache keys.
-- Returns a validated model or source data with cache metadata. `WikiParseSource.readHtml` requires an explicit `acceptHtml` predicate for network, fallback and disk-only reads. Only a page with a known migration may opt into `legacyDiskTitles` (a former title or `null` for a missing field). A malformed title is rejected even on disk. New responses must match the current title.
-- For a named article whose parsed content must pass validation before replacing disk data, use `WikiParseSource.readArticle`. It checks the response title and passes the validated model and cache metadata to the caller. `WikiArticleRequest` defaults to `wikitext|text`; use `prop = "text"` when only rendered HTML is required. A fresh dual-view response must supply both views; legacy disk formats can still be accepted by the page parser.
-- Do not use `WikiParseSource` for non-standard requests such as `action=ask`, `allmessages`, custom voting APIs, or `parse&text=...` unless its contract is expanded deliberately.
-- Cache keys must be stable and versioned when parser behavior changes in a way that can make old cached payloads invalid.
+### 怎样判断能否替换缓存
 
-For a single article, use [ReadableWikiArticle](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/ReadableWikiArticle.kt) with `WikiArticleApi`. The parser returns `ParsedWikiPage(value, readable, complete)`. Verify the identities and sections declared in the same response. A valid shorter revision may replace an older, larger catalog. A missing section, malformed row or ambiguous identity must not replace a complete copy. If no usable copy exists, readable partial results carry `isPartial` for display and remain retryable; they are excluded from both disk and memory publication. Unreadable pages report a parse failure. A fallback keeps the original cache age.
+以本次修订的条目身份、章节和表格声明为准。核对缺失的行、重复冲突、错页和模板错误，保留可选图片、说明缺失时仍有效的条目。上游合法删项可以生成更短的新目录；没有总数或源码声明时，结构检查无法证明上游没有整段删除。少数依赖数量基线的页面须按本页专题重新取证。
 
-[CatalogPublicationTest](../androidApp/src/test/kotlin/com/nekolaska/calabiyau/feature/wiki/CatalogPublicationTest.kt) covers achievements, imprints, friend items, submissions, memes, oaths and player levels. It combines small versioned examples with local HTML snapshots when available. The achievement and imprint readers share `CatalogGalleries.kt`. Oath table headers and tab targets identify sections and characters. Player levels merge experience records by level and validate rewards separately. Keep those domain rules in the corresponding parser.
+1. 正文完整：网络结果可写盘，使用解析后的模型继续组装。缓存副本保持原时间。
+2. 正文残缺或传输失败：优先返回通过同一校验的完整旧副本，携带本次 `fallbackKind`，不更新旧时间。
+3. 没有可用副本：允许部分阅读的页面可返回 `isPartial=true`，保持可重试，禁止写入磁盘、内存和 Hub 完整快照。不能阅读时报告解析失败；传输异常保留原分类。取消始终向上传递。
 
-### `parser`
+回归用 [ArticlePublicationFixture](../androidApp/src/test/kotlin/com/nekolaska/calabiyau/core/wiki/ArticlePublicationFixture.kt) 替换网络和文件，复用生产选择逻辑。覆盖错页、坏正文、有／无缓存、旧副本年龄、合法删项和恢复后的再次读取。实例见[图鉴与表格](wiki-reading.md#图鉴与表格)、[卡牌](wiki-cards.md)和[分难度掉落](extraction-mode-implementation.md#掉落数据与缓存)。
 
-- Converts raw HTML/wikitext into model objects.
-- Must not perform network requests.
-- For catalog descriptions and effect text, use `HtmlText.detail(element)` on the value node. Keep explicit `<br>` breaks (two breaks leave an empty line), block boundaries, and inline text together. Use `preserveTextLines = true` for source fields that carry literal newlines, such as Lua descriptions. Names, filter keys and table headers still use compact text. Existing raw HTML/Lua disk caches can be parsed again without migration.
-- Resolve images and other dependencies through API/source after parsing. Optional cover art can load independently after the readable content has been published, as in the story and game history indexes. Offline parser audits must never trigger network calls.
-- Should tolerate missing optional fields.
-- Should not throw for normal content drift; return partial data when possible.
-- Use parser diagnostics for list-like pages where missing content is likely.
-- Prefer small extraction helpers over one long selector-heavy function.
-- Avoid relying on a single CSS class when the same content can appear as gallery boxes, plain `a.image`, tabs, or tables.
+## parser
 
-Parser robustness checklist:
+解析器只处理传入的正文，返回模型和完整性诊断。图片、模块等外部依赖交给 API 或 Source。列表解析失败应保留页名和结构诊断。
 
-- Android and the desktop JVM have different regex engines. Compile fixed patterns once in their owning parser, not for each Wiki row, text node, or keystroke. Use `Regex.escape` for dynamic literal names; don't keep an unbounded map of player-entered patterns. Keep domain-specific capture groups and the distinction between `find` and `matchEntire` at the call site.
-- Use `htmlHeadingLevel()` for Jsoup headings and `collapseWikiWhitespace()` for collapsing a run of whitespace without trimming the span's edges. `withoutWikiComments()` ignores unpublished markup, including a trailing unclosed comment. For mode articles `readWikiTableDeclaration` reads `{|`, `|-` and `|}` as line markers, not a multi-line regex. Activity tables use `ActivityDetailTables` to check row and cell shapes, free/paid captions and declared reward quantities against the same revision.
-- `python scripts/check_android_icu_regex.py` checks directly recoverable Kotlin pattern literals from Android and its shared source sets against host ICU (Windows/Linux; no Gradle or Wiki access). It reports skipped dynamic expressions separately. [CI](../.github/workflows/android-regex.yml) runs this syntax check on affected paths; parser fixtures verify *what matches*, and `ActivityDetailAndroidTest` runs the real activity parser on ART. A successful host check isn't device acceptance. See [device acceptance](device-acceptance.md).
-- Skip page chrome or intro images that appear before the first content heading when appropriate.
-- Deduplicate by stable IDs such as file name, page title, item name plus section, or URL.
-- Normalize whitespace in captions and text fields.
-- Treat `srcset`, `data-src`, and `src` carefully. Do not store thumbnail URLs as original image URLs unless thumbnails are the intended data.
-- Support protocol-relative URLs (`//...`) and site-relative URLs (`/...`) when extracting direct links.
-- For image pages, prefer direct original URLs from HTML only when they are not `/thumb/`; otherwise fall back to `imageinfo`.
+- 图鉴说明和效果用 `HtmlText.detail` 读取值节点，保留块边界、行内文字和连续 `<br>` 产生的空行。Lua 等含字面换行的字段用 `preserveTextLines = true`；名称、筛选键、表头用紧凑文本。
+- 标题层级用 `htmlHeadingLevel()`；保留行内边界的空白合并用 `collapseWikiWhitespace()`；`withoutWikiComments()` 排除注释及末尾未闭合注释。模式表用 `readWikiTableDeclaration` 按行读取 `{|`、`|-`、`|}`。活动表的特殊规则见[活动详情](wiki-reading.md#活动详情)。
+- 固定正则在所属解析器内复用，动态字面名称使用 `Regex.escape`。不要缓存任意用户输入生成的正则。`find`、`matchEntire` 和捕获组由调用处决定。用[离线 ICU 检查](../scripts/check_android_icu_regex.py)检查可提取的字面量，动态表达式另看夹具。`ActivityDetailAndroidTest` 覆盖设备运行时。
+- 画廊兼容 `a.image`、`li.gallerybox`、`resp-tabs`、普通页签及混排。按文件名、页面、分区内名称等稳定键去重。跳过装饰图，分别提取 `caption`、`description`、`obtainMethod` 和可选 `directImageUrl`。
+- 对照 `data-src`、`srcset`、`src` 及协议相对和站内相对路径。`/thumb/` 地址不能直接当原图；只在明确了解 BWiki 路径格式时还原，否则按文件名补查。
 
-### `api`
+## api
 
-- Orchestrates memory cache, source fetch, parsing, image URL resolution, and `ApiResult` mapping.
-- Runs network and parse work on `Dispatchers.IO`.
-- Registers memory caches with `MemoryCacheRegistry` when local API-level caches are used.
-- Returns `ApiResult.Success` with `isOffline` and `cacheAgeMs` from the source result.
-- Returns `ApiResult.Error` with meaningful `ErrorKind` values.
+API 负责 IO、依赖组合、图片地址、内存与错误分类。复用 `CachedWikiApi` 或 `KeyedCachedWikiApi`，按[缓存规则](android-wiki-network.md#缓存与网络)回传 `isOffline`、`cacheAgeMs`、`isPartial` 和 `fallbackKind`。明确未收录用 `NOT_FOUND`，正文或结构拒收用 `PARSE`，网络不可用、超时、冷却等保留对应错误类型。
 
-Every `imageinfo` request needs `redirects=1`. A single-file lookup can read the returned page directly. For a batch use `fetchBatchImageUrls`: it follows normalized titles and redirects to `query.pages` and indexes the resolved URL under the requested name too. For example, `武器-大剑.png` resolves to `武器外观图鉴 15701001.png`.
+所有 `imageinfo` 查询带 `redirects=1`。单文件按返回页读取，批量使用 `fetchBatchImageUrls`，沿标准化和重定向结果映回原始请求名，例如 `武器-大剑.png` → `武器外观图鉴 15701001.png`。次级依赖单独缓存，`cacheOnly` 不为缺项发请求。允许先显示正文的页面可独立补图，失败时保留正文。
 
-Typical API flow:
+## Screen
 
-```kotlin
-object ExampleApi : CachedWikiApi<ExamplePage>("ExampleApi") {
-    override suspend fun fetchFromCache(): ApiResult<ExamplePage> =
-        ioApiCall("读取缓存失败") { parseSource(ExampleSource.readCache()) }
-
-    override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<ExamplePage> =
-        ioApiCall("获取资料失败") { parseSource(ExampleSource.fetch(forceRefresh)) }
-
-    // parseSource preserves offline metadata and rejects incomplete source documents.
-    // Source validates content before disk publication; see BeginnerGuideRemoteSource.
-}
-```
-
-For stale-while-revalidate screens, the cache prefetch may populate API memory cache before the network validation starts. The validation fetch must therefore pass `allowMemoryCache = false`, otherwise it can be short-circuited by the cached prefetch result and never verify fresh data.
-
-### `Screen`
-
-- Owns UI state only: filters, selected tabs, dialogs, preview targets, selected section, etc.
-- Use `rememberLoadState` and `ApiResourceContent` for standard API-backed pages.
-- For cache-first pages, use `rememberLoadState(initial, cachedFetch, fetch)` and make the validation fetch bypass API memory cache.
-- Provide `isDataEmpty` for page model objects; the default only treats `null`, `Collection`, and `Map` as empty.
-- Use `BackNavButton`, `RefreshActionButton`, and `OpenWikiActionButton` for top app bar actions.
-- Use `WikiListSkeleton` or page-specific skeletons for initial loading, not a spinner-only state, when the page is list-heavy.
-- Use `ImagePreviewDialog` and `PreviewImage` for ordinary URL/URI image previews.
-- Keep special image preview/save flows local only when the feature has custom confirmation, bitmap data, or non-standard storage behavior.
-
-## UI Conventions
-
-- Top app bar actions should use shared components: `RefreshActionButton` and `OpenWikiActionButton`.
-- Do not replace content-level actions with top-bar components. For example, a card's external-link icon or random button has different semantics.
-- `Modifier` should be the first parameter for reusable composables when practical.
-- Prefer stable Lazy keys: URL, page title, item ID, or a section name plus item name.
-- Avoid large top statistic cards unless they add decision-making value.
-- Do not put long, flat lists on the Hub home page. Prefer second-level aggregate pages.
-
-## Gallery Pages
-
-Gallery-like pages include wallpapers, stickers, and comics. Their parser must handle several shapes:
-
-- Plain `a.image` links.
-- MediaWiki `li.gallerybox` entries.
-- `resp-tabs` panes.
-- Bootstrap-like tab panes.
-- Mixed panes that contain both `gallerybox` entries and standalone images.
-
-Gallery metadata conventions:
-
-- `caption`: primary display title.
-- `description`: secondary text such as sticker flavor text.
-- `obtainMethod`: acquisition source parsed separately from sticker gallery text.
-- `directImageUrl`: optional URL parsed directly from HTML. If it is absent or points to a thumbnail, resolve via `imageinfo` in the API layer.
-
-## Cache Conventions
-
-- Disk cache belongs in `source` through `OfflineCache` or `WikiParseSource`.
-- Memory cache belongs in `api` and must be registered with `MemoryCacheRegistry`.
-- If parsed output depends on secondary requests, cache those secondary requests too. Gallery image URL resolution is the common example.
-- Use versioned cache keys when cached HTML or wikitext can produce invalid output after a parser change.
-
-Cache-first screen pattern:
-
-```kotlin
-val state = rememberLoadState(
-    initial = ExamplePage.EMPTY,
-    cachedFetch = { ExampleApi.fetch(cacheOnly = true) },
-    fetch = { force -> ExampleApi.fetch(forceRefresh = force, allowMemoryCache = false) }
-)
-```
-
-The `cacheOnly` path must not perform network requests, including secondary requests such as `imageinfo` or module wikitext. If secondary data is unavailable in disk cache, return partial data or an empty secondary map and let the validation fetch fill it.
-
-## Error Handling
-
-- Network/cache miss: `ErrorKind.NETWORK`.
-- HTML/wikitext found but no expected content: `ErrorKind.NOT_FOUND`.
-- Unexpected parser or schema issue: `ErrorKind.PARSE` when identifiable, otherwise `toErrorKind()`.
-- Keep user messages specific enough to identify the failing feature.
-
-## Standardization Opportunities
-
-Before creating another sheet, save dialog or selection state, check the implemented primitives in
-[`android-wiki-ui-architecture.md`](android-wiki-ui-architecture.md): `WikiScrollableSheet` for short
-details, `WikiContentSheet` for lazy long content, `WikiSelectionSheet` / `SelectionOptionRow`,
-`DetailField`, `CatalogEmptyResults`, `ConfirmImageSaveDialog`, and `rememberSectionSelection`.
-Keep quality meanings, filtering/grouping and mutation retry policy in the owning feature.
-Complex read/write orchestration can use a small injectable feature state holder; do not put it in
-a generic UI component or route every screen through a large configurable base page.
-
-Existing building blocks include `ReadableWikiArticle` / `WikiArticleApi`, `CachedWikiApi` / `KeyedCachedWikiApi`, page-specific parser fixtures, explicit `isDataEmpty`, and shared rich-text parsing/rendering for beginner and mechanics pages.
-
-Potential follow-up: reuse a parsed document within one validated request if profiling demonstrates useful savings. Preserve both publication/read validation and per-page contracts; do not introduce a global DOM cache or a universal configurable page framework. Broader module extraction is optional, not an unfinished release task. See [current architecture](android-architecture.md) and [device acceptance](device-acceptance.md).
+普通页面使用 `rememberLoadState` 和 `ApiResourceContent`。预读走 `cacheOnly = true`，随后验证传 `allowMemoryCache = false`，确保网络有机会更新。包装模型应明确 `isDataEmpty`。加载、失败和部分可读状态见[加载与重试](android-wiki-ui-architecture.md#加载与重试)。

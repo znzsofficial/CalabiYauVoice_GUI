@@ -9,11 +9,7 @@
 - [12 月 5 日联网提速和恢复修复](../releases/2026-12-05-web-network.md)（`608a421`、`15fb90e`）：当时部署至 [Pages `42f96517`](https://42f96517.calabiyauwiki.pages.dev)。生产已应用 `0014` 崩溃报告迁移；之后的修复没有新迁移。此次网站独立部署沿用 [2.3.4（71）](../releases/2.3.4.md) APK。
 - `15fb90e` 本地通过类型检查和构建、搜索 88 项、导航 11 项、Worker 72 项。本地浏览器夹具另外核对：角色列表不先查 Wiki，首次开角色一次查询、刷新后复用台词、TXT 导出零音频请求；分类首屏一次查询；关闭壁纸没有壁纸请求；返回同一平衡筛选不额外查询。主站核对的是新版资源、台词缓存、崩溃接口的错误响应与 APK 下载，不把本地夹具当作线上耗时实测。Worker 收到取消信号后的释放已用本地夹具验证，未在生产主动触发 567 或真实连接中断。
 
-## 接续时从哪里读
-
-- **搜索界面与导览**：从 [`SearchApp.svelte`](../../downloadPage/src/search/SearchApp.svelte)、[`searchExperience.ts`](../../downloadPage/src/search/searchExperience.ts)、[`SearchTour.svelte`](../../downloadPage/src/search/SearchTour.svelte) 入手。语音字幕保持首位与默认入口，旧 `?q=` 链接继续进入 Wiki 搜索。四个任务直接出现在首屏，分类、排序等作为次要操作。操作教学集中在可跳过的导览；常规界面使用功能名和状态，按钮不用下划线。
-- **搜索、语音与导航请求**：现行规则见[下载站维护说明](../../downloadPage/README.md#下载站搜索)。
-- **冷却与部署**：现行契约见[后端运维](../user-system-backend.md#8-部署与运维)，实现见 [`proxy.js`](../../downloadPage/src/api/proxy.js) 和 [`wikiUpstreamGate.js`](../../downloadPage/src/api/wikiUpstreamGate.js)。缓存命中优先；上游拒绝访问按主机共享冷却，到期只放一个探测。普通文件 `404` / `410` 不延长冷却；忙碌、明确冷却与共享状态不可用分开处理。下一次发布先按[发布清单](../release-version-checklist.md)核对改动范围与是否需要迁移。
+维护入口：[下载站搜索与导航](../../downloadPage/README.md)、[Worker 代理](../worker-operations.md#公开代理与下载)和[发布流程](../release-version-checklist.md)。
 
 ## 本地复审
 

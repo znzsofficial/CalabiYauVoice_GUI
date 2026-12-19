@@ -1,6 +1,6 @@
 # 下载站与网页工具
 
-`downloadPage/` 维护正式下载站、[搜索](https://wiki.nekolaska.vip/search/)、[Wiki 导航](https://wiki.nekolaska.vip/nav/)和管理后台。页面与 Pages Worker 独立于 Android 和 Windows 客户端。管理 API、D1、账号与报表见[用户系统后端](../docs/user-system-backend.md)及[统计口径](../docs/app-usage.md)。
+`downloadPage/` 维护正式下载站、[搜索](https://wiki.nekolaska.vip/search/)、[Wiki 导航](https://wiki.nekolaska.vip/nav/)和管理后台。页面与 Pages Worker 独立于 Android 和 Windows 客户端。维护入口：[用户与管理 API](../docs/user-system-backend.md) · [Worker 配置、D1 迁移与运维](../docs/worker-operations.md) · [统计口径](../docs/app-usage.md)。
 
 ## 下载站搜索
 
@@ -33,7 +33,7 @@
 
 - 浏览器内的公开 Wiki 元数据经 [`wikiRequestScheduler.ts`](src/search/wikiRequestScheduler.ts) 串行调度；真实请求结束后留至少 6.5 秒间隔，失败和取消也保留间隔。超时从请求真正开始计时。新鲜、已校验的缓存可直接返回，排队和在途任务均可取消。手动重查废止对应的旧缓存新鲜度；CDN 文件传输走独立队列。
 - 客户端识别上游限频、拦截页和代理返回的冷却状态；`Retry-After` 表示剩余时间，无需叠加旧的退避下限。明确限流时停止追加下载和代理回退，保留已保存项；恢复探测返回短等待时，单个文件最多重试一次。普通文件缺失不阻断其它下载。
-- Worker 以主机共享冷却，恢复探测与明确冷却分别处理。公开缓存命中不回源；上游受限或共享状态临时不可用时可保留已确认的旧数据，并标明状态。台词缓存接口仅查询已校验的章节，未命中不回源。服务端白名单、响应及部署契约以[后端运维](../docs/user-system-backend.md#8-部署与运维)为准。
+- Worker 以主机共享冷却，恢复探测与明确冷却分别处理。公开缓存命中不回源；上游受限或共享状态临时不可用时可保留已确认的旧数据，并标明状态。台词缓存接口仅查询已校验的章节，未命中不回源。代理白名单、回源条件与响应头见[公开代理与下载](../docs/worker-operations.md#公开代理与下载)。
 
 ## 验证与上线
 

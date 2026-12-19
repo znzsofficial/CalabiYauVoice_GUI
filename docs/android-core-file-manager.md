@@ -1,56 +1,6 @@
-# Android 基础设施与文件管理约束
+# Android 文件管理、素材工具与应用更新
 
-当前契约包含 [2.2.2](releases/2.2.2.md) 的缓存写入和文件管理根目录修复。总体职责见[当前架构](android-architecture.md)；下方带日期的回归记录保留当时的验证范围。
-
-## 文件与字幕操作
-
-ASS／SSA 片段的起止时间必须有效，结束时间必须晚于开始时间。可从零时刻开始；坏行单独跳过，整份文件没有有效片段时保留当前编辑稿。
-
-重新读取目录时，目标文件已不在列表或目录不可读，就关闭对应重命名和删除确认。重命名期间不重复提交。字幕导入先验证能读取到有效时间轴，再替换编辑中的内容；导出时间偏移必须是有效整数。删除最后一条字幕后仍可撤销。
-
-## 缓存与网络
-
-「存储空间」的「缓存」分组只显示一行「离线资料」，摘要显示可用项数和占用空间。点开底部弹窗后，可管理游戏 Tips、新人入坑指南、弦化、超弦体定位、弦能增幅网络、剧情故事目录、游戏历史目录和 BGM 曲目表。列表可滚动，批量操作和关闭按钮固定在底部。收起弹窗不取消当前任务，离开存储页时取消。此处缓存文字和目录，不批量下载媒体或链接目标。
-
-批量更新逐项执行，只有强刷写入票据完成原子替换、发布版本更新且磁盘读回内容一致才计为成功；失败项在对应行标明，回退旧资料的项目保留旧时间。多个页面共用缓存类型，单项删除按具体键失效，不能清空整个目录。
-
-- `CachedWikiApi` / `KeyedCachedWikiApi` 使用 `VersionedMemoryCache`：最新启动的请求拥有写入权；
-  清缓存会同时废止进行中的写入，不能仅把值设为 null 后任由旧请求回填。
-- 离线回退结果照常返回，但不进入永久内存缓存。网络恢复后普通读取必须有机会重新联网。
-- Hub跨页面快照也只保留完整在线列表，绑定清理代数及同类请求序号；搜索没有独立永久列表缓存。离线/不完整内容可显示，但不能阻止重入验证。
-- `OfflineCache` 强刷更新写入代数、使用独立 inflight，但**不先删除旧磁盘副本**。无网络时仅读盘；默认网络未通过系统验证时，普通打开先读有效缓存，缓存缺失才尝试联网。主动刷新和重连补读通过 `Route.networkFirst` 优先联网，失败或正文校验不通过时保留旧副本和时间。
-  网络错误或有效载荷校验失败时，仍可回退旧的有效副本。显式 `invalidate`／`clear` 可主动删除文件。
-  角色、地图和武器列表满 7 天仍可作为应急副本，启动清理时额外保留 7 天。其他缓存按原期限清理，手动清理和「永不过期」设置保持原意。临时文件在锁外写入，校验写入代数及原子替换时加锁。过期清理在同一把锁内复查文件时间，避免误删刚替换的副本。
-- 排队的强刷不跨清理代数接管。对立绘、留言首屏这类派生结果，在读取依赖之前 `captureWrite(type, key)`，完成后 `put(ticket, payload)`；取票与写入之间发生清理、失效或同键新预约时，旧写入被丢弃。
-- `ReadSingleFlight`负责读请求去重：owner取消时，仍active的follower最多接管一次；当前读者取消直接退出，连续接管失败给出可重试错误。`LoadState`按请求版本执行finally，旧请求不能关掉新请求的加载状态。
-- `WikiParseSource` 在发布缓存前验证 `parse`、所需 text/wikitext 字符串字段和 MediaWiki `error`。
-  联网与离线读取共用校验规则；无效 JSON/错误 JSON/缺字段响应不得覆盖已有可用缓存。
-  `WikiEngine.safeGet` 也拒绝无效 JSON 和 MediaWiki error，不只是检查首字符。
-- `safeGet` 的公共 Wiki API 读取使用共享的可取消正文和冷却策略。由资料页持久缓存决定离线回退及缓存年龄；冷却返回的旧正文不能作为新内容写盘。资源搜索显式重试与武器图片强刷会跳过元数据短缓存；补图各页完成后才更新武器图片的磁盘缓存。清除离线缓存同时使公共元数据记录与在途写入失效。纯 Parser 不发请求，补图由 API／Source 承担。
-- 搜索、分类和台词使用[公共 Wiki 元数据策略](handoffs/2026-12-05-native-request-search.md#请求策略公共元数据与文件传输分开)，直接处理第一个 HTTP 状态。其余继续使用既有 GET／HEAD 状态重试的客户端，`403`、`429`、`503` 最多尝试 4 次，退避期间每 100ms 检查取消；`503 Retry-After: 0` 也计入同一额度。
-  POST／PUT／DELETE 关闭连接重放、状态重放与自动重定向；业务写入若要重试，由业务端保证幂等性。
-- `NetworkMonitor` 的通用在线状态只在默认网络具备 INTERNET + VALIDATED 后报告在线。前台 Wiki 阅读页区分无路由、未验证、已验证：无路由恢复到有网络时即可补读一次，随后通过验证不重复补读；同一 Wi-Fi 保持连接但失去验证时，等验证恢复再补读。仅对可重试的读取生效，提交操作不接入。
-  已被替换的网络发出的迟到能力/断开回调不能影响新默认网络的状态。
-  对 Wiki 缓存读取，区分无路由与已有默认网络但尚未通过验证：后者优先用有效磁盘副本，没有副本时直接尝试读取；前者仍只读磁盘。公开 Wiki JSON GET 可恢复失效连接，写入不共用这一传输策略。
-
-### 公共 Wiki 请求与 567
-
-Android 通过 `WikiEngine` 为匿名 Wiki API 配置最多 2 个并发读取，其中补图最多 1 个。`WikiReadQueue` 按主动操作、普通页面和后台补全三个优先级选取下一个请求，同级按进入顺序。发送前重选，在途传输继续完成。同地址的主动操作可以提升排队任务。相邻请求启动至少相隔 800 毫秒，空闲后首个请求可立即发送。短缓存命中、相同地址请求合并和排队期间取消都不额外占用发送次数。桌面端保留原配置，媒体文件传输、登录和写入各走原有通道。
-
-- 遇到 HTTP 567 时优先采用 `Retry-After`，缺失或无效时默认冷却 5 分钟。等待中的请求在发送前重新检查冷却，手动刷新也遵守限制。冷却期满后由下一次实际读取探测恢复，其他请求等待。首次探测以 2400 毫秒为起始间隔，每次得到有效响应后下调 800 毫秒，最低 800 毫秒。如果探测再次受限，或恢复成功后 2 分钟内再次受限，下一轮起始间隔增加 1600 毫秒，最高 5600 毫秒。同轮已在途的多个受限响应不重复加码。
-- Android 将冷却或失败探测的下次可读时间保存在本机 `wiki_transport` 偏好中。重启时换算为剩余时长，进程内按单调时钟计时。清理资料不会解除限流，恢复探测成功才清除截止时间。没有后台定时重试。
-- 排查用户反馈时，在本机用 `adb logcat -s WikiMetadata:W` 查看实际收到的 567。该日志仅记录状态码和固定请求类别，例如 `map-list`、`character-list`、`image-info`，不含网址、搜索词或文件名。冷却期间在本地被拦下的请求不会重复记录为服务器返回 567。
-- 页面退到后台后，可通过 `adb logcat -s WikiMetadata:I` 查看当前进程累计的 `WikiReadStats`。`starts` 表示进入匿名 API 传输的次数，`memoryHits` 只计元数据短缓存，`joined` 是合并的读者数，`restrictedLocally` 是冷却期本地拒绝或返回旧数据的次数，`responses567` 是策略层处理的 567 响应数。该进程快照不含媒体文件或磁盘命中，也不会直接上传。从 2.5.1 起，参与[匿名使用统计](app-usage.md#wiki-网络健康)时另按发生日和版本累计固定类型的网络事件及角色、地图名单缓存结果，不读取日志或重复累加进程快照。
-- 角色与地图列表在已验证网络上普通打开时，先检查 6 小时内且通过业务校验的磁盘副本。命中后沿用原时间，不显示离线警告，也不发布为进程级在线快照。手动刷新跳过该优先期，联网失败时仍可回退旧副本。对应的角色、地图和武器列表内存结果与 Hub 快照同样以 6 小时为限，读取不续期。地图完整快照沿用最早的模式校验时间。自动轮换壁纸可复用 6 小时内的文件名单和图片地址，手动更换仍验证选中图片的地址。其他正文读取策略不变。
-- 四个阵营的立绘地址按缺失或过期名单合并，每批最多 50 个文件，手动刷新重新查验。旧版地址沿用缓存文件时间，新版按每张立绘记录查验时间。批次不完整时只接收已确认的地址，不追加单页查询。完整批次仍缺 1 至 8 张时逐页补查，遇请求失败停止，保留原立绘或卡片图。
-
-## 下载适配器
-
-- Android 与 Desktop 统一调用共享 `util.downloadResourceAtomically`。
-  **是否跳过文件只能由共享调度层的长度/SHA-256 校验决定**，平台适配器不得再按非零长度提前返回。
-- 同目录临时文件下载完成后调用平台原子替换，允许替换已存在的损坏/零字节目标；失败或取消保留旧目标、清理临时文件。
-  调度层不得先删除目标再调用适配器，否则失败路径无法保留旧文件。
-- shared JVM 整链测试同时执行“调度→实际公共适配器→发布→清单”，不能只用直接写目标的假下载函数测试哈希。
+本页处理本机文件和系统安装任务。资源的查找、队列与文件校验见[资源下载](resource-download-implementation.md)；Wiki 离线资料见[缓存与网络](android-wiki-network.md#缓存与网络)。
 
 ## 文件管理
 
@@ -69,50 +19,45 @@ Android 通过 `WikiEngine` 为匿名 Wiki API 配置最多 2 个并发读取，
   每次读取使用独立请求，即使返回同一路径也丢弃旧请求的成功或失败。确认绑定当时的完整目标集合，刷新时任一目标消失，或类型、大小、修改时间、子项数、链接状态或规范路径变化，都撤销确认。执行前再核对条目；这些属性无法区分所有同名替换，也无法消除校验与实际写入之间的竞态。
 - 重命名、列表读取、APK 信息读取、文件夹计数、大小/时间等元数据读取在 IO 执行。
   行组件使用已加载的元数据，不在重组中反复 listFiles。
+
+### 空间统计与画廊
+
 - 设置的「存储空间」在后台一次遍历下载树，同时求总大小、文件数和直属子目录用量。允许所选根目录本身为系统路径别名，但不跟随下层符号链接；离页取消后不继续统计后续条目。
 - 根目录列举成功且确实为空时显示 `0 B · 0 个文件`；目录不存在或无法列举时显示「无法读取下载目录」。子目录列举失败或条目属性读取失败时保留已统计的文件数与字节数，标明统计不完整；受影响的子目录也标注已知用量或「用量未知」。主动跳过的链接和特殊文件不计为失败。
 - 统计不完整时可直接重试；总览区分已统计用量和未知用量，隐藏需要完整分母的占比图，缓存明细仍可查看。
 - 设置页将壁纸保存到可写的公共图片目录时，先写同目录、同扩展名的隐藏暂存文件，成功后原子替换；失败或取消保留原文件。保存提示跟随发起保存的壁纸，不复用于新壁纸。
 - 两个图片画廊入口共用 `managedGalleryFiles`，既检查图片扩展名也排除目录。
-- 资源下载页不再提供运行日志按钮/弹窗；底层仍保留最多 1000 条诊断消息，进度、失败重试与下载历史不受影响。
 
-## 更新提醒与安装
+回归：`FileManagerStateTest` 覆盖请求、选择与确认失效，`FileManagerFileSystemTest` 覆盖路径、重命名、空目录、读取失败及符号链接。
 
-- `UpdateCheckSession` 统一处理启动和设置页的结果。成功检查后 24 小时内不重复启动检查；失败保留上次成功时间。启动与手动检查重叠时沿用同一请求，手动操作接管结果。
-- `UpdateReminder` 按 `versionCode` 识别版本，旧清单缺少有效编号时用版本名。「一周后提醒」及常规关闭从关闭时起推迟同版本的自动提示；「跳过此版本」持续抑制该版本的自动提示。新版本在下次成功检查时可提示。设置页随时可手动检查，再次关闭已跳过的版本仍保留跳过选择。提醒记录与下载任务、安装标记分开保存。
-- 更新 APK 保存在应用私有外部目录。安装前将目标 versionCode、版本名和 APK 路径同步写入 SharedPreferences；下次启动由 PackageManager 确认已安装版本达到目标，且 DownloadManager 能排除该路径仍在下载时，才清理记录中的 APK 并移除对应任务记录。
-  已达到安装版本时，无效或不归应用拥有的路径只丢弃安装记录；清理只消费自己读取的记录，不能抹掉并发登记的新安装任务。
-  启动时还迁移清理旧版本遗留的 app-owned updater APK：必须满足文件名、APK 包名和 archive versionCode 均匹配；活跃下载、未来版本、外部/嵌套路径、非 updater 文件、其他包 APK，以及 DownloadManager 状态未知时保留。
-  未安装（包括取消或安装失败）时保留 APK 以便重试。外部私有目录不可用时不再把内部 `filesDir` 错传给 DownloadManager。
+## 文件与字幕操作
 
-## 回归与复审（2026-10-20）
+字幕导入仅在读到有效时间轴后替换编辑稿。ASS／SSA 允许从零开始，结束时间必须晚于开始时间；跳过坏行，无有效片段时保留原稿。删除最后一条字幕仍可撤销。导出偏移必须是有效整数，时间轴主按钮按当前格式打开导出确认，箭头只切换格式。
 
-本节数字是2026-10-20阶段结果，不是当前测试总数或Lint警告数。2.2.1的新增测试与结果见[架构修复记录](android-architecture-fixes.md#验证与边界)。
-
-- `CacheConsistencyTest`：迟到刷新、清缓存、按键隔离、离线恢复、错误载荷保留有效副本。
-- `NetworkInfrastructureTest`：默认网络交接、未验证网络、写请求不重放、GET 有界重试和取消。
-- `AtomicResourceDownloadTest` + shared 的整链用例：损坏/零字节替换、失败保留、取消清理、有效文件跳过。
-- `FileManagerFileSystemTest`：路径边界、非法重命名、空目录/读取失败、单多选、目录排除、外部刷新、删除与符号链接。
-- `UpdateApkCleanupTest`：安装目标版本门槛、精确私有路径、包名/版本验证、活跃下载保护和删除失败留待下次启动。
-- 复审另外补齐了多选后的目录点击旁路、目录切换时快照确认保护，以及 Desktop 下载适配器的同类遗漏。
-- WebView 渲染退出回调本来只在 API 26+ 执行；加局部 SDK 判断是让 Lint 识别 lambda 的调用条件，
-  不是将 didCrash 判定为 API 25 的真实运行时故障，也没有改变 API 26+ 的恢复逻辑。
-- 运行 `:androidApp:testDebugUnitTest :shared:jvmTest :desktopApp:test`；不需要线上 Wiki。
-
-最终验证：Android 211 项（9 项可选测试跳过）、shared JVM 42 项、Desktop 28 项，均无失败或错误。
-`:androidApp:assembleDebug` 成功；`:androidApp:lintDebug` 成功，0 errors / 20 warnings。
-现存告警包括其他 WebViewClient 的渲染退出处理提示、可更新依赖、Modifier 参数顺序及有意保留 commit 返回值的 SharedPreferences 写法；本轮没有通过 baseline 或全局 suppress 隐藏它们。
-写请求另以本机 HTTP 服务返回 503 + Retry-After: 0，验证 POST 与无 body 的 DELETE 都只到达服务器一次。
-
-目前没有连接的 Android 设备，尚未验证真机上的存储权限、默认网络切换、空目录选择器布局及系统文件分享。
-后续设备回归应至少覆盖这四项，不能把 JVM 单测通过视为设备端行为已实测。
+- 素材工具按编辑会话、预览、处理和[文件发布](#素材工具输出)分工。首页只持有默认目录和最近一次导出结果。每个工具页持有独立的 [任务入口](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ToolJobDsl.kt)，在点击时接收一次操作，忙碌期间不排队重放。`launchToolTask` 用于导入、编辑和切换历史；`launchToolJob` 只负责导出。`withToolIo` 把取消传到同步读写和编解码循环，预览单独随输入取消。
+- 图片：[ImageEditSession](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ImageEditSession.kt) 管理各操作独立的选图、顺序和参数。取消选择保留原稿；重选同名素材也是新的一批，旧任务只能清理自己提交的那一批。页面重建只恢复轻量选项。预览和导出共用[裁剪和九宫格坐标换算](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ImageCropGeometry.kt)，九宫格只在图片实际显示范围内画线，不能整除的像素按整数边界分配；[ImageExporter](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ImageExport.kt) 接收点击时的参数、顺序和裁剪快照。
+- 音频：[AudioToolsController](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioToolsController.kt) 协调导入、[编辑操作](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioProcessing.kt)和导出。[历史控制器](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioHistoryController.kt)在新副本回读成功后才改变当前版本、裁掉重做分支；解码失败保留原编辑内容。[播放与频谱](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioPreviewController.kt)只接收当前版本最近一次重绘，退出时仅停止本页持有的播放。
 
 ## 素材工具输出
 
-[编辑会话](android-architecture.md#文件与媒体)只借用用户选中的文件。文件和系统选择器 URI 共用 [PickedInput](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ToolFiles.kt)。工具目录名与文件后缀独立于界面语言，首页打开、分享或扫描媒体库均以实际发布路径为准。
+编辑会话只借用用户选中的文件。文件和系统选择器 URI 共用 [PickedInput](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ToolFiles.kt)。工具目录名与文件后缀独立于界面语言，首页打开、分享或扫描媒体库均以实际发布路径为准。
 
 - [ToolOutputBatch](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/ToolOutputTransaction.kt) 在目标目录暂存，编码全部成功才逐个占用新名称、用 `Os.rename` 发布。遇到同名文件自动加后缀；组内发布失败或检查到取消时回滚本组新文件。资源下载可按清单替换已知损坏文件，两种策略不可互换。
 - 九宫格每张源图一组，GIF 拆帧每个源 GIF 一组。不同源文件独立提交。GIF 合成仅在 `finish` 成功后发布；隐私清理先处理私有副本。图片解码和输出先检查像素预算，拼图逐张绘制，极端宽高比 GIF 直接绘制到目标画布。预算是工程限额，不是真机峰值测量。
 - 音频导入与处理使用[独立工作目录](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/tools/AudioWorkspace.kt)，结束、失败或取消后释放。历史副本归当前会话所有，按 24 步、256 MiB 裁剪并保留当前版本。只有显式导出才写入 `音频工具/导出音频`；编辑版文件名取原始素材主名和本次操作后缀，历史节点的临时名不参与命名。
 
 定向回归见[工具测试](../androidApp/src/test/kotlin/com/nekolaska/calabiyau/feature/tools/)，实机条件见[设备清单](device-acceptance.md)。
+
+## 更新提醒与安装
+
+- `UpdateCheckSession` 统一处理启动和设置页的结果。成功检查后 24 小时内不重复启动检查；失败保留上次成功时间。启动与手动检查重叠时沿用同一请求，手动操作接管结果。
+- `UpdateReminder` 按 `versionCode` 识别版本，旧清单缺少有效编号时用版本名。「一周后提醒」及常规关闭从关闭时起推迟同版本的自动提示；「跳过此版本」持续抑制该版本的自动提示。新版本在下次成功检查时可提示。设置页随时可手动检查，再次关闭已跳过的版本仍保留跳过选择。提醒记录与下载任务、安装标记分开保存。
+
+`UpdateCheckSession` 由 Activity 的 ViewModel 持有。设置页接管检查后，即使玩家放弃手动操作，先前的启动结果也不会重复弹出。配置重建保留当前提示，进程结束后重新检查。`UpdateDialogContent.kt` 负责显示，`UpdateAvailableDialog.kt` 按版本和 URL 向系统 DownloadManager 核对已有任务。连续点安装只写一次记录并打开一次安装器；取消返回后可重试。
+
+- 更新 APK 保存在应用私有外部目录。安装前将目标 versionCode、版本名和 APK 路径同步写入 SharedPreferences；下次启动由 PackageManager 确认已安装版本达到目标，且 DownloadManager 能排除该路径仍在下载时，才清理记录中的 APK 并移除对应任务记录。
+  已达到安装版本时，无效或不归应用拥有的路径只丢弃安装记录；清理只消费自己读取的记录，不能抹掉并发登记的新安装任务。
+  启动时还迁移清理旧版本遗留的 app-owned updater APK：必须满足文件名、APK 包名和 archive versionCode 均匹配；活跃下载、未来版本、外部/嵌套路径、非 updater 文件、其他包 APK，以及 DownloadManager 状态未知时保留。
+  未安装（包括取消或安装失败）时保留 APK 以便重试。外部私有目录不可用时不再把内部 `filesDir` 错传给 DownloadManager。
+
+回归：`UpdateCheckSessionTest` 检查提醒与手动接管，`UpdateDownloadOwnerTest` 检查下载任务归属，`UpdateApkCleanupTest` 检查清理条件。实际升级见[设备验收](device-acceptance.md#弱网浏览器与系统更新)。生成安装包和发布清单见[发布流程](release-version-checklist.md)。

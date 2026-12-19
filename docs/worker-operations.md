@@ -1,0 +1,57 @@
+# 下载站 Worker：配置、迁移与运维
+
+[站点目录](../downloadPage/README.md)维护浏览器行为；[用户系统](user-system-backend.md)维护身份、留言、管理和接口，统计字段与保留期见[匿名使用统计](app-usage.md)。下方涉及远端的操作只在获准部署或维护时执行。
+
+## 云资源与配置
+
+| 资源 | 名称 / ID | 绑定 | 用途 |
+|---|---|---|---|
+| D1 | `calabiyau-db` | `DB` | 档案、留言、点赞、通知、限流、管理审计；另有独立的应用统计表 |
+| R2 | `calabiyau-releases` | `RELEASES` | APK 分发 |
+| R2 | `calabiyau-user-assets` | `USER_ASSETS` | 用户头像 |
+| Pages 密钥 | `ADMIN_PASSWORD` | `env.ADMIN_PASSWORD` | 管理后台密码 |
+| Pages 密钥 | `GUEST_SECRET` | `env.GUEST_SECRET` | 至少 32 字符的独立随机密钥；访客编号和统计使用不同 HMAC 输入，不复用管理员密码 |
+| Pages 密钥 | `GITHUB_TOKEN` | `env.GITHUB_TOKEN` | Star 计数（既有） |
+
+[项目配置](../downloadPage/wrangler.jsonc)指定 `migrations_dir: ./migrations`。
+
+密钥在 Pages 项目 `calabiyauwiki` 的生产环境管理，不写入 `wrangler.jsonc`。不要提交从控制台下载的 `downloadPage/wrangler.toml`：它可能包含密钥，已由 Git 忽略。常规部署保留现有 `GUEST_SECRET`；轮换会改变访客编号，也会中断统计的跨日去重与留存关联。
+
+## D1 迁移
+
+字段、索引和回填逻辑以[迁移文件](../downloadPage/migrations/)为准。按文件编号依次应用。不要将早期建表语句单独用作当前数据库结构。
+
+| 迁移 | 引入的能力与升级注意事项 |
+| --- | --- |
+| [0001](../downloadPage/migrations/0001_create_user_profiles.sql)–[0004](../downloadPage/migrations/0004_anonymous_tag.sql) | 用户档案、留言和点赞、匿名限流、访客展示编号 |
+| [0005](../downloadPage/migrations/0005_backend_consistency.sql) | `write_throttle.token`、`write_requests`、头像对象登记、维护游标与留言游标索引 |
+| [0006](../downloadPage/migrations/0006_comment_replies.sql)–[0008](../downloadPage/migrations/0008_reply_notifications.sql) | 两层讨论与软删除、隐藏和置顶及管理审计、回复通知。旧留言 `root_id` 为空，仍作为主留言 |
+| [0009](../downloadPage/migrations/0009_stable_user_identity.sql)–[0010](../downloadPage/migrations/0010_account_identity.sql) | 登录用户迁至 Wiki ID。先检查重复 ID、名字冲突和归档，见[稳定归属](user-system-backend.md#稳定身份与归属) |
+| [0011](../downloadPage/migrations/0011_app_usage.sql)–[0012](../downloadPage/migrations/0012_app_usage_history.sql) | 安装日明细和不可回溯安装身份的历史日汇总。见[统计依赖顺序](app-usage.md#d1-和上线顺序) |
+| [0013](../downloadPage/migrations/0013_limit_merged_board_pins.sql) | 合并后的留言板按置顶时间、ID 倒序保留前三条可见主留言，清除多余标记，保留正文和普通排序 |
+| [0014](../downloadPage/migrations/0014_app_crash_reports.sql) | [主动发送的崩溃报告](user-system-backend.md#崩溃报告)分组及去重收据 |
+
+## 部署与运维
+
+在 `downloadPage/` 下用 `pnpm exec wrangler d1 migrations list calabiyau-db --remote` 核对生产库待迁移清单。新环境需按顺序应用[迁移目录](../downloadPage/migrations/)中的脚本；统计迁移的上线顺序与生产记录见[统计专题](app-usage.md#d1-和上线顺序)。
+
+若本次发布依赖新迁移，先备份数据库（`d1 export` 的输出放在仓库外）；涉及 `0010` 时先按[身份冲突规则](user-system-backend.md#稳定身份与归属)核对旧数据。确认待应用项后，执行 `pnpm exec wrangler d1 migrations apply calabiyau-db --remote`，确认成功且生产密钥已配置，再从项目根目录运行 `.\gradlew.bat webPush`。一并发布 Android 时遵循[版本发布清单](release-version-checklist.md)。
+
+### 日常维护
+
+- 测试：downloadPage 目录 `pnpm test:worker`（Miniflare/workerd + 本地 D1/R2），`pnpm check`、`pnpm build`。
+- `node -c` 只能验证语法，不能替代并发、鉴权、事务和 Range 回归测试。
+- 维护调用不会自动调度；部署后定期使用管理凭据调用 `/api/admin/maintenance`。
+  每次批量扫描最多 100 个 R2 对象、回收最多 100 个失去引用的过期对象；旧对象的登记与扫描游标同批提交。对象标记为 `deleting` 后才删除 R2，失败可继续清理。
+  仍被引用的头像一律保留，包括保存在旧档案中的编码路径或不同站点域名下的完整链接。新保存的头像继续使用本站相对路径。
+  头像与数据库维护独立执行，失败时响应的 `steps` 可区分哪一部分需要重试。
+  每次最多清理限流记录（24 小时）、幂等记录（7 天）、已读通知（读后 90 天）各 1,000 条，并将最多 500 条过期安装日记录汇总后删除。普通统计上报也会小批量归档；清理积压时可重复维护，不会重复增加历史总数。
+
+## 公开代理与下载
+
+Wiki API、平衡数据和文件下载在 Vite 与 Pages 中共用 `downloadPage/src/api/proxy.js` 的上游规则；Vite 只负责把本地 HTTP 请求与流转换成 Web `Request`／`Response`。Vite 不模拟用户 API、D1 或 R2 APK；发布时的 Worker 打包与静态文件复制见[站点构建](release-version-checklist.md#site-build)。
+
+- APK 接口支持 GET/HEAD、单范围与 suffix Range、If-Range、ETag/304 和 416；HEAD 返回完整大小。
+- [匿名 Wiki 元数据与媒体代理](../downloadPage/src/api/wikiUpstreamGate.js)共享 D1 `maintenance_state` 中的 `wiki_upstream:<host>` 状态，无需新迁移。BWiki 与媒体 CDN 分别冷却；上游 `403`、`429`、`503`、`567` 或 Wiki 接口限流会暂停回源，优先遵守上游 `Retry-After`。缺省为 5 分钟（访问拦截）、1 分钟（限频）或 30 秒（服务不可用）。冷却到期仅一条请求可作为恢复探测；并发请求返回 `wiki_upstream_busy`，失败的探测延后再试，晚到的成功不能清除新的冷却。健康时仍由浏览器调度器控制搜索请求节奏。
+- 媒体探测返回 `404`、`410` 时结束主机冷却，并保持该文件的原状态码。使用 `enable_request_signal` 将客户端取消传至 Worker；探测收到取消信号时释放槽位，不延长冷却。共享状态读取失败时，已有的公开缓存仍可读；未命中返回带 `Retry-After` 的明确 `503`，不在状态未知时回源。
+- 公开缓存只收录白名单内校验通过、无需继续翻页的资料。普通读取回退时以 `X-Wiki-Cache: stale` 标明，旧内容不续期。显式刷新跳过边缘读取；允许回源时把 `Cache-Control: no-cache` 传给上游，冷却期间仍遵守共享限制。台词缓存接口只读取已通过校验的已有章节，未命中不回源。

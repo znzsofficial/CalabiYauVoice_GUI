@@ -1,30 +1,34 @@
 # 资源下载：任务、选择与文件完整性
 
-系统 APK 更新任务与资源下载是两条独立链路：前者按版本和 URL 在 DownloadManager 查找已登记任务，后者按保存目录维护资源名称归属和长度/哈希清单。两条链路的故障回归见[架构二次复审修复](android-architecture-round-two.md)。
+本文维护 Android 和 Windows 的资源搜索、文件归属与完整性。Android 系统 APK 任务见[更新提醒与安装](android-core-file-manager.md#更新提醒与安装)，公开元数据限流见[请求与缓存](android-wiki-network.md#公共-wiki-请求与-567)。
 
 ## 入口与状态
 
 - 首次进入角色语音、全部分类或立绘时，Android 仅在请求层使用 Wiki 根词「角色」，不会把它预填到输入框或加入历史。手动清空与首次访问分别保存。文件搜索始终使用玩家输入。离线横幅只在设备没有可用网络路由时出现，公共 Wiki 是否可访问以实际请求为准。
 - 查找失败、冷却和部分成功沿 [WikiLookupIssue](../shared/src/commonMain/kotlin/data/WikiLookupIssue.kt) 传递，Android 在展示时取词，Windows 沿用诊断原文。下载目录错误直接使用原因类型。历史与通知按当前语言显示内置任务和已核实的角色名，恢复文件及目录仍使用原始请求。
 
-- Android `feature/download/DownloaderScreen.kt` 组合搜索、分类、文件选择与立绘状态；
-  `SearchViewModel` 管理搜索，`CategoryFileSelectionState` 单独管理一个弹窗请求。
-- 2.2.1起，SearchViewModel构造不再触发搜索；下载页首次进入调用`ensureLoaded()`，同一实例重复进入不会重复初始化。通用Wiki文本读取使用可取消的完整body入口，下载文件流仍走原子资源下载路径。
+- Android `feature/download/DownloaderScreen.kt` 组合搜索、分类、文件选择与立绘状态。首次进入时调用 `SearchViewModel.ensureLoaded()`，同一实例只初始化一次。`CategoryFileSelectionState` 单独管理弹窗请求。
 - 文件弹窗每次打开、关闭、切换模式/分类都会取消旧 Job 并更新代数。即使底层迟到响应不可取消，
   也不能覆盖新弹窗。失败与空结果分开；加载中/失败时禁止确认，避免误写空的手动选择。
 - 分类树扫描失败在当前分类弹层内重试，只重扫这个角色组的根与种子分类，不重新搜索。换组、退出或改词后，旧错误上的重试不能重新打开或替换当前详情。
 - Android 离开资源下载会取消查询和未完成的分类扫描，退场界面不能登记结果；返回同一角色组可继续查，已完成的选择保留。错误提示的重试绑定发起失败的查询。Windows 切回分类或立绘时区分未完成、失败和确实无匹配项。
-- 共享 `WikiEngineCore.groupCategories` 将同一官方角色的搜索家族合并，保留全部分类种子；
-  分类树从 root + 全部家族种子展开，而不假定名字前缀相似的分类一定存在父子链接。
-  跨种子全局去重，循环安全，同层请求并发限制为 4。列表 key 不再依赖非唯一显示名。
-  此共享语义同时接入 Android 与 Desktop；下面的任务落盘恢复、媒体扫描和恢复提示为 Android 实现，
-  不应误读为 Desktop 已新增同样的持久任务机制。
-- Android 文件搜索统一委托共享双路径实现；HTTP、HTML 拦截、无效 JSON 和 MediaWiki `error`
-  均应报错，不得静默返回前缀搜索的部分结果或“无文件”。空分类的 `batchcomplete` 响应仍是合法结果。
-- Android 与 Windows 的「按文件名」接受逗号／换行分隔和双引号内的分隔符。列表按输入顺序区分本次找到、上次找到、未找到、无效及未查完；只把选中的有效命中放入现有队列。两个输入名指向同一 CDN 地址时仍可分别勾选。[共享请求交接](handoffs/2026-12-05-native-request-search.md)说明分页和缓存边界。
+- 共享 `WikiEngineCore.groupCategories` 合并同一官方角色的分类种子，从根和全部种子展开，跨种子去重并处理循环。名称前缀不证明父子关系，列表键独立于显示名。同层查询最多调度 4 个，实际发送还受各平台[网络策略](android-wiki-network.md#公共-wiki-请求与-567)限制。
+- 普通文件搜索合并前缀与全文查询。任一路出现 HTTP 错误、HTML 拦截、无效 JSON 或 MediaWiki `error` 都要报告，空分类的 `batchcomplete` 仍是合法结果。
+
+### 按文件名与角色台词
+
+「按文件名」接受逗号或换行分隔的完整文件名及 `File:` / `文件:` 前缀。英文双引号可保留文件名里的分隔符。
+
+- [`WikiExactFileLookup.kt`](../shared/src/commonMain/kotlin/data/WikiExactFileLookup.kt) 用 `action=query&prop=imageinfo` 查 File 命名空间，每批至多 50 个标题、6,000 个编码后的标题字符。保留输入顺序，处理规范化、重定向和分页；无效输入不会挡住合法文件名，普通词条不算文件命中。后续页或批次失败时保留已经确认的行。同一清单重查只对未查完的项沿用上次命中和勾选，并在结果中标明；已确认缺失的项立即更新。一次分页内只采用同一新旧状态的结果页。
+- Android 从 [`SearchViewModel`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/download/SearchViewModel.kt) 接现有下载任务；Windows 从 [`MainViewModel`](../desktopApp/src/main/kotlin/viewmodel/MainViewModel.kt) 直接落盘。按输入名区分指向同一 URL 的别名，沿用[目录冲突、取消恢复和完整性检查](#清单与完整性)。
+
+- Android 从资源下载打开「角色台词」，Windows 从「浏览 → 角色台词」进入。共享 [`NativeVoiceRepository`](../shared/src/commonMain/kotlin/data/NativeVoiceRepository.kt) 缓存解析后的章节；全文搜索会补查超过一天的台词，核实缺页只短时复用。站点 `/api/voice/cached` 按 10 个一组读取，整个预取限 2.5 秒；未命中时直查 Wiki，只有缺页或收到无法确认内容的正文才核实页面 ID。遇到限流或上游服务不可用，停止继续遍历并保留已得到的结果。重复台词按章节和原位置定位；仅点击试听时查音频，按台词中的字面文件名查询；导出 TXT 只用文本。
+
 - Android 动作「重新试听」会重新解析同一个台词文件，绕过上次地址查询的缓存；仍由当前角色页面持有播放权。
 
 ## 下载请求与恢复
+
+Android 保存单个恢复槽并负责媒体扫描；Windows 使用当前窗口的文件队列。
 
 - `ResourceDownloadRequest` 是任务的深拷贝快照，包含原文件/分类/手动选择、保存目录、并发数和 ID。
   错误事件携带该请求。Snackbar“重试”不能从当前 UI 重新构造另一份下载任务。
@@ -34,13 +38,15 @@
   取消、下载失败、进程中断仍保留恢复槽。重新进入资源下载页可“继续原任务”或“放弃任务（保留文件）”。
 - 系统网络状态只驱动页面提示。未通过 `VALIDATED` 不能预先拒绝下载；能否下载由实际请求决定。
 - 分类下载先取各分类的文件列表。一组目录查询失败或一项媒体失效，仍处理其它可取得的文件。批次返回已确认落盘的文件；Android 扫描这一部分并记录数量和目录，Windows 在下载区显示失败摘要。全部失败和真实空列表分别反馈。
-- 当前只保留一个恢复槽：主动开始另一任务会用新的明确选择替换恢复槽；错误事件仍绑定自己的原请求。
+- 主动开始另一任务会用新的明确选择替换恢复槽；错误事件仍绑定自己的原请求。
 - “取消下载”取消任务 Job，底层 OkHttp 调用绑定协程取消；未完成临时文件按既有逻辑清理。
   已完成文件保留，重试核验通过后跳过，不会重复生成 `(2)` 副本。
-- **这仍不是 WorkManager/前台服务。** 切到后台不保证系统持续运行下载；系统杀进程或重启后
-  不会自动下载，用户回到页面后明确继续。此恢复不要求、也不声称可靠的后台执行或字节级断点续传。
+
+任务在进程内执行，退到后台后可能中断。重启后由玩家主动继续，按文件复用校验结果，不提供字节级断点续传。
 
 ## 清单与完整性
+
+两端共用 `util.downloadResourceAtomically`。目录锁内由调度层决定哪些文件可跳过；平台适配器写同目录暂存文件，完成后原子替换已确认损坏或零字节的目标。取消或失败只清理本次暂存文件，原文件保留。
 
 - Android 的记录保存在应用内部 `filesDir/download_manifests/<保存目录 canonicalPath 的 SHA-256>.tsv`，
   不再在公共下载目录创建/替换 `.calabiyau-downloads.tsv` 或其 `.tmp`。清单是内部账本，不应因公共目录不支持隐藏文件重命名而阻断下载。
@@ -71,7 +77,6 @@
 - 日志允许重复文案，不以文案作为 LazyColumn 唯一 key；并发追加使用原子更新，最多保留 1000 行。
   资源下载页已移除运行日志入口，不再订阅整个日志列表触发重组；进度、失败重试和下载历史仍保留。
 - 媒体扫描只处理本批结果列表，在 IO dispatcher 分批通知系统，不再在主线程遍历整个历史目录。
-- 前台恢复提示和取消按钮使用现有页面样式；没有为了修复引入另一套下载队列 UI。
 
 ## 回归测试
 
@@ -81,9 +86,7 @@
 - `WikiEngineCoreQueryTest`：错误 JSON、合法空分类、家族合并、独立种子、循环去重、搜索部分失败。
 - `DownloadPoliciesTest`：恢复记录失败不阻断、下载失败保留恢复槽、分类失败不丢已取到的文件、取消不伪装成分类失败。
 - `WikiEngineCoreDownloadTest`：名称碰撞、目录互斥、清单兼容、同长度损坏、部分失败重试、取消释放锁、失败不预删原文件、已校验重试不重写清单。
-  新增整链用例覆盖调度层→共享原子下载适配器→真实文件替换，避免平台层按非零长度跳过损坏文件。
-  Android/Desktop 都使用此适配器，不能在平台包装层重新增加 exists/length 短路。
-  私有记录用例覆盖公共目录清单被同名目录占用、旧清单只读迁移、用户同名文件保留及重试/损坏文件修复。
+  整链用例从调度层调用共享适配器执行实际文件替换，覆盖公共清单被同名目录占用、旧清单只读迁移、用户同名文件保留和损坏文件修复。
 
 运行 `:androidApp:testDebugUnitTest :shared:jvmTest :desktopApp:test`，不用线上 Wiki 请求。
 真实设备上的下载恢复、权限变化、媒体扫描和试听归属见[设备验收](device-acceptance.md#原生资源搜索与台词)。

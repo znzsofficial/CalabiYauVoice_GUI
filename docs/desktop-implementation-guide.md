@@ -15,7 +15,7 @@
 - **关键词和分类**：文件关键词搜索合并前缀与全文结果；分类下载从角色组的全部分类种子展开。同一窗口的新搜索、模式或分类使旧请求不能再更新界面。只有成功的空结果显示为空；错误归属原请求，可在原处重试。
 - **按文件名**：输入完整文件名批量查找，保留不同输入名指向同一 URL 的别名。重查时仅对未查完的项保留上次命中与勾选。分页、文件标识与命名规则见[双端资源下载](resource-download-implementation.md)。
 - **预览和台词**：分类文件窗口由 [`FileSelectionDialog`](../desktopApp/src/main/kotlin/ui/components/FileSelectionDialog.kt) 管理；[`NativeVoiceWindow`](../desktopApp/src/main/kotlin/ui/screens/NativeVoiceWindow.kt) 复用共享台词查询，支持按章节定位、试听和导出 TXT。最近一次点击取得播放权；换查询或关窗只停止所属试听。立绘解析沿用共享 `PortraitRepository` / `PortraitLogic`。
-- **请求边界**：搜索和分类等公共元数据使用无 Cookie 的共享请求策略。登录、写入与文件流使用各自的调用入口，平衡数据独立查询官网。具体缓存、限流与重试场景见[共享请求交接](handoffs/2026-12-05-native-request-search.md#请求策略公共元数据与文件传输分开)。
+- **请求边界**：搜索和分类使用[共享元数据策略](android-wiki-network.md#公共-wiki-请求与-567)，Windows 沿用默认并发配置。登录、写入与文件流各有独立入口，[平衡数据](data-export.md#平衡数据)独立查询官网。
 
 ### 任务取消与文件完整性
 
@@ -25,7 +25,7 @@
 
 ## 登录与本地状态
 
-- [`WikiCookieManager`](../desktopApp/src/main/kotlin/data/WikiCookieManager.kt) 规范化用户从浏览器导入的 Cookie，经 `WikiUserApi` 核对身份；Cookie 和当前账号仅存在进程内。档案编辑固定原账号，切号后作废旧窗口的提交资格，详见[后端客户端契约](user-system-backend.md#7-客户端契约要点)。
+- [`WikiCookieManager`](../desktopApp/src/main/kotlin/data/WikiCookieManager.kt) 规范化用户从浏览器导入的 Cookie，经 `WikiUserApi` 核对身份；Cookie 和当前账号仅存在进程内。档案编辑固定原账号，切号后作废旧窗口的提交资格，详见[客户端契约](user-system-backend.md#客户端契约要点)。
 - [`AppPrefs`](../desktopApp/src/main/kotlin/util/AppPrefs.kt) 将保存目录、提示选项和最近的用户查询写入 `%APPDATA%\CalabiYauVoice\prefs.json`。窗口位置、主题、背景效果及当前搜索选择为运行时状态。
 
 ## 媒体与系统集成
