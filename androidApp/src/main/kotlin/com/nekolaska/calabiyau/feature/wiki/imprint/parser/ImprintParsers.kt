@@ -2,6 +2,8 @@ package com.nekolaska.calabiyau.feature.wiki.imprint.parser
 
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
+import com.nekolaska.calabiyau.feature.wiki.ParsedWikiPage
+import com.nekolaska.calabiyau.feature.wiki.readCatalogGalleries
 import com.nekolaska.calabiyau.feature.wiki.imprint.model.ImprintItem
 import com.nekolaska.calabiyau.feature.wiki.imprint.model.ImprintPage
 import com.nekolaska.calabiyau.feature.wiki.imprint.model.ImprintSection
@@ -15,18 +17,22 @@ object ImprintParsers {
     private val namedLevel = Regex("""等级\s*([1-4])""")
 
     private const val WIKI_URL = "https://wiki.biligame.com/klbq/%E5%8D%B0%E8%BF%B9"
-    private val levels = listOf("等级1印迹", "等级2印迹", "等级3印迹", "等级4印迹")
-    private val skippedSections = setOf("目录")
+    private val levels = setOf("等级1印迹", "等级2印迹", "等级3印迹", "等级4印迹")
 
-    fun parseHtml(html: String): ImprintPage {
+    fun parseHtml(html: String): ImprintPage = parseChecked(html).value
+
+    internal fun parseChecked(html: String): ParsedWikiPage<ImprintPage> {
         val document = Jsoup.parse(html)
+        document.select("#toc, .mw-editsection, style, script").remove()
         val content = document.selectFirst(".mw-parser-output") ?: document.body()
-        return ImprintPage(
+        val galleries = readCatalogGalleries(content, levels) { card, _, _ -> parseImprint(card) }
+        val page = ImprintPage(
             title = "印迹",
             notice = parseNotice(content),
             wikiUrl = WIKI_URL,
-            sections = parseSections(content)
+            sections = galleries.value.map { (name, items) -> ImprintSection(name, items) }
         )
+        return ParsedWikiPage(page, galleries.readable, galleries.complete)
     }
 
     private fun parseNotice(content: Element): String {
@@ -34,36 +40,17 @@ object ImprintParsers {
         return text.takeIf { it.contains("印迹") || it.contains("公测") }.orEmpty()
     }
 
-    private fun parseSections(content: Element): List<ImprintSection> {
-        return content.select("h2").mapNotNull { heading ->
-            val character = heading.selectFirst(".mw-headline")?.cleanText().orEmpty()
-            if (character.isBlank() || character in skippedSections) return@mapNotNull null
-            val elements = generateSequence(heading.nextElementSibling()) { it.nextElementSibling() }
-                .takeWhile { it.tagName() != "h2" }
-                .toList()
-            val imprints = elements.flatMap(::parseImprints).ifEmpty { return@mapNotNull null }
-            ImprintSection(character, imprints)
-        }
-    }
-
-    private fun parseImprints(element: Element): List<ImprintItem> {
-        return element.select("li.gallerybox").mapNotNull { item ->
-            val text = item.cleanText()
-            if (text.isBlank() || levels.any { text == it }) return@mapNotNull null
-            val name = item.selectFirst("b, strong")?.cleanText().orEmpty()
-            if (name.isBlank()) return@mapNotNull null
-            val quote = quotedName.find(text)?.groupValues?.get(1).orEmpty()
-            val obtainMethod = text.substringAfter("获得方式：", "")
-                .replace(leadingColon, "")
-                .trim()
-            ImprintItem(
-                name = name,
-                quote = quote,
-                obtainMethod = obtainMethod,
-                level = parseLevelFromImage(item) ?: parseLevelFromName(name),
-                imageUrl = item.firstImageUrl()
-            )
-        }
+    private fun parseImprint(item: Element): ImprintItem? {
+        val text = item.cleanText()
+        val name = item.selectFirst("b, strong")?.cleanText().orEmpty()
+        if (name.isBlank() || name.startsWith("获得方式")) return null
+        return ImprintItem(
+            name = name,
+            quote = quotedName.find(text)?.groupValues?.get(1).orEmpty(),
+            obtainMethod = text.substringAfter("获得方式：", "").replace(leadingColon, "").trim(),
+            level = parseLevelFromImage(item) ?: parseLevelFromName(name),
+            imageUrl = item.firstImageUrl()
+        )
     }
 
     private fun parseLevelFromImage(element: Element): Int? {

@@ -1,14 +1,11 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
-import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionCatalogParsers
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.junit.Assume.assumeTrue
@@ -17,8 +14,6 @@ import kotlin.test.*
 
 class ExtractionDropCatalogCompletenessTest {
     private val kind = ExtractionCatalogKind.DROPS
-    private fun payload(html: String) = buildJsonObject { putJsonObject("parse") { putJsonObject("text") { put("*", html) } } }.toString()
-    private fun valid(payload: String) = ExtractionCatalogRemoteSource.isValidPayload(payload, kind)
     private fun parse(html: String) = ExtractionCatalogParsers.parseResult(html, kind)
     private val mapPage = """<div class="mw-parser-output"><h2>地图场景容器（2 个）</h2>
         <p>物品清单相同的容器归为一组，组下方是该组的完整物品清单；各容器的概率并不相同。</p>
@@ -29,9 +24,11 @@ class ExtractionDropCatalogCompletenessTest {
         <div class="sec-drop-pool__chips"><span class="sec-drop-chip">轻型弹药</span><span class="sec-drop-chip">重型弹药</span></div></div></div>"""
 
     @Test fun structuralLossNeverPublishesEvenWhenTheRemainingPoolIsInternallyConsistent() = runBlocking {
-        val good = payload(mapPage)
-        assertTrue(valid(good))
-        val fallback = OfflineCache.CacheResult(good, true, 1800L)
+        val good = articlePayload(kind.pageName, null, mapPage)
+        val store = ArticlePublicationFixture(good)
+        suspend fun read() = assertNotNull(ExtractionCatalogRemoteSource.readCatalog(kind, true, false, store.load))
+        assertFalse(read().isFromCache)
+        assertEquals(good, store.disk)
         val damaged = listOf(
             Jsoup.parse(mapPage).apply { select(".sec-drop-pool").remove() },
             Jsoup.parse(mapPage).apply { selectFirst(".sec-drop-pool")!!.replaceWith(Element("strong").addClass("error").text("模板展开失败")) },
@@ -42,10 +39,11 @@ class ExtractionDropCatalogCompletenessTest {
             Jsoup.parse(mapPage).apply { selectFirst(".sec-drop-card")!!.appendElement("span").addClass("scribunto-error").text("Lua 错误") }
         )
         for ((index, doc) in damaged.withIndex()) {
-            val fresh = payload(doc.outerHtml())
-            val read = fetchValidatedCachePayload(online = true, network = { fresh }, read = { fallback },
-                publish = { fail("published damaged drop catalog $index") }, validate = ::valid)
-            assertEquals(fallback, read)
+            store.response = articlePayload(kind.pageName, null, doc.outerHtml())
+            val fallback = read()
+            assertTrue(fallback.isFromCache, "published damaged drop catalog $index")
+            assertEquals(123L, fallback.ageMs)
+            assertEquals(good, store.disk)
         }
     }
 
@@ -59,7 +57,7 @@ class ExtractionDropCatalogCompletenessTest {
         // On older pages the source's count can refer to weighted entries, not the number of distinct item chips.
         val legacy = mapPage.replace("共用物品清单 ·", "共用掉落池 ·").replace("meta-val\">2 项", "meta-val\">25 项")
             .replace("物品清单相同的容器归为一组，组下方是该组的完整物品清单", "共用同一掉落池的容器归为一组，组下方即该组的完整掉落池")
-        assertTrue(valid(payload(legacy)))
+        assertTrue(parse(legacy).canCache)
     }
 
     @Test fun realNovember21CatalogRejectsLossOfEachPromisedPoolAndTheReviewMutations() {
@@ -72,10 +70,10 @@ class ExtractionDropCatalogCompletenessTest {
         for (index in pools.indices) {
             val copy = original.clone()
             copy.select(".sec-drop-pool")[index].remove()
-            assertFalse(valid(payload(copy.outerHtml())), "published without ${pools[index].selectFirst(".sec-drop-pool__head")!!.text()}")
+            assertFalse(parse(copy.outerHtml()).canCache, "published without ${pools[index].selectFirst(".sec-drop-pool__head")!!.text()}")
         }
         val lostCard = original.clone().apply { select(".sec-drop-card").single { it.selectFirst(".sec-drop-card__title")!!.text() == "弹药仓" }.remove() }
-        assertFalse(valid(payload(lostCard.outerHtml())))
+        assertFalse(parse(lostCard.outerHtml()).canCache)
         val smaller = original.clone().apply {
             val pool = getElementById("sec-cpool-1")!!
             pool.selectFirst(".sec-drop-chip")!!.remove()
@@ -85,6 +83,6 @@ class ExtractionDropCatalogCompletenessTest {
         }
         val result = parse(smaller.outerHtml())
         assertTrue(result.issues.any { "486 项" in it && "485" in it }, result.issues.toString())
-        assertFalse(valid(payload(smaller.outerHtml())))
+        assertFalse(parse(smaller.outerHtml()).canCache)
     }
 }

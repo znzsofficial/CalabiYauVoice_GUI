@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.meme.parser
 
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
+import com.nekolaska.calabiyau.feature.wiki.ParsedWikiPage
 import com.nekolaska.calabiyau.feature.wiki.meme.model.MemeEntry
 import com.nekolaska.calabiyau.feature.wiki.meme.model.MemeOfficialIssue
 import com.nekolaska.calabiyau.feature.wiki.meme.model.MemePage
@@ -10,36 +11,30 @@ import org.jsoup.nodes.Element
 
 object MemeParsers {
 
-    fun parsePage(html: String): MemePage {
+    fun parsePage(html: String): MemePage = parseChecked(html).value
+
+    internal fun parseChecked(html: String): ParsedWikiPage<MemePage> {
         val document = Jsoup.parse(html)
         document.select("#toc, .mw-editsection, style, script, sup.reference, .references, .mw-references-wrap").remove()
         val content = document.selectFirst(".mw-parser-output") ?: document.body()
-        return MemePage(
-            officialIssues = parseOfficialIssues(content),
-            editorEntries = parseEditorEntries(content)
-        )
+        val headings = content.select("h2").groupBy { it.headingText() }
+        val official = headings["官方编写"]?.singleOrNull()?.let(::elementsUntilNextH2).orEmpty()
+        val editor = headings["编辑编写"]?.singleOrNull()?.let(::elementsUntilNextH2).orEmpty()
+        val titles = official.flatMap { it.select(".tab-nav a").map { link -> link.cleanText() } }
+        val images = official.flatMap { it.select("img") }
+        val issues = images.mapIndexedNotNull { i, image ->
+            val url = image.imageUrl() ?: return@mapIndexedNotNull null
+            val title = if (titles.size == images.size) titles[i] else ""
+            MemeOfficialIssue(title.ifBlank { "官方编写 ${i + 1}" }, url)
+        }
+        val entries = parseEditorEntries(editor)
+        val complete = issues.isNotEmpty() && images.size == issues.size &&
+            (titles.isEmpty() || (titles.size == issues.size && titles.none { it.isBlank() })) &&
+            entries.isNotEmpty() && editor.sumOf { it.select("dt").size } == entries.size
+        return ParsedWikiPage(MemePage(issues, entries), issues.isNotEmpty() || entries.isNotEmpty(), complete)
     }
 
-    private fun parseOfficialIssues(content: Element): List<MemeOfficialIssue> {
-        val officialHeading = content.select("h2").firstOrNull { it.headingText() == "官方编写" } ?: return emptyList()
-        val elements = elementsUntilNextH2(officialHeading)
-        val tabTitles = elements.flatMap { element ->
-            element.select(".tab-nav a").map { it.cleanText() }
-        }.filter { it.isNotBlank() }
-        val images = elements.flatMap { element ->
-            element.select(".tab-content img, img").mapNotNull { img -> img.imageUrl() }
-        }
-        return images.mapIndexed { index, imageUrl ->
-            MemeOfficialIssue(
-                title = tabTitles.getOrNull(index).orEmpty().ifBlank { "官方编写 ${index + 1}" },
-                imageUrl = imageUrl
-            )
-        }
-    }
-
-    private fun parseEditorEntries(content: Element): List<MemeEntry> {
-        val editorHeading = content.select("h2").firstOrNull { it.headingText() == "编辑编写" } ?: return emptyList()
-        val elements = elementsUntilNextH2(editorHeading)
+    private fun parseEditorEntries(elements: List<Element>): List<MemeEntry> {
         val entries = mutableListOf<MemeEntry>()
         var currentTitle: String? = null
         val descriptionParts = mutableListOf<String>()
@@ -56,11 +51,8 @@ object MemeParsers {
         elements.forEach { element ->
             when (element.tagName()) {
                 "dl" -> {
-                    val title = element.selectFirst("dt")?.cleanText().orEmpty()
-                    if (title.isNotBlank()) {
-                        flush()
-                        currentTitle = title
-                    }
+                    flush()
+                    currentTitle = element.selectFirst("dt")?.cleanText()?.takeIf { it.isNotBlank() }
                 }
                 "p" -> {
                     val text = element.cleanText()

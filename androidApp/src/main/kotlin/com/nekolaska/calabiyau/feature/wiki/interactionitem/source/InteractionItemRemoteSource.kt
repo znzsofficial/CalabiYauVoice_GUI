@@ -1,28 +1,12 @@
 package com.nekolaska.calabiyau.feature.wiki.interactionitem.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
-import com.nekolaska.calabiyau.core.wiki.fetchWikiHtmlPage
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.feature.wiki.ReadableWikiArticle
 import com.nekolaska.calabiyau.feature.wiki.interactionitem.model.INTERACTION_ITEM_PAGE_NAME
+import com.nekolaska.calabiyau.feature.wiki.interactionitem.parser.InteractionItemParsers
 
-
-object InteractionItemRemoteSource {
-    private const val CACHE_KEY = "friend_interaction_items"
-
-    suspend fun fetchPage(forceRefresh: Boolean): WikiHtmlPageSourceResult? {
-        return fetchWikiHtmlPage(
-            pageName = INTERACTION_ITEM_PAGE_NAME,
-            cacheType = OfflineCache.Type.ITEMS,
-            cacheKey = CACHE_KEY,
-            forceRefresh = forceRefresh
-        )
-    }
-
-    suspend fun loadCachedPage(): WikiHtmlPageSourceResult? {
-        return loadCachedWikiHtmlPage(
-            cacheType = OfflineCache.Type.ITEMS,
-            cacheKey = CACHE_KEY
-        )
-    }
+internal object InteractionItemRemoteSource {
+    val article = ReadableWikiArticle(
+        INTERACTION_ITEM_PAGE_NAME, OfflineCache.Type.ITEMS, "friend_interaction_items", prop = "text"
+    ) { html, _ -> InteractionItemParsers.parseChecked(html) }
 }

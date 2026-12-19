@@ -55,6 +55,29 @@ class WikiArticleRequestTest {
         assertNull(read())
     }
 
+    @Test fun rawHtmlChecksBodyAndIdentityOnEveryReadIncludingLegacyDisk() = runBlocking {
+        val good = articlePayload(page, null, "<p>完整</p>")
+        val titleless = """{"parse":{"text":{"*":"<p>完整</p>"}}}"""
+        val fixture = ArticlePublicationFixture(good)
+        suspend fun read(only: Boolean, legacy: Set<String?> = emptySet()) = WikiParseSource.readHtml(
+            request.copy(cacheOnly = only, legacyDiskTitles = legacy), fixture.load
+        ) { it == "<p>完整</p>" }
+        assertEquals("<p>完整</p>", read(false)?.html)
+        for (bad in listOf(titleless, articlePayload(page, null, "<p>占位</p>"), articlePayload("错页", null, "<p>完整</p>"))) {
+            fixture.response = bad
+            val fallback = assertNotNull(read(false, setOf(null)))
+            assertEquals(ErrorKind.PARSE, fallback.fallbackKind)
+            assertEquals(123L, fallback.ageMs)
+            assertEquals(good, fixture.disk)
+            fixture.disk = bad
+            assertFailsWith<UnusableWikiHtml> { read(true) }
+            fixture.disk = good
+        }
+        fixture.disk = titleless
+        assertTrue(assertNotNull(read(true, setOf(null))).isFromCache)
+        assertEquals(4, fixture.requests)
+    }
+
     @Test fun defaultStillRequiresBothViewsFromNetworkButAllowsLegacyDisk() = runBlocking {
         val old = articlePayload(page, null, "<p>旧目录</p>")
         val fixture = ArticlePublicationFixture(old).also { it.disk = old }

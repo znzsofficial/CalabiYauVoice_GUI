@@ -1,7 +1,10 @@
 package com.nekolaska.calabiyau.core.cache
 
 import com.nekolaska.calabiyau.core.network.NetworkMonitor.Route
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
+import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import data.ApiResult
 import kotlinx.coroutines.*
 import kotlin.test.*
@@ -145,19 +148,16 @@ class CacheConsistencyTest {
     }
 
     @Test fun invalidParseResponsesPreserveGoodDiskPayloadAndFallBack() = runBlocking {
-        val good = """{"parse":{"text":{"*":"old"}}}"""
+        val good = articlePayload("成就", null, "old")
+        val request = WikiArticleRequest("成就", OfflineCache.Type.ACHIEVEMENTS, "test", true, false, "text")
         for (bad in listOf("""{"error":{"code":"maxlag"}}""", "{}", "<html>blocked</html>", "not json",
-            """{"parse":{"wikitext":{"*":"wrong prop"}}}""",
-            """{"parse":{"text":{"*":123}}}""", """{"parse":[]}""")) {
-            var disk = good
-            val result = fetchValidatedCachePayload(true, { bad },
-                { OfflineCache.CacheResult(disk, true, 123) }, { disk = it },
-                { WikiParseSource.isValidParsePayload(it, "text") })
-            assertEquals(good, disk); assertEquals(good, result?.payload)
+            articlePayload("成就", "wrong prop", null), articlePayload("成就", null, ""),
+            """{"parse":{"title":"成就","text":{"*":123}}}""", """{"parse":[]}""")) {
+            val fixture = ArticlePublicationFixture(bad).also { it.disk = good }
+            val result = WikiParseSource.readArticle(request, fixture.load) { _, html -> html }
+            assertEquals(good, fixture.disk); assertEquals("old", result?.value)
             assertEquals(true, result?.isFromCache)
         }
-        assertTrue(WikiParseSource.isValidParsePayload("""{"parse":{"text":{"*":""}}}""", "text"))
-        assertFalse(WikiParseSource.isValidParsePayload(good, "text|wikitext"))
     }
 
     @Test fun failedRefreshAndOfflineReadRetainTheLastDiskCopy() = runBlocking {

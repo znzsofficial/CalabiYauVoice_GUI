@@ -3,9 +3,55 @@ package com.nekolaska.calabiyau.feature.wiki.playerlevel.parser
 import com.nekolaska.calabiyau.feature.wiki.playerlevel.model.PLAYER_LEVEL_PAGE_URL
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PlayerLevelParsersTest {
+
+    private val experience = """
+        <h2>等级经验值</h2><table>
+          <tr><th>等级</th><th>升级所需经验</th><th>等级框样式</th></tr>
+          <tr><th>499</th><td>2,600</td><td></td></tr>
+          <tr><th>500</th><td>满级</td><td></td></tr>
+        </table>
+    """.trimIndent()
+    private val rewards = """
+        <h2>等级奖励</h2><table>
+          <tr><th>等级</th><th>道具奖励</th><th>解锁武器</th></tr>
+          <tr><th>2级</th><td><span class="item-icon"><span class="item-icon__text">理想币</span></span>、
+            <span class="items-icon"><span class="items-icon-text">记忆序列</span></span></td><td></td></tr>
+          <tr><td colspan="3">后续每5级提供1个记忆序列</td></tr>
+        </table>
+    """.trimIndent()
+
+    @Test
+    fun acceptsShortHtmlOrSourceLevelsWithOptionalFields() {
+        val html = PlayerLevelParsers.parseChecked(experience + rewards, null)
+        assertTrue(html.complete)
+        assertNull(html.value.levels.last().requiredExp)
+        assertEquals(2, html.value.rewards.single().items.size)
+        val source = PlayerLevelParsers.parseChecked(rewards, "==等级经验值==\n! 1\n| 0\n==等级奖励==\n! 2\n| 3")
+        assertTrue(source.complete)
+        assertEquals(1, source.value.levels.single().level)
+    }
+
+    @Test
+    fun partialViewsAndDriftCannotHideLostDeclarations() {
+        val html = experience + rewards
+        val partial = PlayerLevelParsers.parseChecked(html, "==等级经验值==\n! 499\n| 2600")
+        assertFalse(partial.complete)
+        assertEquals(listOf(499, 500), partial.value.levels.map { it.level })
+        assertFalse(PlayerLevelParsers.parseChecked(html, "==等级奖励==\n! 2级\n|-\n! 3级").complete)
+        for (broken in listOf(html.replace("等级奖励", "其他"), html.replace("2,600", "?"),
+            html.replace("道具奖励", "解锁武器"), html.replace("items-icon-text", "unknown"),
+            html.replace("items-icon\"", "unknown\""), html.replace("2级", "未知"))) {
+            val result = PlayerLevelParsers.parseChecked(broken, null)
+            assertTrue(result.readable)
+            assertFalse(result.complete)
+        }
+        assertFalse(PlayerLevelParsers.parseChecked("<h2>等级奖励</h2>", null).readable)
+    }
 
     @Test
     fun prefersWikitextLevelsAndParsesRewardTable() {

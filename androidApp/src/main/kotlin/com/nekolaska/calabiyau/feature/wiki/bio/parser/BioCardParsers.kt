@@ -16,6 +16,14 @@ object BioCardParsers {
     private val cardIdsParam = Regex("""(?:var|let|const)\s+cardIdsParam\s*=\s*(["'])(.*?)\1""")
     private val factionParam = Regex("""(?:var|let|const)\s+factionParam\s*=\s*(["'])(.*?)\1""")
 
+    internal fun hasNamedCards(html: String, mobile: Boolean): Boolean {
+        val cardClass = if (mobile) "zombie-card-mobile" else "zombie-card"
+        val document = Jsoup.parse(html)
+        if (document.selectFirst(".error, .scribunto-error, .redirectMsg") != null) return false
+        val cards = document.select(".gallerygrid-item.$cardClass")
+        return cards.isNotEmpty() && cards.all { it.selectFirst(".${cardClass}__name")?.hasText() == true }
+    }
+
     fun parsePcCards(
         html: String,
         refreshProbabilityMap: Map<String, CardRefreshProbability>
@@ -69,18 +77,19 @@ object BioCardParsers {
             return emptyMap()
         }
 
-        val items = table.select("tr").drop(1).mapNotNull { row ->
+        val items = mutableMapOf<String, CardRefreshProbability>()
+        for (row in table.select("tr").drop(1)) {
             val cells = row.select("> th, > td").map { HtmlText.clean(it.html()) }
-            if (cells.size < 5) return@mapNotNull null
+            if (cells.size < 5 || cells[0].isBlank()) return emptyMap()
             val name = cells[0]
-            if (name.isBlank()) return@mapNotNull null
-            name to CardRefreshProbability(
+            val probability = CardRefreshProbability(
                 stage1 = cells[1],
                 stage2 = cells[2],
                 stage3 = cells[3],
                 stage4 = cells[4]
             )
-        }.toMap()
+            if (items.put(name, probability)?.let { it != probability } == true) return emptyMap()
+        }
 
         return WikiParseLogger.finishMap("BioCardApi.parseRefreshProbabilities", items, html)
     }
@@ -102,6 +111,29 @@ object BioCardParsers {
         }.toList()
 
         return WikiParseLogger.finishList("BioCardApi.parseMobileCards", items, html)
+    }
+
+    private const val CARD_NAMES = ".zombie-card-name, .zombie-card-item-name, .card-name"
+
+    /** The share code is optional. Every declared deck and card still needs a readable identity. */
+    internal fun hasCompleteDecks(html: String): Boolean {
+        val root = Jsoup.parse(html).selectFirst(".mw-parser-output") ?: return false
+        if (root.selectFirst(".error, .scribunto-error, .redirectMsg") != null) return false
+        val tables = root.select("table.klbqtable")
+        return tables.isNotEmpty() && tables.all { table ->
+            if (table.selectFirst("tr")?.selectFirst("th[colspan]")?.hasText() != true) return@all false
+            val names = table.select(CARD_NAMES)
+            val cards = table.select(".zombie-card-item")
+            if (cards.isNotEmpty() || names.isNotEmpty() || table.selectFirst("th:contains(卡牌)") != null) {
+                names.isNotEmpty() && names.all { it.hasText() } && cards.all { it.selectFirst(CARD_NAMES)?.hasText() == true }
+            } else {
+                // Older shares can contain just a code, with no card list or editor index.
+                val cell = table.selectFirst("tr:has(th:contains(分享ID)) td") ?: return@all false
+                BioDeckShareCodecs.normalizeShareCode(cell.text()).isNotBlank() || cell.select("script").any {
+                    cardIdsParam.find(it.data())?.groupValues?.get(2)?.isNotBlank() == true
+                }
+            }
+        }
     }
 
     fun parseDecks(
@@ -153,7 +185,7 @@ object BioCardParsers {
             extractShareIdFromDynamicScript(shareIdCell?.html().orEmpty(), normalizedFaction, cardIndexMapByFaction)
         }
         val intro = HtmlText.detail(table.selectFirst("tr:has(th:contains(介绍)) td"))
-        val cardNames = table.select(".zombie-card-name, .zombie-card-item-name, .card-name")
+        val cardNames = table.select(CARD_NAMES)
             .map { it.text().trim() }
             .filter { it.isNotBlank() }
             .distinct()

@@ -99,7 +99,7 @@ internal fun AchievementPageLayout(
             AchievementResults(
                 sections = page.sections,
                 filtersAuthoritative = !state.isLoading && !state.isShowingCachedPrefetch &&
-                    !state.isOffline && state.error == null,
+                    !state.isOffline && !state.isPartial && state.error == null,
                 onPreviewImage = { url, title -> previewImage = PreviewImage(url, title) }
             )
         }

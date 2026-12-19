@@ -1,28 +1,12 @@
 package com.nekolaska.calabiyau.feature.wiki.submission.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
-import com.nekolaska.calabiyau.core.wiki.fetchWikiHtmlPage
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.feature.wiki.ReadableWikiArticle
 import com.nekolaska.calabiyau.feature.wiki.submission.model.SUBMISSION_PAGE_NAME
+import com.nekolaska.calabiyau.feature.wiki.submission.parser.SubmissionParsers
 
-
-object SubmissionRemoteSource {
-    private const val CACHE_KEY = "submission_page"
-
-    suspend fun fetchPage(forceRefresh: Boolean): WikiHtmlPageSourceResult? {
-        return fetchWikiHtmlPage(
-            pageName = SUBMISSION_PAGE_NAME,
-            cacheType = OfflineCache.Type.SUBMISSIONS,
-            cacheKey = CACHE_KEY,
-            forceRefresh = forceRefresh
-        )
-    }
-
-    suspend fun loadCachedPage(): WikiHtmlPageSourceResult? {
-        return loadCachedWikiHtmlPage(
-            cacheType = OfflineCache.Type.SUBMISSIONS,
-            cacheKey = CACHE_KEY
-        )
-    }
+internal object SubmissionRemoteSource {
+    val article = ReadableWikiArticle(
+        SUBMISSION_PAGE_NAME, OfflineCache.Type.SUBMISSIONS, "submission_page", prop = "text"
+    ) { html, _ -> SubmissionParsers.parseChecked(html) }
 }

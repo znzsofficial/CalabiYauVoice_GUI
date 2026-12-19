@@ -40,19 +40,14 @@ Use shorter layouts only for genuinely tiny pages. If a file starts mixing netwo
 ### `source`
 
 - Owns remote access and disk cache keys.
-- Returns raw source data plus cache metadata.
-- Prefer `WikiParseSource.fetchHtml`, `fetchWikitext`, or `fetchHtmlAndWikitext` for normal MediaWiki page parse requests.
+- Returns a validated model or source data with cache metadata. `WikiParseSource.readHtml` requires an explicit `acceptHtml` predicate for network, fallback and disk-only reads. Only a page with a known migration may opt into `legacyDiskTitles` (a former title or `null` for a missing field). A malformed title is rejected even on disk. New responses must match the current title.
 - For a named article whose parsed content must pass validation before replacing disk data, use `WikiParseSource.readArticle`. It checks the response title and passes the validated model and cache metadata to the caller. `WikiArticleRequest` defaults to `wikitext|text`; use `prop = "text"` when only rendered HTML is required. A fresh dual-view response must supply both views; legacy disk formats can still be accepted by the page parser.
 - Do not use `WikiParseSource` for non-standard requests such as `action=ask`, `allmessages`, custom voting APIs, or `parse&text=...` unless its contract is expanded deliberately.
 - Cache keys must be stable and versioned when parser behavior changes in a way that can make old cached payloads invalid.
 
-Typical source result:
+For a single article, use [ReadableWikiArticle](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/ReadableWikiArticle.kt) with `WikiArticleApi`. The parser returns `ParsedWikiPage(value, readable, complete)`. Verify the identities and sections declared in the same response. A valid shorter revision may replace an older, larger catalog. A missing section, malformed row or ambiguous identity must not replace a complete copy. If no usable copy exists, readable partial results carry `isPartial` for display and remain retryable; they are excluded from both disk and memory publication. Unreadable pages report a parse failure. A fallback keeps the original cache age.
 
-```kotlin
-typealias ExampleSourceResult = WikiHtmlPageSourceResult
-```
-
-For simple HTML-only parse pages, use `fetchWikiHtmlPage(...)` instead of repeating the `WikiParseSource.fetchHtml(...)` mapping by hand.
+[CatalogPublicationTest](../androidApp/src/test/kotlin/com/nekolaska/calabiyau/feature/wiki/CatalogPublicationTest.kt) covers achievements, imprints, friend items, submissions, memes, oaths and player levels. It combines small versioned examples with local HTML snapshots when available. The achievement and imprint readers share `CatalogGalleries.kt`. Oath table headers and tab targets identify sections and characters. Player levels merge experience records by level and validate rewards separately. Keep those domain rules in the corresponding parser.
 
 ### `parser`
 
@@ -178,6 +173,6 @@ Keep quality meanings, filtering/grouping and mutation retry policy in the ownin
 Complex read/write orchestration can use a small injectable feature state holder; do not put it in
 a generic UI component or route every screen through a large configurable base page.
 
-Already implemented: `WikiHtmlPageSourceResult` / `fetchWikiHtmlPage`, `CachedWikiApi` / `KeyedCachedWikiApi`, page-specific parser fixtures, explicit `isDataEmpty`, and small shared rich-text parsing/rendering for beginner/mechanics pages. Reuse these instead of treating them as future work.
+Existing building blocks include `ReadableWikiArticle` / `WikiArticleApi`, `CachedWikiApi` / `KeyedCachedWikiApi`, page-specific parser fixtures, explicit `isDataEmpty`, and shared rich-text parsing/rendering for beginner and mechanics pages.
 
 Potential follow-up: reuse a parsed document within one validated request if profiling demonstrates useful savings. Preserve both publication/read validation and per-page contracts; do not introduce a global DOM cache or a universal configurable page framework. Broader module extraction is optional, not an unfinished release task. See [current architecture](android-architecture.md) and [device acceptance](device-acceptance.md).

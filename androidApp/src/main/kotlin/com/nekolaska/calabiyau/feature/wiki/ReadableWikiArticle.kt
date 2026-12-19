@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki
 
+import com.nekolaska.calabiyau.core.cache.CachedWikiApi
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
@@ -9,20 +10,28 @@ import data.ApiResult
 import data.ErrorKind
 import data.ioApiCall
 
+/** Coverage is measured against the declarations in this response, never an older row count. */
+internal data class ParsedWikiPage<T : Any>(val value: T, val readable: Boolean, val complete: Boolean)
+
 /** The legacy HTML methods and the native reader must accept exactly the same payloads. */
 internal class ReadableWikiArticle<T : Any>(
     private val page: String,
     private val type: OfflineCache.Type,
     private val key: String,
-    private val parse: (String) -> T?
+    private val prop: String,
+    private val parse: (html: String, wikitext: String?) -> ParsedWikiPage<T>?
 ) {
-    private data class Parsed<T>(val html: String, val model: T)
+    constructor(page: String, type: OfflineCache.Type, key: String, parse: (String) -> T?) :
+        this(page, type, key, "text", { html, _ -> parse(html)?.let { ParsedWikiPage(it, true, true) } })
+
+    private data class Parsed<T : Any>(val html: String, val content: ParsedWikiPage<T>)
 
     private suspend fun snapshot(forceRefresh: Boolean, cacheOnly: Boolean, load: WikiArticleLoader) =
-        WikiParseSource.readArticle(
-            WikiArticleRequest(page, type, key, forceRefresh, cacheOnly, prop = "text"), load
-        ) { _, html ->
-            if (html == null) null else parse(html)?.let { Parsed(html, it) }
+        WikiParseSource.readArticleWithCompleteness<Parsed<T>>(
+            WikiArticleRequest(page, type, key, forceRefresh, cacheOnly, prop), load,
+            incompleteReason = { if (it.content.complete) null else "${page}部分条目无法读取" }
+        ) { wikitext, html ->
+            if (html == null) null else parse(html, wikitext)?.takeIf { it.readable }?.let { Parsed(html, it) }
         }
 
     suspend fun <R> readHtml(forceRefresh: Boolean, cacheOnly: Boolean, result: (String, Boolean, Long) -> R): R? =
@@ -44,6 +53,14 @@ internal class ReadableWikiArticle<T : Any>(
             } ?: return@ioApiCall ApiResult.Error(
                 if (cacheOnly) "没有${page}缓存" else "请求失败，且无离线缓存", kind = ErrorKind.NETWORK
             )
-            ApiResult.Success(result.value.model, result.isFromCache, result.ageMs, result.fallbackKind)
+            val content = result.value.content
+            ApiResult.Success(content.value, result.isFromCache, result.ageMs, result.fallbackKind, isPartial = !content.complete)
         }
+}
+
+internal abstract class WikiArticleApi<T : Any>(name: String, private val article: ReadableWikiArticle<T>) :
+    CachedWikiApi<T>(name) {
+    final override suspend fun fetchFromCache() = article.read(false, true, WikiParseSource::loadArticle)
+    final override suspend fun fetchFromNetwork(forceRefresh: Boolean) =
+        article.read(forceRefresh, false, WikiParseSource::loadArticle)
 }

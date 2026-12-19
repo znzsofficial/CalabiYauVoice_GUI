@@ -95,6 +95,7 @@
     <string name="page_old_settings">Filter refresh failed. Using saved filters.</string>
     <string name="page_old_ranking">Refresh failed. Showing saved rankings.</string>
     <string name="page_partial">Some data could not be updated</string>
+    <string name="page_partial_read">Some entries could not be read. Showing available content.</string>
     <string name="page_failed_settings">Could not refresh filters</string>
     <string name="page_failed_rank">Could not refresh rankings</string>
     <string name="page_failed_compare">Could not refresh comparison</string>

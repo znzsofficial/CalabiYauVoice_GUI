@@ -17,8 +17,11 @@ object StringerTalentApi : CachedWikiApi<TalentPage>("StringerTalentApi") {
 
     override suspend fun fetchFromCache(): ApiResult<TalentPage> =
         ioApiCall("读取超弦体天赋缓存失败") {
-            val result = StringerRemoteSource.loadCachedPageHtml(PAGE_NAME, CACHE_KEY)
-                ?: return@ioApiCall ApiResult.Error("没有超弦体天赋缓存", kind = ErrorKind.NETWORK)
+            val result = try {
+                StringerRemoteSource.loadCachedPageHtml(PAGE_NAME, CACHE_KEY)
+            } catch (e: UnusableWikiHtml) {
+                return@ioApiCall ApiResult.Error(e.message.orEmpty(), kind = ErrorKind.PARSE)
+            } ?: return@ioApiCall ApiResult.Error("没有超弦体天赋缓存", kind = ErrorKind.NETWORK)
             parseResult(result)
         }
 

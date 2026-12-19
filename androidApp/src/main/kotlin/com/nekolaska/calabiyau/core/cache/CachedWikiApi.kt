@@ -54,7 +54,7 @@ abstract class CachedWikiApi<T>(
         val result = read()
         currentCoroutineContext().ensureActive()
         // A time-limited disk hit must not turn into a process-lifetime snapshot.
-        if (result is ApiResult.Success && !result.isOffline && result.cacheAgeMs == 0L && shouldCache(result.value)) {
+        if (result is ApiResult.Success && !result.isOffline && !result.isPartial && result.cacheAgeMs == 0L && shouldCache(result.value)) {
             cache.publish(Unit, token, ApiResult.Success(result.value))
         }
         return result

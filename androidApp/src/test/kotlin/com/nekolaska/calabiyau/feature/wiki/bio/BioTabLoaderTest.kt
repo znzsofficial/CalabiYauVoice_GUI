@@ -6,8 +6,11 @@ import com.nekolaska.calabiyau.feature.wiki.bio.model.*
 import com.nekolaska.calabiyau.feature.wiki.bio.source.BioCardPageSourceResult
 import com.nekolaska.calabiyau.feature.wiki.bio.source.BioCardRemoteSource
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.cache.fetchValidatedCachePayload
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import data.ApiResult
+import java.io.File
 import kotlinx.coroutines.*
 import kotlin.test.*
 
@@ -17,16 +20,66 @@ class BioTabLoaderTest {
     private val deck = """<div class="mw-parser-output"><table class="klbqtable"><tr><th colspan="2">测试卡组</th></tr><tr><th>分享作者</th><td>测试作者</td></tr></table></div>"""
 
     @Test fun wrongTabAndPlaceholderCannotReplaceUsableOfflineCards() = runBlocking {
-        for ((stored, wrongTab) in listOf(pc to mobile, mobile to pc)) {
-            var disk = stored
-            for (bad in listOf(wrongTab, "<div class='mw-parser-output'>建设中</div>")) {
-                val result = fetchValidatedCachePayload(true, { bad }, { OfflineCache.CacheResult(disk, true, 42) },
-                    { disk = it }, { BioCardRemoteSource.hasNamedCards(it, mobile = stored == mobile) })
-                assertEquals(stored, result?.payload)
-                assertEquals(true, result?.isFromCache)
-                assertEquals(stored, disk)
+        for ((key, stored, wrongTab) in listOf(Triple("bio_cards_pc", pc, mobile), Triple("bio_cards_mobile", mobile, pc))) {
+            val page = if (stored == mobile) "战斗模式/晶源感染/移动端卡牌筛选" else "战斗模式/晶源感染/PC端卡牌筛选"
+            val good = articlePayload(page, null, stored)
+            val store = ArticlePublicationFixture(good)
+            suspend fun read() = assertNotNull(BioCardRemoteSource.read(page, key, true, store.load))
+            assertFalse(read().isFromCache)
+            val nameless = stored.replace("测试卡", "").replace("移动卡", "")
+            for (bad in listOf(wrongTab, "<div class='mw-parser-output'>建设中</div>", stored + nameless)) {
+                store.response = articlePayload(page, null, bad)
+                val result = read()
+                assertEquals(stored, result.html)
+                assertTrue(result.isFromCache)
+                assertEquals(123L, result.ageMs)
+                assertEquals(good, store.disk)
             }
         }
+    }
+
+    @Test fun deckRequiresReadableContentsEvenIfAnotherDeckOrTheTitleSurvives() = runBlocking {
+        val page = "晶源感染卡组分享"
+        val cards = "<tr><th>卡牌列表</th><td><div class='zombie-card-item'><span class='card-name'>护盾</span></div></td></tr>"
+        val complete = deck.replace("</table>", "$cards</table>")
+        val good = articlePayload(page, null, complete)
+        val store = ArticlePublicationFixture(good)
+        suspend fun read() = BioCardRemoteSource.read(page, "bio_cards_decks", true, store.load)
+        assertFalse(assertNotNull(read()).isFromCache) // The deck has no share ID.
+        val damaged = deck.substringAfter("<div class=\"mw-parser-output\">").substringBefore("</div>")
+        for (body in listOf(deck, complete.replace("护盾", ""), complete.replace("</table>", "</table>$damaged"))) {
+            store.response = articlePayload(page, null, body)
+            assertTrue(assertNotNull(read()).isFromCache)
+            assertEquals(good, store.disk)
+        }
+        store.disk = null
+        assertFailsWith<UnusableWikiHtml> { read() }
+        assertNull(store.disk)
+    }
+
+    @Test fun optionalRefreshTableRejectsDamagedRowsAndKeepsPreviousValues() = runBlocking {
+        val page = "战斗模式/晶源感染"
+        val row = "<tr><td>护盾</td><td>10%</td><td>20%</td><td>30%</td><td>40%</td></tr>"
+        val body = "<h2><span id='卡牌刷新概率表'>概率</span></h2><table class='klbqtable'><tr><th>名称</th></tr>$row</table>"
+        val good = articlePayload(page, null, body)
+        val store = ArticlePublicationFixture(good)
+        suspend fun read() = assertNotNull(BioCardRemoteSource.read(page, "bio_cards_mode", true, store.load))
+        assertFalse(read().isFromCache)
+        for (extra in listOf("<tr><td>残行</td></tr>", row.replace("10%", "90%"))) {
+            store.response = articlePayload(page, null, body.replace("</table>", "$extra</table>"))
+            assertTrue(read().isFromCache)
+            assertEquals(good, store.disk)
+        }
+    }
+
+    @Test fun savedDeckPagePassesWithoutLoadingEditorIndexes() = runBlocking {
+        val file = File("src/test/resources/fixtures/pages/deck_share.html")
+        org.junit.Assume.assumeTrue("No saved deck page", file.isFile)
+        val page = "晶源感染卡组分享"
+        val raw = articlePayload(page, null, file.readText())
+        val store = ArticlePublicationFixture(raw)
+        assertFalse(assertNotNull(BioCardRemoteSource.read(page, "bio_cards_decks", true, store.load)).isFromCache)
+        assertEquals(raw, store.disk)
     }
 
     @Test fun pcAndMobileNeverLoadDeckIndexesOrEachOthersPages() = runBlocking {

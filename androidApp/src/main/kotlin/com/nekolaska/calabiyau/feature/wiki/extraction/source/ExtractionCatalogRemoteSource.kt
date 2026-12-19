@@ -6,18 +6,13 @@ import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
 import com.nekolaska.calabiyau.core.wiki.WikiArticleValidation
 import com.nekolaska.calabiyau.core.wiki.WikiArticleRequest
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
 import com.nekolaska.calabiyau.core.wiki.WikiParseLogger
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionCatalogParsers
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionContainerParser
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.EXTRACTION_MODE_PAGE
-import data.SharedJson
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import util.buildParseUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -48,27 +43,27 @@ object ExtractionCatalogRemoteSource {
         finally { nextRequestAt = SystemClock.elapsedRealtime() + 6_500L }
     }
 
-    suspend fun fetch(kind: ExtractionCatalogKind, forceRefresh: Boolean): WikiHtmlPageSourceResult? {
-        val url = buildParseUrl("https://wiki.biligame.com/klbq/api.php", kind.pageName, "text")
-        val result = OfflineCache.fetchWithCache(
-            type = OfflineCache.Type.ITEMS, key = kind.cacheKey, forceRefresh = forceRefresh,
-            validatePayload = { isValidPayload(it, kind) }
-        ) { get(url) } ?: return null
-        val html = htmlFromPayload(result.payload) ?: return null
-        return WikiHtmlPageSourceResult(html, result.isFromCache, result.ageMs)
-    }
+    suspend fun fetch(kind: ExtractionCatalogKind, forceRefresh: Boolean) = readCatalog(kind, forceRefresh, false)
 
-    suspend fun readCache(kind: ExtractionCatalogKind) = loadCachedWikiHtmlPage(OfflineCache.Type.ITEMS, kind.cacheKey)
+    suspend fun readCache(kind: ExtractionCatalogKind) = readCatalog(kind, false, true)
 
-    suspend fun fetchContainers(forceRefresh: Boolean): WikiHtmlPageSourceResult? {
-        val result = OfflineCache.fetchWithCache(
-            type = OfflineCache.Type.ITEMS, key = CONTAINERS_CACHE_KEY, forceRefresh = forceRefresh,
-            validatePayload = ::isValidContainersPayload
-        ) { get(buildParseUrl("https://wiki.biligame.com/klbq/api.php", CONTAINERS_PAGE, "text")) } ?: return null
-        return htmlFromPayload(result.payload)?.let { WikiHtmlPageSourceResult(it, result.isFromCache, result.ageMs) }
-    }
+    internal suspend fun readCatalog(
+        kind: ExtractionCatalogKind, force: Boolean, cacheOnly: Boolean, load: WikiArticleLoader = ::loadCatalogPage
+    ) = WikiParseSource.readHtml(
+        WikiArticleRequest(kind.pageName, OfflineCache.Type.ITEMS, kind.cacheKey, force, cacheOnly,
+            legacyDiskTitles = if (kind == ExtractionCatalogKind.LOOT) setOf(null, "$EXTRACTION_MODE_PAGE/物品图鉴") else setOf(null)),
+        load
+    ) { ExtractionCatalogParsers.parseResult(it, kind).canCache }
 
-    suspend fun readContainersCache() = loadCachedWikiHtmlPage(OfflineCache.Type.ITEMS, CONTAINERS_CACHE_KEY)
+    suspend fun fetchContainers(forceRefresh: Boolean) = readContainers(forceRefresh, false)
+
+    suspend fun readContainersCache() = readContainers(false, true)
+
+    internal suspend fun readContainers(force: Boolean, cacheOnly: Boolean, load: WikiArticleLoader = ::loadCatalogPage) =
+        WikiParseSource.readHtml(
+            WikiArticleRequest(CONTAINERS_PAGE, OfflineCache.Type.ITEMS, CONTAINERS_CACHE_KEY, force, cacheOnly,
+                legacyDiskTitles = setOf(null)), load
+        ) { ExtractionContainerParser.parseResult(it).canCache }
 
     internal suspend fun hasLegacyDropCache() =
         OfflineCache.getEntry(OfflineCache.Type.ITEMS, CONTAINERS_CACHE_KEY) != null ||
@@ -79,7 +74,7 @@ object ExtractionCatalogRemoteSource {
         page: ExtractionDropPage,
         force: Boolean,
         cacheOnly: Boolean,
-        load: WikiArticleLoader = ::loadSplitDropPage
+        load: WikiArticleLoader = ::loadCatalogPage
     ) = WikiParseSource.readArticle(
         WikiArticleRequest(
             page.article(difficulty), OfflineCache.Type.ITEMS,
@@ -97,7 +92,7 @@ object ExtractionCatalogRemoteSource {
         parsed.entries.takeIf { parsed.canCache }
     }
 
-    private suspend fun loadSplitDropPage(request: WikiArticleRequest, valid: (String, Boolean) -> WikiArticleValidation): OfflineCache.CacheResult? {
+    private suspend fun loadCatalogPage(request: WikiArticleRequest, valid: (String, Boolean) -> WikiArticleValidation): OfflineCache.CacheResult? {
         if (request.cacheOnly) return WikiParseSource.loadArticle(request, valid)
         return OfflineCache.fetchWithPolicy(request.type, request.key, request.force, { valid(it, true).canCache }) { ticket ->
             val route = OfflineCache.defaultRoute()
@@ -108,22 +103,5 @@ object ExtractionCatalogRemoteSource {
                 publish = { OfflineCache.put(ticket, it) }
             )
         }
-    }
-
-    internal fun isValidContainersPayload(payload: String): Boolean = runCatching {
-        htmlFromPayload(payload)?.let { ExtractionContainerParser.parseResult(it).canCache } == true
-    }.getOrDefault(false)
-
-    internal fun isValidPayload(payload: String, kind: ExtractionCatalogKind): Boolean = runCatching {
-        val html = htmlFromPayload(payload) ?: return@runCatching false
-        ExtractionCatalogParsers.parseResult(html, kind).canCache
-    }.getOrDefault(false)
-
-    private fun htmlFromPayload(payload: String): String? {
-        val root = runCatching { SharedJson.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
-        if (root["error"] != null) return null
-        val parse = root["parse"] as? JsonObject ?: return null
-        val html = (parse["text"] as? JsonObject)?.get("*") as? JsonPrimitive
-        return html?.takeIf { it.isString }?.content
     }
 }

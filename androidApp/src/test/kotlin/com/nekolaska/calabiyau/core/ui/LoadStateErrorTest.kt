@@ -51,6 +51,29 @@ class LoadStateErrorTest {
     }
 
     @Test
+    fun partialReadIsRetryableAndTheNextCompleteReadClearsIt() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val state = LoadState(
+                initial = emptyList<String>(), scope = scope,
+                fetchRef = mutableStateOf<suspend (Boolean) -> ApiResult<List<String>>>({ force ->
+                    if (force) ApiResult.Success(listOf("A", "B"))
+                    else ApiResult.Success(listOf("A"), isPartial = true)
+                })
+            )
+            state.reload()
+            assertTrue(state.isPartial)
+            assertFalse(state.isOffline)
+            assertEquals(listOf("A"), state.data)
+            state.reload(forceRefresh = true)
+            assertFalse(state.isPartial)
+            assertEquals(listOf("A", "B"), state.data)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun thrownTimeoutKeepsItsCategoryAndPreviouslyLoadedData() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

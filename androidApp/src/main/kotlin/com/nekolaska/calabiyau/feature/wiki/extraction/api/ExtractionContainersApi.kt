@@ -8,7 +8,6 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionContaine
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
 import data.ApiResult
 import data.ErrorKind
-import data.ioApiCall
 
 internal val extractionContainersApi = ExtractionContainersApi()
 
@@ -16,11 +15,11 @@ internal class ExtractionContainersApi(
     private val disk: suspend () -> WikiHtmlPageSourceResult? = ExtractionCatalogRemoteSource::readContainersCache,
     private val network: suspend (Boolean) -> WikiHtmlPageSourceResult? = ExtractionCatalogRemoteSource::fetchContainers
 ) : CachedWikiApi<List<ExtractionEntry>>("ExtractionContainers") {
-    override suspend fun fetchFromCache(): ApiResult<List<ExtractionEntry>> = ioApiCall("离线掉落表读取失败") {
+    override suspend fun fetchFromCache(): ApiResult<List<ExtractionEntry>> = loadExtractionCatalog("离线掉落表读取失败") {
         parse(disk(), true)
     }
 
-    override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<List<ExtractionEntry>> = ioApiCall("掉落表加载失败") {
+    override suspend fun fetchFromNetwork(forceRefresh: Boolean): ApiResult<List<ExtractionEntry>> = loadExtractionCatalog("掉落表加载失败") {
         parse(network(forceRefresh), false)
     }
 
@@ -31,6 +30,6 @@ internal class ExtractionContainersApi(
             WikiParseLogger.warnMalformed("ExtractionContainers", result.issues.take(8).joinToString("; "), source.html)
             return ApiResult.Error("掉落表内容不完整", kind = ErrorKind.PARSE)
         }
-        return ApiResult.Success(result.entries, isOffline = cached || source.isFromCache, cacheAgeMs = source.ageMs)
+        return ApiResult.Success(result.entries, isOffline = cached || source.isFromCache, cacheAgeMs = source.ageMs, fallbackKind = source.fallbackKind)
     }
 }

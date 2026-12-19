@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
 import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.ExtractionContainersApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionCatalogParsers
@@ -10,7 +12,6 @@ import data.ApiResult
 import data.ErrorKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
 import org.junit.Assume.assumeTrue
 import java.io.File
@@ -19,7 +20,7 @@ import kotlin.test.*
 class ExtractionContainerTest {
     private fun fixture() = checkNotNull(javaClass.getResource("/fixtures/extraction/drop_containers_20261106.html")).readText(Charsets.UTF_8)
     private fun parsed() = ExtractionContainerParser.parseResult(fixture()).also { assertTrue(it.canCache, it.issues.toString()) }.entries
-    private fun payload(html: String) = buildJsonObject { putJsonObject("parse") { putJsonObject("text") { put("*", html) } } }.toString()
+    private fun payload(html: String) = articlePayload(ExtractionCatalogRemoteSource.CONTAINERS_PAGE, null, html)
 
     @Test fun pairedPanelsPreserveIdsQualitiesCountRulesAndUnpublishedAirdrop() {
         val rows = parsed()
@@ -50,7 +51,13 @@ class ExtractionContainerTest {
         assertTrue(ExtractionContainerParser.parseResult("<table><tr><td>${fixture()}</td></tr></table>").canCache)
     }
 
-    @Test fun missingPanelChipRowOrCountCannotOverwriteDisk() {
+    @Test fun missingPanelChipRowOrCountCannotOverwriteDisk() = runBlocking {
+        val good = payload(fixture())
+        val store = ArticlePublicationFixture(good)
+        val api = ExtractionContainersApi(disk = { ExtractionCatalogRemoteSource.readContainers(false, true, store.load) },
+            network = { force -> ExtractionCatalogRemoteSource.readContainers(force, false, store.load) })
+        assertFalse(assertIs<ApiResult.Success<*>>(api.fetch()).isOffline)
+        assertEquals(good, store.disk)
         val changes: List<(org.jsoup.nodes.Document) -> Unit> = listOf(
             { it.getElementById("mw-customcollapsible-sec-c-13010")!!.remove() },
             { it.selectFirst(".sec-drop-chip")!!.remove() },
@@ -64,10 +71,14 @@ class ExtractionContainerTest {
             val document = Jsoup.parse(fixture()).also(change)
             val result = ExtractionContainerParser.parseResult(document.html())
             assertFalse(result.canCache, "damage $index was accepted")
-            assertFalse(ExtractionCatalogRemoteSource.isValidContainersPayload(payload(document.html())))
+            store.response = payload(document.html())
+            assertTrue(assertIs<ApiResult.Success<*>>(api.fetch(forceRefresh = true)).isOffline)
+            assertEquals(good, store.disk)
         }
-        assertTrue(ExtractionCatalogRemoteSource.isValidContainersPayload(payload(fixture())))
-        assertFalse(ExtractionCatalogRemoteSource.isValidContainersPayload("<html>WAF</html>"))
+        store.disk = articlePayload("错误页面", null, fixture())
+        store.response = "<html>WAF</html>"
+        assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(api.fetch(cacheOnly = true, allowMemoryCache = false)).kind)
+        assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(api.fetch(forceRefresh = true)).kind)
     }
 
     @Test fun duplicateIdsAndOrphanPanelsFailClosed() {

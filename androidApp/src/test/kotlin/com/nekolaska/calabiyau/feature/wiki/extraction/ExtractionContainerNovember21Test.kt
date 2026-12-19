@@ -2,8 +2,6 @@ package com.nekolaska.calabiyau.feature.wiki.extraction
 
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionContainerParser
-import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
-import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.junit.Assume.assumeTrue
@@ -18,9 +16,7 @@ class ExtractionContainerNovember21Test {
         assertTrue(it.canCache, it.issues.toString())
     }.entries
 
-    private fun validPayload(html: String) = ExtractionCatalogRemoteSource.isValidContainersPayload(
-        buildJsonObject { putJsonObject("parse") { putJsonObject("text") { put("*", html) } } }.toString()
-    )
+    private fun validPayload(html: String) = ExtractionContainerParser.parseResult(html).canCache
 
     @Test fun currentAndCachedLayoutsPublishTheirOwnFieldsAndCounts() {
         val rows = parse(fixture())

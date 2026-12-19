@@ -1,27 +1,13 @@
 package com.nekolaska.calabiyau.feature.wiki.imprint.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
-import com.nekolaska.calabiyau.core.wiki.fetchWikiHtmlPage
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.feature.wiki.ReadableWikiArticle
+import com.nekolaska.calabiyau.feature.wiki.imprint.parser.ImprintParsers
 
+internal object ImprintRemoteSource {
+    internal const val PAGE_NAME = "印迹"
 
-object ImprintRemoteSource {
-
-    private const val PAGE_NAME = "印迹"
-    private const val CACHE_KEY = "imprint_page"
-
-    suspend fun fetchPage(forceRefresh: Boolean = false): WikiHtmlPageSourceResult? {
-        return fetchWikiHtmlPage(
-            pageName = PAGE_NAME,
-            cacheType = OfflineCache.Type.IMPRINTS,
-            cacheKey = CACHE_KEY,
-            forceRefresh = forceRefresh
-        )
-    }
-
-    suspend fun loadCachedPage(): WikiHtmlPageSourceResult? = loadCachedWikiHtmlPage(
-        cacheType = OfflineCache.Type.IMPRINTS,
-        cacheKey = CACHE_KEY
-    )
+    val article = ReadableWikiArticle(
+        PAGE_NAME, OfflineCache.Type.IMPRINTS, "imprint_page", prop = "text"
+    ) { html, _ -> ImprintParsers.parseChecked(html) }
 }

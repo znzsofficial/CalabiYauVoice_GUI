@@ -3,6 +3,8 @@ package com.nekolaska.calabiyau.feature.wiki.achievement.parser
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import com.nekolaska.calabiyau.core.wiki.collapseWikiWhitespace
 import com.nekolaska.calabiyau.core.wiki.HtmlText
+import com.nekolaska.calabiyau.feature.wiki.ParsedWikiPage
+import com.nekolaska.calabiyau.feature.wiki.readCatalogGalleries
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.ACHIEVEMENT_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.AchievementItem
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.AchievementPage
@@ -13,40 +15,19 @@ import java.net.URLDecoder
 
 object AchievementParsers {
 
-    fun parseHtml(html: String): AchievementPage {
+    fun parseHtml(html: String): AchievementPage = parseChecked(html).value
+
+    internal fun parseChecked(html: String): ParsedWikiPage<AchievementPage> {
         val document = Jsoup.parse(html)
         document.select("#toc, .mw-editsection, style, script, sup.reference, .references, .mw-references-wrap").remove()
         val content = document.selectFirst(".mw-parser-output") ?: document.body()
-        val sections = content.select("h2:has(.mw-headline)").mapNotNull { heading ->
-            val category = heading.selectFirst(".mw-headline")?.cleanText().orEmpty()
-            if (category.isBlank() || category == "目录") return@mapNotNull null
-            val sectionRoot = Element("section")
-            generateSequence(heading.nextElementSibling()) { it.nextElementSibling() }
-                .takeWhile { it.tagName() != "h2" }
-                .forEach { sectionRoot.appendChild(it.clone()) }
-            val achievements = parseSection(category, sectionRoot)
-            if (achievements.isEmpty()) null else AchievementSection(category, achievements)
-        }
-        return AchievementPage(
+        val galleries = readCatalogGalleries(content, parse = ::parseItem)
+        val page = AchievementPage(
             title = "成就",
             wikiUrl = ACHIEVEMENT_PAGE_URL,
-            sections = sections
+            sections = galleries.value.map { (name, items) -> AchievementSection(name, items) }
         )
-    }
-
-    private fun parseSection(category: String, sectionRoot: Element): List<AchievementItem> {
-        val tabs = sectionRoot.selectFirst("div.resp-tabs")
-        if (tabs != null) {
-            val levels = tabs.select("ul.resp-tabs-list > li.bili-list-style span.tab-panel")
-                .map { it.cleanText() }
-            return tabs.select("div.resp-tabs-container > div.resp-tab-content")
-                .flatMapIndexed { index, content ->
-                    content.select("li.gallerybox").mapNotNull { parseItem(it, category, levels.getOrNull(index)) }
-                }
-        }
-
-        return sectionRoot.select("ul.gallery > li.gallerybox")
-            .mapNotNull { parseItem(it, category, null) }
+        return ParsedWikiPage(page, galleries.readable, galleries.complete)
     }
 
     private fun parseItem(item: Element, category: String, level: String?): AchievementItem? {

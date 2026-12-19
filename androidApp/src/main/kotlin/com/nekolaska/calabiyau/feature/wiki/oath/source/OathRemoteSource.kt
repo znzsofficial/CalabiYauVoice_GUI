@@ -1,27 +1,13 @@
 package com.nekolaska.calabiyau.feature.wiki.oath.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
-import com.nekolaska.calabiyau.core.wiki.fetchWikiHtmlPage
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.feature.wiki.ReadableWikiArticle
+import com.nekolaska.calabiyau.feature.wiki.oath.parser.OathParsers
 
-
-object OathRemoteSource {
-
+internal object OathRemoteSource {
     internal const val PAGE_NAME = "誓约"
-    private const val CACHE_KEY = "oath_page"
 
-    suspend fun fetchPage(forceRefresh: Boolean = false): WikiHtmlPageSourceResult? {
-        return fetchWikiHtmlPage(
-            pageName = PAGE_NAME,
-            cacheType = OfflineCache.Type.OATH,
-            cacheKey = CACHE_KEY,
-            forceRefresh = forceRefresh
-        )
-    }
-
-    suspend fun loadCachedPage(): WikiHtmlPageSourceResult? = loadCachedWikiHtmlPage(
-        cacheType = OfflineCache.Type.OATH,
-        cacheKey = CACHE_KEY
-    )
+    val article = ReadableWikiArticle(
+        PAGE_NAME, OfflineCache.Type.OATH, "oath_page", prop = "text"
+    ) { html, _ -> OathParsers.parseChecked(html) }
 }

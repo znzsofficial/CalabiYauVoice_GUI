@@ -1,9 +1,11 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionCatalogParsers
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
-import kotlinx.serialization.json.*
+import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 class ExtractionDropAdaptationTest {
@@ -29,7 +31,6 @@ class ExtractionDropAdaptationTest {
 
     private fun fixture(name: String) = checkNotNull(javaClass.getResource("/fixtures/extraction/$name.html")).readText(Charsets.UTF_8)
     private fun parse(html: String) = ExtractionCatalogParsers.parseResult(html, ExtractionCatalogKind.DROPS)
-    private fun payload(html: String) = buildJsonObject { putJsonObject("parse") { putJsonObject("text") { put("*", html) } } }.toString()
 
     @Test fun sharedPoolsIncludeCollapsedItemsAndSectionNotesButNeverLeakNotesAcrossHeadings() {
         val result = parse(fixture("drop_shared_pools"))
@@ -73,14 +74,19 @@ class ExtractionDropAdaptationTest {
         assertFalse(ExtractionEntry("item", "道具", "材料", fields = listOf(ExtractionField("掉落池条目（完整）", "附注"))).isDropPool)
     }
 
-    @Test fun missingCollapsedItemsOrWrongDeclaredCountsCannotReplaceGoodDiskCache() {
+    @Test fun missingCollapsedItemsOrWrongDeclaredCountsCannotReplaceGoodDiskCache() = runBlocking {
         val html = fixture("drop_shared_pools")
+        val kind = ExtractionCatalogKind.DROPS
+        val good = articlePayload(kind.pageName, null, html)
+        val store = ArticlePublicationFixture(null).also { it.disk = good }
         for (broken in listOf(html.replace("<span class=\"sec-drop-chip\">标准护甲充能球</span>", ""),
             html.replace("<b>3 项</b>", "<b>300 项</b>"), html.replace("Q2 精致", ""))) {
             val result = parse(broken)
             assertTrue(result.entries.isNotEmpty()) // Surviving cards do not make a complete response.
             assertFalse(result.canCache)
-            assertFalse(ExtractionCatalogRemoteSource.isValidPayload(payload(broken), ExtractionCatalogKind.DROPS))
+            store.response = articlePayload(kind.pageName, null, broken)
+            assertTrue(assertNotNull(ExtractionCatalogRemoteSource.readCatalog(kind, true, false, store.load)).isFromCache)
+            assertEquals(good, store.disk)
         }
     }
 

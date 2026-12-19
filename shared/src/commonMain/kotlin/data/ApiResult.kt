@@ -60,7 +60,9 @@ sealed interface ApiResult<out T> {
         val isOffline: Boolean = false,
         val cacheAgeMs: Long = 0L,
         /** Why this read fell back to cached data. Never persisted with the cached content. */
-        val fallbackKind: ErrorKind? = null
+        val fallbackKind: ErrorKind? = null,
+        /** Readable subset of the response, never eligible to replace a complete snapshot. */
+        val isPartial: Boolean = false
     ) : ApiResult<T>
 
     /**

@@ -218,6 +218,8 @@ class LoadState<T> internal constructor(
         private set
     var isOffline: Boolean by mutableStateOf(false)
         private set
+    internal var isPartial: Boolean by mutableStateOf(false)
+        private set
     internal var fallbackKind: ErrorKind? by mutableStateOf(null)
         private set
     var isShowingCachedPrefetch: Boolean by mutableStateOf(false)
@@ -276,6 +278,7 @@ class LoadState<T> internal constructor(
                         val previous = if (fallback == null) data else fallback.value
                         data = mergeData(previous, result.value)
                         isOffline = result.isOffline
+                        isPartial = result.isPartial
                         fallbackKind = result.fallbackKind
                         cacheAgeMs = result.cacheAgeMs
                     }
@@ -300,6 +303,7 @@ class LoadState<T> internal constructor(
     private fun showCachedData(cached: ApiResult.Success<T>) {
         data = cached.value
         isOffline = true
+        isPartial = cached.isPartial
         fallbackKind = cached.fallbackKind
         cacheAgeMs = cached.cacheAgeMs
     }
@@ -405,6 +409,14 @@ fun <T> ApiResourceContent(
                             message = failure.message,
                             loading = false,
                             title = retainedErrorMessage(failure),
+                            modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
+                            supportingText = if (state.isOffline) offlineDataLabel(state.cacheAgeMs) else null,
+                            onRetry = retry
+                        )
+                    } else if (!pending && (state.isPartial || (state.isOffline && state.fallbackKind == ErrorKind.PARSE))) {
+                        WikiErrorCard(
+                            message = "", loading = false,
+                            title = stringResource(if (state.isPartial) R.string.page_partial_read else R.string.extraction_refresh_parse),
                             modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
                             supportingText = if (state.isOffline) offlineDataLabel(state.cacheAgeMs) else null,
                             onRetry = retry

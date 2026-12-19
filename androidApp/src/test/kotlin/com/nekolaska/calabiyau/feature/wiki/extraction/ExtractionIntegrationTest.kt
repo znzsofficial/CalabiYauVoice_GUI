@@ -1,6 +1,9 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
+import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
+import com.nekolaska.calabiyau.core.wiki.articlePayload
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.Catalog
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionCatalogParsers
@@ -33,14 +36,47 @@ import kotlin.test.*
 class ExtractionIntegrationTest {
     private fun fixture(name: String) = checkNotNull(javaClass.getResource("/fixtures/extraction/$name")).readText(Charsets.UTF_8)
 
-    @Test fun rawCacheValidationRejectsWafBuildingPagesAndWrongCatalogs() {
-        fun payload(html: String) = buildJsonObject { putJsonObject("parse") { putJsonObject("text") { put("*", html) } } }.toString()
-        assertTrue(ExtractionCatalogRemoteSource.isValidPayload(payload(fixture("loot.html")), ExtractionCatalogKind.LOOT))
-        assertFalse(ExtractionCatalogRemoteSource.isValidPayload(payload(fixture("loot.html")), ExtractionCatalogKind.ATTACHMENTS))
-        assertFalse(ExtractionCatalogRemoteSource.isValidPayload(payload("<p>建设中</p>"), ExtractionCatalogKind.DROPS))
-        assertFalse(ExtractionCatalogRemoteSource.isValidPayload("<html>WAF</html>", ExtractionCatalogKind.LOOT))
-        assertFalse(ExtractionCatalogRemoteSource.isValidPayload("""{"error":{"code":"missingtitle"}}""", ExtractionCatalogKind.LOOT))
-        assertTrue(ExtractionCatalogRemoteSource.isValidPayload(payload(fixture("drop_summary_20261103.html")), ExtractionCatalogKind.DROPS))
+    @Test fun rawCacheValidationRejectsWafBuildingPagesAndWrongCatalogs() = runBlocking {
+        val loot = ExtractionCatalogKind.LOOT
+        val html = fixture("loot.html")
+        val current = articlePayload(loot.pageName, null, html)
+        val previous = articlePayload("$EXTRACTION_MODE_PAGE/物品图鉴", null, html)
+        val titleless = buildJsonObject { putJsonObject("parse") { putJsonObject("text") { put("*", html) } } }.toString()
+        val store = ArticlePublicationFixture(current)
+        suspend fun read(cacheOnly: Boolean = false, kind: ExtractionCatalogKind = loot) =
+            ExtractionCatalogRemoteSource.readCatalog(kind, !cacheOnly, cacheOnly, store.load)
+        assertEquals(html, read()?.html)
+        assertEquals(current, store.disk)
+        val wrong = articlePayload(ExtractionCatalogKind.ATTACHMENTS.pageName, null, html)
+        for (bad in listOf(wrong, previous, titleless, articlePayload(loot.pageName, null, "<p>建设中</p>"),
+            "<html>WAF</html>", """{"error":{"code":"missingtitle"}}""")) {
+            store.response = bad
+            val fallback = assertNotNull(read())
+            assertTrue(fallback.isFromCache)
+            assertEquals(123L, fallback.ageMs)
+            assertEquals(ErrorKind.PARSE, fallback.fallbackKind)
+            assertEquals(current, store.disk)
+        }
+        val requests = store.requests
+        for (legacy in listOf(previous, titleless)) {
+            store.disk = legacy
+            assertEquals(html, read(cacheOnly = true)?.html)
+            assertEquals(legacy, store.disk)
+        }
+        for (bad in listOf(wrong, titleless.replace("\"text\":", "\"title\":42,\"text\":"),
+            articlePayload(loot.pageName, null, "<p>建设中</p>"))) {
+            store.disk = bad
+            assertFailsWith<UnusableWikiHtml> { read(cacheOnly = true) }
+        }
+        assertEquals(requests, store.requests)
+        store.disk = null
+        store.response = wrong
+        assertFailsWith<UnusableWikiHtml> { read(kind = ExtractionCatalogKind.ATTACHMENTS) }
+        val drops = ExtractionCatalogKind.DROPS
+        store.response = articlePayload(drops.pageName, null, "<p>建设中</p>")
+        assertFailsWith<UnusableWikiHtml> { read(kind = drops) }
+        store.response = articlePayload(drops.pageName, null, fixture("drop_summary_20261103.html"))
+        assertFalse(assertNotNull(read(kind = drops)).isFromCache)
     }
 
     @Test fun modeOverviewReadsActualTeachingCaptionsWithoutCatalogNavigation() {

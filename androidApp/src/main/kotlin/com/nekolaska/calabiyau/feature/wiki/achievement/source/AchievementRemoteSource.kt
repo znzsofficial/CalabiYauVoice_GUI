@@ -1,27 +1,12 @@
 package com.nekolaska.calabiyau.feature.wiki.achievement.source
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
-import com.nekolaska.calabiyau.core.wiki.fetchWikiHtmlPage
-import com.nekolaska.calabiyau.core.wiki.loadCachedWikiHtmlPage
+import com.nekolaska.calabiyau.feature.wiki.ReadableWikiArticle
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.ACHIEVEMENT_PAGE_NAME
+import com.nekolaska.calabiyau.feature.wiki.achievement.parser.AchievementParsers
 
-
-object AchievementRemoteSource {
-
-    private const val CACHE_KEY = "achievement_page"
-
-    suspend fun fetchPage(forceRefresh: Boolean = false): WikiHtmlPageSourceResult? {
-        return fetchWikiHtmlPage(
-            pageName = ACHIEVEMENT_PAGE_NAME,
-            cacheType = OfflineCache.Type.ACHIEVEMENTS,
-            cacheKey = CACHE_KEY,
-            forceRefresh = forceRefresh
-        )
-    }
-
-    suspend fun loadCachedPage(): WikiHtmlPageSourceResult? = loadCachedWikiHtmlPage(
-        cacheType = OfflineCache.Type.ACHIEVEMENTS,
-        cacheKey = CACHE_KEY
-    )
+internal object AchievementRemoteSource {
+    val article = ReadableWikiArticle(
+        ACHIEVEMENT_PAGE_NAME, OfflineCache.Type.ACHIEVEMENTS, "achievement_page", prop = "text"
+    ) { html, _ -> AchievementParsers.parseChecked(html) }
 }

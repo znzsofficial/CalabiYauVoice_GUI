@@ -55,15 +55,19 @@ internal fun AchievementLoadedPreview() = AchievementPreview(loading = false)
 @Composable
 internal fun AchievementAmoledWallpaperPreview() = AchievementPreview(loading = false, amoledWallpaper = true)
 
+@Preview(name = "部分资料可读", widthDp = 320, heightDp = 760, fontScale = 1.5f, locale = "en")
+@Composable
+internal fun AchievementPartialPreview() = AchievementPreview(loading = false, partial = true)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalCoilApi::class)
 @Composable
-private fun AchievementPreview(loading: Boolean, amoledWallpaper: Boolean = false) {
+private fun AchievementPreview(loading: Boolean, amoledWallpaper: Boolean = false, partial: Boolean = false) {
     val state = rememberLoadState(
         initial = if (loading) samplePage.copy(sections = emptyList()) else samplePage,
         initiallyLoaded = !loading,
-        reloadOnEnter = false,
+        reloadOnEnter = partial,
         cachedFetch = { ApiResult.Success(samplePage) },
-        fetch = { ApiResult.Success(samplePage) }
+        fetch = { ApiResult.Success(samplePage, isPartial = partial) }
     )
     val shimmerPhase = remember { mutableFloatStateOf(0.35f) }
     val resources = LocalResources.current

@@ -14,12 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import util.buildParseUrl
 
-data class WikiParseSourceResult(
-    val html: String? = null,
-    val wikitext: String? = null,
-    val isFromCache: Boolean,
-    val ageMs: Long
-)
+private data class ArticleViews(val html: String?, val wikitext: String?)
 
 internal class UnusableWikiHtml(page: String, reason: String? = null) :
     IllegalStateException("${page}页面内容不完整" + (reason?.let { "：$it" } ?: ""))
@@ -30,7 +25,9 @@ internal data class WikiArticleRequest(
     val key: String,
     val force: Boolean,
     val cacheOnly: Boolean,
-    val prop: String = "wikitext|text"
+    val prop: String = "wikitext|text",
+    // Only the owning page can opt in to a former title, or a missing title in a legacy file.
+    val legacyDiskTitles: Set<String?> = emptySet()
 )
 internal data class WikiArticleSnapshot<T>(
     val value: T, val isFromCache: Boolean, val ageMs: Long, val incompleteReason: String? = null,
@@ -64,7 +61,7 @@ object WikiParseSource {
         val props = request.prop.split('|')
         val memo = mutableMapOf<Boolean, Pair<String, T>>()
         fun decode(raw: String, disk: Boolean): T? {
-            val source = parsePayload(raw, disk, 0, expectedTitle = request.page) ?: return null
+            val source = parsePayload(raw, request, disk) ?: return null
             if (!disk || props.size == 1) {
                 if ("text" in props && source.html.isNullOrBlank()) return null
                 if ("wikitext" in props && source.wikitext.isNullOrBlank()) return null
@@ -159,92 +156,31 @@ object WikiParseSource {
         return partial ?: if (rejected) throw UnusableWikiHtml(page, freshIssue ?: diskIssue) else null
     }
 
-    suspend fun fetchHtml(
-        pageName: String,
-        cacheType: OfflineCache.Type,
-        cacheKey: String,
-        forceRefresh: Boolean,
-        acceptHtml: ((String) -> Boolean)? = null
-    ): WikiParseSourceResult? = fetch(pageName, cacheType, cacheKey, "text", forceRefresh, acceptHtml)
-
-    suspend fun fetchHtmlAndWikitext(
-        pageName: String,
-        cacheType: OfflineCache.Type,
-        cacheKey: String,
-        forceRefresh: Boolean
-    ): WikiParseSourceResult? = fetch(pageName, cacheType, cacheKey, "wikitext|text", forceRefresh)
-
-    suspend fun loadCachedHtml(
-        cacheType: OfflineCache.Type,
-        cacheKey: String
-    ): WikiParseSourceResult? = loadCached(cacheType, cacheKey)?.takeIf { it.html != null }
-
-    suspend fun loadCachedHtmlAndWikitext(
-        cacheType: OfflineCache.Type,
-        cacheKey: String
-    ): WikiParseSourceResult? = loadCached(cacheType, cacheKey)?.takeIf { it.html != null && it.wikitext != null }
-
-    private suspend fun fetch(
-        pageName: String,
-        cacheType: OfflineCache.Type,
-        cacheKey: String,
-        prop: String,
-        forceRefresh: Boolean,
-        acceptHtml: ((String) -> Boolean)? = null
-    ): WikiParseSourceResult? {
-        val url = buildParseUrl(API, pageName, prop)
-        var rejected = false
-        val result = OfflineCache.fetchWithCache(
-            type = cacheType,
-            key = cacheKey,
-            forceRefresh = forceRefresh,
-            validatePayload = { payload ->
-                if (acceptHtml == null) isValidParsePayload(payload, prop)
-                else (parsePayload(payload, false, 0)?.html?.let(acceptHtml) == true).also { if (!it) rejected = true }
-            }
-        ) { WikiEngine.safeGet(url) } ?: if (rejected) throw UnusableWikiHtml(pageName) else return null
-
-        return parsePayload(result.payload, result.isFromCache, result.ageMs)
+    /** Network, fallback and cache-only reads share the same mandatory body check. */
+    internal suspend fun readHtml(
+        request: WikiArticleRequest,
+        load: WikiArticleLoader = ::loadArticle,
+        acceptHtml: (String) -> Boolean
+    ): WikiHtmlPageSourceResult? {
+        val article = readArticle(request.copy(prop = "text"), load) { _, html -> html?.takeIf(acceptHtml) } ?: return null
+        return WikiHtmlPageSourceResult(article.value, article.isFromCache, article.ageMs, article.fallbackKind)
     }
 
-    private suspend fun loadCached(
-        cacheType: OfflineCache.Type,
-        cacheKey: String
-    ): WikiParseSourceResult? {
-        val entry = OfflineCache.getEntry(cacheType, cacheKey) ?: return null
-        return parsePayload(entry.content, isFromCache = true, ageMs = entry.ageMs)
-    }
-
-    internal fun isValidParsePayload(payload: String, prop: String): Boolean = runCatching {
-        val result = parsePayload(payload, false, 0) ?: return@runCatching false
-        ("text" !in prop.split('|') || result.html != null) &&
-            ("wikitext" !in prop.split('|') || result.wikitext != null)
-    }.getOrDefault(false)
-
-    private fun parsePayload(
-        payload: String,
-        isFromCache: Boolean,
-        ageMs: Long,
-        expectedTitle: String? = null
-    ): WikiParseSourceResult? {
+    private fun parsePayload(payload: String, request: WikiArticleRequest, disk: Boolean): ArticleViews? {
         val root = runCatching { SharedJson.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
         if (root["error"] != null) return null
         val parse = root["parse"] as? JsonObject ?: return null
         val title = (parse["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        if (expectedTitle != null && title != expectedTitle) return null
+        if (title == null && "title" in parse) return null
+        if (title != request.page && !(disk && title in request.legacyDiskTitles)) return null
         fun text(key: String): String? = ((parse[key] as? JsonObject)?.get("*") as? JsonPrimitive)
             ?.takeIf { it.isString }?.content
         val html = text("text")
         val wikitext = text("wikitext")
         // A present but malformed property is never a legacy single-view response.
-        if (expectedTitle != null && (("text" in parse && html == null) || ("wikitext" in parse && wikitext == null))) return null
+        if (("text" in parse && html == null) || ("wikitext" in parse && wikitext == null)) return null
         if (html == null && wikitext == null) return null
 
-        return WikiParseSourceResult(
-            html = html,
-            wikitext = wikitext,
-            isFromCache = isFromCache,
-            ageMs = ageMs
-        )
+        return ArticleViews(html, wikitext)
     }
 }

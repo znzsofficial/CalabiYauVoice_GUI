@@ -44,7 +44,7 @@ abstract class KeyedCachedWikiApi<K, T>(private val name: String, lifetimeMs: Lo
         context.ensureActive()
         if (token != null && result is ApiResult.Success) {
             when {
-                !result.isOffline && shouldCache(result.value) -> cache.publish(key, token, ApiResult.Success(result.value))
+                !result.isOffline && !result.isPartial && shouldCache(result.value) -> cache.publish(key, token, ApiResult.Success(result.value))
                 shouldEvictUncacheableSuccess(result.value) -> cache.publish(key, token, null)
             }
         }
