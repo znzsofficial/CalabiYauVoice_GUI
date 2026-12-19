@@ -54,7 +54,7 @@ Android 通过 `WikiEngine` 为匿名 Wiki API 配置最多 2 个并发读取，
 
 ## 文件管理
 
-- 文件系统逻辑位于 `feature/tools/FileManagerFileSystem.kt`，UI 在 `FileManagerScreen.kt`。
+- `feature/tools/FileManagerState.kt` 管理目录请求、快照、选择、确认与提交状态；`FileManagerEffects.kt` 接入生命周期、IO 与回调；`FileManagerOperations.kt` 执行操作并复用 `FileManagerFileSystem.kt` 的文件系统校验。入口与展示在 `FileManagerScreen.kt` 和 `FileManagerComponents.kt`。
   `AndroidFileTools.isAndroidFileLink` 用原生 lstat 判断链接；JVM 测试注入对应的本机链接判断。
 - 重命名只接受单个文件名，拒绝空名、`.`、`..`、斜线和控制字符；确认原文件/父目录/目标均在允许范围内，且不覆盖已有目标。
 - 路径访问与修改使用 canonical 边界检查；字符串前缀只用于已验证路径的界面显示，不是访问控制。
@@ -66,6 +66,7 @@ Android 通过 `WikiEngine` 为匿名 Wiki API 配置最多 2 个并发读取，
   加载中、读取错误、提交中和目录快照不匹配时禁止确认。
 - 根目录/子目录不存在或 listFiles 失败显示读取错误，不作为空目录，也不在浏览时悄悄重建被删除的子目录。
 - 手动刷新和 ON_RESUME 都重新读取；外部新增、改名、删除可更新快照，并剔除已失效选择。
+  每次读取使用独立请求，即使返回同一路径也丢弃旧请求的成功或失败。确认绑定当时的完整目标集合，刷新时任一目标消失，或类型、大小、修改时间、子项数、链接状态或规范路径变化，都撤销确认。执行前再核对条目；这些属性无法区分所有同名替换，也无法消除校验与实际写入之间的竞态。
 - 重命名、列表读取、APK 信息读取、文件夹计数、大小/时间等元数据读取在 IO 执行。
   行组件使用已加载的元数据，不在重组中反复 listFiles。
 - 设置的「存储空间」在后台一次遍历下载树，同时求总大小、文件数和直属子目录用量。允许所选根目录本身为系统路径别名，但不跟随下层符号链接；离页取消后不继续统计后续条目。

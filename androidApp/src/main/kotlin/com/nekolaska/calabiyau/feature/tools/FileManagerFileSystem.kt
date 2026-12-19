@@ -11,14 +11,15 @@ internal data class ManagedFileEntry(
     val directory: Boolean,
     val size: Long,
     val modified: Long,
-    val childCount: Int?
+    val childCount: Int?,
+    val canonicalPath: String = file.absolutePath,
+    val link: Boolean = false
 )
 
-internal fun File.isWithinManagedRoot(root: File): Boolean {
-    val base = root.canonicalFile
-    val target = canonicalFile
-    return target == base || target.path.startsWith(base.path.trimEnd(File.separatorChar) + File.separator)
-}
+private fun withinCanonicalRoot(base: File, target: File): Boolean =
+    target == base || target.path.startsWith(base.path.trimEnd(File.separatorChar) + File.separator)
+
+internal fun File.isWithinManagedRoot(root: File): Boolean = withinCanonicalRoot(root.canonicalFile, canonicalFile)
 
 internal data class ToolBrowserLocation(val rootPath: String, val initialPath: String?)
 
@@ -29,6 +30,16 @@ internal fun toolBrowserLocation(savedRoot: String, requested: String?): ToolBro
         File(path).canonicalFile.takeIf { it.isDirectory && it.isWithinManagedRoot(root) }?.path
     }.getOrNull() }
     return ToolBrowserLocation(root.path, initial)
+}
+
+/** Keep the root's spelling (including system aliases) so walking up stops at the configured root. */
+internal fun initialManagedDirectory(root: File, requested: String?): File {
+    val path = toolBrowserLocation(root.path, requested).initialPath ?: return root
+    return runCatching {
+        val base = root.canonicalFile
+        val initial = File(path)
+        if (withinCanonicalRoot(base, initial)) root.resolve(initial.relativeTo(base)).normalize() else root
+    }.getOrDefault(root)
 }
 
 internal class FileOperationFailure(val label: Int) : IOException()
@@ -42,25 +53,39 @@ internal fun validManagedFileName(name: String): Boolean = name.isNotBlank() && 
     name.none { it == '/' || it == '\\' || it.isISOControl() }
 
 /** Called on IO; a failed read must never masquerade as an empty folder. */
-internal fun readManagedDirectory(root: File, directory: File): List<ManagedFileEntry> {
+internal fun readManagedDirectory(
+    root: File, directory: File, isLink: (File) -> Boolean = { false }
+): List<ManagedFileEntry> {
     requireFile(directory.isWithinManagedRoot(root), R.string.ui_file_folder_boundary)
     if (!directory.isDirectory) throw FileOperationFailure(R.string.ui_file_moved)
     val children = directory.listFiles() ?: throw FileOperationFailure(R.string.ui_file_read)
-    return children.filter { runCatching { it.isWithinManagedRoot(root) }.getOrDefault(false) }
-        .map { file ->
-            val isDirectory = file.isDirectory
-            ManagedFileEntry(file, isDirectory, file.length(), file.lastModified(),
-                if (isDirectory) file.list()?.size else null)
-        }.sortedWith(compareByDescending<ManagedFileEntry> { it.directory }.thenBy { it.file.name.lowercase() })
+    val base = root.canonicalFile
+    return children.mapNotNull { file ->
+        val canonical = runCatching { file.canonicalFile }.getOrNull() ?: return@mapNotNull null
+        if (!withinCanonicalRoot(base, canonical)) return@mapNotNull null
+        managedEntry(file, isLink, canonical.path)
+    }.sortedWith(compareByDescending<ManagedFileEntry> { it.directory }.thenBy { it.file.name.lowercase() })
 }
 
-internal fun renameManagedFile(root: File, source: File, name: String): File {
+private fun managedEntry(file: File, isLink: (File) -> Boolean, canonicalPath: String): ManagedFileEntry {
+    val directory = file.isDirectory
+    return ManagedFileEntry(file, directory, file.length(), file.lastModified(),
+        if (directory) file.list()?.size else null, canonicalPath, isLink(file))
+}
+
+internal fun ManagedFileEntry.requireUnchanged(root: File, isLink: (File) -> Boolean) {
+    val canonical = file.canonicalFile
+    requireFile(withinCanonicalRoot(root.canonicalFile, canonical) && file.exists() && managedEntry(file, isLink, canonical.path) == this,
+        R.string.ui_file_missing)
+}
+
+internal fun renameManagedFile(root: File, source: File, name: String, isLink: (File) -> Boolean = { false }): File {
     requireFile(validManagedFileName(name), R.string.ui_file_name)
     val parent = source.parentFile ?: throw FileOperationFailure(R.string.ui_file_rename_root)
     requireFile(source.canonicalFile != root.canonicalFile && source.isWithinManagedRoot(root) && parent.isWithinManagedRoot(root), R.string.ui_file_file_boundary)
     val target = File(parent, name)
     requireFile(target.canonicalFile.parentFile == parent.canonicalFile, R.string.ui_file_destination)
-    if (target.exists()) throw FileOperationFailure(R.string.ui_file_exists)
+    if (target.exists() || isLink(target)) throw FileOperationFailure(R.string.ui_file_exists)
     if (!source.renameTo(target)) throw FileOperationFailure(R.string.ui_file_rename)
     return target
 }
@@ -73,6 +98,7 @@ internal suspend fun deleteManagedFile(root: File, source: File, isLink: (File) 
         currentCoroutineContext().ensureActive()
         requireFile(file.parentFile?.isWithinManagedRoot(root) == true, R.string.ui_file_file_boundary)
         val link = isLink(file)
+        requireFile(link || file.canonicalFile != root.canonicalFile, R.string.ui_file_delete_boundary)
         if (!link && file.isDirectory) {
             requireFile(file.isWithinManagedRoot(root), R.string.ui_file_folder_boundary)
             val children = file.listFiles() ?: return false

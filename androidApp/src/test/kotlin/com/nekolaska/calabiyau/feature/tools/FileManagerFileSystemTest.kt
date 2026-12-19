@@ -32,6 +32,8 @@ class FileManagerFileSystemTest {
         val inside = File(root, "tools").apply { mkdir() }
         val rejected = toolBrowserLocation(root.path, sibling.path)
         assertNull(rejected.initialPath)
+        assertEquals(root, initialManagedDirectory(root, sibling.path))
+        assertEquals(inside, initialManagedDirectory(root, inside.canonicalPath))
         assertEquals(inside.canonicalPath, toolBrowserLocation(root.path, inside.path).initialPath)
         assertEquals(listOf(inside), readManagedDirectory(File(rejected.rootPath), File(rejected.initialPath ?: rejected.rootPath)).map { it.file })
         runBlocking { assertFailsWith<IllegalArgumentException> { deleteManagedFile(File(rejected.rootPath), keep) } }
@@ -135,5 +137,43 @@ class FileManagerFileSystemTest {
         }
         runBlocking { assertFalse(deleteManagedFile(root, denied)) }
         assertTrue(root.exists())
+    }
+
+    @Test fun sameNameReplacementBetweenConfirmationAndIoIsNotRenamedPickedOrDeleted() = withDirectory { root ->
+        val file = File(root, "a").apply { writeText("old") }
+        val entry = readManagedDirectory(root, root).single()
+        val read = DirectoryReadRequest(root)
+        file.writeText("replacement")
+        runBlocking {
+            for (operation in listOf(
+                FileOperation.Rename(read, entry, "renamed"),
+                FileOperation.PickFiles(read, listOf(entry), false),
+                FileOperation.Delete(read, listOf(entry), false)
+            )) {
+                assertFailsWith<InvalidFileSelection> { operation.execute(root) { false } }
+            }
+        }
+        assertEquals("replacement", file.readText())
+    }
+
+    @Test fun batchDeletionReportsMissingFilesAndContinuesWithUnchangedSiblings() = withDirectory { root ->
+        val a = File(root, "a").apply { writeText("one") }
+        val b = File(root, "b").apply { writeText("two") }
+        val operation = FileOperation.Delete(DirectoryReadRequest(root), readManagedDirectory(root, root), true)
+        assertTrue(a.delete())
+        val result = assertIs<FileResult.Deleted>(runBlocking { operation.execute(root) { false } })
+        assertEquals(1, result.count)
+        assertEquals(1, result.failures)
+        assertFalse(b.exists())
+    }
+
+    @Test fun renameDoesNotReplaceDanglingLinkAndDeleteRejectsCanonicalRootAlias() = withDirectory { root ->
+        val file = File(root, "keep").apply { writeText("safe") }
+        val alias = File(root, "dir").apply { mkdir() }.resolve("..")
+        assertFailsWith<FileOperationFailure> {
+            renameManagedFile(root, file, "dangling") { it.name == "dangling" }
+        }
+        runBlocking { assertFailsWith<InvalidFileSelection> { deleteManagedFile(root, alias) } }
+        assertEquals("safe", file.readText())
     }
 }
