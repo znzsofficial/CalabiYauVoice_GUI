@@ -71,7 +71,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -128,24 +127,6 @@ internal val BalancePageGutter = 12.dp
 
 private enum class TrendVisit { NOT_OPEN, OPEN, REPORTED }
 
-private enum class BalanceSettingsLoad(val forTrend: Boolean? = null) {
-    INITIAL, RETRY_RANKING(false), RETRY_TREND(true), REFRESH_TREND(true)
-}
-
-private data class BalanceRankingRefresh(
-    val query: BalanceDataQuery?,
-    val filterVersion: Int,
-    val version: Int,
-    val revalidateSettings: Boolean
-)
-
-private data class BalanceRankingRequest(
-    val query: BalanceDataQuery?,
-    val filterVersion: Int,
-    val refreshVersion: Int,
-    val tabVersion: Int
-)
-
 @Composable
 fun BalanceDataScreen(
     onBack: () -> Unit,
@@ -155,45 +136,32 @@ fun BalanceDataScreen(
 ) {
     val strings = LocalResources.current
 
-    val requests = remember { BalanceScreenState() }
+    val savedTab = rememberSaveable(initialTrendCharacter, initialTrend) { mutableStateOf(initialTrend) }
+    val savedFilters = rememberSaveable(stateSaver = BalanceFilterStateSaver) { mutableStateOf(BalanceFilterState()) }
+    val requests = remember(savedTab, savedFilters) {
+        BalanceScreenState(savedFilters = savedFilters, savedTab = savedTab)
+    }
+    val settingsRequest = requests.settingsRequest
+    val rankingRequest = requests.rankingRequest
+    val trendRequest = requests.trendRequest
+    LaunchedEffect(requests, settingsRequest) { settingsRequest?.let { requests.runSettings(it) } }
+    LaunchedEffect(requests, rankingRequest) { rankingRequest?.let { requests.runRanking(it) } }
+    LaunchedEffect(requests, trendRequest) { trendRequest?.let { requests.runTrend(it) } }
+
+    val showTrend = requests.showTrend
+    val filterState = requests.filters
+    val selection = requests.selection
     val settings = requests.settings
     val isLoadingSettings = requests.isLoadingSettings
-    val isLoadingData = requests.isLoadingData
     val settingsError = requests.settingsError
-    var settingsRetryTrigger by remember { mutableIntStateOf(0) }
-    var settingsLoad by remember { mutableStateOf(BalanceSettingsLoad.INITIAL) }
-    var rankingRefresh by remember { mutableStateOf<BalanceRankingRefresh?>(null) }
-    var rankingRefreshVersion by remember { mutableIntStateOf(0) }
-    var rankingFilterVersion by remember { mutableIntStateOf(0) }
-    var trendFilterVersion by remember { mutableIntStateOf(0) }
-    var tabVersion by remember { mutableIntStateOf(0) }
-    var showTrend by rememberSaveable(initialTrendCharacter, initialTrend) { mutableStateOf(initialTrend) }
     var trendVisit by rememberSaveable(initialTrendCharacter, initialTrend) { mutableStateOf(TrendVisit.NOT_OPEN) }
     val tabState = rememberSaveableStateHolder()
-
-    var filterState by rememberSaveable(stateSaver = BalanceFilterStateSaver) {
-        mutableStateOf(BalanceFilterState())
-    }
-    fun applyFilters(next: BalanceFilterState) {
-        val previous = filterState.applied
-        val previousQuery = previous.queryOrNull()
-        val nextQuery = next.applied.queryOrNull()
-        if (previousQuery != nextQuery) rankingFilterVersion++
-        if (previousQuery?.trendScope() != nextQuery?.trendScope() || previous.trendSeasonRange != next.applied.trendSeasonRange) {
-            trendFilterVersion++
-        }
-        filterState = next
-    }
-    val selection = remember(settings, filterState) { BalanceQuerySelection(settings, filterState) }
     val selectedMode = selection.mode
     val selectedMap = selection.map
     val selectedSeason = selection.season
     val selectedSeason2 = selection.comparison
-    val seasonCode = filterState.applied.season.orEmpty()
     val selectedRanks = selection.ranks
     val showAttackers = filterState.showAttackers
-    val sortField = filterState.sortField
-    val sortOrder = filterState.sortOrder
 
     // 角色元信息映射 (id → CharacterMeta)
     val characterMap = remember(settings) {
@@ -202,39 +170,7 @@ fun BalanceDataScreen(
     val initialHeroId = remember(settings?.characters, initialTrendCharacter) {
         initialTrendCharacter?.let { resolveBalanceTrendHeroId(it, settings?.characters.orEmpty()) }
     }
-    val positionMap = remember(settings) {
-        settings?.positions?.associateBy { it.code } ?: emptyMap()
-    }
 
-    // ── 加载设置 ──
-    fun reloadSettings(load: BalanceSettingsLoad = BalanceSettingsLoad.INITIAL) {
-        settingsLoad = load
-        settingsRetryTrigger++
-    }
-
-    fun refreshRanking(query: BalanceDataQuery?, revalidateSettings: Boolean = true) {
-        if (rankingRefresh != null || requests.isLoadingSettings || requests.isLoadingData) return
-        rankingRefresh = BalanceRankingRefresh(query, rankingFilterVersion, ++rankingRefreshVersion, revalidateSettings)
-    }
-
-    val settingsRequestVersion = settingsRetryTrigger
-    val currentSettingsLoad = settingsLoad
-    val settingsTabVersion = tabVersion.takeIf { currentSettingsLoad.forTrend != null }
-    LaunchedEffect(settingsRequestVersion, settingsTabVersion) {
-        fun isCurrent() = settingsRequestVersion == settingsRetryTrigger &&
-            (settingsTabVersion == null || (settingsTabVersion == tabVersion && showTrend == currentSettingsLoad.forTrend))
-        val fresh = when (currentSettingsLoad) {
-            BalanceSettingsLoad.INITIAL -> if (requests.settings == null) {
-                requests.loadSettings(force = settingsRequestVersion != 0, isCurrent = ::isCurrent)
-            } else null
-            BalanceSettingsLoad.REFRESH_TREND -> requests.refreshTrendSettings(::isCurrent)
-            BalanceSettingsLoad.RETRY_TREND, BalanceSettingsLoad.RETRY_RANKING ->
-                requests.loadSettings(force = true, isCurrent = ::isCurrent)
-        } ?: return@LaunchedEffect
-        applyFilters(filterState.reconcile(fresh))
-    }
-
-    // Only an applied query or an explicit retry/refresh can trigger a POST, never draft/side/sort edits.
     val query = selection.query
     val trendScope = query?.trendScope()
     val trackTrend = showTrend && isActive()
@@ -245,7 +181,7 @@ fun BalanceDataScreen(
         else -> null
     }
     fun recordTrendVisit(outcome: BalanceTrendLoadOutcome?) {
-        if (!showTrend || !isActive()) return
+        if (!requests.showTrend || !isActive()) return
         if (trendVisit == TrendVisit.NOT_OPEN) {
             UsageStats.balanceTrendOpened()
             trendVisit = TrendVisit.OPEN
@@ -260,76 +196,13 @@ fun BalanceDataScreen(
     }
 
     val trendSeasonOptions = requests.trendSeasonOptions
-    val trendSeasonRange = filterState.applied.trendSeasonRange
-    val trendSeasons = remember(trendSeasonOptions, trendSeasonRange) {
-        selectTrendSeasons(trendSeasonOptions, trendSeasonRange)
-    }
+    val trendSeasons = requests.trendSeasons
     val trend = requests.trend
-    val rankingRequest = BalanceRankingRequest(query, rankingFilterVersion, rankingRefreshVersion, tabVersion)
-    LaunchedEffect(rankingRequest, showTrend) {
-        if (showTrend) return@LaunchedEffect
-        fun isCurrent(request: BalanceRankingRequest): Boolean = !showTrend &&
-            request.refreshVersion == rankingRefreshVersion && request.filterVersion == rankingFilterVersion &&
-            request.tabVersion == tabVersion &&
-            request.query == filterState.applied.queryOrNull()
-        if (!isCurrent(rankingRequest)) return@LaunchedEffect
-        val refresh = rankingRefresh?.takeIf { it.version == rankingRequest.refreshVersion }
-        val forceRefresh = refresh != null && refresh.query == rankingRequest.query &&
-            refresh.filterVersion == rankingRequest.filterVersion
-        try {
-            if (forceRefresh && refresh.revalidateSettings) {
-                val fresh = requests.loadSettings(force = true) { isCurrent(rankingRequest) }
-                if (!isCurrent(rankingRequest)) return@LaunchedEffect
-                if (fresh != null) applyFilters(filterState.reconcile(fresh))
-                if (rankingRequest.filterVersion != rankingFilterVersion) {
-                    // The reconciled query's effect owns the explicit POST.
-                    rankingRefresh = BalanceRankingRefresh(
-                        filterState.applied.queryOrNull(), rankingFilterVersion, rankingRequest.refreshVersion,
-                        revalidateSettings = false
-                    )
-                    return@LaunchedEffect
-                }
-            }
-            if (forceRefresh || rankingRequest.query == null || requests.resultFor(rankingRequest.query) == null) {
-                requests.loadData(rankingRequest.query, forceRefresh) { isCurrent(rankingRequest) }
-            }
-        } finally {
-            if (isCurrent(rankingRequest) && rankingRefresh == refresh) rankingRefresh = null
-        }
-    }
-    val trendTrigger = trend.loadTrigger
-    val trendScopeVersion = trendFilterVersion
-    val trendTabVersion = tabVersion
-    LaunchedEffect(trendScope, trendSeasons, showTrend, trendTrigger, trendScopeVersion, trendTabVersion) {
-        if (showTrend && trendScope != null) {
-            requests.loadTrend(trendScope, trendSeasons) {
-                showTrend && trend.loadTrigger == trendTrigger && trendScopeVersion == trendFilterVersion &&
-                    trendTabVersion == tabVersion
-            }
-        }
-    }
-    fun retryTrendFailures(retrySettings: Boolean, retrySeasons: Boolean) {
-        if (requests.isLoadingSettings || trend.isLoading) return
-        // Settings revalidation and failed-season retry each keep their own request scope.
-        if (retrySettings) reloadSettings(BalanceSettingsLoad.RETRY_TREND)
-        if (retrySeasons) trend.requestFailedRetry()
-    }
-    fun refreshCurrentTab() {
-        if (requests.isLoadingSettings || (if (showTrend) trend.isLoading else requests.isLoadingData)) return
-        when {
-            showTrend -> reloadSettings(BalanceSettingsLoad.REFRESH_TREND)
-            settings == null -> reloadSettings()
-            else -> refreshRanking(filterState.applied.queryOrNull())
-        }
-    }
-    val isRefreshing = isLoadingSettings || (if (showTrend) trend.isLoading else isLoadingData || rankingRefresh != null)
+    val isRefreshing = requests.isRefreshing
     val balanceResult = requests.resultFor(query)
     val dataError = requests.dataErrorFor(query)
     val compareLabel = selectedSeason2?.name ?: filterState.applied.compareSeason
         ?.takeIf { settings == null }?.let { "S$it" }
-    val scoreAvailable = BalanceSeasons.supportsScore(seasonCode)
-    val showScoreNote = (selectedSeason != null && !scoreAvailable) ||
-        (selectedSeason2 != null && !BalanceSeasons.supportsScore(selectedSeason2.code))
 
     val sortedList = remember(selection, balanceResult) { selection.ranking(balanceResult) }
     var trendMetric by rememberSaveable { mutableStateOf(SortField.WIN_RATE) }
@@ -368,7 +241,7 @@ fun BalanceDataScreen(
         topBar = {
             BalanceDataTopBar(
                 onBack = onBack,
-                onRefresh = ::refreshCurrentTab,
+                onRefresh = requests::refreshCurrentTab,
                 refreshEnabled = !isRefreshing,
                 onExport = openExport ?: {},
                 exportEnabled = openExport != null
@@ -377,11 +250,8 @@ fun BalanceDataScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             BalanceDataTabs(showTrend) { nextTrend ->
-                if (showTrend != nextTrend) {
-                    tabVersion++
-                    if (nextTrend) rankingRefresh = null
-                    settingsLoad = BalanceSettingsLoad.INITIAL
-                    showTrend = nextTrend
+                if (requests.showTrend != nextTrend) {
+                    requests.selectTab(nextTrend)
                     trendVisit = TrendVisit.NOT_OPEN
                 }
             }
@@ -389,22 +259,20 @@ fun BalanceDataScreen(
                 ErrorState(
                     message = settingsError.message,
                     kind = settingsError.kind,
-                    onRetry = ::refreshCurrentTab,
+                    onRetry = requests::refreshCurrentTab,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
                 PullToRefreshBox(
                     // The trend board shows its own progress, and the ranking skeleton covers a cold load.
                     isRefreshing = !showTrend && balanceResult != null && isRefreshing,
-                    onRefresh = ::refreshCurrentTab,
+                    onRefresh = requests::refreshCurrentTab,
                     state = rememberPullToRefreshState(),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Column(Modifier.fillMaxSize()) {
                         // 模式 / 赛季 / 地图 / 段位收进弹层，避免短屏上把角色列表挤没。
-                        val openFilters: (() -> Unit)? = settings?.let { current ->
-                            { filterState = filterState.beginEditing(current) }
-                        }
+                        val openFilters: (() -> Unit)? = if (settings == null) null else requests::openFilters
                         if (!showTrend) {
                             FilterSummaryBar(
                                 mode = selectedMode?.let { gameName(it.name) },
@@ -421,10 +289,10 @@ fun BalanceDataScreen(
                                 draft = draft,
                                 showSeasonFilters = !showTrend,
                                 trendSeasonOptions = trendSeasonOptions,
-                                onDraftChange = { filterState = filterState.changeDraft(it, settings) },
-                                onReset = { filterState = filterState.resetDraft(settings, forTrend = showTrend) },
-                                onApply = { applyFilters(filterState.applyDraft(settings)) },
-                                onDismiss = { filterState = filterState.cancelDraft() }
+                                onDraftChange = requests::changeDraft,
+                                onReset = requests::resetDraft,
+                                onApply = requests::applyDraft,
+                                onDismiss = requests::cancelDraft
                             )
                         }
 
@@ -445,8 +313,8 @@ fun BalanceDataScreen(
                                     isLoading = isRefreshing,
                                     scopeLabels = trendSummary.scopeLabels,
                                     onOpenScope = openFilters,
-                                    onSideToggle = { filterState = filterState.copy(showAttackers = it) },
-                                    onRetry = ::retryTrendFailures,
+                                    onSideToggle = requests::selectSide,
+                                    onRetry = requests::retryTrendFailures,
                                     onLoadOutcome = if (trackTrend && trendVisit != TrendVisit.REPORTED) ::recordTrendVisit else null,
                                     settingsError = settingsError
                                 )
@@ -454,64 +322,82 @@ fun BalanceDataScreen(
                             return@Column
                         }
 
-                        // ── 进攻/防守切换 + 排序 ──
-                        SideAndSortBar(
-                            showAttackers = showAttackers,
-                            sortField = sortField,
-                            sortOrder = sortOrder,
-                            scoreAvailable = scoreAvailable,
-                            enabled = settings != null,
-                            onSideToggle = { filterState = filterState.copy(showAttackers = it) },
-                            onSortChange = { field ->
-                                filterState = if (sortField == field) {
-                                    filterState.copy(sortOrder = if (sortOrder == SortOrder.DESC) SortOrder.ASC else SortOrder.DESC)
-                                } else {
-                                    filterState.copy(sortField = field, sortOrder = SortOrder.DESC)
-                                }
-                            }
-                        )
-
-                        val loadError = dataError ?: settingsError
-                        val retryRanking = {
-                            if (dataError != null || balanceResult?.comparisonMalformed == true) {
-                                refreshRanking(query, revalidateSettings = settingsError != null)
-                            } else if (!requests.isLoadingSettings && !requests.isLoadingData) {
-                                reloadSettings(BalanceSettingsLoad.RETRY_RANKING)
-                            }
-                        }
-                        when {
-                            balanceResult == null && (isRefreshing || (query != null && dataError == null)) ->
-                                BalanceHeroListSkeleton(compareLabel != null, showScoreNote, sortField)
-                            loadError != null && balanceResult == null -> ErrorState(
-                                message = loadError.message,
-                                kind = loadError.kind,
-                                onRetry = retryRanking,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            else -> {
-                                val comparison = balanceResult?.compareData
-                                val compareCode = selectedSeason2?.code
-                                HeroBalanceList(
-                                    list = sortedList,
-                                    listKey = "$showAttackers-${sortField.name}-${sortOrder.name}-$seasonCode-${compareCode.orEmpty()}",
-                                    characterMap = characterMap,
-                                    positionMap = positionMap,
-                                    sortField = sortField,
-                                    compareMap = if (showAttackers) comparison?.attackers else comparison?.defenders,
-                                    seasonCode = seasonCode,
-                                    compareSeasonCode = compareCode,
-                                    comparisonMalformed = balanceResult?.comparisonMalformed == true,
-                                    showScoreNote = showScoreNote,
-                                    settingsError = settingsError,
-                                    dataError = dataError,
-                                    isRefreshing = isRefreshing,
-                                    onRetry = retryRanking
-                                )
-                            }
-                        }
+                        BalanceRankingPanel(requests, characterMap, sortedList, compareLabel)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BalanceRankingPanel(
+    requests: BalanceScreenState,
+    characterMap: Map<Int, CharacterMeta>,
+    sortedList: List<HeroBalanceData>,
+    compareLabel: String?
+) {
+    val settings = requests.settings
+    val settingsError = requests.settingsError
+    val isRefreshing = requests.isRefreshing
+    val selection = requests.selection
+    val filterState = requests.filters
+    val query = selection.query
+    val balanceResult = requests.resultFor(query)
+    val dataError = requests.dataErrorFor(query)
+    val selectedSeason = selection.season
+    val selectedSeason2 = selection.comparison
+    val seasonCode = filterState.applied.season.orEmpty()
+    val showAttackers = filterState.showAttackers
+    val sortField = filterState.sortField
+    val sortOrder = filterState.sortOrder
+    val positionMap = remember(settings) {
+        settings?.positions?.associateBy { it.code } ?: emptyMap()
+    }
+    val scoreAvailable = BalanceSeasons.supportsScore(seasonCode)
+    val showScoreNote = (selectedSeason != null && !scoreAvailable) ||
+        (selectedSeason2 != null && !BalanceSeasons.supportsScore(selectedSeason2.code))
+
+    // ── 进攻/防守切换 + 排序 ──
+    SideAndSortBar(
+        showAttackers = showAttackers,
+        sortField = sortField,
+        sortOrder = sortOrder,
+        scoreAvailable = scoreAvailable,
+        enabled = settings != null,
+        onSideToggle = requests::selectSide,
+        onSortChange = requests::sortBy
+    )
+
+    val loadError = dataError ?: settingsError
+    when {
+        balanceResult == null && (isRefreshing || (query != null && dataError == null)) ->
+            BalanceHeroListSkeleton(compareLabel != null, showScoreNote, sortField)
+        loadError != null && balanceResult == null -> ErrorState(
+            message = loadError.message,
+            kind = loadError.kind,
+            onRetry = requests::retryRanking,
+            modifier = Modifier.fillMaxSize()
+        )
+        else -> {
+            val comparison = balanceResult?.compareData
+            val compareCode = selectedSeason2?.code
+            HeroBalanceList(
+                list = sortedList,
+                listKey = "$showAttackers-${sortField.name}-${sortOrder.name}-$seasonCode-${compareCode.orEmpty()}",
+                characterMap = characterMap,
+                positionMap = positionMap,
+                sortField = sortField,
+                compareMap = if (showAttackers) comparison?.attackers else comparison?.defenders,
+                seasonCode = seasonCode,
+                compareSeasonCode = compareCode,
+                comparisonMalformed = balanceResult?.comparisonMalformed == true,
+                showScoreNote = showScoreNote,
+                settingsError = settingsError,
+                dataError = dataError,
+                isRefreshing = isRefreshing,
+                onRetry = requests::retryRanking
+            )
         }
     }
 }
