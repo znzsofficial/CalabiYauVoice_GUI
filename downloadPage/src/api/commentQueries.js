@@ -58,7 +58,8 @@ export async function listComments(request, env, url) {
   const topic = communityTopic(url.searchParams.get('topic'), bid);
   const search = text(url.searchParams.get('q'), 'q', 60);
   if (search && bid !== '__public__') throw new HttpError(400, '仅支持搜索公共帖子');
-  const community = !!topic || !!search || url.searchParams.get('community') === '1';
+  const discover = bid === '__public__' && url.searchParams.get('discover') === '1' && env.COMMUNITY_ENABLED === '1';
+  const community = discover || !!topic || !!search || url.searchParams.get('community') === '1';
   if (community) requireCommunity(env);
   const select = columns(community);
   const filters = [bid];
@@ -80,7 +81,7 @@ export async function listComments(request, env, url) {
   const hasMore = rows.results.length > size;
   const comments = rows.results.slice(0, size).map(row => absoluteComment(row, url.origin));
   const last = comments.at(-1);
-  return json({ total: count.results[0].count, page, size, comments, pinnedComments: pins.results.map(row => absoluteComment(row, url.origin)), hasMore, nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
+  return json({ ...(discover ? {communityEnabled:true} : {}), total: count.results[0].count, page, size, comments, pinnedComments: pins.results.map(row => absoluteComment(row, url.origin)), hasMore, nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
 }
 
 export async function listReplies(request, env, url) {
@@ -115,6 +116,26 @@ export async function listReplies(request, env, url) {
   const last = comments.at(-1);
   return json({ root: absoluteComment(root, url.origin), total: count.results[0].count, size, comments, hasMore,
     nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
+}
+
+// A live summary per post/reply, not a second notification log. Removing a like removes its contribution.
+export async function listActivity(db, userId, url) {
+  const size = integer(url.searchParams.get('size'), 20, 50);
+  const before = integer(url.searchParams.get('before'), null);
+  const likes = url.pathname.endsWith('/received-likes');
+  const order = likes ? 'latestLike' : 'c.id';
+  const { results } = await db.prepare(`SELECT ${columns(true)},
+      ${likes ? 'MAX(i.id) AS latestLike, COUNT(*) AS receivedLikes' : 'NULL AS latestLike'}
+    ${JOIN} LEFT JOIN profile_comments root ON root.id=c.root_id
+    ${likes ? "JOIN comment_interactions i ON i.comment_id=c.id AND i.kind='like' AND i.wiki_user_id<>c.author_wiki_user_id" : ''}
+    WHERE c.author_wiki_user_id=? AND c.target_bid='__public__' AND c.hidden_at IS NULL AND c.deleted_at IS NULL
+      AND (c.root_id IS NULL OR (root.id IS NOT NULL AND root.hidden_at IS NULL AND root.deleted_at IS NULL
+        AND root.target_bid=c.target_bid AND parent.id IS NOT NULL AND parent.hidden_at IS NULL AND parent.deleted_at IS NULL))
+      ${likes ? 'GROUP BY c.id' : ''} ${before ? (likes ? 'HAVING MAX(i.id)<?' : 'AND c.id<?') : ''}
+    ORDER BY ${order} DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all();
+  const comments = results.slice(0, size).map(({latestLike, ...row}) => absoluteComment(row, url.origin));
+  const last = results[size - 1];
+  return json({ comments, nextCursor: results.length > size ? String(last.latestLike ?? last.id) : null });
 }
 
 export async function listBookmarks(db, userId, url) {

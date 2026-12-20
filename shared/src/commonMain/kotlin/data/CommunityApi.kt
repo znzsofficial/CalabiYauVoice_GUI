@@ -14,6 +14,7 @@ enum class CommunityTopic(val wire: String) {
 }
 
 enum class InteractionKind(val wire: String) { LIKE("like"), BOOKMARK("bookmark") }
+enum class CommunityActivity(val path: String) { MINE("community/mine"), LIKES("community/received-likes") }
 
 @Serializable
 data class CommentInteraction(val commentId: Long, val liked: Boolean, val bookmarked: Boolean, val likeCount: Int)
@@ -91,6 +92,16 @@ class CommunityApi internal constructor(private val client: OkHttpClient, origin
     suspend fun bookmarks(cookie: String, before: String? = null) = call({
         request("bookmarks?size=20" + (before?.let { "&before=${it.wikiPathEncode()}" } ?: ""), cookie)
     }) { page(it) }
+
+    suspend fun activity(cookie: String, kind: CommunityActivity, before: String? = null) = call({
+        request("${kind.path}?size=20" + (before?.let { "&before=${it.wikiPathEncode()}" } ?: ""), cookie)
+    }) { body ->
+        require(body["comments"] is JsonArray && "nextCursor" in body)
+        SharedJson.decodeFromJsonElement<ProfileCommentsResponse>(body).also { page ->
+            require(page.comments.all { it.id > 0 && it.targetBid == "__public__" && !it.deleted && !it.isGuest &&
+                (kind != CommunityActivity.LIKES || it.receivedLikes > 0) })
+        }
+    }
 
     suspend fun interactions(cookie: String, ids: Set<Long>) = call({
         require(ids.size in 1..53 && ids.all { it > 0 })

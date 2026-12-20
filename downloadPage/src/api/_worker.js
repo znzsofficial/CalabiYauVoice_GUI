@@ -45,6 +45,8 @@ export default {
           case "GET /api/user/replies": return await listReplies(request, env, url);
           case "POST /api/user/replies": return await postComment(request, env, url, true);
           case "DELETE /api/user/comments": return await deleteComment(request, env, url);
+          case "GET /api/user/community/mine":
+          case "GET /api/user/community/received-likes":
           case "GET /api/user/bookmarks":
           case "GET /api/user/interactions":
           case "PUT /api/user/interactions":

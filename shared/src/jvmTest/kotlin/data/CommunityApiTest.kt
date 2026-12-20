@@ -20,10 +20,12 @@ class CommunityApiTest {
             val origin = requireNotNull(process.inputStream.bufferedReader().readLine())
             require(origin.matches(Regex("http://127[.]0[.]0[.]1:[0-9]+")))
             // Local workerd doesn't have the edge's visitor-IP header for anonymous rate limits.
-            val api = CommunityApi(OkHttpClient.Builder().followRedirects(false).withSafeReadRetries(false)
+            val client = OkHttpClient.Builder().followRedirects(false).withSafeReadRetries(false)
                 .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("CF-Connecting-IP", "192.0.2.10").build()) }
-                .build(), origin)
+                .build()
+            val api = CommunityApi(client, origin)
             runBlocking {
+                assertTrue(CustomUserApi.fetchCommentsFrom(client,origin,"__public__",1,20,null,null,null,true).value().communityEnabled)
                 suspend fun post() = api.publish("入口与回防", "守点 + 100%", CommunityTopic.GUIDES, null,
                     "local-community-post", "Alice", 101, "", null)
                 val root = post().value()
@@ -35,6 +37,10 @@ class CommunityApiTest {
                 val mismatch = api.setInteraction("Bob", 101, reply.id, InteractionKind.LIKE, true)
                 assertEquals("IDENTITY_CHANGED", assertIs<ApiResult.Error>(mismatch).apiCode)
                 assertTrue(api.setInteraction("Alice",101,reply.id,InteractionKind.LIKE,true).value()!!.liked)
+                assertEquals(root.id, api.activity("Alice", CommunityActivity.MINE).value().comments.single().id)
+                val liked = api.activity("Bob",CommunityActivity.LIKES).value().comments.single()
+                assertEquals(reply.id,liked.id); assertEquals(1,liked.receivedLikes)
+                assertTrue(api.activity("Alice",CommunityActivity.LIKES).value().comments.isEmpty())
                 assertTrue(api.setInteraction("Bob",102,root.id,InteractionKind.BOOKMARK,true).value()!!.bookmarked)
                 assertTrue(api.bookmarks("Alice").value().comments.isEmpty())
                 assertEquals(root.id, api.bookmarks("Bob").value().comments.single().id)

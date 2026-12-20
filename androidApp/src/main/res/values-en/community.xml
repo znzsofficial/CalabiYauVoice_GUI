@@ -1,5 +1,12 @@
 <resources>
     <string name="community_title">Community</string>
+    <string name="community_inbox">Inbox</string>
+    <string name="community_signin">Sign in to Wiki to see your activity</string>
+    <string name="community_me">Me</string>
+    <string name="community_posts">My posts &amp; replies</string>
+    <string name="community_likes">Likes</string>
+    <string name="community_received">Likes received: %1$d</string>
+    <string name="community_no_likes">No likes received yet</string>
     <string name="community_guest">Guest</string>
     <string name="community_feed">Feed</string>
     <string name="community_topics">Boards</string>

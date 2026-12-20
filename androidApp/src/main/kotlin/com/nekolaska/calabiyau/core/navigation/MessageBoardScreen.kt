@@ -6,7 +6,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
-import com.nekolaska.calabiyau.BuildConfig
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -82,7 +81,10 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val state = remember(scope) {
         MessageBoardState(scope, textFor = { id, _ -> strings.getString(id) }, errorText = { strings.accountError(it) },
-            source = if (BuildConfig.COMMUNITY_PREVIEW) CommunitySource() else null)
+            fetchPage = { cursor, rootId, focusId ->
+                CustomUserApi.fetchComments("__public__", before = cursor, rootId = rootId, focusId = focusId,
+                    discover = cursor == null && rootId == null)
+            })
     }
     val notifications = remember(scope) { BoardNotificationsState(scope) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -103,7 +105,8 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardNotificationsState, onBack: () -> Unit) {
+internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardNotificationsState, onBack: () -> Unit,
+                                 initialTab: CommunityTab = CommunityTab.FEED) {
     val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val haptics = LocalHapticFeedback.current
@@ -113,6 +116,8 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
     var deleteTarget by remember { mutableStateOf<ProfileComment?>(null) }
     val thread = state.threadId != null
     val social = state.community
+    var tab by remember(social, state.published) { mutableStateOf(initialTab) }
+    var secondary by remember(tab,state.userInfo?.id) { mutableStateOf(false) }
     val busy = state.posting || state.deletingId != null || social?.busy == true
     var editing by remember(state.published) { mutableStateOf(false) }
     if (social != null) {
@@ -126,8 +131,12 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
             }
         }
     }
-    val back = { if (thread) state.closeThread() else onBack() }
-    BackHandler(enabled = thread || busy) { if (!busy) state.closeThread() }
+    val back = { when {
+        thread -> state.closeThread()
+        tab != CommunityTab.FEED -> tab = CommunityTab.FEED
+        else -> onBack()
+    } }
+    BackHandler(enabled = thread || busy || tab != CommunityTab.FEED) { if (!busy) back() }
     val listPositions = remember { mutableMapOf<Long, LazyListState>() }
     val listState = listPositions.getOrPut(state.threadId ?: 0L) { LazyListState() }
     if (social != null) LaunchedEffect(state.filter, state.published) { listPositions[0L]?.scrollToItem(0) }
@@ -141,7 +150,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
 
     Scaffold(
         floatingActionButton = {
-            if (social != null && !thread && !busy) FloatingActionButton(onClick = { editing = true },
+            if (social != null && !thread && !busy && tab == CommunityTab.FEED) FloatingActionButton(onClick = { editing = true },
                 shape = AppShapes.compactCard,containerColor = MaterialTheme.colorScheme.primary) {
                 Icon(Icons.Outlined.Edit,stringResource(R.string.community_new))
             }
@@ -166,7 +175,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                     BackNavButton(onClick = back, enabled = !busy)
                 },
                 actions = {
-                    if (state.userInfo != null) IconButton(onClick = {
+                    if (social == null && state.userInfo != null) IconButton(onClick = {
                         showNotifications = true; notifications.refresh()
                     }, enabled = !busy) {
                         BadgedBox(badge = {
@@ -185,7 +194,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                             )
                         }
                     }
-                    IconButton(
+                    if (social == null || thread || tab == CommunityTab.FEED) IconButton(
                         onClick = { state.refresh(); if (state.userInfo != null) notifications.refresh() },
                         enabled = !busy && !state.loading
                     ) {
@@ -201,7 +210,20 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                 .padding(padding)
                 .consumeWindowInsets(padding)
         ) {
-            if (!thread && social != null) CommunityFilters(state, !busy)
+            if (!thread && social != null) {
+                CommunityTabs(tab, notifications.unread, !busy) { destination ->
+                    if (destination == CommunityTab.FEED) state.changeFilter(CommunityFilter())
+                    if (destination == CommunityTab.INBOX && state.userInfo != null) notifications.refresh()
+                    tab = destination
+                }
+                if (tab != CommunityTab.FEED) {
+                    CommunitySection(tab,state,notifications,social,secondary,{ secondary = it }) { topic ->
+                        state.changeFilter(CommunityFilter(topic)); tab = CommunityTab.FEED
+                    }
+                    return@Column
+                }
+                CommunityFilters(state, !busy)
+            }
             key(state.threadId) {
                 val displayComments = if (thread) state.comments
                 else state.comments.filterNot { row -> state.pinned.any { it.id == row.id } }
@@ -831,14 +853,20 @@ private fun NotificationsSheet(
     onDismiss: () -> Unit,
     onOpen: (Long, Long) -> Unit
 ) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        ReplyInbox(state,isOpen,onDismiss,onOpen,Modifier.fillMaxHeight(0.85f))
+    }
+}
+
+@Composable
+internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, onDismiss: () -> Unit,
+                        onOpen: (Long,Long) -> Unit, modifier: Modifier) {
     val owner = state.listOwner
     val issue = state.issue
     val pageIssue = state.pageIssue
-    ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            Modifier
+            modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.85f)
                 .navigationBarsPadding()
         ) {
             Row(
@@ -939,7 +967,6 @@ private fun NotificationsSheet(
                 }
             }
         }
-    }
 }
 
 @Composable

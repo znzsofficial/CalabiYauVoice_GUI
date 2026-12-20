@@ -65,7 +65,8 @@ data class ProfileComment(
     val title: String? = null,
     val topic: String? = null,
     val replyPreview: String? = null,
-    val likeCount: Int = 0
+    val likeCount: Int = 0,
+    val receivedLikes: Int = 0
 ) {
     val isGuest: Boolean get() = authorWikiUserId == null && authorBid == "anon"
 
@@ -90,7 +91,8 @@ data class ProfileCommentsResponse(
     val root: ProfileComment? = null,
     val pinnedComments: List<ProfileComment> = emptyList(),
     val error: String? = null,
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    val communityEnabled: Boolean = false
 )
 
 @Serializable

@@ -1,8 +1,6 @@
 package com.nekolaska.calabiyau.core.navigation
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
@@ -11,9 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
@@ -22,7 +18,7 @@ import data.CommunityTopic
 import data.InteractionKind
 import data.ProfileComment
 
-private val CommunityTopic.label get() = when (this) {
+internal val CommunityTopic.label get() = when (this) {
     CommunityTopic.GENERAL -> R.string.community_general
     CommunityTopic.GUIDES -> R.string.community_guides
     CommunityTopic.TEAM -> R.string.community_team
@@ -63,40 +59,19 @@ internal fun CommunityTopics(selected: CommunityTopic?, enabled: Boolean, choose
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CommunityFilters(state: MessageBoardState, enabled: Boolean) {
-    var topics by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf(false) }
     val filter = state.filter
-    val social = checkNotNull(state.community)
-    var saved by remember(state.userInfo?.id) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ state.changeFilter(CommunityFilter()) },enabled = enabled,shape = AppShapes.capsule,
-            colors = ButtonDefaults.textButtonColors(containerColor = if (filter.topic == null) MaterialTheme.colorScheme.primaryContainer
-                else androidx.compose.ui.graphics.Color.Transparent,contentColor = MaterialTheme.colorScheme.onSurface)) {
-            Text(stringResource(R.string.community_feed),fontWeight = if (filter == CommunityFilter()) FontWeight.Bold else FontWeight.Normal)
-        }
-        TextButton({ topics = true },enabled = enabled,shape = AppShapes.capsule) {
-            Text(stringResource(filter.topic?.label ?: R.string.community_topics))
-            Icon(Icons.Outlined.ExpandMore,null,Modifier.size(18.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        if (state.userInfo != null) IconButton({ saved = true },enabled = enabled) {
-            Icon(Icons.Outlined.BookmarkBorder,stringResource(R.string.community_bookmarks))
-        }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
+        if (filter.topic != null || filter.query.isNotEmpty()) {
+            TextButton({ state.changeFilter(CommunityFilter()) },enabled = enabled,modifier = Modifier.weight(1f),shape = AppShapes.capsule) {
+                Text(listOfNotNull(filter.topic?.let { stringResource(it.label) },filter.query.takeIf { it.isNotEmpty() }).joinToString(" · "),
+                    Modifier.weight(1f,false),maxLines = 1,overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Outlined.Close,stringResource(R.string.core_ui_close))
+            }
+        } else Text(stringResource(R.string.core_ui_latest),Modifier.weight(1f),style = MaterialTheme.typography.titleSmall)
         IconButton({ search = true },enabled = enabled) { Icon(Icons.Outlined.Search,stringResource(R.string.community_search)) }
-    }
-    if (filter.query.isNotEmpty()) TextButton({ state.changeFilter(filter.copy(query = "")) },
-        modifier = Modifier.padding(horizontal = 14.dp),enabled = enabled,shape = AppShapes.capsule) {
-        Text(filter.query,Modifier.weight(1f, false),maxLines = 1,overflow = TextOverflow.Ellipsis)
-        Icon(Icons.Outlined.Close,stringResource(R.string.core_ui_close))
-    }
-    if (topics) ModalBottomSheet(onDismissRequest = { topics = false }, shape = AppShapes.sheet) {
-        Column(Modifier.padding(20.dp)) {
-            Text(stringResource(R.string.community_topics),style = MaterialTheme.typography.titleLarge)
-            CommunityTopics(filter.topic, enabled) { state.changeFilter(CommunityFilter(it)); topics = false }
-        }
     }
     if (search) {
         var query by remember { mutableStateOf(filter.query) }
@@ -107,35 +82,6 @@ internal fun CommunityFilters(state: MessageBoardState, enabled: Boolean) {
             confirmButton = { TextButton({ state.changeFilter(filter.copy(query = query.trim())); search = false }) {
                 Text(stringResource(R.string.community_search)) } },
             dismissButton = { TextButton({ search = false }) { Text(stringResource(R.string.core_ui_cancel)) } })
-    }
-    if (saved) {
-        DisposableEffect(social) { social.loadBookmarks(); onDispose { social.clearBookmarks() } }
-        ModalBottomSheet(onDismissRequest = { saved = false },shape = AppShapes.sheet) {
-            LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item { Text(stringResource(R.string.community_bookmarks),style = MaterialTheme.typography.titleLarge) }
-                items(social.bookmarks,key = { it.id }) { post ->
-                    Surface({ saved = false; state.openThread(post) },shape = AppShapes.compactCard,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text(post.displayAuthor(),style = MaterialTheme.typography.labelMedium,color = MaterialTheme.colorScheme.primary)
-                            Text(post.title ?: post.content,style = MaterialTheme.typography.titleMedium,maxLines = 2,overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                item {
-                    val error = social.bookmarkError
-                    when {
-                        social.loadingBookmarks -> CircularProgressIndicator(Modifier.size(24.dp))
-                        error != null -> {
-                            Text(LocalResources.current.accountError(error))
-                            TextButton(social::loadBookmarks) { Text(stringResource(R.string.core_ui_retry)) }
-                        }
-                        social.next != null -> TextButton(social::loadBookmarks) { Text(stringResource(R.string.core_ui_more)) }
-                        social.bookmarks.isEmpty() -> Text(stringResource(R.string.community_empty))
-                    }
-                }
-            }
-        }
     }
 }
 

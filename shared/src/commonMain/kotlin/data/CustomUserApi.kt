@@ -307,17 +307,18 @@ object CustomUserApi {
         size: Int = 20,
         before: String? = null,
         rootId: Long? = null,
-        focusId: Long? = null
-    ): ApiResult<ProfileCommentsResponse> = fetchCommentsFrom(client, baseUrl(), bid, page, size, before, rootId, focusId)
+        focusId: Long? = null,
+        discover: Boolean = false
+    ): ApiResult<ProfileCommentsResponse> = fetchCommentsFrom(client, baseUrl(), bid, page, size, before, rootId, focusId, discover)
 
     internal suspend fun fetchCommentsFrom(
         transport: OkHttpClient, origin: String, bid: String, page: Int, size: Int,
-        before: String?, rootId: Long?, focusId: Long?
+        before: String?, rootId: Long?, focusId: Long?, discover: Boolean = false
     ): ApiResult<ProfileCommentsResponse> = withContext(Dispatchers.IO) {
         val path = if (rootId == null) "comments?bid=${bid.trim().wikiPathEncode()}&page=$page" else "replies?rootId=$rootId"
         val url = "$origin/api/user/$path&size=$size" +
             (before?.let { "&before=${it.wikiPathEncode()}" } ?: "") +
-            (focusId?.let { "&focusId=$it" } ?: "")
+            (focusId?.let { "&focusId=$it" } ?: "") + (if (discover) "&discover=1" else "")
         try {
             val req = Request.Builder().url(url).get().build()
             transport.newCall(req).awaitResponseText().let { resp ->

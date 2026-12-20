@@ -570,7 +570,8 @@ test('community is closed by default while old clients can still post, read and 
   const local = (path, method='GET', body) => worker.fetch(new Request(base+'/api/user/'+path,
     { method, headers:user('Alice'), body:body && JSON.stringify(body) }), {DB:db}, {});
   const legacy = {targetBid:'__public__',content:'old client'};
-  for (const response of [await local('community/posts'),await local('community/replies','POST',{...legacy,replyToId:1}),
+  assert.equal((await (await local('comments?bid=__public__&discover=1')).json()).communityEnabled,undefined);
+  for (const response of [await local('community/posts'),await local('community/mine'),await local('community/received-likes'),await local('community/replies','POST',{...legacy,replyToId:1}),
     await local('comments?bid=__public__&topic=team'), await local('replies?rootId=1&community=1'),
     await local('comments','POST',{...legacy,title:'new post'}), await local('interactions?ids=1'),
     await local('interactions','PUT',{commentId:1,kind:'like',expectedWikiUserId:101}), await local('bookmarks')]) {
@@ -579,6 +580,35 @@ test('community is closed by default while old clients can still post, read and 
   const post = (await (await local('comments','POST',legacy)).json()).comment;
   assert.equal((await (await local('comments?bid=__public__')).json()).total,1);
   assert.equal((await local(`comments?id=${post.id}`,'DELETE')).status,200);
+});
+
+test('community discovery and private activity isolate authors and aggregate only visible non-self likes', async () => {
+  await reset();
+  const admin = {'X-Admin-Password':'test-admin'};
+  const feed = '/api/user/comments?bid=__public__';
+  const get = async (path, name='Alice') => (await call(`/api/user/community/${path}`,'GET',null,user(name))).json();
+  assert.equal((await (await call(`${feed}&discover=1`)).json()).communityEnabled,true);
+  assert.equal((await (await call(feed)).json()).communityEnabled,undefined);
+  assert.equal((await call('/api/user/community/mine')).status,401);
+  const add = async (bid, owner, root=null) => (await db.prepare(`INSERT INTO profile_comments(target_bid,author_bid,author_wiki_user_id,content,root_id,reply_to_id)
+    VALUES(?,?,?,'message',?,?)`).bind(bid,owner?'Alice':'anon',owner,root,root).run()).meta.last_row_id;
+  const a = await add('__public__',101), b = await add('__public__',101,a);
+  await add('Alice',101); await add('__public__',null);
+  const like = (commentId,actor='Bob',method='PUT') => call('/api/user/interactions',method,
+    {commentId,kind:'like',expectedWikiUserId:fixedWikiIds[actor]},user(actor));
+  await like(a,'Alice'); await like(a); await like(a,'Carol'); await like(b);
+  assert.deepEqual((await get('mine')).comments.map(c=>c.id),[b,a]);
+  assert.deepEqual((await get('mine','Bob')).comments,[]);
+  const first = await get('received-likes?size=1');
+  assert.equal(first.comments[0].id,b);
+  const next = await get(`received-likes?size=1&before=${first.nextCursor}`);
+  assert.equal(next.comments[0].receivedLikes,2);
+  assert.equal(next.nextCursor,null);
+  await like(a,'Bob','DELETE'); await like(a,'Carol','DELETE');
+  assert.deepEqual((await get('received-likes')).comments.map(c=>c.id),[b]);
+  await call('/api/admin/comment','PUT',{id:a,action:'hide'},admin);
+  assert.deepEqual((await get('mine')).comments,[]);
+  assert.deepEqual((await get('received-likes')).comments,[]);
 });
 
 test('community topics, search, pins and post receipts preserve old board contracts', async () => {

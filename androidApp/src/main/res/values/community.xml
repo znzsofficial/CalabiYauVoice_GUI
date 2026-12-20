@@ -1,5 +1,12 @@
 <resources>
     <string name="community_title">社区</string>
+    <string name="community_inbox">消息</string>
+    <string name="community_signin">登录 Wiki 后可查看个人内容</string>
+    <string name="community_me">我的</string>
+    <string name="community_posts">我的发言</string>
+    <string name="community_likes">收到的赞</string>
+    <string name="community_received">%1$d 人赞了这条发言</string>
+    <string name="community_no_likes">暂时还没有收到赞</string>
     <string name="community_guest">匿名发言</string>
     <string name="community_feed">广场</string>
     <string name="community_topics">板块</string>

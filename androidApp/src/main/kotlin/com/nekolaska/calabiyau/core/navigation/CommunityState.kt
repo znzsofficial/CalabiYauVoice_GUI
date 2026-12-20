@@ -32,24 +32,27 @@ internal class CommunityState(
     },
     private val saved: suspend (String, String?) -> ApiResult<ProfileCommentsResponse> = { cookie, cursor ->
         CustomUserApi.community.bookmarks(cookie, cursor)
+    },
+    private val activity: suspend (String, CommunityActivity, String?) -> ApiResult<ProfileCommentsResponse> = { cookie, kind, cursor ->
+        CustomUserApi.community.activity(cookie, kind, cursor)
     }
 ) {
     private class Session(val owner: Long, val cookie: String)
     private var session: Session? = null
     private val states = mutableStateMapOf<Long, CommentInteraction>()
     private var writing: Job? = null
-    private var bookmarkRead: Job? = null
+    private var activityRead: Job? = null
     private var generation = 0L
-    private var bookmarkGeneration = 0L
+    private var activityGeneration = 0L
     var busy by mutableStateOf(false)
         private set
-    var bookmarks by mutableStateOf<List<ProfileComment>>(emptyList())
+    var activityItems by mutableStateOf<List<ProfileComment>>(emptyList())
         private set
     var next by mutableStateOf<String?>(null)
         private set
-    var loadingBookmarks by mutableStateOf(false)
+    var loadingActivity by mutableStateOf(false)
         private set
-    var bookmarkError by mutableStateOf<ApiResult.Error?>(null)
+    var activityError by mutableStateOf<ApiResult.Error?>(null)
         private set
 
     fun reset() {
@@ -57,7 +60,7 @@ internal class CommunityState(
         generation++
         writing?.cancel()
         states.clear(); busy = false
-        clearBookmarks()
+        clearActivity()
     }
 
     fun bind(owner: Long, cookie: String) {
@@ -112,33 +115,38 @@ internal class CommunityState(
                     }
                 }
                 if (confirmed == null) states.remove(id) else states[id] = confirmed
-                if (kind == InteractionKind.BOOKMARK) clearBookmarks()
+                if (kind == InteractionKind.BOOKMARK) clearActivity()
             } finally { if (session === s) busy = false }
         }
     }
 
-    fun clearBookmarks() {
-        bookmarkGeneration++; bookmarkRead?.cancel()
-        bookmarks = emptyList(); next = null; bookmarkError = null; loadingBookmarks = false
+    fun clearActivity() {
+        activityGeneration++; activityRead?.cancel()
+        activityItems = emptyList(); next = null; activityError = null; loadingActivity = false
     }
 
-    fun loadBookmarks() {
+    fun loadActivity(kind: CommunityActivity? = null) {
         val s = session ?: return
-        if (!owns(s) || loadingBookmarks || (bookmarks.isNotEmpty() && next == null)) return
-        val token = ++bookmarkGeneration
-        loadingBookmarks = true; bookmarkError = null
-        bookmarkRead = scope.launch {
+        if (!owns(s) || loadingActivity || (activityItems.isNotEmpty() && next == null)) return
+        val token = ++activityGeneration
+        loadingActivity = true; activityError = null
+        activityRead = scope.launch {
             try {
-                val result = saved(s.cookie, next)
-                if (!owns(s) || token != bookmarkGeneration) return@launch
+                if (!owns(s) || token != activityGeneration) return@launch
+                val result = if (kind == null) saved(s.cookie, next) else activity(s.cookie, kind, next)
+                if (!owns(s) || token != activityGeneration) return@launch
                 when (result) {
-                    is ApiResult.Error -> bookmarkError = result
+                    is ApiResult.Error -> activityError = result
                     is ApiResult.Success -> {
-                        bookmarks = (bookmarks + result.value.comments).distinctBy { it.id }
+                        if (kind != null && result.value.comments.any { it.authorWikiUserId != s.owner }) {
+                            activityError = ApiResult.Error("Identity changed", apiCode = "IDENTITY_CHANGED")
+                            return@launch
+                        }
+                        activityItems = (activityItems + result.value.comments).distinctBy { it.id }
                         next = result.value.nextCursor
                     }
                 }
-            } finally { if (token == bookmarkGeneration) loadingBookmarks = false }
+            } finally { if (token == activityGeneration) loadingActivity = false }
         }
     }
 }

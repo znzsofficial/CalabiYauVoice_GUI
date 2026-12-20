@@ -127,7 +127,9 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 
 依赖 [0016 与上线开关](worker-operations.md#部署与运维)。`COMMUNITY_ENABLED` 未设为字符串 `1` 时新增入口返回 `404 / COMMUNITY_UNAVAILABLE`。保留原留言板接口与响应字段，客户端遇到关闭状态保留草稿，不得去掉标题或板块重新提交。
 
-**Android 联调**：`-PcommunityPreview=true` 仅在 Debug 构建启用。默认 Debug 与 Release 走原留言板。`CommunityApi` 使用专用 `GET/POST /api/user/community/posts` 和 `/api/user/community/replies`，旧 Worker 不识别路径时不能把只有正文的留言当成新帖发出。GET 自动限定公共入口并启用社区字段；POST 使用 `targetBid: "__public__"`，主帖必填标题，实名发帖和回复必传 `expectedWikiUserId`。下列原路径表示服务端兼容接口，新客户端不回退写入。
+**Android 入口**：所有构建从原留言板首屏 `GET /api/user/comments?bid=__public__&discover=1` 读取能力，无需编译参数。仅开启社区的 Worker 在同一响应返回 `communityEnabled:true` 和社区字段。磁盘缓存不决定入口；旧服务端、未启用或当前身份仍有旧版未发草稿时沿用留言板。社区响应不覆盖老版缓存。已进入社区的会话遇到关闭不切换写入目标。
+
+`CommunityApi` 使用专用 `GET/POST /api/user/community/posts` 和 `/api/user/community/replies`，旧 Worker 不识别路径时不能把只有正文的留言当成新帖发出。GET 自动限定公共入口并启用社区字段；POST 使用 `targetBid: "__public__"`，主帖必填标题，实名发帖和回复必传 `expectedWikiUserId`。下列原路径表示服务端兼容接口，新客户端不回退写入。
 
 `MessageBoardState` 复用按讨论分页、草稿及返回位置管理。社区草稿按 `community:` 前缀与原留言板隔离，待确认载荷包含板块、标题、回复目标和请求编号。`CommunityState` 只在当前会话内保存互动与收藏，翻页补查新增 ID；写入结果不确定时只回读，不自动重发。社区列表不读取或覆盖原留言板的 `public_list`，离开讨论不保留引用摘要页。
 
@@ -139,6 +141,7 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 - `GET /api/user/interactions?ids=1,2` 需登录，最多 53 个编号（50 条加 3 条置顶），仅返回可互动公共留言的 `states`，每项为 `commentId,liked,bookmarked,likeCount`，按 ID 对应。不可见或已关闭讨论的缺项不可当成未点赞。切号丢弃旧结果。
 - `PUT/DELETE /api/user/interactions` 需要登录，正文 `{commentId,kind,expectedWikiUserId}`；`like` 用于公共主帖和回复，`bookmark` 仅公共主帖。按稳定 Wiki ID 显式设定或取消，写入和状态查询同一事务。返回 `success,state`；目标不可见时仍允许取消自己的互动，返回空状态。超时只回读，不自动重发。与档案点赞 `/api/user/likes` 分开，暂不发点赞通知。
 - `GET /api/user/bookmarks?before=&size=` 仅本人，返回 `comments,nextCursor`，按收藏顺序倒序，默认 20、最多 50。隐藏暂时排除，恢复可见；删除清理该条互动。游标沿用返回的字符串，不使用帖子时间。
+- `GET /api/user/community/mine` 和 `/api/user/community/received-likes` 只显示本人实名发布的公共主帖及回复，不关联访客和个人板。前者按发言 ID 倒序，后者按最近一个仍有效的他人点赞 ID 倒序，`receivedLikes` 按发言汇总，不含自赞；取消会减少计数，不存点赞人历史，不增加未读。两者使用 `before` 和 `size`，隐藏或删除的内容、已不可见的讨论及引用目标不进入结果。点击主帖打开讨论，点击回复按 `focusId` 定位。消息红点和全部已读只作用于原回复通知。
 
 #### 两层讨论与删除规则
 

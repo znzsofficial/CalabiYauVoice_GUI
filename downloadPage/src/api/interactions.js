@@ -1,7 +1,7 @@
 import { HttpError, integer, json, readJson } from './http.js';
 import { wikiUser } from './auth.js';
 import { checkActor, requireCommunity } from './community.js';
-import { listBookmarks } from './commentQueries.js';
+import { listActivity, listBookmarks } from './commentQueries.js';
 
 // A deleted root still has a readable discussion, but no longer accepts new interactions.
 const ACTIVE = `c.target_bid='__public__' AND c.hidden_at IS NULL AND c.deleted_at IS NULL
@@ -27,6 +27,7 @@ export async function interactions(request, env, url) {
   const user = await wikiUser(request, true, db);
   const { wikiUserId } = user;
   if (request.method === 'GET') {
+    if (url.pathname.startsWith('/api/user/community/')) return listActivity(db, wikiUserId, url);
     if (url.pathname === '/api/user/bookmarks') return listBookmarks(db, wikiUserId, url);
     const raw = (url.searchParams.get('ids') ?? '').split(',');
     // One full page plus its root or the three pinned posts.

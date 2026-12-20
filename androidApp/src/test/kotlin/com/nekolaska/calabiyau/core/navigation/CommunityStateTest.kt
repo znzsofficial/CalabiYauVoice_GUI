@@ -7,6 +7,35 @@ import kotlin.test.*
 class CommunityStateTest {
     private val original = CommentInteraction(12, false, false, 0)
 
+    @Test fun automaticDiscoveryRequiresLiveResponseAndProtectsExistingDrafts() = runBlocking {
+        for (hasDraft in listOf(false,true)) {
+            val prefs = TestBoardPreferences()
+            if (hasDraft) BoardDraftStore({ null }, { prefs.draftsJson = it }).apply {
+                useIdentity("guest:${prefs.guestId}"); edit(null,"pending legacy",null,null)
+            }
+            val response = CompletableDeferred<ApiResult<ProfileCommentsResponse>>()
+            val board = MessageBoardState(this, readListCache = { null },reserveListWrite = { { error("community snapshot cached") } },
+                preferences = prefs,cookies = { null },fetchPage = { _,_,_ -> response.await() })
+            yield(); assertNull(board.community)
+            response.complete(ApiResult.Success(ProfileCommentsResponse(communityEnabled = true)))
+            yield()
+            assertEquals(!hasDraft,board.community != null)
+            if (hasDraft) assertEquals("pending legacy",board.draft)
+        }
+    }
+
+    @Test fun activityRejectsForeignRowsAndLateTabResults() = runBlocking {
+        val row = ProfileComment(99,"Alice",authorWikiUserId = 101,content = "mine")
+        val delayed = CompletableDeferred<Unit>()
+        val state = CommunityState(this,{ "A" },{},activity = { _, kind, _ ->
+            if (kind == CommunityActivity.MINE) withContext(NonCancellable) { delayed.await() }
+            ApiResult.Success(ProfileCommentsResponse(comments = listOf(if (kind == CommunityActivity.MINE) row else row.copy(authorWikiUserId = 102))))
+        })
+        state.bind(101,"A"); state.loadActivity(CommunityActivity.MINE); yield()
+        state.clearActivity(); state.loadActivity(CommunityActivity.LIKES); yield(); delayed.complete(Unit); yield()
+        assertEquals("IDENTITY_CHANGED",state.activityError?.apiCode); assertTrue(state.activityItems.isEmpty())
+    }
+
     @Test fun paginationRequestsOnlyNewIdsAndRefreshRemovesMissingRows() = runBlocking {
         val batches = mutableListOf<Set<Long>>()
         val state = CommunityState(this, { "A" }, { error("unexpected failure") }, read = { _, ids ->
@@ -77,9 +106,9 @@ class CommunityStateTest {
             write = { _, _, _, _, _ -> withContext(NonCancellable) { release.await() }; ApiResult.Success(original.copy(liked = true)) },
             saved = { _, _ -> withContext(NonCancellable) { release.await() }; ApiResult.Success(ProfileCommentsResponse(
                 comments = listOf(ProfileComment(12,"Alice",content = "private selection")))) })
-        state.bind(1,"A"); state.hydrate(setOf(12)); state.loadBookmarks(); state.toggle(12,InteractionKind.LIKE)
+        state.bind(1,"A"); state.hydrate(setOf(12)); state.loadActivity(); state.toggle(12,InteractionKind.LIKE)
         yield(); cookie = "B"; state.bind(2,"B"); release.complete(Unit); yield()
-        assertNull(state.state(12)); assertTrue(state.bookmarks.isEmpty()); assertFalse(state.busy)
+        assertNull(state.state(12)); assertTrue(state.activityItems.isEmpty()); assertFalse(state.busy)
     }
 
     @Test fun communityDraftRetryKeepsTitleTopicAndOriginalOwner() {

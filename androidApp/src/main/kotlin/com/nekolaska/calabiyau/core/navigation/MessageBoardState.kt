@@ -94,8 +94,10 @@ internal class MessageBoardState(
     private val textFor: (Int, String) -> String = { _, fallback -> fallback },
     private val errorText: (ApiResult.Error) -> String = { it.message },
     private val invalidateListCache: suspend () -> Unit = { OfflineCache.invalidate(OfflineCache.Type.MESSAGE_BOARD, "public_list") },
-    private val source: CommunitySource? = null
+    source: CommunitySource? = null,
+    private val socialFactory: (() -> CommunityState)? = null
 ) {
+    private var activeSource = source
     var userInfo by mutableStateOf<WikiUserApi.UserInfo?>(null)
         private set
     var profile by mutableStateOf<CustomUserProfile?>(null)
@@ -126,7 +128,26 @@ internal class MessageBoardState(
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    val community = source?.let { CommunityState(scope, cookies, { error = errorText(it) }) }
+    var community by mutableStateOf(source?.let { newCommunity() })
+        private set
+    private fun newCommunity() = socialFactory?.invoke() ?: CommunityState(scope, cookies, { error = errorText(it) })
+    private var awaitingIdentity = false
+
+    private fun enterCommunity() {
+        awaitingIdentity = !identityLoaded && !postingAsGuest
+        if (awaitingIdentity) return
+        // Never replace a legacy draft or pending request while the editor is in use.
+        val current = drafts.get(null)
+        if (current.pending != null || current.content.isNotEmpty() || posting || deletingId != null) return
+        activeSource = CommunitySource()
+        community = newCommunity().also { social ->
+            val owner = userInfo?.id
+            val cookie = identityCookie
+            if (identityLoaded && owner != null && cookie != null) social.bind(owner,cookie)
+        }
+        threadPages.clear()
+        bindDraftIdentity()
+    }
     var filter by mutableStateOf(CommunityFilter())
         private set
     var published by mutableIntStateOf(0)
@@ -274,6 +295,7 @@ internal class MessageBoardState(
                 identityCookie = cookie
                 identityLoaded = true
                 bindDraftIdentity()
+                if (awaitingIdentity && threadId == null) enterCommunity()
                 preferences.lastIdentity = userInfo?.name ?: "访客"
                 restoreReplyTarget()
                 userInfo?.let { user ->
@@ -415,11 +437,16 @@ internal class MessageBoardState(
         listJob = scope.launch {
             try {
                 val publish = if (community == null && cursor == null && focusId == null && selected == null) reserveListWrite() else null
+                val source = activeSource
                 val response = if (source == null) fetchPage(cursor, selected, focusId)
                     else source.page(filter, selected, cursor, focusId)
                 when (val result = response) {
                     is ApiResult.Success -> if (token == generation) {
                         val data = result.value
+                        if (source == null && cursor == null && selected == null) {
+                            awaitingIdentity = false
+                            if (data.communityEnabled) enterCommunity()
+                        }
                         networkSucceeded = true
                         comments = if (cursor == null) data.comments else (comments + data.comments).distinctBy { it.id }
                         pageLoaded = true
@@ -435,7 +462,7 @@ internal class MessageBoardState(
                         }
                         updateCachedRoot()
                         savePage()
-                        publish?.invoke(SharedJson.encodeToString(data))
+                        if (!data.communityEnabled) publish?.invoke(SharedJson.encodeToString(data))
                     }
                     is ApiResult.Error -> if (token == generation) {
                         error = errorText(result)
@@ -450,7 +477,7 @@ internal class MessageBoardState(
                                 boardPage = boardPage?.let { old ->
                                     old.copy(comments = old.comments.filterNot { it.id == selected }, pinned = old.pinned.filterNot { it.id == selected })
                                 }
-                                community.clearBookmarks()
+                                community?.clearActivity()
                             }
                             restorePage(page().afterLoadFailure(result))
                             threadPages.remove(selected)
@@ -490,6 +517,7 @@ internal class MessageBoardState(
                     error = textFor(R.string.core_ui_changed_unsent, "登录身份已切换，本次未发送")
                     return@launch
                 }
+                val source = activeSource
                 val response = if (source == null) post(pending.targetBid ?: targetBid, pending, cookie, guestId)
                     else source.publish(pending, cookie?.takeIf { it.isNotBlank() }, ownerId, guestId)
                 if (community != null && !postingAsGuest && (authToken != authGeneration || cookies() != cookie)) {
