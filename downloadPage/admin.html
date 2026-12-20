@@ -1440,6 +1440,7 @@
               <p class="hint">搜索公共板与档案留言，支持隐藏、恢复、置顶与删除。</p>
             </div>
             <div class="panel-header-actions">
+              <button id="reportFilter" type="button" aria-pressed="false">待处理举报</button>
               <button id="refreshCommentsBtn" type="button">刷新留言</button>
             </div>
           </div>
@@ -2571,6 +2572,7 @@
       let auditCursors = [null];
       let auditListVersion = 0;
       const actionNames = {
+        dismiss_reports: "忽略举报",
         hide: "隐藏留言",
         restore: "恢复留言",
         pin: "置顶",
@@ -2650,7 +2652,7 @@
           const response = await fetch("/api/admin/comment", {
             method: "PUT",
             headers: { ...headers(), "Content-Type": "application/json" },
-            body: JSON.stringify({ id: Number(id), action, reason }),
+            body: JSON.stringify({ id: Number(id), action, reason, throughId: Number(button.dataset.through) || undefined }),
           });
           if (response.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
           if (!response.ok) throw new Error((await response.json()).error || `HTTP ${response.status}`);
@@ -2673,6 +2675,7 @@
         renderSkeletonRows($("commentTableBody"), ["110px", "96px", "88%", "116px", "126px"]);
         try {
           const params = new URLSearchParams({ page: String(commentPage), size: "20" });
+          if ($("reportFilter").getAttribute("aria-pressed") === "true") params.set("reports", "1");
           if (query) params.set("q", query);
           const resp = await fetch(`/api/admin/comments?${params}`, { headers: headers() });
           if (ticket !== commentListVersion) return;
@@ -2681,6 +2684,7 @@
           const data = await resp.json();
           if (ticket !== commentListVersion) return;
           commentTotalPages = Math.max(1, Math.ceil(data.total / data.size));
+          if (commentPage > commentTotalPages) { commentPage = commentTotalPages; return loadAdminComments(); }
           showFields("commentPageInfo", `共 ${data.total} 条`, `第 ${data.page} / ${commentTotalPages} 页`);
           $("commentPrevBtn").disabled = data.page <= 1;
           $("commentNextBtn").disabled = data.page >= commentTotalPages;
@@ -2693,6 +2697,9 @@
           $("commentTableBody").innerHTML = data.comments.map((c) => {
             commentPreviewById.set(String(c.id), c.content);
             const flags = [];
+            if (c.throughId) for (const [label, count] of [["垃圾广告",c.spam],["攻击骚扰",c.abuse],["其他",c.other]]) {
+              if (count > 0) flags.push(`<span class="pill pill-warn">${label} ${Number(count)}</span>`);
+            }
             if (c.pinnedAt != null) flags.push('<span class="pill pill-accent">置顶</span>');
             if (c.hiddenAt != null) flags.push('<span class="pill pill-warn">已隐藏</span>');
             if (c.deletedAt != null) flags.push('<span class="pill pill-muted">已删除</span>');
@@ -2711,6 +2718,7 @@
               </td>
               <td class="num">${formatTime(c.createdAt)}</td>
               <td><div class="actions">
+                ${c.throughId ? `<button type="button" class="sm" data-moderate="dismiss_reports" data-through="${Number(c.throughId)}" data-id="${c.id}">忽略举报</button>` : ""}
                 ${c.deletedAt != null ? "" : `<button type="button" class="sm danger" data-cdel="${c.id}">删除</button>`}
                 ${c.deletedAt == null || c.rootId == null ? `<button type="button" class="sm" data-moderate="${c.hiddenAt != null ? "restore" : "hide"}" data-id="${c.id}" data-deleted-root="${c.deletedAt != null && c.rootId == null}">${c.deletedAt != null ? (c.hiddenAt != null ? "取消隐藏讨论" : "隐藏讨论") : (c.hiddenAt != null ? "恢复" : "隐藏")}</button>` : ""}
                 ${c.deletedAt == null && c.hiddenAt == null && c.rootId == null ? `<button type="button" class="sm" data-moderate="${c.pinnedAt != null ? "unpin" : "pin"}" data-id="${c.id}">${c.pinnedAt != null ? "取消置顶" : "置顶"}</button>` : ""}
@@ -2771,6 +2779,14 @@
         }
       });
 
+      $("reportFilter").addEventListener("click", (event) => {
+        const button = event.currentTarget;
+        const active = button.getAttribute("aria-pressed") !== "true";
+        button.setAttribute("aria-pressed", String(active));
+        button.classList.toggle("primary", active);
+        commentPage = 1;
+        loadAdminComments();
+      });
       $("commentSearchBtn").addEventListener("click", () => { commentQuery = $("commentSearchInput").value.trim(); commentPage = 1; loadAdminComments(); });
       $("commentSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("commentSearchBtn").click(); });
       $("commentResetBtn").addEventListener("click", () => { $("commentSearchInput").value = ""; commentQuery = ""; commentPage = 1; loadAdminComments(); });

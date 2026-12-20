@@ -25,7 +25,7 @@ function columns(community) {
   if (!community) return COMMENT_COLUMNS;
   return `${COMMENT_COLUMNS},
     CASE WHEN c.root_id IS NULL AND c.target_bid='__public__' THEN c.topic END AS topic,
-    c.title,
+    c.title, CASE WHEN parent.hidden_at IS NULL AND parent.deleted_at IS NULL THEN parent.author_wiki_user_id END AS replyToWikiId,
     CASE WHEN parent.hidden_at IS NULL AND parent.deleted_at IS NULL AND parent.target_bid=c.target_bid
       AND COALESCE(parent.root_id,parent.id)=c.root_id THEN substr(parent.content,1,80) END AS replyPreview,
     (SELECT COUNT(*) FROM comment_interactions i WHERE i.comment_id=c.id AND i.kind='like') AS likeCount`;
@@ -33,7 +33,7 @@ function columns(community) {
 function absoluteComment(row, origin) {
   if (!row) return row;
   const { deletedAt, hiddenAt, ...comment } = row;
-  if (deletedAt != null) return { ...comment, ...('title' in comment ? {title:null, replyPreview:null, likeCount:0} : {}),
+  if (deletedAt != null) return { ...comment, ...('title' in comment ? {title:null, replyPreview:null, replyToWikiId:null, likeCount:0} : {}),
     deleted: true, authorBid: "", authorWikiUserId: null, authorName: "已删除留言", authorTag: null,
     authorAvatarUrl: null, content: "该留言已删除", replyToName: null, replyToTag: null };
   return { ...comment, deleted: false, authorAvatarUrl: row.authorAvatarUrl?.startsWith("/") ? origin + row.authorAvatarUrl : row.authorAvatarUrl };
@@ -129,6 +129,8 @@ export async function listActivity(db, userId, url) {
     ${JOIN} LEFT JOIN profile_comments root ON root.id=c.root_id
     ${likes ? "JOIN comment_interactions i ON i.comment_id=c.id AND i.kind='like' AND i.wiki_user_id<>c.author_wiki_user_id" : ''}
     WHERE c.author_wiki_user_id=? AND c.target_bid='__public__' AND c.hidden_at IS NULL AND c.deleted_at IS NULL
+      ${likes ? `AND NOT EXISTS(SELECT 1 FROM community_preferences pref WHERE pref.owner=c.author_wiki_user_id
+        AND pref.kind='block' AND pref.target=i.wiki_user_id)` : ''}
       AND (c.root_id IS NULL OR (root.id IS NOT NULL AND root.hidden_at IS NULL AND root.deleted_at IS NULL
         AND root.target_bid=c.target_bid AND parent.id IS NOT NULL AND parent.hidden_at IS NULL AND parent.deleted_at IS NULL))
       ${likes ? 'GROUP BY c.id' : ''} ${before ? (likes ? 'HAVING MAX(i.id)<?' : 'AND c.id<?') : ''}

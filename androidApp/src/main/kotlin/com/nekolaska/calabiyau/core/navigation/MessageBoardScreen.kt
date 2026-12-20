@@ -121,6 +121,12 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
     val busy = state.posting || state.deletingId != null || social?.busy == true
     var editing by remember(state.published) { mutableStateOf(false) }
     if (social != null) {
+        val reported = stringResource(R.string.community_reported)
+        var seen by remember(social) { mutableIntStateOf(social.reportReceipt) }
+        LaunchedEffect(social.reportReceipt) {
+            if (seen != social.reportReceipt) { seen = social.reportReceipt; showSnack(reported) }
+        }
+        LaunchedEffect(social.owner) { social.loadRules() }
         var loadedRevision by remember { mutableIntStateOf(-1) }
         LaunchedEffect(state.userInfo?.id, state.identityLoaded, state.pageRevision, state.threadId, state.loading) {
             if (state.identityLoaded && state.userInfo != null && !state.loading) {
@@ -210,6 +216,15 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                 .padding(padding)
                 .consumeWindowInsets(padding)
         ) {
+            if (social != null && state.userInfo != null && social.rules == null) {
+                val failure = social.ruleError
+                if (failure == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else Column(Modifier.padding(16.dp)) {
+                    Text(strings.accountError(failure))
+                    TextButton({ social.reloadRules() }) { Text(stringResource(R.string.core_ui_retry)) }
+                }
+                return@Column
+            }
             if (!thread && social != null) {
                 CommunityTabs(tab, notifications.unread, !busy) { destination ->
                     if (destination == CommunityTab.FEED) state.changeFilter(CommunityFilter())
@@ -739,7 +754,8 @@ private fun BoardComposerPanel(
                 if (state.replyTarget != null || state.replyTargetUnavailable) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            state.replyTarget?.let { stringResource(R.string.core_ui_reply_to, it.displayAuthor()) } ?: stringResource(R.string.core_ui_reply_root),
+                            if (state.replyTargetBlocked) stringResource(R.string.community_blocked)
+                            else state.replyTarget?.let { stringResource(R.string.core_ui_reply_to, it.displayAuthor()) } ?: stringResource(R.string.core_ui_reply_root),
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1108,6 +1124,10 @@ private fun CommentItem(
     onLongClick: (() -> Unit)? = null,
     action: (@Composable () -> Unit)? = null
 ) {
+    if (social != null && !comment.deleted && social.blocked(comment.authorWikiUserId)) {
+        BlockedComment(social, checkNotNull(comment.authorWikiUserId))
+        return
+    }
     if (comment.deleted) {
         // 已删除留言收成紧凑提示条，避免在长讨论中占一整张大卡片
         Surface(
@@ -1251,7 +1271,7 @@ private fun CommentItem(
                 }
             }
             comment.title?.let { Text(it,style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold) }
-            if (comment.replyToId != null) {
+            if (comment.replyToId != null && social?.blocked(comment.replyToWikiId) != true) {
                 Surface(
                     shape = AppShapes.chip,
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -1266,7 +1286,7 @@ private fun CommentItem(
                     )
                 }
             }
-            comment.replyPreview?.let {
+            comment.replyPreview?.takeUnless { social?.blocked(comment.replyToWikiId) == true }?.let {
                 Text(it,style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,overflow = TextOverflow.Ellipsis)
             }

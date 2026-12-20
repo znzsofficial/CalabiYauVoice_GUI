@@ -1,5 +1,20 @@
 <resources>
     <string name="community_title">社区</string>
+    <string name="community_options">更多操作</string>
+    <string name="community_report">举报</string>
+    <string name="community_submit_report">提交举报</string>
+    <string name="community_reported">举报已提交</string>
+    <string name="community_spam">垃圾广告</string>
+    <string name="community_abuse">攻击骚扰</string>
+    <string name="community_other">其他</string>
+    <string name="community_block">屏蔽作者</string>
+    <string name="community_blocked">已屏蔽该作者的发言</string>
+    <string name="community_unblock">取消屏蔽</string>
+    <string name="community_mute">讨论免打扰</string>
+    <string name="community_unmute">恢复提醒</string>
+    <string name="community_rules">屏蔽与免打扰</string>
+    <string name="community_user_id">Wiki 用户 #%1$d</string>
+    <string name="community_thread_id">讨论 #%1$d</string>
     <string name="community_inbox">消息</string>
     <string name="community_signin">登录 Wiki 后可查看个人内容</string>
     <string name="community_me">我的</string>

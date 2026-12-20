@@ -1,5 +1,20 @@
 <resources>
     <string name="community_title">Community</string>
+    <string name="community_options">More actions</string>
+    <string name="community_report">Report</string>
+    <string name="community_submit_report">Submit report</string>
+    <string name="community_reported">Report submitted</string>
+    <string name="community_spam">Spam</string>
+    <string name="community_abuse">Abuse or harassment</string>
+    <string name="community_other">Other</string>
+    <string name="community_block">Block author</string>
+    <string name="community_blocked">Posts by this author are hidden</string>
+    <string name="community_unblock">Unblock</string>
+    <string name="community_mute">Mute discussion</string>
+    <string name="community_unmute">Unmute</string>
+    <string name="community_rules">Blocked authors and muted discussions</string>
+    <string name="community_user_id">Wiki user #%1$d</string>
+    <string name="community_thread_id">Discussion #%1$d</string>
     <string name="community_inbox">Inbox</string>
     <string name="community_signin">Sign in to Wiki to see your activity</string>
     <string name="community_me">Me</string>

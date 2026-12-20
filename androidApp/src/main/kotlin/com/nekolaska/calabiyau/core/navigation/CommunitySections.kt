@@ -85,7 +85,7 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
                 if (board.comments.isNotEmpty()) item {
                     Text(stringResource(R.string.core_ui_latest),style = MaterialTheme.typography.titleMedium)
                 }
-                items(board.comments.filterNot { it.deleted }.take(3),key = { it.id }) { post ->
+                items(board.comments.filterNot { it.deleted || social.blocked(it.authorWikiUserId) }.take(3),key = { it.id }) { post ->
                     Surface({ board.openThread(post) },shape = AppShapes.compactCard,color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(post.title ?: post.content,style = MaterialTheme.typography.titleSmall,maxLines = 2,overflow = TextOverflow.Ellipsis)
@@ -146,7 +146,12 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
             }
         }
         item { filters() }
+        if (profile && !social.rules.isNullOrEmpty()) item { CommunityRuleList(social) }
         items(social.activityItems,key = { it.id }) { post ->
+            if (social.blocked(post.authorWikiUserId)) {
+                BlockedComment(social,checkNotNull(post.authorWikiUserId))
+                return@items
+            }
             Surface({
                 val root = post.rootId
                 if (root == null) board.openThread(post) else board.openNotification(root,post.id)
@@ -155,6 +160,7 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
                     Text(when {
                         !profile -> stringResource(R.string.community_received,post.receivedLikes)
                         second -> post.displayAuthor()
+                        post.rootId != null && social.blocked(post.replyToWikiId) -> stringResource(R.string.core_ui_reply)
                         post.rootId != null -> stringResource(R.string.core_ui_reply_to,post.replyToName.orEmpty())
                         else -> stringResource(CommunityTopic.entries.firstOrNull { it.wire == post.topic }?.label ?: R.string.community_feed)
                     },style = MaterialTheme.typography.labelLarge,color = MaterialTheme.colorScheme.primary)

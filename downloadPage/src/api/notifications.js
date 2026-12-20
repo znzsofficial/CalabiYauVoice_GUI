@@ -16,6 +16,8 @@ export function replyNotificationStatement(db, actor, requestKey) {
     JOIN profile_comments parent ON parent.id=c.reply_to_id
     WHERE changes()=1 AND w.actor=? AND w.request_key=? AND c.root_id IS NOT NULL
       AND (parent.author_wiki_user_id IS NOT NULL OR parent.author_bid<>'anon')
+      AND NOT EXISTS(SELECT 1 FROM community_preferences pref WHERE pref.owner=parent.author_wiki_user_id
+        AND ((pref.kind='mute' AND pref.target=c.root_id) OR (pref.kind='block' AND pref.target=c.author_wiki_user_id)))
       AND CASE WHEN parent.author_wiki_user_id IS NOT NULL THEN
         (c.author_wiki_user_id IS NULL OR parent.author_wiki_user_id<>c.author_wiki_user_id)
         ELSE (c.author_wiki_user_id IS NULL OR parent.author_bid<>c.author_bid) END
@@ -53,6 +55,8 @@ export async function notifications(request, env, url) {
       ORDER BY id DESC LIMIT ?)
       SELECT n.id,n.root_id AS rootId,n.comment_id AS commentId,n.created_at AS createdAt,n.read_at AS readAt,
       CASE WHEN c.id IS NULL OR root.id IS NULL THEN 'unavailable'
+        ${env.COMMUNITY_ENABLED === '1' ? `WHEN EXISTS(SELECT 1 FROM community_preferences pref WHERE pref.owner=?1
+          AND pref.kind='block' AND pref.target IN (c.author_wiki_user_id,root.author_wiki_user_id)) THEN 'hidden'` : ''}
         WHEN c.hidden_at IS NOT NULL OR root.hidden_at IS NOT NULL OR parent.hidden_at IS NOT NULL THEN 'hidden'
         WHEN c.deleted_at IS NOT NULL OR root.deleted_at IS NOT NULL OR parent.deleted_at IS NOT NULL THEN 'deleted' ELSE 'available' END AS status,
       c.content,COALESCE(names.current_bid,c.author_bid) AS authorBid,c.author_tag AS authorTag,

@@ -46,7 +46,7 @@ internal data class BoardPage(
     fun afterDelete(comment: ProfileComment): BoardPage {
         fun ProfileComment.deletedCopy() = copy(deleted = true, content = "该留言已删除", authorBid = "", authorWikiUserId = null,
             authorName = "已删除留言", authorTag = null, authorAvatarUrl = null, replyToName = null, replyToTag = null,
-            title = null, replyPreview = null, likeCount = 0)
+            title = null, replyPreview = null, replyToWikiId = null, likeCount = 0)
         val newRoot = when {
             root?.id == comment.id -> root.deletedCopy()
             root != null && root.id == comment.rootId && !comment.deleted -> root.copy(replyCount = (root.replyCount - 1).coerceAtLeast(0))
@@ -55,7 +55,7 @@ internal data class BoardPage(
         val updated = comments.map {
             when {
                 it.id == comment.id -> it.deletedCopy()
-                it.replyToId == comment.id -> it.copy(replyToName = "已删除留言", replyToTag = null, replyPreview = null)
+                it.replyToId == comment.id -> it.copy(replyToName = "已删除留言", replyToTag = null, replyPreview = null, replyToWikiId = null)
                 else -> it
             }
         }
@@ -212,8 +212,13 @@ internal class MessageBoardState(
     var postingAsGuest by mutableStateOf(preferences.postAsGuest)
         private set
 
+    val replyTargetBlocked: Boolean get() {
+        val target = replyTarget ?: root ?: return false
+        val author = target.authorWikiUserId ?: comments.find { it.id == target.id }?.authorWikiUserId
+        return community?.blocked(author) == true
+    }
     val canSend: Boolean
-        get() = canSubmitDraft && !replyTargetUnavailable
+        get() = canSubmitDraft && !replyTargetUnavailable && !replyTargetBlocked
 
     private val canSubmitDraft: Boolean
         get() {

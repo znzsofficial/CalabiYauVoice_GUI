@@ -101,9 +101,13 @@ async function listRecords(db, url, collection) {
   const q = text(url.searchParams.get("q"), "q", 200);
   const page = integer(url.searchParams.get("page"), 1, 100000);
   const size = integer(url.searchParams.get("size"), 20, 50);
-  const columns = profiles ? PROFILE_COLUMNS : ADMIN_COMMENT_COLUMNS;
-  const from = profiles ? "FROM user_profiles" : ADMIN_COMMENT_FROM;
-  const order = profiles ? "updated_at DESC,bid" : "c.created_at DESC,c.id DESC";
+  const reports = !profiles && url.searchParams.get('reports') === '1';
+  const columns = profiles ? PROFILE_COLUMNS : ADMIN_COMMENT_COLUMNS + (reports
+    ? ',r.spam,r.abuse,r.other,r.throughId' : '');
+  const from = profiles ? "FROM user_profiles" : ADMIN_COMMENT_FROM + (reports ? ` JOIN (
+    SELECT comment_id,MAX(id) AS throughId,SUM(reason='spam') AS spam,SUM(reason='abuse') AS abuse,
+      SUM(reason='other') AS other FROM community_reports GROUP BY comment_id) r ON r.comment_id=c.id` : '');
+  const order = profiles ? "updated_at DESC,bid" : reports ? 'r.throughId DESC' : "c.created_at DESC,c.id DESC";
   const search = q ? (profiles ? PROFILE_SEARCH : COMMENT_SEARCH) : "";
   const bindings = q ? [q] : [];
   if (q && profiles) {

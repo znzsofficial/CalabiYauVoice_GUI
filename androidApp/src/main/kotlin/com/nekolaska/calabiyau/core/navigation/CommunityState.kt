@@ -35,10 +35,75 @@ internal class CommunityState(
     },
     private val activity: suspend (String, CommunityActivity, String?) -> ApiResult<ProfileCommentsResponse> = { cookie, kind, cursor ->
         CustomUserApi.community.activity(cookie, kind, cursor)
+    },
+    private val preferences: suspend (String, Long, CommunityRule?, Long?) -> ApiResult<Set<CommunityRule>> = { cookie, owner, rule, id ->
+        CustomUserApi.community.rules(cookie, owner, rule, id)
+    },
+    private val submitReport: suspend (String, Long, Long, ReportReason) -> ApiResult<Unit> = { cookie, owner, id, reason ->
+        CustomUserApi.community.report(cookie, owner, id, reason)
     }
 ) {
     private class Session(val owner: Long, val cookie: String)
-    private var session: Session? = null
+    private var session by mutableStateOf<Session?>(null)
+    val owner get() = session?.takeIf(::owns)?.owner
+    var rules by mutableStateOf<Set<CommunityRule>?>(null)
+        private set
+    var ruleError by mutableStateOf<ApiResult.Error?>(null)
+        private set
+    private var ruleVersion = 0L
+    var reportReceipt by mutableIntStateOf(0)
+        private set
+
+    fun blocked(id: Long?) = id != null && rules?.contains(CommunityRule("block",id)) == true
+    fun reloadRules() { scope.launch { loadRules() } }
+
+    suspend fun loadRules() {
+        val s = session ?: return
+        if (!owns(s)) return
+        val token = ++ruleVersion
+        ruleError = null
+        val result = preferences(s.cookie,s.owner,null,null)
+        if (token != ruleVersion || !owns(s)) return
+        when (result) {
+            is ApiResult.Success -> rules = result.value
+            is ApiResult.Error -> ruleError = result
+        }
+    }
+
+    private fun moderate(action: suspend (String, Long) -> Unit) {
+        val s = session ?: return
+        if (!owns(s) || busy) return
+        busy = true
+        writing = scope.launch {
+            try { if (owns(s)) action(s.cookie,s.owner) }
+            finally { if (session === s) busy = false }
+        }
+    }
+
+    fun changeRule(rule: CommunityRule, commentId: Long?) {
+        val s = session ?: return
+        moderate { cookie, id ->
+            val token = ++ruleVersion
+            val result = preferences(cookie,id,rule,commentId)
+            if (token != ruleVersion || !owns(s)) return@moderate
+            when (result) {
+                is ApiResult.Success -> rules = result.value
+                is ApiResult.Error -> { onError(result); loadRules() }
+            }
+        }
+    }
+
+    fun report(commentId: Long, reason: ReportReason) {
+        val s = session ?: return
+        moderate { cookie, id ->
+            val result = submitReport(cookie,id,commentId,reason)
+            if (!owns(s)) return@moderate
+            when (result) {
+                is ApiResult.Success -> reportReceipt++
+                is ApiResult.Error -> onError(result)
+            }
+        }
+    }
     private val states = mutableStateMapOf<Long, CommentInteraction>()
     private var writing: Job? = null
     private var activityRead: Job? = null
@@ -57,6 +122,7 @@ internal class CommunityState(
 
     fun reset() {
         session = null
+        ruleVersion++; rules = null; ruleError = null
         generation++
         writing?.cancel()
         states.clear(); busy = false

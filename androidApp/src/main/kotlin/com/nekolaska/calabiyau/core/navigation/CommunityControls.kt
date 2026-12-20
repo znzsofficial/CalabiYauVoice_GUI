@@ -108,5 +108,6 @@ internal fun CommunityActions(social: CommunityState, comment: ProfileComment, a
                 stringResource(if (saved) R.string.community_unsave else R.string.community_save),Modifier.size(20.dp),
                 tint = if (saved) colors.primary else colors.onSurfaceVariant)
         }
+        if (social.owner != null) CommunityMenu(social,comment)
     }
 }

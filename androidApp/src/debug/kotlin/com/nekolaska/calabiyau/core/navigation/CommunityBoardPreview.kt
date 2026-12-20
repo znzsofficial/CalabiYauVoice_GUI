@@ -41,16 +41,17 @@ import data.*
             replyToId = 1,replyToName = post.authorName,replyPreview = post.content,createdAt = now+60,likeCount = 3)
         val other = post.copy(id = 3, authorName = "柚子汽水",title = "今晚八点，爆破休闲局缺两位",topic = "team",
             content = "刚回坑，想一起练练配合。不开麦也可以。",createdAt = now-720,likeCount = 8,replyCount = 0)
-        val signedIn = tab == CommunityTab.PROFILE || tab == CommunityTab.INBOX
+        val signedIn = tab != CommunityTab.BOARDS
         val cookie = { if (signedIn) "fixture" else null }
         val mine = post.copy(authorBid = "海盐薄荷",authorWikiUserId = 101)
         MessageBoardState(scope, preferences = prefs, cookies = cookie,deleteRemote = { _,_ -> error("Preview") },
             fetchSession = { ApiResult.Success(UserSession("海盐薄荷",101)) },
             fetchProfile = { ApiResult.Success(CustomUserProfile("海盐薄荷",101,bio = "在研究米雪儿的新点位。")) },
-            socialFactory = { CommunityState(scope,cookie,{},read = { _,_ -> ApiResult.Success(emptyList()) },
+            socialFactory = { CommunityState(scope,cookie,{},read = { _,ids -> ApiResult.Success(ids.map { CommentInteraction(it,false,false,if(it == 1L) 42 else 8) }) },
+                preferences = { _,_,_,_ -> ApiResult.Success(setOf(CommunityRule("block",102))) },
                 activity = { _,_,_ -> ApiResult.Success(ProfileCommentsResponse(comments = listOf(mine))) }) },
             source = CommunitySource(
-            page = { _,root,_,_ -> ApiResult.Success(if (root == null) ProfileCommentsResponse(comments = listOf(post,other))
+            page = { _,root,_,_ -> ApiResult.Success(if (root == null) ProfileCommentsResponse(comments = listOf(post,other.copy(authorWikiUserId = 102,authorBid = "Bob")))
                 else ProfileCommentsResponse(root = post, comments = listOf(reply))) },
             publish = { _,_,_,_ -> ApiResult.Error("Preview") })).also { if (thread) it.openThread(post) }
     }

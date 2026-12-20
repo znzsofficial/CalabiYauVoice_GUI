@@ -98,6 +98,7 @@ export async function deleteComment(request, env, url, admin = false) {
     .bind(...(admin ? [id] : [id, user.wikiUserId, user.bid]));
   const statements = [statement];
   if (admin) statements.push(auditStatement(env.DB, "delete_comment", id));
+  statements.push(env.DB.prepare('DELETE FROM community_reports WHERE comment_id=? AND changes()>0').bind(id));
   statements.push(env.DB.prepare(`DELETE FROM comment_interactions WHERE comment_id=? AND EXISTS(
     SELECT 1 FROM profile_comments WHERE id=? AND deleted_at IS NOT NULL ${owner})`)
     .bind(...(admin ? [id, id] : [id, id, user.wikiUserId, user.bid])));

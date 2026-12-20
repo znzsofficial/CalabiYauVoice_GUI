@@ -15,6 +15,9 @@ enum class CommunityTopic(val wire: String) {
 
 enum class InteractionKind(val wire: String) { LIKE("like"), BOOKMARK("bookmark") }
 enum class CommunityActivity(val path: String) { MINE("community/mine"), LIKES("community/received-likes") }
+enum class ReportReason(val wire: String) { SPAM("spam"), ABUSE("abuse"), OTHER("other") }
+@Serializable data class CommunityRule(val kind: String, val target: Long)
+@Serializable data class CommunityRules(val owner: Long, val rules: List<CommunityRule>)
 
 @Serializable
 data class CommentInteraction(val commentId: Long, val liked: Boolean, val bookmarked: Boolean, val likeCount: Int)
@@ -125,6 +128,29 @@ class CommunityApi internal constructor(private val client: OkHttpClient, origin
             require((if (kind == InteractionKind.LIKE) row.liked else row.bookmarked) == enabled)
         }
         row
+    }
+
+    suspend fun report(cookie: String, owner: Long, id: Long, reason: ReportReason) = call({
+        val payload = buildJsonObject {
+            put("expectedWikiUserId",owner); put("commentId",id); put("reason",reason.wire)
+        }.toString().toRequestBody(JSON)
+        request("community/reports",cookie).post(payload)
+    }) { require(it["success"] == JsonPrimitive(true)) }
+
+    suspend fun rules(cookie: String, owner: Long, rule: CommunityRule? = null, commentId: Long? = null) = call({
+        val builder = request("community/preferences",cookie)
+        if (rule == null) builder else {
+            val payload = buildJsonObject {
+                put("expectedWikiUserId",owner); put("kind",rule.kind); put("target",rule.target)
+                if (commentId != null) put("commentId",commentId)
+            }.toString().toRequestBody(JSON)
+            if (commentId == null) builder.delete(payload) else builder.put(payload)
+        }
+    }) {
+        val result = SharedJson.decodeFromJsonElement<CommunityRules>(it)
+        require(result.owner == owner && result.rules.all { row -> row.kind in setOf("block","mute") && row.target > 0 })
+        if (rule != null) require((rule in result.rules) == (commentId != null))
+        result.rules.toSet()
     }
 
     private companion object { val JSON = "application/json; charset=utf-8".toMediaType() }

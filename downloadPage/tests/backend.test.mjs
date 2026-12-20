@@ -32,7 +32,7 @@ async function call(path, method = "GET", body, headers = {}) {
 }
 async function reset() {
   const tables = [
-    "admin_audit", "write_requests", "comment_interactions", "profile_comments", "profile_likes", "user_profiles", "write_throttle",
+    "admin_audit", "write_requests", "community_preferences", "community_reports", "comment_interactions", "profile_comments", "profile_likes", "user_profiles", "write_throttle",
     "avatar_assets", "wiki_user_aliases", "wiki_user_names", "user_profile_archive", "reply_notifications",
     "maintenance_state", "app_usage_daily", "app_usage_history",
     "app_crash_reports", "app_crash_receipts",
@@ -557,6 +557,7 @@ test("0015 preserves boards and pending ownership on an existing 0014 database",
   assert.equal(await DB.prepare('SELECT author_wiki_user_id FROM profile_likes').first('author_wiki_user_id'), 101);
   assert.equal(await DB.prepare('SELECT recipient_wiki_user_id FROM reply_notifications').first('recipient_wiki_user_id'), 101);
   await migrate(DB, { from: '0016', through: '0016' });
+  await migrate(DB, { from: '0017', through: '0017' });
   const topicUrl = new URL(`${url}&topic=general`);
   const migrated = await (await listComments(new Request(topicUrl), { DB, COMMUNITY_ENABLED: '1' }, topicUrl)).json();
   assert.deepEqual(migrated.comments.map(({ id, title, topic, likeCount }) => [id, title, topic, likeCount]),
@@ -580,6 +581,60 @@ test('community is closed by default while old clients can still post, read and 
   const post = (await (await local('comments','POST',legacy)).json()).comment;
   assert.equal((await (await local('comments?bid=__public__')).json()).total,1);
   assert.equal((await local(`comments?id=${post.id}`,'DELETE')).status,200);
+});
+
+test('community reports deduplicate, throttle and resolve only the reviewed batch without exposing reporters', async () => {
+  await reset();
+  const admin = {'X-Admin-Password':'test-admin'};
+  const root = (await db.prepare(`INSERT INTO profile_comments(target_bid,author_bid,content) VALUES('__public__','anon','guest')`).run()).meta.last_row_id;
+  const other = (await db.prepare(`INSERT INTO profile_comments(target_bid,author_bid,content) VALUES('__public__','anon','other')`).run()).meta.last_row_id;
+  const report = (id,name='Alice',reason='spam') => call('/api/user/community/reports','POST',
+    {commentId:id,expectedWikiUserId:fixedWikiIds[name],reason},user(name));
+  const queue = async () => (await call('/api/admin/comments?reports=1','GET',null,admin)).json();
+  assert.equal((await call('/api/user/community/reports','POST',{})).status,401);
+  assert.equal((await call('/api/admin/comments?reports=1')).status,401);
+  assert.equal((await report(root,'Alice','free text')).status,400);
+  assert.equal((await report(root)).status,200);
+  assert.equal((await report(root)).status,200);
+  assert.equal((await report(other)).status,429);
+  const first = (await queue()).comments[0];
+  assert.equal(first.spam,1); assert.ok(!JSON.stringify(first).includes('Alice'));
+  assert.equal((await report(root,'Bob','abuse')).status,200);
+  const dismiss = () => call('/api/admin/comment','PUT',{id:root,action:'dismiss_reports',throughId:first.throughId},admin);
+  await dismiss(); await dismiss();
+  const later = (await queue()).comments[0];
+  assert.equal(later.spam,0); assert.equal(later.abuse,1);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action='dismiss_reports'").first('n'),1);
+  await call('/api/admin/comment','PUT',{id:root,action:'hide'},admin);
+  assert.equal((await queue()).total,0);
+  assert.equal((await report(root,'Carol')).status,404);
+  assert.equal((await report(other,'Carol')).status,200);
+  await call(`/api/admin/comment?id=${other}`,'DELETE',null,admin);
+  assert.equal((await queue()).total,0);
+});
+
+test('community blocks and mutes suppress future notifications and are reversible by the owner only', async () => {
+  await reset();
+  const targetBid='__public__';
+  const root = (await (await call('/api/user/comments','POST',{targetBid,content:'topic'},user('Alice'))).json()).comment.id;
+  const post = async () => {
+    await db.prepare("DELETE FROM write_throttle WHERE key='wiki:102'").run();
+    return (await (await call('/api/user/replies','POST',{targetBid,content:'reply',replyToId:root},user('Bob'))).json()).comment.id;
+  };
+  const reply = await post();
+  const inbox = async () => (await call('/api/user/notifications','GET',null,user('Alice'))).json();
+  const pref = (kind,target,method='PUT',who='Alice') => call('/api/user/community/preferences',method,
+    {kind,target,expectedWikiUserId:101,commentId:reply},user(who));
+  assert.equal((await pref('block',103)).status,404);
+  assert.equal((await pref('block',102,'PUT','Carol')).status,409);
+  assert.equal((await pref('block',102)).status,200);
+  await post();
+  assert.equal((await inbox()).unreadCount,1);
+  assert.equal((await inbox()).notifications[0].content,null);
+  assert.equal((await pref('block',102,'DELETE')).status,200);
+  assert.equal((await pref('mute',root)).status,200);
+  await post(); assert.equal((await inbox()).unreadCount,1);
+  await pref('mute',root,'DELETE'); await post(); assert.equal((await inbox()).unreadCount,2);
 });
 
 test('community discovery and private activity isolate authors and aggregate only visible non-self likes', async () => {
@@ -1568,7 +1623,7 @@ test("0009 migrates pre-0009 rows so renamed owners keep access", async t => {
   const data = await (await notifications(new Request(inbox, { headers }), env, inbox)).json();
   assert.equal(data.unreadCount, 2);
   assert.equal(data.notifications.find(row => row.commentId === reply)?.authorName, "anon");
-  await migrate(legacy, { from: '0011', through: '0016' });
+  await migrate(legacy, { from: '0011', through: '0017' });
   const comment = new URL(`/api/user/comments?id=${root}`, base);
   const deletion = await deleteComment(new Request(comment, { method: "DELETE", headers }), env, comment);
   assert.equal((await deletion.json()).deleted, true);

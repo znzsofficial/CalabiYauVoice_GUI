@@ -12,6 +12,15 @@ export async function moderate(request, env) {
   const id = integer(String(body.id));
   const action = body.action;
   const reason = text(body.reason, "reason", 200) || "";
+  if (action === 'dismiss_reports') {
+    const through = body.throughId;
+    if (!Number.isSafeInteger(through) || through < 1) throw new HttpError(400,'缺少举报边界');
+    const [removed] = await env.DB.batch([
+      env.DB.prepare('DELETE FROM community_reports WHERE comment_id=? AND id<=?').bind(id, through),
+      auditStatement(env.DB,action,id,reason),
+    ]);
+    return json({success:true,changed:removed.meta.changes > 0});
+  }
   const updates = {
     hide: "hidden_at=unixepoch(),pinned_at=NULL",
     restore: "hidden_at=NULL,pinned_at=NULL",
@@ -35,6 +44,8 @@ export async function moderate(request, env) {
       AND (deleted_at IS NULL ${visibilityAction ? "OR root_id IS NULL" : ""}) AND ${conditions[action]}`).bind(id),
     auditStatement(env.DB, action, id, reason),
     env.DB.prepare("SELECT id,root_id,hidden_at,pinned_at,deleted_at FROM profile_comments WHERE id=?").bind(id),
+    ...(action === 'hide' ? [env.DB.prepare(`DELETE FROM community_reports WHERE comment_id=?
+      AND EXISTS(SELECT 1 FROM profile_comments WHERE id=? AND hidden_at IS NOT NULL)`).bind(id,id)] : []),
   ]);
   const row = results[2].results[0];
   if (!row) throw new HttpError(404, "留言不存在");

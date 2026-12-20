@@ -66,7 +66,8 @@ data class ProfileComment(
     val topic: String? = null,
     val replyPreview: String? = null,
     val likeCount: Int = 0,
-    val receivedLikes: Int = 0
+    val receivedLikes: Int = 0,
+    val replyToWikiId: Long? = null
 ) {
     val isGuest: Boolean get() = authorWikiUserId == null && authorBid == "anon"
 

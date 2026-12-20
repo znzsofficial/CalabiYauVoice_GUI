@@ -7,6 +7,27 @@ import kotlin.test.*
 class CommunityStateTest {
     private val original = CommentInteraction(12, false, false, 0)
 
+    @Test fun moderationKeepsRulesPrivateAndNeverResubmitsReports() = runBlocking {
+        var cookie = "A"
+        val delivered = CompletableDeferred<Unit>()
+        var sent = 0
+        val block = CommunityRule("block",102)
+        val social = CommunityState(this, { cookie }, { error("stale result") }, preferences = { _,_,rule,comment ->
+            ApiResult.Success(if (rule != null && comment != null) setOf(rule) else emptySet())
+        },submitReport = { _,_,_,_ ->
+            sent++
+            withContext(NonCancellable) { delivered.await() }
+            ApiResult.Success(Unit)
+        })
+        social.bind(101,cookie); social.loadRules()
+        social.changeRule(block,12); yield(); assertTrue(social.blocked(102)); assertFalse(social.blocked(null))
+        social.changeRule(block,null); yield(); assertFalse(social.blocked(102))
+        repeat(2) { social.report(12,ReportReason.SPAM) }
+        yield(); cookie = "B"; social.bind(103,cookie); delivered.complete(Unit); yield()
+        assertEquals(1,sent); assertEquals(0,social.reportReceipt); assertNull(social.rules)
+        assertFalse(social.busy)
+    }
+
     @Test fun automaticDiscoveryRequiresLiveResponseAndProtectsExistingDrafts() = runBlocking {
         for (hasDraft in listOf(false,true)) {
             val prefs = TestBoardPreferences()
