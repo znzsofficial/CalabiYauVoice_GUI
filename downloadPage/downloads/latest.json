@@ -1,8 +1,8 @@
 {
     "versionName": "2.7.0",
     "versionCode": 80,
-    "apkUrl": "/downloads/CalabiYauVoice-2.7.0.apk",
-    "apkSize": 0,
+    "apkUrl": "/downloads/CalabiYauVoice-2.7.0.apk?build=32a91bb7e88c036d",
+    "apkSize": 5938919,
     "releaseUrl": "/",
     "changelog": [
         "从侧栏的「留言板」进入社区，按板块浏览或搜索帖子，聊攻略、找队友、提建议。",
@@ -13,6 +13,13 @@
     ],
     "publishedAt": "2026-12-20",
     "releases": [
+        {
+            "versionName": "2.7.0",
+            "versionCode": 80,
+            "apkUrl": "/downloads/CalabiYauVoice-2.7.0.apk?build=32a91bb7e88c036d",
+            "apkSize": 5938919,
+            "publishedAt": "2026-12-20"
+        },
         {
             "versionName": "2.6.0",
             "versionCode": 79,
