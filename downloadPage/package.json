@@ -3,6 +3,7 @@
   "type": "module",
   "scripts": {
     "test:compat": "node tests/community-acceptance.mjs --compat",
+    "test:routes": "node tests/pages-routing.mjs",
     "dev": "vite --host 0.0.0.0",
     "build": "vite build && pnpm run build:worker",
     "build:worker": "esbuild src/api/_worker.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/_worker.js",

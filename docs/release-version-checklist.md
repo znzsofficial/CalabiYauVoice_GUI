@@ -26,6 +26,8 @@ Group routine changes into an approved release. Reuse passing evidence for uncha
 
 ## Site build
 
+Vite copies [the Pages routing manifest](../downloadPage/public/_routes.json) into `dist/`. Preserve the API and APK prefixes when changing download paths. For routing changes, [check the local Pages build](worker-operations.md#pages-routes) before deploying.
+
 `downloadPage/dist/` is generated; do not edit or commit it. `webBuild` runs `pnpm build` in `downloadPage/`: Vite builds the site, then esbuild bundles `src/api/_worker.ts` into `dist/_worker.js`. `webStatic` copies `_headers`, `_redirects`, `download.html`, `downloads/latest.json` and `icon.svg` into `dist/`. Do not copy the Worker source over the bundle. `webPush` deploys that output; `webDeploy` runs `webDist` before the site build and push.
 
 ## Change-scoped checks

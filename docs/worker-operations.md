@@ -46,6 +46,13 @@
 
 若本次发布依赖新迁移，先备份数据库（`d1 export` 的输出放在仓库外）；涉及 `0010` 时先按[身份冲突规则](user-system-backend.md#稳定身份与归属)核对旧数据。确认待应用项后，执行 `pnpm exec wrangler d1 migrations apply calabiyau-db --remote`，确认成功且生产密钥已配置，再从项目根目录运行 `.\gradlew.bat webPush`。一并发布 Android 时遵循[版本发布清单](release-version-checklist.md)。
 
+<a id="pages-routes"></a>
+### Pages 路由与本地检查
+
+[路由清单](../downloadPage/public/_routes.json)由 Vite 复制到构建根目录。只有 `/api/*` 和 `/downloads/CalabiYauVoice-*` 进入 Worker。后者由 [APK 处理器](../downloadPage/src/api/releases.ts)精确识别版本号和 latest 文件名。更新清单 `/downloads/latest.json` 直接走 Pages，保留 `_headers` 的 no-cache。新增动态入口时同步检查前缀。
+
+仓库根目录运行 `./gradlew webStatic`（Windows 用 `.\gradlew.bat webStatic`）。在 `downloadPage/` 运行 `pnpm exec wrangler pages dev dist --ip 127.0.0.1 --port 18794`，在同目录的另一个终端运行 `pnpm test:routes`。用 Worker 特有的预检响应区分静态路径，核对清单、重定向和全部历史 APK 路径。此检查不下载生产 APK。Vite preview 不执行 Pages 路由。路由稳定后仍需在实际部署时按发布清单抽查线上响应。
+
 ### 日常维护
 
 - 在 `downloadPage/` 执行 `pnpm check`。它先用 [Worker 配置](../downloadPage/tsconfig.worker.json)检查严格 TypeScript 和 Cloudflare 绑定，再检查网页。单查后端可用 `pnpm check:worker`。构建命令 `pnpm build` 将 TS 入口打包为 `dist/_worker.js`，不执行部署。

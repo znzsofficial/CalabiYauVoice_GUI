@@ -3,7 +3,7 @@
 ## 从这里开始
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 从源码运行。
-- **接续开发**：[协作指南与命令](../AGENTS.md) · [2.6.0 后的本地提交及验收证据](handoffs/2.6.0-opencode.md#12-月-19-日架构整理)
+- **接续开发**：[协作指南与命令](../AGENTS.md) · [社区发布前审查与后续顺序](handoffs/2.6.0-opencode.md#release-review) · [2.6.0 后的本地提交及验收证据](handoffs/2.6.0-opencode.md#12-月-19-日架构整理)
 - **核查 Wiki**：[先回放本地样本](live-wiki-tests.md#本地完整快照入口) · [联网测试与 CI](live-wiki-tests.md#怎样判断每日-ci-是否真的联网) · [站长巡检进度与断点](wiki-inspection.md)
 - **验证与发版**：[设备反馈及按条件补验](device-acceptance.md) · [版本发布清单](release-version-checklist.md) · [当前版本](#发布记录)
 
