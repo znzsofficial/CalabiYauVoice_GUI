@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +25,8 @@ internal class BoardIdentity(
     private val onChanged: () -> Unit
 ) {
     private var job: Job? = null
-    private var retryAt = Long.MAX_VALUE
+    var retryAt by mutableStateOf(Long.MAX_VALUE)
+        private set
     private var observedCookie by mutableStateOf<String?>(null)
     var generation = 0L
         private set
@@ -98,11 +99,10 @@ internal class BoardIdentity(
                 if (generation == token) {
                     verifying = false
                     // The cookie can change while a non-cancellable request is in flight.
-                    // The next lifecycle poll verifies the new owner, even on an A-B-A switch.
                     if (observedCookie != cookies()) {
                         clear(null)
                         verifying = false
-                        retryAt = Long.MIN_VALUE
+                        retryAt = now()
                     }
                 }
             }

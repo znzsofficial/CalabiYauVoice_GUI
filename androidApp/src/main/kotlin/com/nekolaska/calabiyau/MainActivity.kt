@@ -38,9 +38,6 @@ import com.nekolaska.calabiyau.feature.settings.UpdateApkCleanup
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.ui.AppTheme
 import com.nekolaska.calabiyau.core.navigation.MainScreen
-import com.nekolaska.calabiyau.feature.download.DownloadViewModel
-import com.nekolaska.calabiyau.feature.download.PortraitViewModel
-import com.nekolaska.calabiyau.feature.download.SearchViewModel
 import com.nekolaska.calabiyau.feature.settings.UpdateAvailableDialog
 import com.nekolaska.calabiyau.feature.settings.LocalUpdateCheckSession
 import com.nekolaska.calabiyau.feature.settings.UpdateCheckSession
@@ -96,9 +93,6 @@ class MainActivity : AppCompatActivity() {
         setContent {
             AppTheme {
                 var showSplashCover by remember { mutableStateOf(true) }
-                val searchVM: SearchViewModel = viewModel()
-                val downloadVM: DownloadViewModel = viewModel()
-                val portraitVM: PortraitViewModel = viewModel()
 
                 LaunchedEffect(Unit) {
                     // 先让 Compose 中的同色覆盖层接住系统 Splash，再移除系统 Splash。
@@ -145,9 +139,6 @@ class MainActivity : AppCompatActivity() {
                 Box(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(LocalUpdateCheckSession provides updates) {
                         MainScreen(
-                            searchVM,
-                            downloadVM,
-                            portraitVM,
                             shortcutTarget = shortcutTargetState.value,
                             shortcutRequestKey = shortcutRequestKeyState.intValue
                         )

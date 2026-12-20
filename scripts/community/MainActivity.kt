@@ -16,7 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.navigation.MessageBoardScreen
+import com.nekolaska.calabiyau.feature.community.MessageBoardScreen
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppTheme
 import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState

@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
 
 import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme

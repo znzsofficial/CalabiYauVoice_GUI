@@ -59,6 +59,11 @@ import androidx.core.net.toUri
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Wiki 主页地址 */
@@ -99,6 +104,18 @@ internal fun WikiWebViewScreen(
         return
     }
     val host = rememberWikiWebViewHost()
+    // Passport can set cookies from a script without navigating the main document.
+    if (loginMode != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle, host) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    delay(500L)
+                    WikiAuthHelper.refreshCookies()
+                }
+            }
+        }
+    }
     val viewLifetime = host.lifetime
     val currentUrl = host.currentUrl ?: allowedInitialUrl
     val pageTitle = host.pageTitle

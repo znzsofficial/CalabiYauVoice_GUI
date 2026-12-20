@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
 
 import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.getValue

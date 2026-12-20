@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -192,7 +192,8 @@ internal class MessageBoardState(
         draftVersion++
     }
 
-    private var resumePending = false
+    private var resumePending by mutableStateOf(false)
+    val nextIdentityCheck get() = if (resumePending && !mutating) 0L else identity.retryAt
 
     init {
         refresh()
@@ -216,7 +217,7 @@ internal class MessageBoardState(
     private fun identityChanged() {
         replyTarget = null
         if (!identityLoaded) {
-            community.reset()
+            community.reset(revalidating = identity.verifying && identity.failure == null)
             if (identity.signedOut) viewerId = null
         } else {
             val owner = userInfo
@@ -224,7 +225,7 @@ internal class MessageBoardState(
                 viewerId = owner?.id
                 if (operationError is BoardError.Label) operationError = null
             }
-            if (owner != null) community.bind(owner.id, checkNotNull(identityCookie))
+            if (owner != null) community.bind(owner.id, checkNotNull(identityCookie)) else community.reset()
         }
         bindDraftIdentity()
         if (identityLoaded || postingAsGuest) restoreReplyTarget()

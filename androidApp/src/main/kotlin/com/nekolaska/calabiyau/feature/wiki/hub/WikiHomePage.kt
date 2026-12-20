@@ -137,8 +137,7 @@ internal fun WikiHomePage(
                                     placeholder = hint,
                                     onNavigateTo = onNavigateTo,
                                     factions = characterState.factions,
-                                    gameModes = mapState.modes,
-                                    supplementalMapNames = mapState.supplementalNames,
+                                    mapState = mapState,
                                     isIndexLoading = characterState.pending,
                                     isPageActive = isPageActive,
                                     backdrop = backdrop

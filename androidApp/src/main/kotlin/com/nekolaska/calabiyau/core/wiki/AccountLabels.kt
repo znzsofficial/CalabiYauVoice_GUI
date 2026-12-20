@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.core.wiki
 
 import android.content.res.Resources
 import com.nekolaska.calabiyau.R
@@ -49,9 +49,4 @@ internal fun Resources.groupLabel(key: String): String = when (key) {
     "interface-admin" -> getString(R.string.account_group_interface_admin)
     "autoreviewer" -> getString(R.string.account_group_autoreviewer)
     else -> key
-}
-
-internal fun Resources.boardError(error: BoardError): String = when (error) {
-    is BoardError.Label -> getString(error.id)
-    is BoardError.Request -> accountError(error.cause)
 }

@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.core.wiki
 
 import com.nekolaska.calabiyau.R
 import data.ApiResult

@@ -1,4 +1,6 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
+
+import com.nekolaska.calabiyau.core.wiki.accountError
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -42,7 +44,7 @@ import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.ProfileComment
-import kotlin.time.Duration.Companion.milliseconds
+import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import kotlinx.coroutines.flow.first
 
 @Composable
@@ -54,12 +56,12 @@ internal fun MessageBoardScreen(onBack: () -> Unit, onLogin: () -> Unit = onBack
     LaunchedEffect(state, notifications, lifecycle) {
         var returning = false
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            WikiAuthHelper.refreshCookies()
             if (returning) state.resumeBoard()
             returning = true
-            while (true) {
+            WikiAuthHelper.session.watch(state::nextIdentityCheck) {
                 state.syncIdentity()
                 notifications.syncAccount()
-                kotlinx.coroutines.delay(250.milliseconds)
             }
         }
     }

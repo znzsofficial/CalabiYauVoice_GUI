@@ -4,13 +4,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.wiki.WikiAccountState
+import com.nekolaska.calabiyau.feature.community.MessageBoardScreen
 import com.nekolaska.calabiyau.feature.download.DownloadHistoryScreen
-import com.nekolaska.calabiyau.feature.download.DownloadViewModel
 import com.nekolaska.calabiyau.feature.download.DownloaderScreen
-import com.nekolaska.calabiyau.feature.download.PortraitViewModel
-import com.nekolaska.calabiyau.feature.download.SearchViewModel
 import com.nekolaska.calabiyau.feature.settings.SettingsScreen
 import com.nekolaska.calabiyau.feature.tools.FileManagerScreen
 import com.nekolaska.calabiyau.feature.wiki.hub.WikiHubScreen
@@ -22,9 +21,6 @@ internal fun MainDestinationPage(
     destination: DrawerDestination,
     nav: MainNavigationState,
     account: WikiAccountState,
-    searchVM: SearchViewModel,
-    downloadVM: DownloadViewModel,
-    portraitVM: PortraitViewModel,
     openDrawer: () -> Unit,
     showDrawerButton: Boolean,
     modalDrawerVisible: Boolean,
@@ -36,9 +32,9 @@ internal fun MainDestinationPage(
     when (destination) {
         DrawerDestination.DOWNLOADER -> {
             DownloaderScreen(
-                searchVM = searchVM,
-                downloadVM = downloadVM,
-                portraitVM = portraitVM,
+                searchVM = viewModel(),
+                downloadVM = viewModel(),
+                portraitVM = viewModel(),
                 onOpenDrawer = { if (nav.owns(destination, owner)) openDrawer() },
                 showDrawerButton = showDrawerButton,
                 isActive = { nav.owns(destination, owner) && downloadInteractive() },
@@ -91,7 +87,7 @@ internal fun MainDestinationPage(
         DrawerDestination.FILE_MANAGER -> FileManagerScreen(rootPath = AppPrefs.savePath, onBack = goHome)
         DrawerDestination.TOOLS -> MainToolsPage(nav, owner)
         DrawerDestination.DOWNLOAD_HISTORY -> DownloadHistoryScreen(
-            downloadVM = downloadVM,
+            downloadVM = viewModel(),
             onBack = { nav.back(owner, MainBackTarget.BackToDownloader) }
         )
         DrawerDestination.SETTINGS -> SettingsScreen(

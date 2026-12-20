@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration

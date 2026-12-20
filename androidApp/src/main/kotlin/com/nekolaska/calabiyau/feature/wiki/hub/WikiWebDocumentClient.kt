@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Handler
 import android.webkit.CookieManager
+import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -137,6 +138,7 @@ internal fun WikiWebPageView.installDocumentClient(
             onPageUrlChanged(load.visibleUrl.takeIf { load.attempt?.committed == true } ?: url)
             // 刷新 Cookie
             CookieManager.getInstance().flush()
+            WikiAuthHelper.refreshCookies()
 
             // 桌面模式：强制 viewport 宽度为 1280px，欺骗 CSS @media 查询
             if (desktopMode) {

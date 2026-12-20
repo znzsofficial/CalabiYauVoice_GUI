@@ -68,10 +68,13 @@ class HubMapStateTest {
         assertEquals(2, calls)
     }
 
-    @Test fun homeOnlyReadsDiskAndSearchKeepsAllModesAndKnownMaps() = runBlocking {
+    @Test fun searchRestoresTheDiskIndexOnlyOnceAndKeepsAllModesAndKnownMaps() = runBlocking {
         val state = HubMapState(null, readMode = { _, _ -> error("unexpected mode request") },
             readNames = { disk -> assertTrue(disk); ApiResult.Success(listOf("导航地图", "已读地图")) })
+        assertTrue(state.indexPending)
         state.restoreDisk { ApiResult.Success(listOf(row(2, "已读地图"))) }
+        assertFalse(state.indexPending)
+        state.restoreDisk { error("already restored") }
         val entries = buildDynamicSearchEntries(emptyList(), emptyList(), state.modes, state.supplementalNames)
         val modes = entries.filter { it.kind == SearchEntryKind.MapMode }
         assertEquals(MapListApi.GAME_MODES.map { WikiRoute.ModeMaps(it.second) }, modes.map { it.targetRoute })

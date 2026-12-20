@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
 
 import data.*
 import kotlinx.coroutines.*
@@ -6,6 +6,39 @@ import kotlin.test.*
 
 class CommunityStateTest {
     private val original = CommentInteraction(12, false, false, 0)
+
+    @Test fun verificationRestoresOnlyTheSameOwnersPositionAndReloadsRows() = runBlocking {
+        var cookie = "A"
+        var text = "old"
+        val state = CommunityState(this, { cookie }, { error("unexpected failure") }, saved = { _, _ ->
+            ApiResult.Success(ProfileCommentsResponse(comments = listOf(ProfileComment(12, "Bob", content = text))))
+        })
+        state.bind(101, cookie)
+        state.openActivity(null)
+        yield()
+        state.rememberActivityPosition(0, 31)
+        state.reset(revalidating = true)
+        assertNull(state.owner)
+        assertTrue(state.activityItems.isEmpty())
+        text = "updated"
+        state.bind(101, cookie)
+        state.openActivity(null)
+        yield()
+        assertEquals("updated", state.activityItems.single().content)
+        assertEquals(0 to 31, state.activityPosition(0))
+        state.reset(revalidating = true)
+        state.bind(102, cookie)
+        state.openActivity(null)
+        yield()
+        assertEquals(0 to 0, state.activityPosition(0))
+        state.rememberActivityPosition(0, 42)
+        cookie = "B"
+        state.reset(revalidating = true)
+        state.bind(102, cookie)
+        state.openActivity(null)
+        yield()
+        assertEquals(0 to 0, state.activityPosition(0))
+    }
 
     @Test fun legacyDraftsFollowTheCurrentAuthorAndThread() = runBlocking {
         var cookie = "Alice"

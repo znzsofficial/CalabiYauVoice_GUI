@@ -33,7 +33,8 @@ internal class WikiAccountState(
     private var accountCookie: String? = null
     private var job: Job? = null
     private var profileRevision = 0
-    private var nextRetryAt = Long.MAX_VALUE
+    var nextRetryAt by mutableStateOf(Long.MAX_VALUE)
+        private set
 
     fun syncAccount() {
         val cookie = cookies()

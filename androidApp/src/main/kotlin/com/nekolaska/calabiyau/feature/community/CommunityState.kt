@@ -1,4 +1,4 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
 
 import androidx.compose.runtime.*
 import data.*
@@ -127,6 +127,7 @@ internal class CommunityState(
     private var generation = 0L
     private var activityGeneration = 0L
     private val history = CommunityHistory()
+    private var positionOwner: Long? = null
     var hasNewerActivity by mutableStateOf(false)
         private set
     private var currentKind by mutableStateOf<CommunityActivity?>(null)
@@ -142,19 +143,28 @@ internal class CommunityState(
     var activityError by mutableStateOf<ApiResult.Error?>(null)
         private set
 
-    fun reset() {
+    /** Keep only cursor/row anchors during same-cookie verification, never private rows or rules. */
+    fun reset(revalidating: Boolean = false) {
+        positionOwner = if (revalidating) owner else null
+        if (positionOwner == null) history.reset()
+        clearSession()
+    }
+
+    private fun clearSession() {
         session = null
         ruleVersion++; rules = null; ruleError = null
         generation++
         writing?.cancel()
         states.clear(); busy = false
-        history.reset()
         clearActivity()
     }
 
     fun bind(owner: Long, cookie: String) {
-        reset()
-        if (cookie == currentCookie()) session = Session(owner, cookie)
+        val current = cookie == currentCookie()
+        if (!current || owner != positionOwner) history.reset()
+        positionOwner = null
+        clearSession()
+        if (current) session = Session(owner, cookie)
     }
 
     private fun owns(s: Session) = session === s && currentCookie() == s.cookie

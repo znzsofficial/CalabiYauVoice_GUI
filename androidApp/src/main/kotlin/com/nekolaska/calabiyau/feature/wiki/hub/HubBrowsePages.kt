@@ -253,7 +253,12 @@ internal fun HubPageScope.GameModesPage(route: WikiRoute) {
 @Composable
 internal fun HubPageScope.NavigationPage() {
     val active = isPageInteractive()
-    LaunchedEffect(mapState, active) { if (active) mapState.loadNames(cacheOnly = false) }
+    LaunchedEffect(mapState, active) {
+        if (active) {
+            mapState.restoreDisk()
+            mapState.loadNames(cacheOnly = false)
+        }
+    }
     NavigationMenuScreen(
         onBack = ::popBackStack,
         onOpenWikiUrl = { url ->

@@ -20,6 +20,7 @@ internal object WikiAuthHelper {
     @Volatile
     private var cookieMemo: Pair<Long, String?>? = null
     private val cookieLock = Any()
+    val session = WikiCookieSession()
     private val sessionGuard = CookieSessionGuard()
     private val voteGuard = CookieSessionGuard()
     private var clearingCookies = false
@@ -28,7 +29,11 @@ internal object WikiAuthHelper {
         if (clearingCookies) return@synchronized null
         val now = android.os.SystemClock.elapsedRealtime()
         cookieMemo?.let { [ts, value] -> if (now - ts < 500) return@synchronized value }
-        readWikiCookies().also { cookieMemo = now to it }
+        readWikiCookies()
+    }
+
+    fun refreshCookies() = synchronized(cookieLock) {
+        if (!clearingCookies) readWikiCookies()
     }
 
     private fun readWikiCookies(): String? = (try {
@@ -44,7 +49,12 @@ internal object WikiAuthHelper {
             }
         }
         cookieMap.takeIf { it.isNotEmpty() }?.toSortedMap()?.entries?.joinToString("; ") { "${it.key}=${it.value}" }
-    } catch (_: Exception) { null }).also { voteGuard.observe(voteLoginKey(it)) }
+    } catch (_: Exception) { null }).also {
+        cookieMemo = android.os.SystemClock.elapsedRealtime() to it
+        voteGuard.observe(voteLoginKey(it))
+        sessionGuard.observe(it)
+        session.observe(it)
+    }
 
     /** Capture the login once; issue each transport ticket with the latest cookies for that login. */
     fun beginVoteLogin(): CookieSessionGuard.Ticket? = synchronized(cookieLock) {
@@ -71,6 +81,7 @@ internal object WikiAuthHelper {
         sessionGuard.invalidate()
         voteGuard.invalidate()
         csrfCache.clear(); cookieMemo = null; clearingCookies = true
+        session.observe(null)
         try {
             CookieManager.getInstance().removeAllCookies {
                 synchronized(cookieLock) {
@@ -78,9 +89,14 @@ internal object WikiAuthHelper {
                     sessionGuard.invalidate()
                     clearingCookies = false
                     CookieManager.getInstance().flush()
+                    readWikiCookies()
                 }
             }
-        } catch (e: Exception) { clearingCookies = false; throw e }
+        } catch (e: Exception) {
+            clearingCookies = false
+            readWikiCookies()
+            throw e
+        }
     }
 
     // CSRF token 会话级有效，按「API 地址 + Cookie 摘要」缓存 30 分钟，避免每次投票/分享都现取。
@@ -164,7 +180,7 @@ internal object WikiAuthHelper {
                 cm.flush()
             }
         }
-        cookieMemo = null
+        readWikiCookies()
     }
 
 }

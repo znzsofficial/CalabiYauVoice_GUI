@@ -61,32 +61,25 @@ import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
 import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.wiki.WikiAccountState
-import com.nekolaska.calabiyau.feature.download.DownloadViewModel
-import com.nekolaska.calabiyau.feature.download.PortraitViewModel
-import com.nekolaska.calabiyau.feature.download.SearchViewModel
+import com.nekolaska.calabiyau.core.webkit.WebViewWarmup
+import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
 fun MainScreen(
-    searchVM: SearchViewModel,
-    downloadVM: DownloadViewModel,
-    portraitVM: PortraitViewModel,
     shortcutTarget: String? = null,
     shortcutRequestKey: Int = 0
 ) {
     val coroutineScope = rememberCoroutineScope()
     val account = remember(coroutineScope) { WikiAccountState(coroutineScope) }
     val lifecycleOwner = LocalLifecycleOwner.current
-    // Cookie 变化驱动身份，而不是“已有用户信息便不再刷新”。
     LaunchedEffect(account, lifecycleOwner) {
+        WebViewWarmup.awaitStartup()
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                account.syncAccount()
-                kotlinx.coroutines.delay(500.milliseconds)
-            }
+            WikiAuthHelper.refreshCookies()
+            WikiAuthHelper.session.watch(account::nextRetryAt, account::syncAccount)
         }
     }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -199,7 +192,7 @@ fun MainScreen(
         ) { destination ->
             destinationState.SaveableStateProvider(mainDestinationStateKey(destination, nav.generation)) {
                 MainDestinationPage(
-                    destination, nav, account, searchVM, downloadVM, portraitVM,
+                    destination, nav, account,
                     openDrawer = openDrawer,
                     showDrawerButton = !useExpandedLayout,
                     modalDrawerVisible = modalDrawerVisible,

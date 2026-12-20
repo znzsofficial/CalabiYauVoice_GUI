@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,7 +57,6 @@ import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
-import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 
 @Composable
 internal fun HubSearchPanel(
@@ -64,8 +64,7 @@ internal fun HubSearchPanel(
     placeholder: String,
     onNavigateTo: (WikiRoute) -> Unit,
     factions: List<CharacterListApi.FactionData> = emptyList(),
-    gameModes: List<GameModeData> = emptyList(),
-    supplementalMapNames: List<String> = emptyList(),
+    mapState: HubMapState,
     isIndexLoading: Boolean = false,
     isPageActive: Boolean = true,
     backdrop: Backdrop,
@@ -98,6 +97,9 @@ internal fun HubSearchPanel(
     }
 
     BackHandler(enabled = panel.active && isPageActive) { collapseSearch() }
+    if (panel.active && isPageActive && normalizedQuery.isNotBlank()) {
+        LaunchedEffect(mapState) { mapState.restoreDisk() }
+    }
     val session = rememberHubSearchSession(
         normalizedQuery, factions, snapshotGeneration, searching = panel.active && isPageActive
     )
@@ -213,7 +215,7 @@ internal fun HubSearchPanel(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val groupedResults = rememberHubSearchResults(
-                            normalizedQuery, factions, session.weaponCategories, gameModes, supplementalMapNames
+                            normalizedQuery, factions, session.weaponCategories, mapState.modes, mapState.supplementalNames
                         )
                         when {
                             groupedResults == null -> {
@@ -224,7 +226,7 @@ internal fun HubSearchPanel(
                                 }
                             }
 
-                            (isIndexLoading || session.loading) && groupedResults.isEmpty && localMatches.isEmpty() -> {
+                            (isIndexLoading || session.loading || mapState.indexPending) && groupedResults.isEmpty && localMatches.isEmpty() -> {
                                 Text(
                                     stringResource(R.string.searching),
                                     style = MaterialTheme.typography.bodySmall,

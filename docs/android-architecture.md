@@ -41,7 +41,7 @@
 | 加载、重试、筛选、弹层、预览与保存 | [公共 UI 与状态](android-wiki-ui-architecture.md) |
 | 资料名称、搜索和错误翻译 | [双语维护](i18n.md) |
 
-系统启动画面退出后再预热 WebView、清理旧安装包和过期资料。首页选择自动壁纸，设置页的手动选择优先。
+系统启动画面退出后再预热 WebView、清理旧安装包和过期资料。首页选择自动壁纸，设置页的手动选择优先。下载、搜索和立绘的 ViewModel 在首次进入对应页面时取得，下载页和历史页共用同一 Activity 的下载状态。
 
 ## 文件与媒体
 
@@ -51,9 +51,11 @@
 
 ## WebView 与账号
 
-侧栏登录、普通浏览和弹窗的宿主边界见 [WebView 与身份](android-webview-auth.md)。原生写入绑定发起时的账号与任务，页面退出后不得自动重放。留言板身份轮询限于 STARTED，草稿与待确认发送按身份隔离，见[客户端契约](user-system-backend.md#客户端契约要点)。
+侧栏登录、普通浏览和弹窗的宿主边界见 [WebView 与身份](android-webview-auth.md)。原生写入绑定发起时的账号与任务，页面退出后不得自动重放。侧栏和社区在 STARTED 期间订阅会话变化，草稿与待确认发送按身份隔离，见[客户端契约](user-system-backend.md#客户端契约要点)。
 
-从 2.7.1 起，侧栏「社区」直接打开 `core/navigation/MessageBoardScreen.kt`，首屏请求社区帖子。加载时沿用社区页签与卡片骨架，旧留言草稿只影响当前身份的编辑器。`BoardIdentity` 处理账号切换，`BoardPages` 管理公共分页和讨论，`CommunityHistory` 只保留当前会话的列表定位信息。排查草稿、身份过期或深页返回时，先看[社区状态边界](user-system-backend.md#社区扩展默认关闭)和[本地复现步骤](../scripts/community/README.md)。
+从 2.7.1 起，侧栏「社区」直接请求社区帖子。当前源码入口是 [MessageBoardScreen](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/community/MessageBoardScreen.kt)。导航层只负责打开、返回和登录跳转。社区的状态、组件、预览和测试归入 `feature/community`。
+
+`BoardIdentity` 处理账号切换，`BoardPages` 管理公共分页和讨论。后台返回时先撤销私有数据和旧操作权限，重新核验同一会话后才恢复 `CommunityHistory` 的分页游标、行号和偏移。失败、退出或换人时清除定位。排查草稿、身份过期或深页返回时，先看[社区状态边界](user-system-backend.md#社区扩展默认关闭)和[本地复现步骤](../scripts/community/README.md)。
 
 ## 原生覆盖边界
 

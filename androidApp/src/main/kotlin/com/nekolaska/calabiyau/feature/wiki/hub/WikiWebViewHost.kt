@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.util.bestEffort
+import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 
 private val noopWebViewClient = object : WebViewClient() {
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean = true
@@ -190,7 +191,10 @@ internal fun rememberWikiWebViewHost(): WikiWebViewHost {
     val chooser = rememberWikiFileChooser(viewLifetime)
     val host = remember(viewLifetime, chooser) { WikiWebViewHost(viewLifetime, chooser) }
     DisposableEffect(host) {
-        onDispose { host.close() }
+        onDispose {
+            host.close()
+            WikiAuthHelper.refreshCookies()
+        }
     }
     return host
 }

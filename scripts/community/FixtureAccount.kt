@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.webkit.CookieManager
+import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 
 // This source is copied into a disposable build only.
 internal fun Activity.selectFixtureAccount(intent: Intent) {
@@ -20,4 +21,5 @@ internal fun Activity.selectFixtureAccount(intent: Intent) {
         setCookie("http://127.0.0.1:18796", "$cookie; Path=/")
         flush()
     }
+    WikiAuthHelper.refreshCookies()
 }

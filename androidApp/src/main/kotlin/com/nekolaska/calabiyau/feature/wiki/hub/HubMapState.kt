@@ -2,7 +2,6 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +16,8 @@ import data.ApiResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** The picker always has every mode. Empty rows represent unread templates, never successful reads. */
 internal class HubMapState(
@@ -38,10 +39,14 @@ internal class HubMapState(
     var supplementalNames by mutableStateOf(emptyList<String>())
         private set
 
+    private val restoreLock = Mutex()
+    var indexPending by mutableStateOf(restored == null)
+        private set
+
     suspend fun restoreDisk(read: suspend () -> ApiResult<List<GameModeData>> = {
         MapListApi.fetchAllModes(cacheOnly = true)
-    }) {
-        if (verified.size == modes.size) return
+    }) = restoreLock.withLock {
+        if (!indexPending) return@withLock
         val cached = (read() as? ApiResult.Success)?.value.orEmpty().associateBy { it.templateName }
         currentCoroutineContext().ensureActive()
         // A map selected while the disk scan was running takes precedence over its older copy.
@@ -50,6 +55,7 @@ internal class HubMapState(
             else cached[row.templateName]?.takeIf { it.maps.isNotEmpty() } ?: row
         }
         loadNames(cacheOnly = true)
+        indexPending = false
     }
 
     suspend fun loadNames(cacheOnly: Boolean) {
@@ -98,11 +104,7 @@ internal class HubMapState(
 }
 
 @Composable
-internal fun rememberHubMaps(generation: Long): HubMapState {
-    val state = remember(generation) { HubMapState() }
-    LaunchedEffect(state) { state.restoreDisk() }
-    return state
-}
+internal fun rememberHubMaps(generation: Long) = remember(generation) { HubMapState() }
 
 /** Changing the selection or hiding its route cancels the old request, including queued reads. */
 @Composable

@@ -1,4 +1,6 @@
-package com.nekolaska.calabiyau.core.navigation
+package com.nekolaska.calabiyau.feature.community
+
+import com.nekolaska.calabiyau.core.wiki.accountError
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
