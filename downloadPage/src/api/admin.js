@@ -114,8 +114,13 @@ async function listRecords(db, url, collection) {
     const wikiId = /^\d+$/.test(q) ? Number(q) : NaN;
     bindings.push(Number.isSafeInteger(wikiId) ? wikiId : null);
   }
+  // One profile per stable author. Without a search there is no need to join author
+  // details or aggregate report reasons on the count path.
+  const countQuery = q ? `SELECT COUNT(*) AS count ${from} ${search}`
+    : reports ? "SELECT COUNT(*) AS count FROM (SELECT DISTINCT comment_id FROM community_reports)"
+    : `SELECT COUNT(*) AS count FROM ${profiles ? "user_profiles" : "profile_comments"}`;
   const [count, rows] = await db.batch([
-    db.prepare(`SELECT COUNT(*) AS count ${from} ${search}`).bind(...bindings),
+    db.prepare(countQuery).bind(...bindings),
     db.prepare(`SELECT ${columns} ${from} ${search} ORDER BY ${order} LIMIT ? OFFSET ?`)
       .bind(...bindings, size, (page - 1) * size),
   ]);

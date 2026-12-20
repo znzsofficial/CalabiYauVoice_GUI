@@ -600,17 +600,33 @@ test('community reports deduplicate, throttle and resolve only the reviewed batc
   const first = (await queue()).comments[0];
   assert.equal(first.spam,1); assert.ok(!JSON.stringify(first).includes('Alice'));
   assert.equal((await report(root,'Bob','abuse')).status,200);
+  // A queue action must not hide/delete a post based on a stale set of reports.
+  const review = (method, throughId) => method === 'DELETE'
+    ? call(`/api/admin/comment?id=${root}&throughId=${throughId}`,method,null,admin)
+    : call('/api/admin/comment',method,{id:root,action:'hide',throughId},admin);
+  for (const method of ['PUT','DELETE']) {
+    const stale = await review(method,first.throughId);
+    assert.equal(stale.status,409);
+    assert.equal((await stale.json()).errorCode,'STALE_REVIEW');
+  }
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM admin_audit').first('n'),0);
+  assert.equal((await queue()).comments[0].spam,1);
   const dismiss = () => call('/api/admin/comment','PUT',{id:root,action:'dismiss_reports',throughId:first.throughId},admin);
-  await dismiss(); await dismiss();
+  assert.equal((await (await dismiss()).json()).changed,true);
+  assert.equal((await (await dismiss()).json()).changed,false);
   const later = (await queue()).comments[0];
   assert.equal(later.spam,0); assert.equal(later.abuse,1);
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action='dismiss_reports'").first('n'),1);
-  await call('/api/admin/comment','PUT',{id:root,action:'hide'},admin);
+  assert.equal((await review('PUT',later.throughId)).status,200);
   assert.equal((await queue()).total,0);
+  assert.equal((await review('DELETE',later.throughId)).status,409);
   assert.equal((await report(root,'Carol')).status,404);
   assert.equal((await report(other,'Carol')).status,200);
-  await call(`/api/admin/comment?id=${other}`,'DELETE',null,admin);
+  const current = (await queue()).comments[0];
+  assert.equal((await call(`/api/admin/comment?id=${other}&throughId=${current.throughId}`,'DELETE',null,admin)).status,200);
   assert.equal((await queue()).total,0);
+  assert.deepEqual((await db.prepare('SELECT action FROM admin_audit ORDER BY id').all()).results.map(r=>r.action),
+    ['dismiss_reports','hide','delete_comment']);
 });
 
 test('community blocks and mutes suppress future notifications and are reversible by the owner only', async () => {
@@ -635,6 +651,56 @@ test('community blocks and mutes suppress future notifications and are reversibl
   assert.equal((await pref('mute',root)).status,200);
   await post(); assert.equal((await inbox()).unreadCount,1);
   await pref('mute',root,'DELETE'); await post(); assert.equal((await inbox()).unreadCount,2);
+});
+
+test('community discussions cannot open a personal board through a public root lookup', async () => {
+  await reset();
+  const root = (await db.prepare("INSERT INTO profile_comments(target_bid,author_bid,content) VALUES('Alice','Bob','profile only')").run()).meta.last_row_id;
+  assert.equal((await call(`/api/user/replies?rootId=${root}`)).status,200);
+  for (const path of [`community/replies?rootId=${root}`, `replies?rootId=${root}&community=1`]) {
+    const response = await call('/api/user/' + path);
+    assert.equal(response.status,404);
+    assert.equal((await response.json()).errorCode,'DISCUSSION_UNAVAILABLE');
+  }
+});
+
+test('blocking a root author protects saved items, quoted activity, retry receipts and nested reply notifications', async () => {
+  await reset();
+  const targetBid = '__public__';
+  const alice = user('Alice');
+  const headers = {...alice, 'Idempotency-Key':'quote-retry-1'};
+  const get = async path => (await call('/api/user/' + path,'GET',null,alice)).json();
+  const root = (await (await call('/api/user/comments','POST',{targetBid,content:'Bob quote'},user('Bob'))).json()).comment.id;
+  const reply = async () => (await (await call('/api/user/community/replies','POST',
+    {targetBid,content:'Alice reply',expectedWikiUserId:101,replyToId:root},headers)).json()).comment;
+  const mine = await reply();
+  assert.equal(mine.replyPreview,'Bob quote');
+  const react = (commentId,kind,actor) => call('/api/user/interactions','PUT',
+    {commentId,kind,expectedWikiUserId:fixedWikiIds[actor]},user(actor));
+  await react(root,'bookmark','Alice');
+  await react(mine.id,'like','Carol');
+  const block = method => call('/api/user/community/preferences',method,
+    {commentId:root,kind:'block',target:102,expectedWikiUserId:101},alice);
+  assert.equal((await block('PUT')).status,200);
+  assert.deepEqual((await get('bookmarks')).comments,[]);
+  for (const item of [await reply(),(await get('community/mine')).comments[0],(await get('community/received-likes')).comments[0]]) {
+    assert.equal(item.id,mine.id);
+    assert.equal(item.content,'Alice reply');
+    assert.equal(item.replyPreview,null);
+    assert.equal(item.replyToName,null);
+  }
+  const nested = async () => {
+    await db.prepare("DELETE FROM write_throttle WHERE key='wiki:103'").run();
+    const response = await call('/api/user/replies','POST',{targetBid,replyToId:mine.id,content:'Carol reply'},user('Carol'));
+    assert.equal(response.status,200);
+  };
+  await nested();
+  assert.equal((await get('notifications')).unreadCount,0);
+  assert.equal((await block('DELETE')).status,200);
+  assert.equal((await get('bookmarks')).comments[0].id,root);
+  assert.equal((await reply()).replyPreview,'Bob quote');
+  await nested();
+  assert.equal((await get('notifications')).unreadCount,1);
 });
 
 test('community discovery and private activity isolate authors and aggregate only visible non-self likes', async () => {
@@ -1616,6 +1682,8 @@ test("0009 migrates pre-0009 rows so renamed owners keep access", async t => {
   assert.deepEqual(noticeOwners.map(row => row.recipient_wiki_user_id), [8001, 8001]);
 
   await migrate(legacy, { from: "0010", through: "0010" });
+  // Current inbox reads enforce block rules even while the community switch is off.
+  await migrate(legacy, { from: '0011', through: '0017' });
   mockWikiUser(t, 8001, "LegacyRenamed");
   const env = { DB: legacy };
   const headers = renamedUser(8001, "LegacyRenamed");
@@ -1623,7 +1691,6 @@ test("0009 migrates pre-0009 rows so renamed owners keep access", async t => {
   const data = await (await notifications(new Request(inbox, { headers }), env, inbox)).json();
   assert.equal(data.unreadCount, 2);
   assert.equal(data.notifications.find(row => row.commentId === reply)?.authorName, "anon");
-  await migrate(legacy, { from: '0011', through: '0017' });
   const comment = new URL(`/api/user/comments?id=${root}`, base);
   const deletion = await deleteComment(new Request(comment, { method: "DELETE", headers }), env, comment);
   assert.equal((await deletion.json()).deleted, true);

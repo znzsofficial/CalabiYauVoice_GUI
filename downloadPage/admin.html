@@ -2635,6 +2635,17 @@
       let pendingModerate = null;
       const commentPreviewById = new Map();
 
+      async function finishModeration(response, successText, dialog) {
+        if (response.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
+        const data = await response.json();
+        if (!response.ok && data.errorCode !== "STALE_REVIEW") throw new Error(data.error || `HTTP ${response.status}`);
+        dialog?.close();
+        if (data.errorCode === "STALE_REVIEW") toast(data.error);
+        else if (data.changed === false) toast("该操作已完成，无需重复处理。");
+        else toast(successText, "success");
+        loadAdminComments();
+      }
+
       $("moderateReason").addEventListener("input", () => {
         $("moderateReasonCount").textContent = `${$("moderateReason").value.length}/200`;
       });
@@ -2643,7 +2654,7 @@
 
       $("moderateConfirm").addEventListener("click", async () => {
         if (!moderateDlg.open || $("moderateConfirm").disabled || !pendingModerate) return;
-        const { id, action, button } = pendingModerate;
+        const { id, action, button, throughId } = pendingModerate;
         const reason = $("moderateReason").value.trim();
         setDialogBusy(moderateDlg, moderationControls, true);
         if (button) button.disabled = true;
@@ -2652,13 +2663,9 @@
           const response = await fetch("/api/admin/comment", {
             method: "PUT",
             headers: { ...headers(), "Content-Type": "application/json" },
-            body: JSON.stringify({ id: Number(id), action, reason, throughId: Number(button.dataset.through) || undefined }),
+            body: JSON.stringify({ id: Number(id), action, reason, throughId }),
           });
-          if (response.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
-          if (!response.ok) throw new Error((await response.json()).error || `HTTP ${response.status}`);
-          moderateDlg.close();
-          toast(`已${actionNames[action] || "处理"} #${id}`, "success");
-          loadAdminComments();
+          await finishModeration(response, `已${actionNames[action] || "处理"} #${id}`, moderateDlg);
         } catch (error) {
           showError($("moderateError"), error.message || "操作失败");
         } finally {
@@ -2717,8 +2724,8 @@
                 <p class="comment-body${c.deletedAt != null ? " is-deleted" : ""}">${escapeHtml(c.content)}</p>
               </td>
               <td class="num">${formatTime(c.createdAt)}</td>
-              <td><div class="actions">
-                ${c.throughId ? `<button type="button" class="sm" data-moderate="dismiss_reports" data-through="${Number(c.throughId)}" data-id="${c.id}">忽略举报</button>` : ""}
+              <td><div class="actions" data-through="${Number(c.throughId) || ''}">
+                ${c.throughId ? `<button type="button" class="sm" data-moderate="dismiss_reports" data-id="${c.id}">忽略举报</button>` : ""}
                 ${c.deletedAt != null ? "" : `<button type="button" class="sm danger" data-cdel="${c.id}">删除</button>`}
                 ${c.deletedAt == null || c.rootId == null ? `<button type="button" class="sm" data-moderate="${c.hiddenAt != null ? "restore" : "hide"}" data-id="${c.id}" data-deleted-root="${c.deletedAt != null && c.rootId == null}">${c.deletedAt != null ? (c.hiddenAt != null ? "取消隐藏讨论" : "隐藏讨论") : (c.hiddenAt != null ? "恢复" : "隐藏")}</button>` : ""}
                 ${c.deletedAt == null && c.hiddenAt == null && c.rootId == null ? `<button type="button" class="sm" data-moderate="${c.pinnedAt != null ? "unpin" : "pin"}" data-id="${c.id}">${c.pinnedAt != null ? "取消置顶" : "置顶"}</button>` : ""}
@@ -2735,13 +2742,14 @@
       }
 
       $("commentTableBody").addEventListener("click", async (e) => {
+        const throughId = Number(e.target.closest("[data-through]")?.dataset.through) || undefined;
         const button = e.target.closest("button[data-moderate]");
         if (button) {
           if (moderateDlg.open || $("moderateConfirm").disabled) return;
           const action = button.dataset.moderate;
           const id = button.dataset.id;
           const deletedRoot = button.dataset.deletedRoot === "true";
-          pendingModerate = { id, action, button };
+          pendingModerate = { id, action, button, throughId };
           $("moderateTitle").textContent = `${actionNames[action] || "处理留言"} #${id}`;
           $("moderateSummary").textContent = commentPreviewById.get(String(id)) || `留言 #${id}`;
           if (deletedRoot) {
@@ -2768,11 +2776,10 @@
           });
           if (!ok) return;
           try {
-            const resp = await fetch(`/api/admin/comment?id=${id}`, { method: "DELETE", headers: headers() });
-            if (resp.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
-            if (!resp.ok) throw new Error((await resp.json()).error || `HTTP ${resp.status}`);
-            toast(`已删除留言 #${id}`, "success");
-            loadAdminComments();
+            const params = new URLSearchParams({ id });
+            if (throughId) params.set("throughId", String(throughId));
+            const resp = await fetch(`/api/admin/comment?${params}`, { method: "DELETE", headers: headers() });
+            await finishModeration(resp, `已删除留言 #${id}`);
           } catch (err) {
             showError($("commentError"), err.message || "删除失败");
           }

@@ -21,9 +21,11 @@ const COMMENT_JOINS = `${AUTHOR_JOIN}
     OR (parent.author_wiki_user_id IS NULL AND parent.author_bid<>'anon' AND pp.bid=parent.author_bid)`;
 const JOIN = `FROM profile_comments c ${COMMENT_JOINS}`;
 // Quotes are live projections, never stored copies. No viewer-specific data on public pages.
-function columns(community) {
+function columns(community, ownComment = false) {
   if (!community) return COMMENT_COLUMNS;
   return `${COMMENT_COLUMNS},
+    ${ownComment ? `EXISTS(SELECT 1 FROM community_preferences pref WHERE pref.owner=c.author_wiki_user_id
+      AND pref.kind='block' AND pref.target=parent.author_wiki_user_id) AS blockedQuote,` : ''}
     CASE WHEN c.root_id IS NULL AND c.target_bid='__public__' THEN c.topic END AS topic,
     c.title, CASE WHEN parent.hidden_at IS NULL AND parent.deleted_at IS NULL THEN parent.author_wiki_user_id END AS replyToWikiId,
     CASE WHEN parent.hidden_at IS NULL AND parent.deleted_at IS NULL AND parent.target_bid=c.target_bid
@@ -32,10 +34,12 @@ function columns(community) {
 }
 function absoluteComment(row, origin) {
   if (!row) return row;
-  const { deletedAt, hiddenAt, ...comment } = row;
+  const { deletedAt, hiddenAt, blockedQuote, ...comment } = row;
   if (deletedAt != null) return { ...comment, ...('title' in comment ? {title:null, replyPreview:null, replyToWikiId:null, likeCount:0} : {}),
     deleted: true, authorBid: "", authorWikiUserId: null, authorName: "已删除留言", authorTag: null,
     authorAvatarUrl: null, content: "该留言已删除", replyToName: null, replyToTag: null };
+  // A user still owns their reply. Do not return a blocked author's name or excerpt in it.
+  if (blockedQuote) Object.assign(comment, { replyToName:null, replyToTag:null, replyPreview:null });
   return { ...comment, deleted: false, authorAvatarUrl: row.authorAvatarUrl?.startsWith("/") ? origin + row.authorAvatarUrl : row.authorAvatarUrl };
 }
 const VISIBLE_ROOT = `c.root_id IS NULL AND c.hidden_at IS NULL AND (c.deleted_at IS NULL OR EXISTS(
@@ -109,7 +113,7 @@ export async function listReplies(request, env, url) {
       ORDER BY c.created_at DESC,c.id DESC LIMIT ?`).bind(...bindings, size + 1),
   ]);
   const root = roots.results[0];
-  if (!root) throw new HttpError(404, "讨论不存在", {}, "DISCUSSION_UNAVAILABLE");
+  if (!root || (community && root.targetBid !== '__public__')) throw new HttpError(404, "讨论不存在", {}, "DISCUSSION_UNAVAILABLE");
   const hasMore = rows.results.length > size;
   const comments = rows.results.slice(0, size).map(row => absoluteComment(row, url.origin));
   if (focusId && comments[0]?.id !== focusId) throw new HttpError(404, "回复已不可用", {}, "FOCUS_UNAVAILABLE");
@@ -124,7 +128,7 @@ export async function listActivity(db, userId, url) {
   const before = integer(url.searchParams.get('before'), null);
   const likes = url.pathname.endsWith('/received-likes');
   const order = likes ? 'latestLike' : 'c.id';
-  const { results } = await db.prepare(`SELECT ${columns(true)},
+  const { results } = await db.prepare(`SELECT ${columns(true, true)},
       ${likes ? 'MAX(i.id) AS latestLike, COUNT(*) AS receivedLikes' : 'NULL AS latestLike'}
     ${JOIN} LEFT JOIN profile_comments root ON root.id=c.root_id
     ${likes ? "JOIN comment_interactions i ON i.comment_id=c.id AND i.kind='like' AND i.wiki_user_id<>c.author_wiki_user_id" : ''}
@@ -147,13 +151,15 @@ export async function listBookmarks(db, userId, url) {
     FROM comment_interactions b JOIN profile_comments c ON c.id=b.comment_id ${COMMENT_JOINS}
     WHERE b.wiki_user_id=? AND b.kind='bookmark' ${before ? 'AND b.id<?' : ''}
       AND c.target_bid='__public__' AND c.root_id IS NULL AND c.deleted_at IS NULL AND c.hidden_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM community_preferences pref WHERE pref.owner=b.wiki_user_id
+        AND pref.kind='block' AND pref.target=c.author_wiki_user_id)
     ORDER BY b.id DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all();
   const comments = results.slice(0, size).map(({ bookmarkId, ...row }) => absoluteComment(row, url.origin));
   return json({ comments, nextCursor: results.length > size ? String(results[size - 1].bookmarkId) : null });
 }
 
 export async function replayComment(db, actor, key, fingerprint, origin, community = false) {
-  const saved = await db.prepare(`SELECT w.fingerprint, ${columns(community)},
+  const saved = await db.prepare(`SELECT w.fingerprint, ${columns(community, true)},
     c.root_id IS NOT NULL AND (root.id IS NULL OR root.hidden_at IS NOT NULL) AS rootUnavailable
     FROM write_requests w LEFT JOIN profile_comments c ON c.id=w.comment_id
     ${COMMENT_JOINS} LEFT JOIN profile_comments root ON root.id=c.root_id

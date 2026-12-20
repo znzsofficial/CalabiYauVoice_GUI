@@ -1,7 +1,7 @@
 import { HttpError, json, text, integer, readJson } from "./http.js";
 import { wikiUser, guestIdentity, sha256 } from "./auth.js";
 import { writeGate, gateCondition, requireClaim } from "./writes.js";
-import { auditStatement } from "./moderation.js";
+import { auditStatement, reportReview, requireFreshReview } from "./moderation.js";
 import { replyNotificationStatement } from "./notifications.js";
 import { storedProfileBid } from "./identity.js";
 import { replayComment } from "./commentQueries.js";
@@ -93,9 +93,10 @@ export async function deleteComment(request, env, url, admin = false) {
   const id = integer(url.searchParams.get("id"));
   if (!id) throw new HttpError(400, "缺少留言 id");
   const owner = admin ? "" : "AND (author_wiki_user_id=? OR (author_wiki_user_id IS NULL AND author_bid<>'anon' AND author_bid=?))";
+  const review = reportReview(admin ? url.searchParams.get("throughId") : null);
   const statement = env.DB.prepare(`UPDATE profile_comments SET content='',title=NULL,pinned_at=NULL,deleted_at=COALESCE(deleted_at,unixepoch())
-    WHERE id=? AND deleted_at IS NULL ${owner}`)
-    .bind(...(admin ? [id] : [id, user.wikiUserId, user.bid]));
+    WHERE id=? AND deleted_at IS NULL ${owner}${review.condition}`)
+    .bind(...(admin ? [id, ...review.bindings] : [id, user.wikiUserId, user.bid]));
   const statements = [statement];
   if (admin) statements.push(auditStatement(env.DB, "delete_comment", id));
   statements.push(env.DB.prepare('DELETE FROM community_reports WHERE comment_id=? AND changes()>0').bind(id));
@@ -107,5 +108,6 @@ export async function deleteComment(request, env, url, admin = false) {
   const results = await env.DB.batch(statements);
   const row = results.at(-1).results[0];
   if (!row) throw new HttpError(404, "留言不存在或无权删除");
+  requireFreshReview(review, results[0]);
   return json({ success: true, deleted: row.deleted_at != null, changed: results[0].meta.changes > 0 });
 }

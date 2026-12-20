@@ -7,6 +7,23 @@ export function auditStatement(db, action, target, reason = "") {
     SELECT 'admin',?,?,? WHERE changes()>0`).bind(action, String(target), reason);
 }
 
+// Only queue actions carry a snapshot. Ordinary board moderation is independent of reports.
+// Guard the mutation itself, so a competing review cannot invalidate a preflight check.
+export function reportReview(throughId) {
+  const through = integer(throughId, null);
+  if (through == null) return { condition: "", bindings: [] };
+  return {
+    condition: " AND (SELECT MAX(r.id) FROM community_reports r WHERE r.comment_id=profile_comments.id)=?",
+    bindings: [through],
+  };
+}
+
+export function requireFreshReview(review, mutation) {
+  if (review.bindings.length && !mutation.meta.changes) {
+    throw new HttpError(409, "举报已变化或已被处理，请重新核对。", {}, "STALE_REVIEW");
+  }
+}
+
 export async function moderate(request, env) {
   const body = await readJson(request);
   const id = integer(String(body.id));
@@ -39,16 +56,18 @@ export async function moderate(request, env) {
   // Visibility of a deleted root still controls its surviving discussion.
   // Restore changes visibility ONLY; it never restores deleted content.
   const visibilityAction = action === "hide" || action === "restore";
+  const review = reportReview(body.throughId);
   const results = await env.DB.batch([
     env.DB.prepare(`UPDATE profile_comments SET ${updates[action]} WHERE id=?
-      AND (deleted_at IS NULL ${visibilityAction ? "OR root_id IS NULL" : ""}) AND ${conditions[action]}`).bind(id),
+      AND (deleted_at IS NULL ${visibilityAction ? "OR root_id IS NULL" : ""}) AND ${conditions[action]}${review.condition}`)
+      .bind(id, ...review.bindings),
     auditStatement(env.DB, action, id, reason),
+    ...(action === 'hide' ? [env.DB.prepare("DELETE FROM community_reports WHERE comment_id=? AND changes()>0").bind(id)] : []),
     env.DB.prepare("SELECT id,root_id,hidden_at,pinned_at,deleted_at FROM profile_comments WHERE id=?").bind(id),
-    ...(action === 'hide' ? [env.DB.prepare(`DELETE FROM community_reports WHERE comment_id=?
-      AND EXISTS(SELECT 1 FROM profile_comments WHERE id=? AND hidden_at IS NOT NULL)`).bind(id,id)] : []),
   ]);
-  const row = results[2].results[0];
+  const row = results.at(-1).results[0];
   if (!row) throw new HttpError(404, "留言不存在");
+  requireFreshReview(review, results[0]);
   if (row.deleted_at != null && !(visibilityAction && row.root_id == null)) throw new HttpError(409, "已删除内容不能恢复或置顶");
   if (["pin", "unpin"].includes(action) && row.root_id != null) throw new HttpError(400, "回复没有置顶状态");
   if (action === "pin" && row.pinned_at == null) {
