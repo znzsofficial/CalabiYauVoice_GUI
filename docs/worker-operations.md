@@ -38,6 +38,10 @@
 
 [社区扩展](user-system-backend.md#社区扩展默认关闭)仅在本地测试环境启用。生产先备份、按序应用 `0015` 至 `0017`，再部署兼容 Worker，保留 `COMMUNITY_ENABLED` 未设置。客户端和举报、屏蔽、审核功能验收并获准后才设为字符串 `1`。需暂停时关闭开关并保留新表与字段，继续使用支持清除标题和互动记录的 Worker；已有公开帖的正文仍按普通留言可见。开关不替代内容审核。
 
+本地可按[隔离验收说明](../scripts/community/README.md)用 0014 快照演练升级与恢复，不需要生产凭据。正式变更时先核对备份可读和恢复目标，再逐项核对迁移结果。任一步失败即暂停后续部署。兼容 Worker 在开关关闭时也需要 0017，先用旧留言板验证读写、通知和管理，再单独决定是否开放。
+
+回退优先关闭入口，验证旧版发现响应、回复通知与管理页。已有社区数据时不得直接回滚到只认识 0014 的 Worker，也不要删除新表。只有必须恢复数据库时才暂停写入、保存故障现场，在独立目标恢复备份并核对备份后新增的数据，再由负责人批准切换匹配的 Worker 和数据库。隔离演练不覆盖生产恢复耗时或备份后写入的合并。
+
 在 `downloadPage/` 下用 `pnpm exec wrangler d1 migrations list calabiyau-db --remote` 核对生产库待迁移清单。新环境需按顺序应用[迁移目录](../downloadPage/migrations/)中的脚本；统计迁移的上线顺序与生产记录见[统计专题](app-usage.md#d1-和上线顺序)。
 
 若本次发布依赖新迁移，先备份数据库（`d1 export` 的输出放在仓库外）；涉及 `0010` 时先按[身份冲突规则](user-system-backend.md#稳定身份与归属)核对旧数据。确认待应用项后，执行 `pnpm exec wrangler d1 migrations apply calabiyau-db --remote`，确认成功且生产密钥已配置，再从项目根目录运行 `.\gradlew.bat webPush`。一并发布 Android 时遵循[版本发布清单](release-version-checklist.md)。
