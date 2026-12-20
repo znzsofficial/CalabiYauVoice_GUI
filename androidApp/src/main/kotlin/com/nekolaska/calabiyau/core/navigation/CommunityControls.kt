@@ -14,9 +14,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.CommunityTopic
 import data.InteractionKind
 import data.ProfileComment
+import data.ReplyNotification
+
+// The Worker supplies a Chinese fallback for unnamed guests, including legacy rows.
+// Only translate that fallback on tagged guests. Never translate a Wiki account name.
+@Composable
+private fun guestLabel(name: String?, tag: String?): String? {
+    if (tag.isNullOrBlank() || (!name.isNullOrBlank() && name != "访客")) return null
+    return stringResource(R.string.community_guest_author, tag)
+}
+
+@Composable
+internal fun ProfileComment.authorLabel(): String =
+    if (isGuest && !deleted) guestLabel(authorName, authorTag) ?: displayAuthor() else displayAuthor()
+
+@Composable
+internal fun ReplyNotification.authorLabel(): String =
+    if (authorBid == "anon") guestLabel(authorName, authorTag) ?: displayAuthor() else displayAuthor()
+
+@Composable
+internal fun ProfileComment.replyLabel(): String {
+    if (replyPreview == null && replyToTag == null && replyToWikiId == null) {
+        when (replyToName) {
+            "已隐藏留言" -> return stringResource(R.string.community_hidden_target)
+            "已删除留言" -> return stringResource(R.string.community_deleted_target)
+        }
+    }
+    val author = guestLabel(replyToName, replyToTag)
+        ?: (replyToName.orEmpty() + replyToTag?.let { "#$it" }.orEmpty())
+    return stringResource(R.string.core_ui_reply_to, author)
+}
 
 internal val CommunityTopic.label get() = when (this) {
     CommunityTopic.GENERAL -> R.string.community_general
@@ -64,13 +95,17 @@ internal fun CommunityFilters(state: MessageBoardState, enabled: Boolean) {
     var search by remember { mutableStateOf(false) }
     val filter = state.filter
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            val label = filter.topic?.label ?: if (filter.query.isEmpty()) R.string.community_recent else R.string.ui_search_results
+            Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+            if (filter.query.isNotEmpty()) Text(filter.query, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (filter.topic != null || filter.query.isNotEmpty()) {
-            TextButton({ state.changeFilter(CommunityFilter()) },enabled = enabled,modifier = Modifier.weight(1f),shape = AppShapes.capsule) {
-                Text(listOfNotNull(filter.topic?.let { stringResource(it.label) },filter.query.takeIf { it.isNotEmpty() }).joinToString(" · "),
-                    Modifier.weight(1f,false),maxLines = 1,overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Outlined.Close,stringResource(R.string.core_ui_close))
+            IconButton({ state.changeFilter(CommunityFilter()) }, enabled = enabled) {
+                Icon(Icons.Outlined.Close,stringResource(R.string.community_clear_filter))
             }
-        } else Text(stringResource(R.string.core_ui_latest),Modifier.weight(1f),style = MaterialTheme.typography.titleSmall)
+        }
         IconButton({ search = true },enabled = enabled) { Icon(Icons.Outlined.Search,stringResource(R.string.community_search)) }
     }
     if (search) {
@@ -101,13 +136,12 @@ internal fun CommunityActions(social: CommunityState, comment: ProfileComment, a
             Icon(if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 stringResource(if (liked) R.string.community_unlike else R.string.community_like),Modifier.size(18.dp),
                 tint = if (liked) colors.error else colors.onSurfaceVariant)
-            Text(" ${state?.likeCount ?: comment.likeCount}",color = colors.onSurfaceVariant)
+            Text(" ${state?.likeCount ?: comment.likeCount}",style = MaterialTheme.typography.labelMedium.tacticalTabular(),color = colors.onSurfaceVariant)
         }
         if (comment.rootId == null && state != null) IconButton({ social.toggle(comment.id, InteractionKind.BOOKMARK) },enabled = !social.busy) {
             Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                 stringResource(if (saved) R.string.community_unsave else R.string.community_save),Modifier.size(20.dp),
                 tint = if (saved) colors.primary else colors.onSurfaceVariant)
         }
-        if (social.owner != null) CommunityMenu(social,comment)
     }
 }

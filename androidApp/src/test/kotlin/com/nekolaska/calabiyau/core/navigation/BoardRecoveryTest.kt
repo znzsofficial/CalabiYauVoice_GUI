@@ -14,6 +14,39 @@ import kotlin.test.assertFailsWith
 
 class BoardRecoveryTest {
     @Test
+    fun guestRetryAfterNicknameChangeUsesOriginalIdentityAndExpiry() {
+        var disk: String? = null
+        var now = 0L
+        val actor = "community:guest:installation"
+        fun store() = BoardDraftStore({ disk }, { disk = it }, { now }).apply { useIdentity(actor) }
+        val initial = store()
+        initial.editPost("攻略", "guides")
+        initial.edit(null, "同一篇文章")
+        val first = initial.prepare(null, "Alice", actor, "guest:installation")
+        val restored = store()
+        assertEquals(first, restored.prepare(null, "Other name", actor, "guest:installation"))
+        now = 7L * 24 * 60 * 60 * 1000
+        assertFailsWith<DraftBlocked> { restored.prepare(null, "Bob", actor, "guest:installation") }
+    }
+
+    @Test
+    fun editingBodyKeepsReplyIdentityAndLateReceiptDoesNotEraseNewText() {
+        var disk: String? = null
+        val actor = "community:wiki:1"
+        val store = BoardDraftStore({ disk }, { disk = it }).apply { useIdentity(actor) }
+        store.selectTarget(10, 12, null, 23)
+        store.edit(10, "原文")
+        val pending = store.prepare(10, null, actor, "wiki:1")
+        store.edit(10, "修改后")
+        store.acknowledge(10, pending.requestId)
+        val restored = BoardDraftStore({ disk }, {}).apply { useIdentity(actor) }.get(10)
+        assertEquals("修改后", restored.content)
+        assertNull(restored.pending)
+        assertEquals(12L, restored.replyToId)
+        assertEquals(23L, restored.replyToWikiId)
+    }
+
+    @Test
     fun uncertainPayloadCannotBeRetriedUnderADifferentSubmissionActor() {
         var disk: String? = null
         val store = BoardDraftStore({ disk }, { disk = it })

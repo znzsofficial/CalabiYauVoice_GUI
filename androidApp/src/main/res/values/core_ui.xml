@@ -10,7 +10,7 @@
     <string name="core_ui_view_discussion">查看讨论</string>
     <string name="core_ui_latest">最新留言</string>
     <string name="core_ui_newest">%1$d 条回复，最新在前</string>
-    <string name="core_ui_focused">已定位通知中的回复，查看最新回复</string>
+    <string name="core_ui_focused">查看最新回复</string>
     <string name="core_ui_reply_count">%1$d 条回复</string>
     <string name="core_ui_reply">回复</string>
     <string name="core_ui_no_replies">还没有回复</string>

@@ -29,6 +29,41 @@ internal class TestBoardPreferences : BoardPreferences {
 }
 
 class MessageBoardStateTest {
+    @Test fun restoredGuestReplyRetainsTargetDespiteFailedSessionAndOffPageReply() = runBlocking {
+        val prefs = TestBoardPreferences()
+        val topic = ProfileComment(10, "owner", content = "question")
+        val target = ProfileComment(12, "other", 23, "private name", content = "answer", rootId = 10)
+        var offPage = false
+        val source = CommunitySource(page = { _, id, _, _ ->
+            ApiResult.Success(when {
+                id == null -> ProfileCommentsResponse(comments = listOf(topic))
+                offPage -> ProfileCommentsResponse(root = topic, hasMore = true, nextCursor = "older")
+                else -> ProfileCommentsResponse(root = topic, comments = listOf(target))
+            })
+        })
+        fun board() = MessageBoardState(this, preferences = prefs, cookies = { "expired" },
+            fetchSession = { ApiResult.Error("Expired", httpStatus = 401) }, source = source)
+        val first = board()
+        yield()
+        first.openThread(topic)
+        yield()
+        first.selectReply(target)
+        first.draft = "first"
+        assertFalse(prefs.draftsJson.orEmpty().contains("private name"))
+        offPage = true
+        val restored = board()
+        yield()
+        restored.openThread(topic)
+        yield()
+        restored.refresh()
+        yield()
+        restored.draft = "changed"
+        assertEquals(12L, restored.replyTarget?.id)
+        assertEquals(23L, restored.replyTarget?.authorWikiUserId)
+        assertEquals("#12", restored.replyTarget?.displayAuthor())
+        assertEquals("changed", restored.draft)
+    }
+
     @Test fun confirmedDeleteCannotReturnFromDiskInANewScreen() = runBlocking {
         var disk: String? = null
         var online = true

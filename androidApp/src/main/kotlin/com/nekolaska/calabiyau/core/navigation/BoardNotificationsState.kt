@@ -31,13 +31,14 @@ internal class BoardNotificationsState(
     private val cookies: () -> String?,
     private val fetch: suspend (String, String?) -> ApiResult<ReplyNotificationsResponse> = CustomUserApi::fetchNotifications,
     private val read: suspend (String, Long?, Long?) -> ApiResult<ReplyNotificationsResponse> = CustomUserApi::readNotifications,
-    private val captureSession: (String) -> (() -> Boolean) = { cookie -> { cookies() == cookie } }
+    private val captureSession: (String) -> (() -> Boolean) = { cookie -> { cookies() == cookie } },
+    private val onSessionRejected: (ApiResult.Error) -> Unit = {}
 ) {
-    constructor(scope: CoroutineScope) : this(scope, WikiAuthHelper::getWikiCookies, captureSession = { cookie ->
+    constructor(scope: CoroutineScope, onRejected: (ApiResult.Error) -> Unit = {}) : this(scope, WikiAuthHelper::getWikiCookies, captureSession = { cookie ->
         val ticket = WikiAuthHelper.beginCookieRequest(cookie)
         val isCurrent = { WikiAuthHelper.isCurrentRequest(ticket) }
         isCurrent
-    })
+    }, onSessionRejected = onRejected)
 
     private class Account(val cookie: String, val isCurrent: () -> Boolean)
 
@@ -67,7 +68,7 @@ internal class BoardNotificationsState(
     fun syncAccount() {
         val cookie = cookies()?.takeUnless { it.isBlank() }
         val previous = account
-        if (cookie == previous?.cookie) return
+        if (cookie == previous?.cookie && previous?.isCurrent?.invoke() != false) return
         account = cookie?.let { Account(it, captureSession(it)) }
         val changed = previous != null || issue?.failure == NotificationFailure.ACCOUNT_CHANGED
         clear()
@@ -81,6 +82,13 @@ internal class BoardNotificationsState(
         syncAccount()
         val login = account
         if (login == null) clearWithIssue(NotificationFailure.SIGN_IN) else load(login, null)
+    }
+
+    /** Revoke old callbacks and in-flight reads even when the cookie did not change. */
+    fun reset() {
+        account = null
+        loading = false
+        clear()
     }
 
     fun canOpen(owner: ListOwner?, item: ReplyNotification): Boolean {
@@ -181,8 +189,9 @@ internal class BoardNotificationsState(
     }
 
     private fun handleFailure(error: ApiResult.Error, failure: NotificationFailure) {
-        if (error.invalidatesNotificationSession()) {
+        if (error.sessionRejected()) {
             clearWithIssue(NotificationFailure.SIGN_IN)
+            onSessionRejected(error)
             return
         }
         val next = NotificationIssue(failure, error)

@@ -45,6 +45,8 @@ internal class CommunityState(
 ) {
     private class Session(val owner: Long, val cookie: String)
     private var session by mutableStateOf<Session?>(null)
+    // A revalidated session of the same owner still needs new rules and interaction state.
+    val sessionKey: Any? get() = session
     val owner get() = session?.takeIf(::owns)?.owner
     var rules by mutableStateOf<Set<CommunityRule>?>(null)
         private set
@@ -66,7 +68,10 @@ internal class CommunityState(
         if (token != ruleVersion || !owns(s)) return
         when (result) {
             is ApiResult.Success -> rules = result.value
-            is ApiResult.Error -> ruleError = result
+            is ApiResult.Error -> {
+                ruleError = result
+                if (result.sessionRejected()) onError(result)
+            }
         }
     }
 
@@ -88,7 +93,19 @@ internal class CommunityState(
             if (token != ruleVersion || !owns(s)) return@moderate
             when (result) {
                 is ApiResult.Success -> rules = result.value
-                is ApiResult.Error -> { onError(result); loadRules() }
+                is ApiResult.Error -> {
+                    // A lost response may already have applied a block. Never render the
+                    // old rules while resolving the write, or after the recovery read fails.
+                    rules = null
+                    if (result.sessionRejected()) {
+                        onError(result)
+                        return@moderate
+                    }
+                    loadRules()
+                    if (!owns(s)) return@moderate
+                    val confirmed = rules ?: return@moderate // ruleError owns the retry UI
+                    if ((rule in confirmed) != (commentId != null)) onError(result)
+                }
             }
         }
     }
@@ -109,6 +126,11 @@ internal class CommunityState(
     private var activityRead: Job? = null
     private var generation = 0L
     private var activityGeneration = 0L
+    // Keep only a per-tab page count across navigation. Rows and cursors are always
+    // re-read, so moderation changes are reflected before the list returns on screen.
+    private val activityDepth = mutableMapOf<CommunityActivity?, Int>()
+    private var currentKind by mutableStateOf<CommunityActivity?>(null)
+    private var firstBatchReady by mutableStateOf(false)
     var busy by mutableStateOf(false)
         private set
     var activityItems by mutableStateOf<List<ProfileComment>>(emptyList())
@@ -126,6 +148,7 @@ internal class CommunityState(
         generation++
         writing?.cancel()
         states.clear(); busy = false
+        activityDepth.clear()
         clearActivity()
     }
 
@@ -176,7 +199,9 @@ internal class CommunityState(
                         if (!owns(s)) return@launch
                         val actual = (check as? ApiResult.Success)?.value?.singleOrNull()
                         val applied = if (kind == InteractionKind.LIKE) actual?.liked else actual?.bookmarked
-                        if (applied != enabled) onError(result)
+                        if (check is ApiResult.Error && check.sessionRejected()) onError(check)
+                        else if (applied != enabled) onError(result)
+                        if (!owns(s)) return@launch
                         actual
                     }
                 }
@@ -188,31 +213,69 @@ internal class CommunityState(
 
     fun clearActivity() {
         activityGeneration++; activityRead?.cancel()
+        firstBatchReady = false
         activityItems = emptyList(); next = null; activityError = null; loadingActivity = false
     }
 
+    fun activityReady(kind: CommunityActivity?) = firstBatchReady && currentKind == kind
+
+    fun openActivity(kind: CommunityActivity?) {
+        clearActivity()
+        // Limit automatic work on deep histories; subsequent pages require a user action.
+        fetchActivity(kind, (activityDepth[kind] ?: 1).coerceIn(1, 3))
+    }
+
     fun loadActivity(kind: CommunityActivity? = null) {
+        if (firstBatchReady && currentKind != kind) return
+        fetchActivity(kind, 1)
+    }
+
+    private fun fetchActivity(kind: CommunityActivity?, pages: Int) {
         val s = session ?: return
         if (!owns(s) || loadingActivity || (activityItems.isNotEmpty() && next == null)) return
         val token = ++activityGeneration
+        currentKind = kind
         loadingActivity = true; activityError = null
         activityRead = scope.launch {
             try {
-                if (!owns(s) || token != activityGeneration) return@launch
-                val result = if (kind == null) saved(s.cookie, next) else activity(s.cookie, kind, next)
-                if (!owns(s) || token != activityGeneration) return@launch
-                when (result) {
-                    is ApiResult.Error -> activityError = result
-                    is ApiResult.Success -> {
-                        if (kind != null && result.value.comments.any { it.authorWikiUserId != s.owner }) {
-                            activityError = ApiResult.Error("Identity changed", apiCode = "IDENTITY_CHANGED")
-                            return@launch
+                var cursor = next
+                var depth = if (cursor == null) 0 else activityDepth[kind] ?: 0
+                val batch = mutableListOf<ProfileComment>()
+                for (page in 1..pages) {
+                    if (!owns(s) || token != activityGeneration) return@launch
+                    val result = if (kind == null) saved(s.cookie, cursor) else activity(s.cookie, kind, cursor)
+                    if (!owns(s) || token != activityGeneration) return@launch
+                    val response = when (result) {
+                        is ApiResult.Success -> result.value
+                        is ApiResult.Error -> {
+                            activityError = result
+                            if (result.sessionRejected()) {
+                                onError(result)
+                                return@launch
+                            }
+                            break
                         }
-                        activityItems = (activityItems + result.value.comments).distinctBy { it.id }
-                        next = result.value.nextCursor
                     }
+                    if (kind != null && response.comments.any { it.authorWikiUserId != s.owner }) {
+                        val error = ApiResult.Error("Identity changed", apiCode = "IDENTITY_CHANGED")
+                        activityError = error
+                        onError(error)
+                        return@launch
+                    }
+                    batch += response.comments
+                    depth++
+                    cursor = response.nextCursor
+                    if (cursor == null) break
                 }
-            } finally { if (token == activityGeneration) loadingActivity = false }
+                if (depth > 0) activityDepth[kind] = depth
+                activityItems = (activityItems + batch).distinctBy { it.id }
+                next = cursor
+            } finally {
+                if (token == activityGeneration && owns(s)) {
+                    loadingActivity = false
+                    firstBatchReady = true
+                }
+            }
         }
     }
 }

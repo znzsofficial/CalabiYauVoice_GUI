@@ -1,5 +1,12 @@
 <resources>
     <string name="community_title">Community</string>
+    <string name="community_no_posts">No posts yet</string>
+    <string name="community_empty_filtered">No visible posts match these filters.</string>
+    <string name="community_body_hint">Write your post…</string>
+    <string name="community_hidden_target">Quoted comment hidden</string>
+    <string name="community_deleted_target">Quoted comment deleted</string>
+    <string name="community_recent">Latest discussions</string>
+    <string name="community_clear_filter">Clear board and search filters</string>
     <string name="community_options">More actions</string>
     <string name="community_report">Report</string>
     <string name="community_submit_report">Submit report</string>
@@ -23,6 +30,8 @@
     <string name="community_received">Likes received: %1$d</string>
     <string name="community_no_likes">No likes received yet</string>
     <string name="community_guest">Guest</string>
+    <string name="community_guest_author">Guest #%1$s</string>
+    <string name="community_continue_guest">Continue as guest</string>
     <string name="community_feed">Feed</string>
     <string name="community_topics">Boards</string>
     <string name="community_general">Chat</string>

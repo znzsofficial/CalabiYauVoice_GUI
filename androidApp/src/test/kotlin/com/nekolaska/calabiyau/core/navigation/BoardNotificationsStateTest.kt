@@ -17,6 +17,26 @@ import kotlin.test.assertTrue
 
 class BoardNotificationsStateTest {
     @Test
+    fun resetAfterBlockDiscardsPreviousInboxEvenWithTheSameCookie() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            var calls = 0
+            val old = CompletableDeferred<ApiResult<ReplyNotificationsResponse>>()
+            val state = BoardNotificationsState(scope, { "account" }, { _, _ ->
+                if (++calls == 1) old.await() else ApiResult.Success(ReplyNotificationsResponse())
+            })
+            state.refresh()
+            state.reset()
+            state.refresh()
+            old.complete(ApiResult.Success(ReplyNotificationsResponse(
+                notifications = listOf(ReplyNotification(9, 1, 2)), unreadCount = 1)))
+            assertTrue(state.items.isEmpty())
+            assertEquals(0, state.unread)
+            assertFalse(state.loading)
+        } finally { scope.cancel() }
+    }
+
+    @Test
     fun oldResponseCannotReplaceNewAccountOrUnlockItsRequest() {
         val scope = CoroutineScope(Dispatchers.Unconfined + Job())
         try {

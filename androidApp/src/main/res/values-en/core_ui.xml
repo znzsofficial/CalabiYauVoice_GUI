@@ -10,7 +10,7 @@
     <string name="core_ui_view_discussion">View discussion</string>
     <string name="core_ui_latest">Latest comments</string>
     <string name="core_ui_newest">Replies (%1$d), newest first</string>
-    <string name="core_ui_focused">Reply found. View latest replies</string>
+    <string name="core_ui_focused">View latest replies</string>
     <string name="core_ui_reply_count">Replies: %1$d</string>
     <string name="core_ui_reply">Reply</string>
     <string name="core_ui_no_replies">No replies yet</string>

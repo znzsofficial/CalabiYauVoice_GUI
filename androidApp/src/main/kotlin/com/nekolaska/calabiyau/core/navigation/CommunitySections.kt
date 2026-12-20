@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
@@ -60,7 +61,7 @@ private val CommunityTopic.cover get() = when (this) {
 
 @Composable
 internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notifications: BoardNotificationsState,
-                              social: CommunityState, second: Boolean, select: (Boolean) -> Unit, choose: (CommunityTopic) -> Unit) {
+                              social: CommunityState, position: LazyListState, second: Boolean, select: (Boolean) -> Unit, choose: (CommunityTopic) -> Unit) {
     if (tab == CommunityTab.BOARDS) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = when {
@@ -68,7 +69,8 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
                 maxWidth / LocalDensity.current.fontScale >= 340.dp -> 2
                 else -> 1
             }
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val recent = board.comments.filterNot { it.deleted || social.blocked(it.authorWikiUserId) }.take(3)
+            LazyColumn(state = position, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(CommunityTopic.entries.chunked(columns),key = { it.first().wire }) { topics ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         topics.forEach { topic ->
@@ -82,14 +84,14 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
                         }
                     }
                 }
-                if (board.comments.isNotEmpty()) item {
-                    Text(stringResource(R.string.core_ui_latest),style = MaterialTheme.typography.titleMedium)
+                if (recent.isNotEmpty()) item {
+                    Text(stringResource(R.string.community_recent),style = MaterialTheme.typography.titleMedium)
                 }
-                items(board.comments.filterNot { it.deleted || social.blocked(it.authorWikiUserId) }.take(3),key = { it.id }) { post ->
+                items(recent,key = { it.id }) { post ->
                     Surface({ board.openThread(post) },shape = AppShapes.compactCard,color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(post.title ?: post.content,style = MaterialTheme.typography.titleSmall,maxLines = 2,overflow = TextOverflow.Ellipsis)
-                            Text(post.displayAuthor(),style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(post.authorLabel(),style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -121,14 +123,20 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
     }
     if (!profile && !second) {
         Box(Modifier.padding(horizontal = 16.dp)) { filters() }
-        ReplyInbox(notifications,{ board.userInfo?.id == user.id },{},board::openNotification,Modifier.fillMaxSize())
+        ReplyInbox(notifications,{ board.userInfo?.id == user.id },{},board::openNotification,Modifier.fillMaxSize(),position)
         return
     }
-    DisposableEffect(social,kind,user.id) {
-        social.clearActivity(); social.loadActivity(kind)
+    DisposableEffect(social, kind, social.sessionKey, social.rules) {
+        social.openActivity(kind)
         onDispose { social.clearActivity() }
     }
-    LazyColumn(contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (!social.activityReady(kind)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(24.dp))
+        }
+        return
+    }
+    LazyColumn(state = position, contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (profile) item {
             Surface(shape = AppShapes.card,color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column {
@@ -159,9 +167,9 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(when {
                         !profile -> stringResource(R.string.community_received,post.receivedLikes)
-                        second -> post.displayAuthor()
-                        post.rootId != null && social.blocked(post.replyToWikiId) -> stringResource(R.string.core_ui_reply)
-                        post.rootId != null -> stringResource(R.string.core_ui_reply_to,post.replyToName.orEmpty())
+                        second -> post.authorLabel()
+                        post.rootId != null && (post.replyToName.isNullOrBlank() || social.blocked(post.replyToWikiId)) -> stringResource(R.string.core_ui_reply)
+                        post.rootId != null -> post.replyLabel()
                         else -> stringResource(CommunityTopic.entries.firstOrNull { it.wire == post.topic }?.label ?: R.string.community_feed)
                     },style = MaterialTheme.typography.labelLarge,color = MaterialTheme.colorScheme.primary)
                     post.title?.let { Text(it,style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold) }

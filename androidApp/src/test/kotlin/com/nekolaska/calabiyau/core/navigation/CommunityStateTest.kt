@@ -7,6 +7,138 @@ import kotlin.test.*
 class CommunityStateTest {
     private val original = CommentInteraction(12, false, false, 0)
 
+    @Test fun discoveryIsSharedButLegacyEditorsFollowTheCurrentAuthorAndThread() = runBlocking {
+        var cookie = "Alice"
+        val prefs = TestBoardPreferences().apply { postAsGuest = false }
+        BoardDraftStore({ null }, { prefs.draftsJson = it }).apply {
+            useIdentity("wiki:101")
+            edit(null, "legacy post")
+            useIdentity("wiki:102")
+            edit(7, "legacy reply")
+            useIdentity("community:wiki:102")
+            editPost("Bob title", CommunityTopic.TEAM.wire)
+            edit(null, "Bob body")
+        }
+        val row = ProfileComment(7, "Alice", content = "thread")
+        val source = CommunitySource(page = { _, root, _, _ ->
+            ApiResult.Success(if (root != null) ProfileCommentsResponse(root = row) else ProfileCommentsResponse(comments = listOf(row)))
+        })
+        val board = MessageBoardState(this, preferences = prefs, source = source, cookies = { cookie },
+            fetchSession = { ApiResult.Success(UserSession(it, if (it == "Alice") 101 else 102)) },
+            fetchProfile = { ApiResult.Success(null) })
+        yield()
+        assertNull(board.community)
+        assertEquals("legacy post", board.draft)
+        cookie = "Bob"; board.syncIdentity(); yield()
+        assertNotNull(board.community)
+        assertEquals("Bob title", board.postTitle)
+        assertEquals(CommunityTopic.TEAM, board.postTopic)
+        board.openThread(row); yield()
+        assertNull(board.community)
+        assertEquals("legacy reply", board.draft)
+        board.closeThread()
+        assertEquals("Bob body", board.draft)
+        cookie = "Alice"; board.syncIdentity(); yield()
+        assertNull(board.community)
+        assertEquals("legacy post", board.draft)
+        assertEquals("", board.postTitle)
+    }
+
+    @Test fun failedDiscoveryDoesNotExposeCachedCommentsToAnUnverifiedViewer() = runBlocking {
+        val cached = ProfileCommentsResponse(comments = listOf(ProfileComment(1, "Bob", content = "cached")))
+        val board = MessageBoardState(this, preferences = TestBoardPreferences(), cookies = { "Alice" },
+            fetchSession = { ApiResult.Success(UserSession("Alice", 101)) },
+            fetchProfile = { ApiResult.Success(null) }, readListCache = { SharedJson.encodeToString(cached) },
+            reserveListWrite = { { error("unexpected cache write") } },
+            fetchPage = { _,_,_ -> ApiResult.Error("offline") })
+        yield()
+        assertEquals(cached.comments, board.comments)
+        assertTrue(board.viewerPending)
+        assertFalse(board.loading)
+        assertEquals("offline", board.error)
+    }
+
+    @Test fun discoveryAndSessionChangesNeverRenderBeforeTheViewersRules() = runBlocking {
+        var cookie = "A"
+        val discovery = CompletableDeferred<ApiResult<ProfileCommentsResponse>>()
+        val first = CompletableDeferred<ApiResult<UserSession>>()
+        val block = CommunityRule("block", 102)
+        val social = CommunityState(this, { cookie }, { error("unexpected failure") },
+            preferences = { _, owner, _, _ -> ApiResult.Success(if (owner == 101L) setOf(block) else emptySet()) })
+        val board = MessageBoardState(this, readListCache = { null }, reserveListWrite = { { error("cache write") } },
+            preferences = TestBoardPreferences().apply { postAsGuest = false }, cookies = { cookie },
+            fetchSession = { if (it == "A") first.await() else ApiResult.Success(UserSession("B", 103)) },
+            fetchProfile = { ApiResult.Success(null) }, fetchPage = { _, _, _ -> discovery.await() },
+            socialFactory = { social })
+        yield()
+        assertTrue(board.viewerPending)
+        discovery.complete(ApiResult.Success(ProfileCommentsResponse(communityEnabled = true)))
+        yield()
+        assertTrue(board.viewerPending)
+        first.complete(ApiResult.Success(UserSession("A", 101)))
+        yield()
+        assertTrue(board.viewerPending)
+        social.loadRules()
+        assertFalse(board.viewerPending)
+        assertTrue(social.blocked(102))
+        val old = social.sessionKey
+        cookie = "B"
+        board.syncIdentity()
+        assertTrue(board.viewerPending)
+        yield()
+        assertNotSame(old, social.sessionKey)
+        assertTrue(board.viewerPending)
+        social.loadRules()
+        assertFalse(board.viewerPending)
+        assertFalse(social.blocked(102))
+        board.handleSessionError(ApiResult.Error("expired", httpStatus = 401))
+        assertNull(board.userInfo)
+        assertNull(social.owner)
+        assertTrue(board.viewerPending)
+        assertTrue(board.canContinueAsGuest)
+        board.togglePostingAsGuest()
+        assertFalse(board.viewerPending)
+        assertNull(board.error)
+        assertTrue(board.postingAsGuest)
+        assertFalse(board.identityLoaded)
+    }
+
+    @Test fun lostBlockReceiptAndFailedReadDoNotReuseUnblockedRules() = runBlocking {
+        var requests = 0
+        val social = CommunityState(this, { "A" }, {}, preferences = { _, _, _, _ ->
+            if (++requests == 1) ApiResult.Success(emptySet()) else ApiResult.Error("offline")
+        })
+        social.bind(101, "A")
+        social.loadRules()
+        social.changeRule(CommunityRule("block", 102), 12)
+        yield()
+        assertNull(social.rules)
+        assertNotNull(social.ruleError)
+        assertEquals(3, requests)
+    }
+
+    @Test fun lostModerationReceiptUsesReadBackAndDoesNotRetryTheWrite() = runBlocking {
+        var server = emptySet<CommunityRule>()
+        var writes = 0
+        val social = CommunityState(this, { "Alice" }, { error("confirmed changes must not show a failure") },
+            preferences = { _, _, rule, comment ->
+                if (rule == null) ApiResult.Success(server)
+                else {
+                    writes++
+                    server = if (comment != null) server + rule else server - rule
+                    ApiResult.Error("response lost")
+                }
+            })
+        social.bind(101, "Alice")
+        social.loadRules()
+        val rule = CommunityRule("block", 102)
+        social.changeRule(rule, 3); yield()
+        assertTrue(social.blocked(102))
+        social.changeRule(rule, null); yield()
+        assertEquals(emptySet(), social.rules)
+        assertEquals(2, writes)
+    }
+
     @Test fun moderationKeepsRulesPrivateAndNeverResubmitsReports() = runBlocking {
         var cookie = "A"
         val delivered = CompletableDeferred<Unit>()
@@ -55,6 +187,35 @@ class CommunityStateTest {
         state.bind(101,"A"); state.loadActivity(CommunityActivity.MINE); yield()
         state.clearActivity(); state.loadActivity(CommunityActivity.LIKES); yield(); delayed.complete(Unit); yield()
         assertEquals("IDENTITY_CHANGED",state.activityError?.apiCode); assertTrue(state.activityItems.isEmpty())
+    }
+
+    @Test fun activityReturnRefetchesBoundedPagesWithoutSharingDepthOrOldContent() = runBlocking {
+        var calls = 0
+        var content = "old"
+        val state = CommunityState(this, { "A" }, { error("unexpected failure") }, saved = { _, before ->
+            calls++
+            val id = before?.toLong() ?: 1L
+            val row = ProfileComment(id, "Alice", content = content)
+            ApiResult.Success(ProfileCommentsResponse(comments = listOf(row), nextCursor = (id + 1).toString()))
+        })
+        state.bind(101, "A")
+        state.openActivity(null)
+        yield()
+        repeat(3) { state.loadActivity(); yield() }
+        assertEquals(4, calls)
+        state.clearActivity()
+        content = "fresh"
+        state.openActivity(null)
+        assertFalse(state.activityReady(null))
+        assertTrue(state.activityItems.isEmpty())
+        yield()
+        assertTrue(state.activityReady(null))
+        assertEquals(listOf("fresh", "fresh", "fresh"), state.activityItems.map { it.content })
+        assertEquals(7, calls)
+        state.bind(102, "A")
+        state.openActivity(null)
+        yield()
+        assertEquals(8, calls)
     }
 
     @Test fun paginationRequestsOnlyNewIdsAndRefreshRemovesMissingRows() = runBlocking {

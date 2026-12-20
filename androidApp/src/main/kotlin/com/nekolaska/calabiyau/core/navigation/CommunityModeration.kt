@@ -18,7 +18,7 @@ import data.ProfileComment
 import data.ReportReason
 
 @Composable
-internal fun CommunityMenu(social: CommunityState, comment: ProfileComment) {
+internal fun CommunityMenu(social: CommunityState, comment: ProfileComment, delete: (() -> Unit)?) {
     val owner = social.owner ?: return
     val own = owner == comment.authorWikiUserId
     val mute = CommunityRule("mute",comment.rootId ?: comment.id)
@@ -30,6 +30,8 @@ internal fun CommunityMenu(social: CommunityState, comment: ProfileComment) {
             Icon(Icons.Outlined.MoreHoriz,stringResource(R.string.community_options),Modifier.size(20.dp))
         }
         DropdownMenu(menu,{ menu = false },shape = AppShapes.compactCard) {
+            if (delete != null) DropdownMenuItem(text = { Text(stringResource(R.string.core_ui_delete)) },
+                onClick = { menu = false; delete() })
             if (!own) DropdownMenuItem(text = { Text(stringResource(R.string.community_report)) },onClick = {
                 menu = false; report = true
             })

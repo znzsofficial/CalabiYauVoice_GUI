@@ -24,6 +24,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+internal fun ApiResult.Error.sessionRejected() = invalidatesNotificationSession() || apiCode == "IDENTITY_CHANGED"
+
 internal data class BoardPage(
     val comments: List<ProfileComment> = emptyList(),
     val root: ProfileComment? = null,
@@ -81,7 +83,9 @@ internal class MessageBoardState(
     },
     private val preferences: BoardPreferences = AppBoardPreferences,
     private val cookies: () -> String? = WikiAuthHelper::getWikiCookies,
-    private val fetchSession: suspend (String) -> ApiResult<UserSession> = { CustomUserApi.fetchSession(it) },
+    // An explicit board refresh/re-entry must not resurrect an account rejected by a
+    // private endpoint just because the exact same cookie was cached for 60 seconds.
+    private val fetchSession: suspend (String) -> ApiResult<UserSession> = { CustomUserApi.fetchSession(it, forceRefresh = true) },
     private val fetchProfile: suspend (Long) -> ApiResult<CustomUserProfile?> = { CustomUserApi.fetchProfile(wikiId = it) },
     private val fetchPage: suspend (String?, Long?, Long?) -> ApiResult<ProfileCommentsResponse> = { cursor, rootId, focusId ->
         CustomUserApi.fetchComments(bid = "__public__", before = cursor, rootId = rootId, focusId = focusId)
@@ -104,8 +108,13 @@ internal class MessageBoardState(
         private set
     var identityLoaded by mutableStateOf(false)
         private set
-    var nickname by mutableStateOf(preferences.nickname.orEmpty())
-        private set
+    private var preferredNickname by mutableStateOf(preferences.nickname.orEmpty())
+    val nickname: String
+        get() {
+            draftVersion
+            val retry = drafts.get(threadId).retryFor(threadId) ?: return preferredNickname
+            return retry.authorName.orEmpty()
+        }
     var comments by mutableStateOf<List<ProfileComment>>(emptyList())
         private set
     var pinned by mutableStateOf<List<ProfileComment>>(emptyList())
@@ -130,22 +139,43 @@ internal class MessageBoardState(
         private set
     var community by mutableStateOf(source?.let { newCommunity() })
         private set
-    private fun newCommunity() = socialFactory?.invoke() ?: CommunityState(scope, cookies, { error = errorText(it) })
-    private var awaitingIdentity = false
+    // An unfinished legacy draft keeps its original transport. It must still respect the
+    // current viewer's privacy rules once a community-capable server has been discovered.
+    var viewer by mutableStateOf(community)
+        private set
+    private var discoveryUnverified by mutableStateOf(false)
+    var verifyingIdentity by mutableStateOf(false)
+        private set
+    private var signedOut by mutableStateOf(false)
+    val canContinueAsGuest get() = signedOut && !postingAsGuest
+    val viewerPending: Boolean get() =
+        (discoveryUnverified && !observedCookie.isNullOrBlank()) ||
+            (viewer != null && ((!identityLoaded && !(signedOut && postingAsGuest)) ||
+                (userInfo != null && viewer?.rules == null)))
 
+    private fun newCommunity() = socialFactory?.invoke() ?: CommunityState(scope, cookies, ::handleSessionError)
+
+    fun handleSessionError(result: ApiResult.Error) {
+        error = errorText(result)
+        if (!result.sessionRejected()) return
+        authGeneration++
+        identityJob?.cancel()
+        nextIdentityRetryAt = Long.MAX_VALUE
+        verifyingIdentity = false
+        clearIdentity()
+        signedOut = result.httpStatus == 401
+    }
     private fun enterCommunity() {
-        awaitingIdentity = !identityLoaded && !postingAsGuest
-        if (awaitingIdentity) return
-        // Never replace a legacy draft or pending request while the editor is in use.
-        val current = drafts.get(null)
-        if (current.pending != null || current.content.isNotEmpty() || posting || deletingId != null) return
-        activeSource = CommunitySource()
-        community = newCommunity().also { social ->
-            val owner = userInfo?.id
-            val cookie = identityCookie
-            if (identityLoaded && owner != null && cookie != null) social.bind(owner,cookie)
+        if (viewer == null) {
+            viewer = newCommunity().also { social ->
+                val owner = userInfo?.id
+                val cookie = identityCookie
+                if (identityLoaded && owner != null && cookie != null) social.bind(owner, cookie)
+            }
+            threadPages.clear()
         }
-        threadPages.clear()
+        // Read live quotes and author IDs even while finishing an old draft.
+        if (activeSource == null) activeSource = CommunitySource()
         bindDraftIdentity()
     }
     var filter by mutableStateOf(CommunityFilter())
@@ -160,6 +190,7 @@ internal class MessageBoardState(
     val postTitle: String get() { draftVersion; return if (postingAsGuest || cookies() == identityCookie) drafts.get(null).title else "" }
     val postTopic: CommunityTopic get() {
         draftVersion
+        if (!postingAsGuest && (!identityLoaded || cookies() != identityCookie)) return filter.topic ?: CommunityTopic.GENERAL
         return CommunityTopic.entries.find { it.wire == drafts.get(null).topic } ?: filter.topic ?: CommunityTopic.GENERAL
     }
     fun editPost(title: String, topic: CommunityTopic) {
@@ -182,12 +213,13 @@ internal class MessageBoardState(
     var draft: String
         get() { draftVersion; return if (postingAsGuest || cookies() == identityCookie) drafts.get(threadId).content else "" }
         set(value) {
+            if (posting) return
             if (!postingAsGuest && (!identityLoaded || cookies() != identityCookie)) { syncIdentity(); return }
             if (value.length <= 200) {
                 if (community != null && threadId == null && drafts.get(null).topic == null) {
                     drafts.editPost(postTitle, postTopic.wire)
                 }
-                drafts.edit(threadId, value, replyTarget?.id, replyTarget?.displayAuthor())
+                drafts.edit(threadId, value)
                 draftVersion++
             }
         }
@@ -213,12 +245,13 @@ internal class MessageBoardState(
         private set
 
     val replyTargetBlocked: Boolean get() {
-        val target = replyTarget ?: root ?: return false
+        if (viewer?.blocked(root?.authorWikiUserId) == true) return true
+        val target = replyTarget ?: return false
         val author = target.authorWikiUserId ?: comments.find { it.id == target.id }?.authorWikiUserId
-        return community?.blocked(author) == true
+        return viewer?.blocked(author) == true
     }
     val canSend: Boolean
-        get() = canSubmitDraft && !replyTargetUnavailable && !replyTargetBlocked
+        get() = !viewerPending && canSubmitDraft && !replyTargetUnavailable && !replyTargetBlocked
 
     private val canSubmitDraft: Boolean
         get() {
@@ -235,6 +268,7 @@ internal class MessageBoardState(
             return
         }
         postingAsGuest = !postingAsGuest
+        if (signedOut && postingAsGuest) error = null
         preferences.postAsGuest = postingAsGuest
         bindDraftIdentity()
         restoreReplyTarget()
@@ -246,6 +280,11 @@ internal class MessageBoardState(
             postingAsGuest -> "guest:$guestId"
             identityLoaded -> userInfo?.id?.let { "wiki:$it" } ?: "guest:$guestId"
             else -> null
+        }
+        // Capability belongs to the server. The editor and retry namespace belong to
+        // this author and this discussion, including when the cookie changes in place.
+        if (owner != null) {
+            community = viewer?.takeUnless { drafts.hasLegacyDraft(owner, threadId) }
         }
         drafts.useIdentity(if (community != null && owner != null) "community:$owner" else owner)
         draftVersion++
@@ -263,44 +302,54 @@ internal class MessageBoardState(
         if (cookies() != observedCookie || (!identityLoaded && identityJob?.isActive != true && now() >= nextIdentityRetryAt)) refreshIdentity()
     }
 
-    private fun refreshIdentity() {
-        community?.reset()
-        val token = ++authGeneration
-        identityJob?.cancel()
+    fun resumeBoard() {
+        // A stable Cookie does not prove the server session or privacy rules are still valid.
+        if (viewer != null && !posting && deletingId == null && viewer?.busy != true) refresh()
+        else syncIdentity()
+    }
+
+    private fun clearIdentity() {
+        viewer?.reset()
         identityLoaded = false
-        nextIdentityRetryAt = Long.MAX_VALUE
+        identityCookie = null
         userInfo = null
         profile = null
         replyTarget = null
         bindDraftIdentity()
+    }
+
+    private fun refreshIdentity() {
+        val token = ++authGeneration
+        identityJob?.cancel()
+        nextIdentityRetryAt = Long.MAX_VALUE
+        signedOut = false
+        clearIdentity()
         val cookie = cookies()
         observedCookie = cookie
+        verifyingIdentity = true
         identityJob = scope.launch {
             try {
-                userInfo = null
-                profile = null
                 if (!cookie.isNullOrBlank()) {
-                when (val result = fetchSession(cookie)) {
-                    is ApiResult.Success -> {
-                        if (token != authGeneration || cookies() != cookie) return@launch
-                        userInfo = WikiUserApi.UserInfo(result.value.wikiUserId, result.value.bid)
-                        community?.bind(result.value.wikiUserId, cookie)
-                    }
-                    is ApiResult.Error -> {
-                        if (token == authGeneration) {
-                            error = errorText(result)
-                            if (result.httpStatus != 401) nextIdentityRetryAt = now() + 20_000
+                    val result = fetchSession(cookie)
+                    if (token != authGeneration || cookies() != cookie) return@launch
+                    when (result) {
+                        is ApiResult.Success -> {
+                            userInfo = WikiUserApi.UserInfo(result.value.wikiUserId, result.value.bid)
+                            viewer?.bind(result.value.wikiUserId, cookie)
                         }
-                        return@launch
+                        is ApiResult.Error -> {
+                            error = errorText(result)
+                            signedOut = result.httpStatus == 401
+                            if (!result.sessionRejected()) nextIdentityRetryAt = now() + 20_000
+                            return@launch
+                        }
                     }
-                }
-                if (userInfo == null) { error = textFor(R.string.core_ui_login, "请重新登录 Wiki"); return@launch }
                 }
                 if (token != authGeneration || cookies() != cookie) return@launch
                 identityCookie = cookie
                 identityLoaded = true
+                verifyingIdentity = false
                 bindDraftIdentity()
-                if (awaitingIdentity && threadId == null) enterCommunity()
                 preferences.lastIdentity = userInfo?.name ?: "访客"
                 restoreReplyTarget()
                 userInfo?.let { user ->
@@ -309,12 +358,23 @@ internal class MessageBoardState(
                         is ApiResult.Error -> Unit
                     }
                 }
-            } finally { if (token == authGeneration && cookies() != cookie) identityLoaded = false }
+            } finally {
+                if (token == authGeneration) {
+                    verifyingIdentity = false
+                    if (cookies() != cookie) clearIdentity()
+                }
+            }
         }
     }
 
     fun updateNickname(value: String) {
-        if (value.length <= 20) { nickname = value; preferences.nickname = value }
+        if (posting || value.length > 20) return
+        if (drafts.get(threadId).retryFor(threadId) != null) {
+            error = textFor(R.string.core_ui_pending, "上次发送结果待确认，重试仍使用原身份。")
+            return
+        }
+        preferredNickname = value
+        preferences.nickname = value
     }
 
     fun openThread(comment: ProfileComment) {
@@ -324,6 +384,7 @@ internal class MessageBoardState(
         savePage()
         cancelRead()
         threadId = comment.rootId ?: comment.id
+        bindDraftIdentity()
         val cached = threadPages[threadId]
         pageLoaded = cached != null
         restorePage(cached ?: BoardPage(root = if (comment.rootId == null) comment else null))
@@ -338,6 +399,7 @@ internal class MessageBoardState(
         savePage()
         cancelRead()
         threadId = null; root = null; replyTarget = null
+        bindDraftIdentity()
         val cached = boardPage
         pageLoaded = cached != null
         restorePage(cached ?: BoardPage())
@@ -348,7 +410,8 @@ internal class MessageBoardState(
         if (!postingAsGuest && cookies() != identityCookie) { syncIdentity(); return }
         if ((identityLoaded || postingAsGuest) && !posting && root?.deleted != true && comment?.deleted != true) {
             replyTarget = comment
-            drafts.selectTarget(threadId, comment?.id, comment?.displayAuthor())
+            drafts.selectTarget(threadId, comment?.id, comment?.displayAuthor()?.takeIf { viewer == null },
+                comment?.authorWikiUserId)
             draftVersion++
         }
     }
@@ -361,7 +424,7 @@ internal class MessageBoardState(
     private fun savePage() {
         if (!pageLoaded) return
         val id = threadId
-        if (id == null) boardPage = page() else if (community == null) threadPages[id] = page()
+        if (id == null) boardPage = page() else if (viewer == null) threadPages[id] = page()
     }
     private fun cancelRead() {
         generation++
@@ -371,7 +434,8 @@ internal class MessageBoardState(
     private fun restoreReplyTarget() {
         val stored = drafts.get(threadId)
         replyTarget = stored.replyToId?.let { id ->
-            comments.find { it.id == id } ?: ProfileComment(id = id, authorBid = "", authorName = stored.replyToName, content = "")
+            comments.find { it.id == id } ?: ProfileComment(id = id, authorBid = "#$id",
+                authorWikiUserId = stored.replyToWikiId, authorName = stored.replyToName.takeIf { viewer == null }, content = "")
         }
         if ((identityLoaded || postingAsGuest) && (root?.deleted == true || replyTarget?.deleted == true)) {
             drafts.markTargetUnavailable(threadId)
@@ -394,6 +458,7 @@ internal class MessageBoardState(
         if (posting || deletingId != null) return
         savePage(); cancelRead()
         threadId = rootId
+        bindDraftIdentity()
         val cached = threadPages[rootId]
         pageLoaded = cached != null
         restorePage(cached ?: BoardPage())
@@ -414,12 +479,13 @@ internal class MessageBoardState(
         listJob?.cancel()
         val token = ++generation
         val selected = threadId
+        val discovery = activeSource == null && cursor == null && selected == null
+        if (discovery) discoveryUnverified = true
         var networkSucceeded = false
 
-        // 首屏主列表：先渲染磁盘缓存（公开数据，身份类 UI 由独立状态驱动），
-        // 网络刷新在后台继续，完成后无感覆盖。缓存读取独立于 listJob（不受取消影响），
-        // 仅在期间没有新数据到达时渲染。
-        if (community == null && cursor == null && focusId == null && selected == null && comments.isEmpty()) {
+        // Only the legacy board has a disk cache. With a login cookie, keep cached
+        // rows behind the privacy gate until the live capability check completes.
+        if (activeSource == null && cursor == null && focusId == null && selected == null && comments.isEmpty()) {
             scope.launch {
                 readListCache()?.let { cached ->
                     bestEffort {
@@ -431,7 +497,7 @@ internal class MessageBoardState(
                             total = data.total
                             nextCursor = data.nextCursor
                             pageLoaded = true
-                            loading = false
+                            if (!viewerPending) loading = false
                         }
                     }
                 }
@@ -441,16 +507,20 @@ internal class MessageBoardState(
         loading = true; error = null
         listJob = scope.launch {
             try {
-                val publish = if (community == null && cursor == null && focusId == null && selected == null) reserveListWrite() else null
+                val publish = if (activeSource == null && cursor == null && focusId == null && selected == null) reserveListWrite() else null
                 val source = activeSource
                 val response = if (source == null) fetchPage(cursor, selected, focusId)
                     else source.page(filter, selected, cursor, focusId)
                 when (val result = response) {
                     is ApiResult.Success -> if (token == generation) {
                         val data = result.value
-                        if (source == null && cursor == null && selected == null) {
-                            awaitingIdentity = false
+                        if (discovery) {
+                            discoveryUnverified = false
                             if (data.communityEnabled) enterCommunity()
+                            else {
+                                viewer?.reset()
+                                viewer = null
+                            }
                         }
                         networkSucceeded = true
                         comments = if (cursor == null) data.comments else (comments + data.comments).distinctBy { it.id }
@@ -459,9 +529,10 @@ internal class MessageBoardState(
                         root = data.root
                         pinned = data.pinnedComments
                         if (cursor == null) pageRevision++
+                        if (selected != null) restoreReplyTarget()
                         val target = replyTarget
-                        if ((identityLoaded || postingAsGuest) && (data.root?.deleted == true || comments.any { it.id == target?.id && it.deleted } ||
-                                (target != null && cursor == null && !data.hasMore && comments.none { it.id == target.id }))) {
+                        if ((identityLoaded || postingAsGuest) && target != null && cursor == null &&
+                            focusId == null && !data.hasMore && comments.none { it.id == target.id }) {
                             drafts.markTargetUnavailable(threadId)
                             draftVersion++
                         }
@@ -472,17 +543,18 @@ internal class MessageBoardState(
                     is ApiResult.Error -> if (token == generation) {
                         error = errorText(result)
                         if (focusId != null && result.apiCode == "FOCUS_UNAVAILABLE") {
+                            viewer?.clearActivity()
                             focusedReplyId = null
                             focusScrollPending = false
                             load(null)
                             return@launch
                         }
                         if (selected != null && result.invalidatesDiscussion()) {
-                            if (community != null) {
+                            if (viewer != null) {
                                 boardPage = boardPage?.let { old ->
                                     old.copy(comments = old.comments.filterNot { it.id == selected }, pinned = old.pinned.filterNot { it.id == selected })
                                 }
-                                community?.clearActivity()
+                                viewer?.clearActivity()
                             }
                             restorePage(page().afterLoadFailure(result))
                             threadPages.remove(selected)
@@ -490,12 +562,16 @@ internal class MessageBoardState(
                         }
                     }
                 }
-            } finally { if (token == generation) loading = false }
+            } finally {
+                if (token == generation) {
+                    loading = false
+                }
+            }
         }
     }
 
     fun send() {
-        if (!canSubmitDraft) return
+        if (!canSend) return
         val selected = threadId
         val cookie = if (postingAsGuest) null else cookies()
         if (!postingAsGuest && cookie != identityCookie) {
@@ -505,28 +581,42 @@ internal class MessageBoardState(
         }
         val authorName = if (cookie.isNullOrBlank()) nickname.trim().ifBlank { null } else null
         val actor = drafts.currentOwner ?: return
+        val submissionSource = activeSource.takeIf { community != null }
         val ownerId = if (cookie.isNullOrBlank()) null else userInfo?.id ?: return
         val submissionActor = if (ownerId == null) "guest:$guestId" else "wiki:$ownerId"
         val authToken = authGeneration
         val targetBid = root?.targetBid ?: "__public__"
+        val previousRequest = drafts.get(selected).pending?.requestId
         val pending = try { drafts.prepare(selected, authorName, actor, submissionActor, targetBid) }
             catch (e: DraftBlocked) { error = textFor(e.label, "留言未发送"); return }
+        // Only unlock a newly created request known not to have reached the server.
+        // A failed retry says nothing about whether the original request was accepted.
+        fun unsent() {
+            if (previousRequest == pending.requestId) return
+            drafts.acknowledge(selected, pending.requestId, actor, sent = false)
+            draftVersion++
+        }
+        draftVersion++
         posting = true; error = null
         scope.launch {
             try {
                 if (!withContext(Dispatchers.IO) { preferences.flushDrafts() }) {
+                    unsent()
                     error = textFor(R.string.core_ui_draft_error, "待发送留言保存失败")
                     return@launch
                 }
-                if (community != null && !postingAsGuest && (authToken != authGeneration || cookies() != cookie)) {
+                if (!postingAsGuest && (authToken != authGeneration || cookies() != cookie)) {
+                    unsent()
                     error = textFor(R.string.core_ui_changed_unsent, "登录身份已切换，本次未发送")
                     return@launch
                 }
-                val source = activeSource
-                val response = if (source == null) post(pending.targetBid ?: targetBid, pending, cookie, guestId)
-                    else source.publish(pending, cookie?.takeIf { it.isNotBlank() }, ownerId, guestId)
-                if (community != null && !postingAsGuest && (authToken != authGeneration || cookies() != cookie)) {
-                    if (response is ApiResult.Success) drafts.acknowledge(selected, pending.requestId, actor)
+                val response = if (submissionSource == null) post(pending.targetBid ?: targetBid, pending, cookie, guestId)
+                    else submissionSource.publish(pending, cookie?.takeIf { it.isNotBlank() }, ownerId, guestId)
+                if (!postingAsGuest && (authToken != authGeneration || cookies() != cookie)) {
+                    if (response is ApiResult.Success) {
+                        drafts.acknowledge(selected, pending.requestId, actor)
+                        draftVersion++
+                    }
                     return@launch
                 }
                 when (val result = response) {
@@ -534,7 +624,8 @@ internal class MessageBoardState(
                         drafts.acknowledge(selected, pending.requestId, actor)
                         draftVersion++
                         if (postingAsGuest || (identityLoaded && identityCookie == cookie)) replyTarget = null
-                        if (community != null && selected == null) {
+                        if (submissionSource == null && viewer != null) bindDraftIdentity()
+                        if (submissionSource != null && selected == null) {
                             published++
                             filter = CommunityFilter(CommunityTopic.entries.find { it.wire == pending.topic })
                             boardPage = null; restorePage(BoardPage()); pageLoaded = false
@@ -542,7 +633,7 @@ internal class MessageBoardState(
                         load(null)
                     }
                     is ApiResult.Error -> {
-                        error = errorText(result)
+                        if (ownerId != null) handleSessionError(result) else error = errorText(result)
                         if (result.apiCode in setOf("IDEMPOTENT_RESULT_DELETED", "IDEMPOTENT_RESULT_HIDDEN")) {
                             drafts.acknowledge(selected, pending.requestId, actor)
                             draftVersion++
@@ -564,6 +655,7 @@ internal class MessageBoardState(
         if (!identityLoaded || cookies() != identityCookie) { syncIdentity(); return }
         if (posting || loading || deletingId != null || comment.deleted) return
         val cookie = cookies() ?: return
+        val token = authGeneration
         deletingId = comment.id; error = null
         scope.launch {
             var success = false
@@ -585,7 +677,7 @@ internal class MessageBoardState(
                         updateCachedRoot()
                         savePage()
                     }
-                    is ApiResult.Error -> error = errorText(result)
+                    is ApiResult.Error -> if (token == authGeneration && cookies() == cookie) handleSessionError(result)
                 }
             } finally { deletingId = null }
             if (success) refresh()
