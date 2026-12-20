@@ -1,6 +1,11 @@
 package com.nekolaska.calabiyau.core.navigation
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
@@ -67,32 +72,77 @@ internal fun CommunityTopics(selected: CommunityTopic?, enabled: Boolean, choose
 }
 
 @Composable
-internal fun CommunityFilters(state: MessageBoardState, enabled: Boolean) {
-    var search by remember { mutableStateOf(false) }
+internal fun CommunityFilters(
+    state: MessageBoardState,
+    enabled: Boolean,
+    searching: Boolean,
+    onSearchChange: (Boolean) -> Unit
+) {
     val filter = state.filter
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            val label = filter.topic?.label ?: if (filter.query.isEmpty()) R.string.community_recent else R.string.ui_search_results
-            Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
-            if (filter.query.isNotEmpty()) Text(filter.query, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var choosing by remember { mutableStateOf(false) }
+    val label = filter.topic?.label ?: R.string.community_recent
+    if (searching) {
+        var query by remember(filter) { mutableStateOf(filter.query) }
+        val focus = remember { FocusRequester() }
+        fun submit() {
+            if (!enabled) return
+            state.changeFilter(filter.copy(query = query.trim()))
+            onSearchChange(false)
         }
-        if (filter.topic != null || filter.query.isNotEmpty()) {
-            IconButton({ state.changeFilter(CommunityFilter()) }, enabled = enabled) {
-                Icon(Icons.Outlined.Close,stringResource(R.string.community_clear_filter))
+        OutlinedTextField(
+            query, { if (it.length <= 60) query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).focusRequester(focus),
+            singleLine = true,
+            shape = AppShapes.capsule,
+            placeholder = { Text(stringResource(R.string.community_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submit() }),
+            leadingIcon = {
+                IconButton({ onSearchChange(false) }) { Icon(Icons.Outlined.Close, stringResource(R.string.core_ui_cancel)) }
+            },
+            trailingIcon = {
+                IconButton(::submit, enabled = enabled) { Icon(Icons.Outlined.Search, stringResource(R.string.community_search)) }
+            }
+        )
+        LaunchedEffect(focus) { focus.requestFocus() }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            TextButton({ choosing = true }, enabled = enabled) {
+                Text(stringResource(label), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Outlined.ArrowDropDown, stringResource(R.string.community_topics))
+            }
+            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                for (topic in listOf(null) + CommunityTopic.entries) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(topic?.label ?: R.string.core_ui_all)) },
+                        trailingIcon = { if (filter.topic == topic) Icon(Icons.Outlined.Check, null) },
+                        onClick = {
+                            choosing = false
+                            state.changeFilter(filter.copy(topic = topic))
+                        }
+                    )
+                }
             }
         }
-        IconButton({ search = true },enabled = enabled) { Icon(Icons.Outlined.Search,stringResource(R.string.community_search)) }
+        if (filter.topic != null) {
+            IconButton({ state.changeFilter(filter.copy(topic = null)) }, enabled = enabled) {
+                Icon(Icons.Outlined.Close, stringResource(R.string.community_clear_filter))
+            }
+        }
+        IconButton({ onSearchChange(true) }, enabled = enabled) {
+            Icon(Icons.Outlined.Search, stringResource(R.string.community_search))
+        }
     }
-    if (search) {
-        var query by remember { mutableStateOf(filter.query) }
-        AlertDialog(onDismissRequest = { search = false }, shape = AppShapes.dialog,
-            title = { Text(stringResource(R.string.community_search)) },
-            text = { OutlinedTextField(query, { if (it.length <= 60) query = it },singleLine = true,
-                shape = AppShapes.compactCard, placeholder = { Text(stringResource(R.string.community_search_hint)) }) },
-            confirmButton = { TextButton({ state.changeFilter(filter.copy(query = query.trim())); search = false }) {
-                Text(stringResource(R.string.community_search)) } },
-            dismissButton = { TextButton({ search = false }) { Text(stringResource(R.string.core_ui_cancel)) } })
+    if (filter.query.isNotBlank()) {
+        InputChip(
+            selected = true, onClick = { state.changeFilter(filter.copy(query = "")) },
+            modifier = Modifier.padding(horizontal = 16.dp),
+            enabled = enabled,
+            label = { Text(filter.query, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingIcon = { Icon(Icons.Outlined.Close, stringResource(R.string.community_clear_search)) }
+        )
     }
 }
 

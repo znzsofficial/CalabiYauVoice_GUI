@@ -68,7 +68,7 @@ internal fun HubSubtitle.displayText(): String = when (this) {
         1 -> stringResource(R.string.hub_one_map)
         else -> stringResource(R.string.hub_mode_count, count)
     }
-    is HubSubtitle.Skill -> stringResource(R.string.search_skill, gameName(owner), slot).trimEnd()
+    is HubSubtitle.Skill -> stringResource(R.string.search_skill, gameName(owner), gameName(slot)).trimEnd()
     is HubSubtitle.Activity -> labeled(R.string.search_activity, listOf(startTime))
     is HubSubtitle.Loot -> labeled(R.string.search_loot, listOf(gameName(category)))
     is HubSubtitle.Decoration -> labeled(R.string.search_decoration, listOf(gameName(page), gameName(group)))

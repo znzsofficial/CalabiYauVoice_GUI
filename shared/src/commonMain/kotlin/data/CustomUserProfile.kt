@@ -24,7 +24,8 @@ data class CustomUserProfile(
 @Serializable
 data class CustomUserProfileResponse(
     val profile: CustomUserProfile? = null,
-    val error: String? = null
+    val error: String? = null,
+    val errorCode: String? = null
 )
 
 @Serializable
@@ -118,7 +119,8 @@ data class UserSessionResponse(
 data class ProfileLikesResponse(
     val count: Int = 0,
     val likedByMe: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val errorCode: String? = null
 )
 
 @Serializable
@@ -126,11 +128,14 @@ data class ProfileLikeToggleResponse(
     val success: Boolean = false,
     val liked: Boolean = false,
     val count: Int = 0,
-    val error: String? = null
+    val error: String? = null,
+    val errorCode: String? = null
 )
 
 @Serializable
 data class ProfileDeleteResponse(
     val success: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val errorCode: String? = null,
+    val deleted: Boolean? = null
 )

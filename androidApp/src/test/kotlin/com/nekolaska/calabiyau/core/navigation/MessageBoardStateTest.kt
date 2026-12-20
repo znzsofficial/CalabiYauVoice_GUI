@@ -1,11 +1,11 @@
 package com.nekolaska.calabiyau.core.navigation
 
+import data.CommunityTopic
 import data.ApiResult
 import data.CustomUserProfile
 import data.ErrorKind
 import data.ProfileComment
 import data.ProfileCommentsResponse
-import data.SharedJson
 import data.UserSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlin.test.Test
+import kotlin.test.assertIs
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -44,13 +45,16 @@ class MessageBoardStateTest {
                 ApiResult.Success(CustomUserProfile("user-$owner", owner))
             })
         yield()
+        assertEquals(1L, board.viewerId)
         cookie = "B"
         board.syncIdentity()
         assertTrue(board.viewerPending)
+        assertEquals(null, board.userInfo)
         yield()
         reply.complete(Unit)
         yield()
         assertEquals(2L, board.userInfo?.id)
+        assertEquals(2L, board.viewerId)
         assertEquals(2L, board.profile?.wikiUserId)
     }
 
@@ -60,14 +64,14 @@ class MessageBoardStateTest {
         var deleted = false
         val board = MessageBoardState(this, preferences = TestBoardPreferences().apply { postAsGuest = false },
             cookies = { "A" }, fetchSession = { ApiResult.Success(UserSession("Alice", 1)) },
-            fetchProfile = { ApiResult.Success(null) }, invalidateListCache = {},
+            fetchProfile = { ApiResult.Success(null) },
             deleteRemote = { _, _ -> deleted = true; ApiResult.Success(Unit) },
             source = CommunitySource(page = { _, thread, _, _ ->
                 reads++
                 ApiResult.Success(ProfileCommentsResponse(root = thread?.let { row.copy(deleted = deleted) }))
             }))
         yield()
-        val session = assertNotNull(board.community?.sessionKey)
+        val session = assertNotNull(board.community.sessionKey)
         board.openThread(row)
         yield()
         board.delete(row)
@@ -75,7 +79,7 @@ class MessageBoardStateTest {
         yield()
         assertEquals(3, reads)
         assertTrue(board.root?.deleted == true)
-        assertSame(session, board.community?.sessionKey)
+        assertSame(session, board.community.sessionKey)
     }
 
     @Test fun resumeDuringDeletionRechecksSameCookieAfterTheMutationFinishes() = runBlocking {
@@ -100,14 +104,14 @@ class MessageBoardStateTest {
         assertEquals(2, verifications)
         assertTrue(board.canContinueAsGuest)
         assertFalse(board.identityLoaded)
-        assertEquals("expired", board.error)
+        assertEquals("expired", assertIs<BoardError.Request>(board.error).cause.message)
     }
 
-    @Test fun latePageDoesNotReplaceDiscussionAndHiddenRootIsEvictedFromLegacyList() = runBlocking {
+    @Test fun latePageDoesNotReplaceDiscussionAndHiddenRootIsEvictedFromFeed() = runBlocking {
         val page = CompletableDeferred<Unit>()
         val row = ProfileComment(7, "Alice", content = "text")
-        val board = MessageBoardState(this, { null }, { {} }, TestBoardPreferences(), { null },
-            fetchPage = { cursor, thread, _ ->
+        val board = MessageBoardState(this, TestBoardPreferences(), { null },
+            source = CommunitySource(page = { _, thread, cursor, _ ->
                 when {
                     cursor != null -> {
                         withContext(NonCancellable) { page.await() }
@@ -117,7 +121,7 @@ class MessageBoardStateTest {
                     else -> ApiResult.Success(ProfileCommentsResponse(comments = listOf(row), pinnedComments = listOf(row),
                         total = 1, nextCursor = "cursor"))
                 }
-            })
+            }))
         yield()
         board.loadMore()
         yield()
@@ -125,7 +129,7 @@ class MessageBoardStateTest {
         yield()
         page.complete(Unit)
         yield()
-        assertEquals("hidden", board.error)
+        assertEquals("hidden", assertIs<BoardError.Request>(board.error).cause.message)
         assertTrue(board.comments.isEmpty())
         board.closeThread()
         assertTrue(board.comments.isEmpty())
@@ -188,36 +192,36 @@ class MessageBoardStateTest {
     }
 
     @Test fun confirmedDeleteCannotReturnFromDiskInANewScreen() = runBlocking {
-        var disk: String? = null
         var online = true
         val row = ProfileComment(1, "A", content = "removed")
         val page = ProfileCommentsResponse(comments = listOf(row), pinnedComments = listOf(row))
         val scope = CoroutineScope(coroutineContext + Job())
-        fun screen() = MessageBoardState(scope, { disk }, { { json -> disk = json } }, TestBoardPreferences(), { "session" },
+        fun screen() = MessageBoardState(scope, TestBoardPreferences(), { "session" },
             fetchSession = { ApiResult.Success(UserSession("A", 12)) }, fetchProfile = { ApiResult.Success(null) },
-            fetchPage = { _, _, _ -> if (online) ApiResult.Success(page) else ApiResult.Error("offline") },
-            deleteRemote = { _, _ -> online = false; ApiResult.Success(Unit) }, invalidateListCache = { disk = null })
+            source = CommunitySource(page = { _, _, _, _ -> if (online) ApiResult.Success(page) else ApiResult.Error("offline") }),
+            deleteRemote = { _, _ -> online = false; ApiResult.Success(Unit) })
         try {
-            val first = screen(); yield(); assertTrue(disk!!.contains("removed"))
-            first.delete(row); yield(); yield(); assertTrue(disk == null)
+            val first = screen(); yield(); assertEquals(listOf(row), first.comments)
+            first.delete(row); yield(); yield(); assertTrue(first.comments.isEmpty())
             val second = screen(); yield(); assertTrue(second.comments.isEmpty() && second.pinned.isEmpty())
         } finally { scope.cancel() }
     }
-    @Test
-    fun lateDiskCacheCannotResurrectRowsAfterAConfirmedEmptyServerResponse() = runBlocking {
-        val scope = CoroutineScope(coroutineContext + Job())
-        try {
-            val disk = CompletableDeferred<String?>()
-            val networkReached = CompletableDeferred<Unit>()
-            val state = MessageBoardState(scope, { disk.await() }, { {} }, TestBoardPreferences(), { null },
-                fetchPage = { _, _, _ -> networkReached.complete(Unit); ApiResult.Success(ProfileCommentsResponse()) })
-            networkReached.await()
-            disk.complete(SharedJson.encodeToString(ProfileCommentsResponse(
-                comments = listOf(ProfileComment(1, "A", content = "hidden old row")), total = 1)))
-            yield()
-            assertTrue(state.comments.isEmpty()); assertTrue(state.pinned.isEmpty())
-            assertEquals(0, state.total); assertFalse(state.loading)
-        } finally { scope.cancel() }
+    @Test fun filteredPageReplacesAnUnfinishedFeed() = runBlocking {
+        val late = CompletableDeferred<Unit>()
+        val state = MessageBoardState(this, TestBoardPreferences(), { null },
+            source = CommunitySource(page = { filter, _, _, _ ->
+                if (filter.topic == null) {
+                    withContext(NonCancellable) { late.await() }
+                    ApiResult.Success(ProfileCommentsResponse(comments = listOf(ProfileComment(1, "A", content = "older"))))
+                } else ApiResult.Success(ProfileCommentsResponse())
+            }))
+        yield()
+        state.changeFilter(CommunityFilter(CommunityTopic.GUIDES))
+        yield()
+        late.complete(Unit)
+        yield()
+        assertTrue(state.comments.isEmpty())
+        assertEquals(CommunityTopic.GUIDES, state.filter.topic)
     }
 
     @Test
@@ -228,22 +232,23 @@ class MessageBoardStateTest {
             val sent = mutableListOf<Pair<PendingBoardPost, String?>>()
             val first = CompletableDeferred<Unit>()
             val second = CompletableDeferred<Unit>()
-            val state = MessageBoardState(scope, { null }, { {} }, prefs, { "invalid Wiki cookie" },
-                fetchSession = { ApiResult.Error("Wiki unavailable", httpStatus = 503) },
-                fetchPage = { _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) },
-                post = { _, pending, cookie, _ ->
+            val state = MessageBoardState(scope, prefs, { "invalid Wiki cookie" },
+                fetchSession = { ApiResult.Error("Expired", httpStatus = 401) },
+                source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) },
+                    publish = { pending, cookie, _, _ ->
                     sent.add(pending to cookie)
                     if (sent.size == 1) first.complete(Unit) else second.complete(Unit)
                     ApiResult.Error("response lost", ErrorKind.TIMEOUT)
-                })
+                }))
             yield()
             assertFalse(state.identityLoaded)
+            state.editPost("title", CommunityTopic.GENERAL)
             state.draft = "anonymous draft"
             assertEquals("anonymous draft", state.draft)
             state.send(); withTimeout(5000.milliseconds) { first.await() }; yield()
             state.togglePostingAsGuest()
             assertTrue(state.postingAsGuest)
-            assertEquals("上次发送结果待确认，重试仍使用原身份。", state.error)
+            assertEquals(BoardError.Label(com.nekolaska.calabiyau.R.string.core_ui_pending), state.error)
             state.send(); withTimeout(5000.milliseconds) { second.await() }; yield()
             assertEquals(sent[0].first.requestId, sent[1].first.requestId)
             assertEquals(listOf<String?>(null, null), sent.map { it.second })
@@ -257,17 +262,18 @@ class MessageBoardStateTest {
         try {
             var time = 0L
             var calls = 0
-            val state = MessageBoardState(scope, { null }, { {} }, TestBoardPreferences(), { "cookie" },
+            val state = MessageBoardState(scope, TestBoardPreferences(), { "cookie" },
                 fetchSession = {
                     if (++calls == 1) ApiResult.Error("unavailable", httpStatus = 503)
                     else ApiResult.Success(UserSession("A", 7))
                 }, fetchProfile = { ApiResult.Success(null) },
-                fetchPage = { _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) }, now = { time })
+                source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) }), now = { time })
             yield()
             state.draft = "still typing"
             time = 19_999; state.syncIdentity(); yield(); assertEquals(1, calls)
             time = 20_000; state.syncIdentity(); yield()
             assertEquals(2, calls); assertTrue(state.identityLoaded)
+            assertEquals(null, state.error)
             assertEquals("still typing", state.draft)
             state.togglePostingAsGuest()
             state.draft = "signed draft"

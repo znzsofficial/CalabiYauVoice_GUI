@@ -8,7 +8,7 @@ object ExtractionCatalogParsers {
     fun parse(html: String, kind: ExtractionCatalogKind): List<ExtractionEntry> = parseResult(html, kind).entries
 
     fun parseResult(
-        html: String, kind: ExtractionCatalogKind, difficulty: DropDifficulty = DropDifficulty.LEGACY
+        html: String, kind: ExtractionCatalogKind, difficulty: DropDifficulty = DropDifficulty.BASE
     ): ExtractionParseResult = parseResult(html, kind, difficulty, splitArticle = false)
 
     internal fun parseSplitArticle(html: String, difficulty: DropDifficulty): ExtractionParseResult =

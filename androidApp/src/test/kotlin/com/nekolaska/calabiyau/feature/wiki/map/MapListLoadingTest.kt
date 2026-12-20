@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.map
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.mutableStateOf
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
@@ -25,7 +26,7 @@ import kotlin.test.assertTrue
 class MapListLoadingTest {
     @Test
     fun coldPartialSuccessUsesDiskOnlyForTheMatchingFailedMode() {
-        val unavailable = GameModeData("爆破/团队乱斗", "一般爆破", emptyList(), loadError = "读取失败")
+        val unavailable = GameModeData("爆破/团队乱斗", "一般爆破", emptyList(), loadError = data.ErrorKind.NETWORK)
         val cached = unavailable.copy(maps = listOf(MapInfo("莱布伦城", "", "")), loadError = null, offlineAgeMs = 300L)
         val other = GameModeData("弦溯战线", "弦溯战线", listOf(MapInfo("维里昂裂隙", "", "")), offlineAgeMs = 400L)
         val confirmedEmpty = other.copy(maps = emptyList(), offlineAgeMs = null)
@@ -57,7 +58,7 @@ class MapListLoadingTest {
                 assertEquals(listOf(confirmedEmpty, retained), state.data)
                 assertFalse(state.isWikiListPending)
                 assertNull(state.issue(confirmedEmpty))
-                assertEquals(unavailable.loadError, assertNotNull(state.issue(retained)).diagnostic)
+                assertEquals(unavailable.loadError, assertNotNull(state.issue(retained)).kind)
             } finally {
                 scope.cancel()
             }
@@ -68,7 +69,7 @@ class MapListLoadingTest {
     fun lateDiskFromSupersededPartialRequestDoesNotPublishOrFinishTheRetry() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
-            val unavailable = GameModeData("弦溯战线", "弦溯战线", emptyList(), loadError = "读取失败")
+            val unavailable = GameModeData("弦溯战线", "弦溯战线", emptyList(), loadError = data.ErrorKind.NETWORK)
             val disk = CompletableDeferred<ApiResult<List<GameModeData>>>()
             val retry = CompletableDeferred<ApiResult<List<GameModeData>>>()
             val state = LoadState(
@@ -105,7 +106,7 @@ class MapListLoadingTest {
         try {
             val visible = GameModeData("爆破/团队乱斗", "一般爆破", listOf(MapInfo("莱布伦城", "", "")))
             val other = GameModeData("弦溯战线", "弦溯战线", listOf(MapInfo("维里昂裂隙", "", "")))
-            val unavailable = visible.copy(maps = emptyList(), loadError = "新的地图模板未通过校验")
+            val unavailable = visible.copy(maps = emptyList(), loadError = data.ErrorKind.PARSE)
             val network = CompletableDeferred<ApiResult<List<GameModeData>>>()
             var prefetchStarted = false
             val state = LoadState(
@@ -132,8 +133,9 @@ class MapListLoadingTest {
             assertFalse(state.isWikiListPending)
             assertNull(state.issue(other))
             val issue = assertNotNull(state.issue(retained))
-            assertEquals("「爆破/团队乱斗」地图未能更新，正在显示上次内容", issue.title)
-            assertEquals(unavailable.loadError, issue.diagnostic)
+            assertEquals(R.string.wiki_group_retained, issue.titleId)
+            assertEquals("「爆破/团队乱斗」地图", issue.label)
+            assertEquals(unavailable.loadError, issue.kind)
         } finally {
             scope.cancel()
         }
@@ -143,7 +145,7 @@ class MapListLoadingTest {
         label = "「${mode.displayName}」地图",
         hasContent = mode.maps.isNotEmpty(),
         isPending = isWikiListPending,
-        groupError = mode.loadError,
+        groupKind = mode.loadError,
         pageError = error
     )
 }

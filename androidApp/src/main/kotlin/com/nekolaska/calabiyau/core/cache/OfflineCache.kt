@@ -271,6 +271,7 @@ object OfflineCache {
         cacheDir.walkTopDown().filter { it.isFile }.forEach { file ->
             val dirName = file.parentFile?.name ?: return@forEach
             val type = typeByDir[dirName] ?: return@forEach
+            if (now - file.lastModified() <= retentionMs(type)) return@forEach
             // The same path may have been replaced by a completed refresh since the directory was listed.
             cacheMutationLock.withLock {
                 if (file.isFile && now - file.lastModified() > retentionMs(type)) {

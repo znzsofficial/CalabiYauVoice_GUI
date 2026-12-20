@@ -2,10 +2,11 @@ package com.nekolaska.calabiyau.core.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -14,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -40,22 +41,14 @@ import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
-import data.CustomUserApi
 import data.ProfileComment
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.first
 
 @Composable
-internal fun MessageBoardScreen(onBack: () -> Unit) {
-    val strings = LocalResources.current
+internal fun MessageBoardScreen(onBack: () -> Unit, onLogin: () -> Unit = onBack) {
     val scope = rememberCoroutineScope()
-    val state = remember(scope) {
-        MessageBoardState(scope, textFor = { id, _ -> strings.getString(id) }, errorText = { strings.accountError(it) },
-            fetchPage = { cursor, rootId, focusId ->
-                CustomUserApi.fetchComments("__public__", before = cursor, rootId = rootId, focusId = focusId,
-                    discover = cursor == null && rootId == null)
-            })
-    }
+    val state = remember(scope) { MessageBoardState(scope) }
     val notifications = remember(scope) { BoardNotificationsState(scope, state::handleSessionError) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state, notifications, lifecycle) {
@@ -70,58 +63,74 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
             }
         }
     }
-    LaunchedEffect(state.userInfo?.id, state.viewer?.sessionKey, state.viewer?.rules, state.viewerPending) {
+    LaunchedEffect(state.userInfo?.id, state.community.sessionKey, state.community.rules, state.viewerPending) {
         notifications.reset()
         if (state.userInfo != null && !state.viewerPending) notifications.refresh()
     }
-    MessageBoardContent(state, notifications, onBack)
+    MessageBoardContent(state, notifications, onBack, onLogin = onLogin)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardNotificationsState, onBack: () -> Unit,
-                                 initialTab: CommunityTab = CommunityTab.FEED) {
+                                 initialTab: CommunityTab = CommunityTab.FEED, onLogin: () -> Unit = {}) {
     val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val haptics = LocalHapticFeedback.current
     val copyCommentText = rememberPlainTextClipboardCopier { showSnack(strings.getString(R.string.core_ui_copied)) }
-    val viewer = state.viewer
+    val social = state.community
     val waiting = state.viewerPending
-    val session = viewer?.sessionKey ?: state.userInfo?.id
-    var showNotifications by remember(session) { mutableStateOf(false) }
+    val session = social.sessionKey ?: state.userInfo?.id
     var profileAuthor by remember(session) { mutableStateOf<ProfileComment?>(null) }
     var deleteTarget by remember(session) { mutableStateOf<ProfileComment?>(null) }
     val thread = state.threadId != null
-    val social = state.community
-    var tab by remember(viewer, state.published) { mutableStateOf(initialTab) }
-    var secondary by remember(tab,state.userInfo?.id) { mutableStateOf(false) }
-    val busy = state.posting || state.deletingId != null || social?.busy == true
-    var editing by remember(session, state.published) { mutableStateOf(false) }
-    LaunchedEffect(viewer, session) { viewer?.loadRules() }
-    if (social != null) {
-        val reported = stringResource(R.string.community_reported)
-        var seen by remember(social) { mutableIntStateOf(social.reportReceipt) }
-        LaunchedEffect(social.reportReceipt) {
-            if (seen != social.reportReceipt) { seen = social.reportReceipt; showSnack(reported) }
-        }
-        var loadedRevision by remember(session) { mutableIntStateOf(-1) }
-        LaunchedEffect(session, social.rules, waiting, state.pageRevision, state.threadId, state.loading) {
-            if (!waiting && state.identityLoaded && state.userInfo != null && !state.loading) {
-                val rows = listOfNotNull(state.root) + state.pinned + state.comments
-                val revision = state.pageRevision
-                social.hydrate(rows.filterNot { it.deleted || social.blocked(it.authorWikiUserId) }.map { it.id }.toSet(), loadedRevision != revision)
-                loadedRevision = revision
+    var tab by remember(state.published) { mutableStateOf(initialTab) }
+    var searching by remember(tab, thread) { mutableStateOf(false) }
+    val secondaryTabs = remember(state.viewerId) { mutableStateMapOf<CommunityTab, Boolean>() }
+    val secondary = secondaryTabs[tab] == true
+    val busy = state.posting || state.deletingId != null || social.busy
+    var editing by remember(state.viewerId, state.published) { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    var seenPosts by remember(state) { mutableIntStateOf(state.published) }
+    var seenReplies by remember(state) { mutableIntStateOf(state.repliesSent) }
+    LaunchedEffect(state.published, state.repliesSent) {
+        when {
+            seenPosts != state.published -> showSnack(strings.getString(R.string.community_post_sent))
+            seenReplies != state.repliesSent -> {
+                focus.clearFocus()
+                showSnack(strings.getString(R.string.community_reply_sent))
             }
+        }
+        seenPosts = state.published
+        seenReplies = state.repliesSent
+    }
+    if (session != null) LaunchedEffect(social, session) { social.loadRules() }
+    val reported = stringResource(R.string.community_reported)
+    var seen by remember(social) { mutableIntStateOf(social.reportReceipt) }
+    LaunchedEffect(social.reportReceipt) {
+        if (seen != social.reportReceipt) { seen = social.reportReceipt; showSnack(reported) }
+    }
+    var loadedRevision by remember(session) { mutableIntStateOf(-1) }
+    LaunchedEffect(session, social.rules, waiting, state.pageRevision, state.threadId, state.loading) {
+        if (!waiting && state.identityLoaded && state.userInfo != null && !state.loading) {
+            val rows = listOfNotNull(state.root) + state.pinned + state.comments
+            val revision = state.pageRevision
+            social.hydrate(rows.filterNot { it.deleted || social.blocked(it.authorWikiUserId) }.map { it.id }.toSet(), loadedRevision != revision)
+            loadedRevision = revision
         }
     }
     val back = { when {
+        searching -> searching = false
         thread -> state.closeThread()
         tab != CommunityTab.FEED -> tab = CommunityTab.FEED
+        state.filter != CommunityFilter() -> state.changeFilter(CommunityFilter())
         else -> onBack()
     } }
-    BackHandler(enabled = thread || busy || tab != CommunityTab.FEED) { if (!busy) back() }
+    BackHandler(enabled = searching || thread || busy || tab != CommunityTab.FEED || state.filter != CommunityFilter()) {
+        if (!busy) back()
+    }
     val feedPosition = remember(state.filter, state.published) { LazyListState() }
-    val sections = remember(session) { mutableMapOf<Pair<CommunityTab, Boolean>, LazyListState>() }
+    val sections = remember(state.viewerId) { mutableMapOf<Pair<CommunityTab, Boolean>, LazyListState>() }
     val listState = if (thread) remember(state.threadId) { LazyListState() } else feedPosition
     LaunchedEffect(listState, state.focusedReplyId, state.loading, state.focusScrollPending, waiting) {
         val index = state.comments.indexOfFirst { it.id == state.focusedReplyId }
@@ -138,28 +147,27 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
 
     Scaffold(
         floatingActionButton = {
-            if (!waiting && social != null && !thread && !busy && tab == CommunityTab.FEED) {
-                Box(Modifier.navigationBarsPadding()) {
-                    FloatingActionButton(onClick = { editing = true }, shape = AppShapes.compactCard,
-                        containerColor = MaterialTheme.colorScheme.primary) {
-                        Icon(Icons.Outlined.Edit,stringResource(R.string.community_new))
-                    }
-                }
+            if (!waiting && !thread && !searching && tab == CommunityTab.FEED) {
+                val expanded = !feedPosition.canScrollBackward && state.error == null
+                val label = stringResource(if (state.hasPostDraft) R.string.community_resume else R.string.community_compose)
+                ExtendedFloatingActionButton(
+                    onClick = { if (!busy) editing = true },
+                    modifier = Modifier.navigationBarsPadding(),
+                    expanded = expanded,
+                    icon = { Icon(Icons.Outlined.Edit, if (expanded) null else label) },
+                    text = { Text(label) }
+                )
             }
         },
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Horizontal + WindowInsetsSides.Top
         ),
-        containerColor = if (social != null) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLowest,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        stringResource(when {
-                            thread -> R.string.core_ui_discussion
-                            social != null -> R.string.community_title
-                            else -> R.string.core_ui_board
-                        }),
+                        stringResource(if (thread) R.string.core_ui_discussion else R.string.community_title),
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -167,26 +175,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                     BackNavButton(onClick = back, enabled = !busy)
                 },
                 actions = {
-                    if (!waiting && social == null && state.userInfo != null) IconButton(onClick = {
-                        showNotifications = true; notifications.refresh()
-                    }, enabled = !busy) {
-                        BadgedBox(badge = {
-                            if (notifications.unread > 0) {
-                                Badge {
-                                    Text(
-                                        if (notifications.unread > 99) "99+" else notifications.unread.toString(),
-                                        style = MaterialTheme.typography.labelSmall.tacticalTabular()
-                                    )
-                                }
-                            }
-                        }) {
-                            Icon(
-                                Icons.Outlined.Notifications,
-                                contentDescription = stringResource(R.string.core_ui_notification_count, notifications.unread)
-                            )
-                        }
-                    }
-                    if (social == null || thread || tab == CommunityTab.FEED) IconButton(
+                    if (thread || tab == CommunityTab.FEED) IconButton(
                         onClick = state::refresh,
                         enabled = !busy && !state.loading
                     ) {
@@ -202,13 +191,24 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                 .padding(padding)
                 .consumeWindowInsets(padding)
         ) {
+            if (!thread) {
+                CommunityTabs(tab, notifications.unread, !busy && !waiting) { destination ->
+                    if (destination == CommunityTab.INBOX && state.userInfo != null) notifications.refresh()
+                    tab = destination
+                }
+                if (tab == CommunityTab.FEED) {
+                    Column(Modifier.fillMaxWidth().animateContentSize()) {
+                        CommunityFilters(state, !busy && !waiting, searching) { searching = it }
+                    }
+                }
+            }
             if (waiting) {
-                val ruleFailure = viewer?.ruleError
-                val failure = ruleFailure?.let { strings.accountError(it) } ?: state.error
-                if (state.verifyingIdentity || failure == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                val ruleFailure = social.ruleError
+                val failure = ruleFailure?.let { strings.accountError(it) } ?: state.error?.let(strings::boardError)
+                if (state.verifyingIdentity || failure == null) CommunityLoading()
                 else Column(Modifier.padding(16.dp)) {
                     Text(failure)
-                    TextButton({ if (ruleFailure != null) viewer.reloadRules() else state.refresh() }) {
+                    TextButton({ if (ruleFailure != null) social.reloadRules() else state.refresh() }) {
                         Text(stringResource(R.string.core_ui_retry))
                     }
                     if (state.canContinueAsGuest) {
@@ -217,30 +217,43 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                 }
                 return@Column
             }
-            if (!thread && social != null) {
-                CommunityTabs(tab, notifications.unread, !busy) { destination ->
-                    if (destination == CommunityTab.FEED) state.changeFilter(CommunityFilter())
-                    if (destination == CommunityTab.INBOX && state.userInfo != null) notifications.refresh()
-                    tab = destination
+            if (!thread && tab != CommunityTab.FEED) {
+                val position = sections.getOrPut(tab to secondary) { LazyListState() }
+                CommunitySection(tab, state, notifications, social, position, secondary, { secondaryTabs[tab] = it }, onLogin) { topic ->
+                    state.changeFilter(CommunityFilter(topic))
+                    tab = CommunityTab.FEED
                 }
-                if (tab != CommunityTab.FEED) {
-                    val position = sections.getOrPut(tab to secondary) { LazyListState() }
-                    CommunitySection(tab,state,notifications,social,position,secondary,{ secondary = it }) { topic ->
-                        state.changeFilter(CommunityFilter(topic)); tab = CommunityTab.FEED
+                return@Column
+            }
+            if (state.comments.isEmpty() && state.pinned.isEmpty() && state.root == null) {
+                if (state.loading) {
+                    CommunityLoading()
+                    return@Column
+                }
+                val failure = state.error?.let(strings::boardError)
+                if (failure != null) {
+                    Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(failure, textAlign = TextAlign.Center)
+                        FilledTonalButton(state::refresh, enabled = !busy) {
+                            Text(stringResource(R.string.core_ui_retry))
+                        }
                     }
                     return@Column
                 }
-                CommunityFilters(state, !busy)
             }
             key(state.threadId) {
                 // In the feed a placeholder per blocked post would reveal search matches.
                 // Keep reply slots in discussions so notification offsets stay stable.
-                val pins = remember(state.pinned, viewer?.rules) {
-                    state.pinned.filterNot { viewer?.blocked(it.authorWikiUserId) == true }
+                val pins = remember(state.pinned, social.rules) {
+                    state.pinned.filterNot { social.blocked(it.authorWikiUserId) }
                 }
-                val displayComments = remember(thread, state.comments, pins, viewer?.rules) {
+                val displayComments = remember(thread, state.comments, pins, social.rules) {
                     if (thread) state.comments else state.comments.filterNot { row ->
-                        viewer?.blocked(row.authorWikiUserId) == true || pins.any { it.id == row.id }
+                        social.blocked(row.authorWikiUserId) || pins.any { it.id == row.id }
                     }
                 }
 
@@ -250,7 +263,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                         .weight(1f)
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(AppSpacing.screen, AppSpacing.large, AppSpacing.screen,
-                        if (social != null && !thread) 96.dp else AppSpacing.large),
+                        if (!thread) 96.dp else AppSpacing.large),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (!thread && pins.isNotEmpty()) {
@@ -278,7 +291,6 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                                 comment = comment,
                                 isPinned = true,
                                 social = social,
-                                viewer = viewer,
                                 canDelete = !busy && !state.loading && state.userInfo?.let { user ->
                                     comment.isOwnedBy(user.id, user.name)
                                 } == true,
@@ -322,7 +334,6 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                                     comment = root,
                                     isRootThread = true,
                                     social = social,
-                                    viewer = viewer,
                                     canDelete = !busy && !state.loading && !root.deleted && state.userInfo?.let { user ->
                                         root.isOwnedBy(user.id, user.name)
                                     } == true,
@@ -357,10 +368,8 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                     items(displayComments, key = { it.id }) { comment ->
                         CommentItem(
                             comment = comment,
-                            isThreadReply = thread,
                             focused = thread && comment.id == state.focusedReplyId,
                             social = social,
-                            viewer = viewer,
                             canDelete = !busy && !state.loading && !comment.deleted && state.userInfo?.let { user ->
                                 comment.isOwnedBy(user.id, user.name)
                             } == true,
@@ -384,7 +393,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                                             )
                                         },
                                         text = if (comment.replyCount > 0) stringResource(R.string.core_ui_reply_count, comment.replyCount) else stringResource(R.string.core_ui_reply),
-                                        count = if (social != null) comment.replyCount else null,
+                                        count = comment.replyCount,
                                         onClick = { state.openThread(comment) },
                                         enabled = !busy
                                     )
@@ -402,35 +411,20 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                         )
                     }
                     if (state.loading) {
-                        if (displayComments.isEmpty() && (!thread || state.root == null)) {
-                            items(4, key = { "skeleton-$it" }) {
-                                CommentItemSkeleton()
-                            }
-                        } else {
-                            item(key = "loading") {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    CircularProgressIndicator(
-                                        Modifier.size(22.dp),
-                                        strokeWidth = 2.5.dp
-                                    )
-                                }
+                        item(key = "loading") {
+                            Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
                             }
                         }
                     } else if (displayComments.isEmpty() && pins.isEmpty() && state.error == null && state.nextCursor == null) {
                         item(key = "empty") {
-                            val filtered = !thread && social != null &&
+                            val filtered = !thread &&
                                 (state.filter.query.isNotEmpty() || state.comments.isNotEmpty())
                             BoardEmpty(
                                 stringResource(when {
                                     thread -> R.string.core_ui_no_replies
                                     filtered -> R.string.core_ui_no_match
-                                    social != null -> R.string.community_no_posts
-                                    else -> R.string.core_ui_no_posts
+                                    else -> R.string.community_no_posts
                                 }),
                                 stringResource(when {
                                     thread -> R.string.core_ui_first_reply
@@ -450,8 +444,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                             ) {
                                 Text(stringResource(when {
                                     thread -> R.string.core_ui_more_replies
-                                    social != null -> R.string.core_ui_more
-                                    else -> R.string.core_ui_more_posts
+                                    else -> R.string.core_ui_more
                                 }))
                             }
                         }
@@ -461,8 +454,8 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
 
             AnimatedVisibility(
                 visible = state.error != null,
-                enter = fadeIn() + scaleIn(initialScale = 0.96f),
-                exit = fadeOut() + scaleOut(targetScale = 0.96f)
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
             ) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -473,13 +466,13 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                         .let { mod ->
                             when {
                                 thread && state.root?.deleted == true -> mod.navigationBarsPadding()
-                                !thread && social != null -> mod.padding(end = 72.dp)
+                                !thread -> mod.padding(end = 72.dp)
                                 else -> mod
                             }
                         }
                 ) {
                     Text(
-                        state.error.orEmpty(),
+                        state.error?.let(strings::boardError).orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
@@ -502,7 +495,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
                 }
-            } else if (social == null || thread) {
+            } else if (thread) {
                 BoardComposerPanel(
                     state = state,
                     thread = thread,
@@ -512,7 +505,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
         }
     }
     if (waiting) return
-    if (social != null && editing) {
+    if (editing) {
         NewPostSheet(state, busy) { editing = false }
     }
     deleteTarget?.let { comment ->
@@ -531,19 +524,6 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
     }
     profileAuthor?.let { author ->
         ProfileDetailSheet(author.authorBid, author.authorWikiUserId) { profileAuthor = null }
-    }
-    if (showNotifications) {
-        NotificationsSheet(
-            notifications,
-            isOpen = { showNotifications },
-            onDismiss = { showNotifications = false },
-            onOpen = { rootId, commentId ->
-                if (showNotifications) {
-                    showNotifications = false
-                    state.openNotification(rootId, commentId)
-                }
-            }
-        )
     }
 }
 

@@ -175,7 +175,7 @@ internal fun BalanceTrendPanel(
             TacticalEmptyResults(message = strings.getString(R.string.page_no_seasons))
         } else if (!allSeasonsUnavailable && !showChartSkeleton && scale == null) {
             TacticalEmptyResults(message = when {
-                unmatched != null -> strings.getString(R.string.page_unknown_agent, unmatched)
+                unmatched != null -> strings.getString(R.string.page_unknown_agent, strings.gameName(unmatched))
                 selectionCleared -> strings.getString(R.string.page_select_trend)
                 series.isEmpty() -> strings.getString(R.string.page_no_metric, chartMetric.displayName(strings))
                 else -> strings.getString(R.string.page_no_selected, chartMetric.displayName(strings))
@@ -391,9 +391,9 @@ private fun TrendLoadNotice(
     val [retained, unavailable] = failures.partition { results[it.code]?.data != null }
     val summary = listOfNotNull(
         strings.getString(R.string.page_stale_options).takeIf { retrySettings },
-        retained.takeIf { it.isNotEmpty() }?.joinToString("、") { "S${it.code}" }
+        retained.takeIf { it.isNotEmpty() }?.joinToString(strings.getString(R.string.wiki_list_separator)) { "S${it.code}" }
             ?.let { strings.getString(R.string.page_old_result, it) },
-        unavailable.takeIf { it.isNotEmpty() }?.joinToString("、") { "S${it.code}" }
+        unavailable.takeIf { it.isNotEmpty() }?.joinToString(strings.getString(R.string.wiki_list_separator)) { "S${it.code}" }
             ?.let { strings.getString(R.string.page_no_result, it) }
     )
     WikiErrorCard(

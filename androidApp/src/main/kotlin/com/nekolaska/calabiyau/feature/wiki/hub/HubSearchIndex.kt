@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi
 import com.nekolaska.calabiyau.feature.weapon.list.WeaponListApi.WeaponCategory
+import com.nekolaska.calabiyau.feature.weapon.list.labelRes
 import com.nekolaska.calabiyau.feature.wiki.map.api.MapListApi
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 
@@ -25,6 +26,8 @@ internal data class HubSearchEntry(
     val titleRes: Int? = null,
     val englishTitle: String? = if (kind == SearchEntryKind.Local) null else hubEnglishName(title),
 ) {
+    val keywordTexts = keywords.map(::normalizeSearchText).filter(String::isNotBlank)
+    val aliasTexts = aliases.map(::normalizeSearchText).filter(String::isNotBlank)
     val titles = listOfNotNull(title, englishTitle).map(::normalizeSearchText).filter(String::isNotEmpty)
     val searchAliases = HubSearchAliases.forTitle(kind, title)
     val localTitle = if (kind == SearchEntryKind.Local) normalizeSearchText(title) else ""
@@ -88,19 +91,15 @@ internal fun buildDynamicSearchEntries(
         }
     }
     val weaponEntries = weaponCategories.flatMap { category ->
+        val categoryKeywords = listOfNotNull(
+            category.category.displayName, hubEnglishTitle(category.category.labelRes), "武器", "枪械", "枪"
+        )
         category.weapons.map { weapon ->
             HubSearchEntry(
                 id = "weapon_${weapon.name}",
                 title = weapon.name,
                 subtitle = HubSubtitle.Weapon(category.category, weapon.users, weapon.type),
-                keywords = listOf(
-                    weapon.name,
-                    weapon.type,
-                    category.category.displayName,
-                    "武器",
-                    "枪械",
-                    "枪"
-                ) + weapon.users,
+                keywords = categoryKeywords + weapon.searchTerms(::hubEnglishName),
                 icon = Icons.Outlined.GpsFixed,
                 targetRoute = WikiRoute.WeaponDetail(weapon.name),
                 kind = SearchEntryKind.Weapon,
@@ -154,6 +153,14 @@ internal fun buildDynamicSearchEntries(
         )
     }
     return characterEntries + weaponEntries + mapEntries + fallbackEntries + mapModeEntries
+}
+
+internal fun WeaponListApi.WeaponInfo.searchTerms(english: (String) -> String?) = buildList {
+    add(name)
+    add(type)
+    english(type)?.let { add(it) }
+    addAll(users)
+    users.mapNotNullTo(this, english)
 }
 
 internal fun missingFallbackMaps(modes: List<GameModeData>, supplementalNames: List<String> = emptyList()): List<String> {

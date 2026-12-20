@@ -6,7 +6,6 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropTask
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntry
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntryType
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.dropCountProbability
-import data.ErrorKind
 
 internal val DropTask.displayRes: Int get() = when (this) {
     DropTask.ITEMS -> R.string.combat_by_items
@@ -28,14 +27,13 @@ internal fun extractionLabelRes(raw: String): Int? = when (raw) {
     "基点" -> R.string.extraction_base
     "升变" -> R.string.extraction_rise
     "危峰" -> R.string.extraction_peak
-    "旧版缓存" -> R.string.extraction_legacy
     "升变新增" -> R.string.extraction_rise_added
     "危峰新增" -> R.string.extraction_peak_added
     "优秀" -> R.string.extraction_fine
-    "精致" -> R.string.extraction_refined
-    "卓越" -> R.string.extraction_superior
-    "完美" -> R.string.extraction_perfect
-    "传说" -> R.string.extraction_legend
+    "精致" -> R.string.quality_refined
+    "卓越" -> R.string.quality_rare
+    "完美" -> R.string.quality_epic
+    "传说" -> R.string.quality_legendary
     "臻藏" -> R.string.extraction_prized
     "特殊" -> R.string.extraction_special
     "装备" -> R.string.extraction_equipment
@@ -159,12 +157,3 @@ internal fun Resources.extractionFieldValue(label: String, raw: String): String 
     "物品品质", "来源类别", "子类", "分类", "标签" -> extractionLabel(raw)
     else -> extractionValue(raw)
 }
-
-internal fun Resources.extractionRefreshError(kind: ErrorKind): String = getString(when (kind) {
-    ErrorKind.PARSE -> R.string.extraction_refresh_parse
-    ErrorKind.TIMEOUT -> R.string.extraction_refresh_timeout
-    ErrorKind.CDN_BLOCKED -> R.string.extraction_refresh_blocked
-    ErrorKind.NETWORK -> R.string.extraction_refresh_network
-    ErrorKind.NOT_FOUND -> R.string.extraction_refresh_missing
-    ErrorKind.UNKNOWN -> R.string.extraction_refresh_failed
-})

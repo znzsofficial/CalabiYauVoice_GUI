@@ -114,7 +114,7 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi", OfflineCache
                     is ApiResult.Success -> result.value
                     is ApiResult.Error -> {
                         val [display, template] = GAME_MODES[index]
-                        GameModeData(display, template, emptyList(), loadError = result.message)
+                        GameModeData(display, template, emptyList(), loadError = result.kind)
                     }
                 }
             }
@@ -134,7 +134,8 @@ object MapListApi : CachedWikiApi<List<GameModeData>>("MapListApi", OfflineCache
             ApiResult.Success(
                 GameModeData(
                     displayName, templateName, result.items,
-                    loadError = result.refreshError(forceRefresh, displayName),
+                    loadError = if (forceRefresh && source.isFallback) source.fallbackKind ?: ErrorKind.UNKNOWN else null,
+                    retryAfterSeconds = source.retryAfterSeconds,
                     offlineAgeMs = source.ageMs.takeIf { source.isFallback }
                 ),
                 source.isFallback, source.listAgeMs, source.fallbackKind

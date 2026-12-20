@@ -2,7 +2,6 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.equipment
 
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
-import com.nekolaska.calabiyau.feature.wiki.extraction.extractionRefreshError
 import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -95,7 +94,6 @@ private fun EquipmentBrowser(kind: EquipmentKind, onBack: () -> Unit, onOpenWiki
     }) { padding ->
         ApiResourceContent(
             state,
-            retainedErrorMessage = { texts.extractionRefreshError(it.kind) },
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             enablePullToRefresh = active(),
             isDataEmpty = { it.series.isEmpty() },

@@ -1,5 +1,8 @@
 package com.nekolaska.calabiyau.core.ui
 
+import com.nekolaska.calabiyau.R
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.core.i18n.gameName
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,24 +67,51 @@ internal fun <Group> rememberGroupedWikiListState(
     return state
 }
 
-internal data class WikiListIssue(val title: String, val diagnostic: String)
+internal data class WikiListIssue(
+    val titleId: Int,
+    val diagnostic: String,
+    val label: String? = null,
+    val kind: data.ErrorKind? = null,
+    val retryAfterSeconds: Long? = null,
+    val labelRes: Int? = null
+) {
+    val details: String
+        @Composable get() {
+            val reason = kind ?: return diagnostic
+            val strings = androidx.compose.ui.platform.LocalResources.current
+            val detail = reason.wikiReason()?.let { strings.getString(it) }.orEmpty()
+            val seconds = retryAfterSeconds ?: return detail
+            return stringResource(R.string.wiki_retry_seconds, seconds)
+        }
+
+    val title: String
+        @Composable get() = when {
+            labelRes != null -> stringResource(titleId, stringResource(labelRes))
+            label != null -> stringResource(titleId, gameName(label))
+            else -> stringResource(titleId)
+        }
+}
 
 /** Pass only the selected group's data here. The page error takes precedence after a total failure. */
 internal fun wikiListIssue(
     label: String,
     hasContent: Boolean,
     isPending: Boolean,
-    groupError: String?,
-    pageError: ApiResult.Error? = null
+    groupError: String? = null,
+    pageError: ApiResult.Error? = null,
+    groupKind: data.ErrorKind? = null,
+    retryAfterSeconds: Long? = null
 ): WikiListIssue? {
     if (isPending) return null
-    val diagnostic = pageError?.message ?: groupError ?: return null
+    if (pageError == null && groupError == null && groupKind == null) return null
+    val diagnostic = pageError?.message ?: groupError.orEmpty()
     val title = when {
-        !hasContent -> "${label}加载失败"
-        pageError != null -> retainedWikiPageError(pageError)
-        else -> "${label}未能更新，正在显示上次内容"
+        !hasContent -> R.string.wiki_group_failed
+        pageError != null -> retainedWikiPageError(pageError.kind)
+        else -> R.string.wiki_group_retained
     }
-    return WikiListIssue(title, diagnostic)
+    return WikiListIssue(title, diagnostic, label.takeIf { !hasContent || pageError == null },
+        pageError?.kind ?: groupKind, retryAfterSeconds.takeIf { pageError == null })
 }
 
 @Composable
@@ -93,7 +123,7 @@ internal fun WikiListGroupFeedback(
 ) {
     if (issue != null) {
         WikiErrorCard(
-            message = issue.diagnostic,
+            message = issue.details,
             loading = false,
             title = issue.title,
             supportingText = offlineAgeMs?.let { offlineDataLabel(it) },

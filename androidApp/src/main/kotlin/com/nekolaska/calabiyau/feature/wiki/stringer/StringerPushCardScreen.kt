@@ -510,7 +510,7 @@ private fun EnumDropdownSelector(
 @Composable
 private fun RarityChips(selectedRarity: Int, onRarityChange: (Int) -> Unit) {
     val strings = LocalResources.current
-    val levels = listOf(0 to strings.getString(R.string.ui_rarity), 2 to strings.getString(R.string.extras_rare), 3 to strings.getString(R.string.extras_epic), 4 to strings.getString(R.string.extras_perfect))
+    val levels = listOf(0 to strings.getString(R.string.ui_rarity), 2 to strings.getString(R.string.quality_refined), 3 to strings.getString(R.string.quality_rare), 4 to strings.getString(R.string.quality_epic))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(strings.getString(R.string.extras_rarity), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         FlowRow(
@@ -530,9 +530,9 @@ private fun RarityChips(selectedRarity: Int, onRarityChange: (Int) -> Unit) {
 }
 
 private fun rarityLabel(strings: android.content.res.Resources, rarity: Int): String = when (rarity) {
-    2 -> strings.getString(R.string.extras_rare)
-    3 -> strings.getString(R.string.extras_epic)
-    4 -> strings.getString(R.string.extras_perfect)
+    2 -> strings.getString(R.string.quality_refined)
+    3 -> strings.getString(R.string.quality_rare)
+    4 -> strings.getString(R.string.quality_epic)
     else -> strings.getString(R.string.extras_unknown)
 }
 

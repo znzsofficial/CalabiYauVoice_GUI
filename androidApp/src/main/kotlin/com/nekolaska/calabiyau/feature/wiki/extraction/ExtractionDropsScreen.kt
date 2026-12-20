@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -31,8 +33,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
@@ -60,10 +60,7 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropTask
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionDropView
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntryType
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionArticleUrl
-import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
 import data.SharedJson
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private fun dropNavigationSaver(initial: DropNavigation) = Saver<DropNavigation, String>(
     save = { SharedJson.encodeToString(it) },
@@ -77,24 +74,20 @@ internal fun ExtractionDropsScreen(
     initialTask: DropTask = DropTask.ITEMS,
     initialDifficulty: DropDifficulty = DropDifficulty.BASE
 ) {
-    var difficulty by rememberSaveable(initialDifficulty) { mutableStateOf(initialDifficulty) }
+    var difficultyKey by rememberSaveable(initialDifficulty.key) { mutableStateOf(initialDifficulty.key) }
+    fun selection() = DropDifficulty.decode(difficultyKey) ?: DropDifficulty.BASE
     var taskOnSwitch by rememberSaveable(initialTask) { mutableStateOf(initialTask) }
-    var hasLegacyCache by remember { mutableStateOf(false) }
-    val pageActive = isActive()
-    LaunchedEffect(pageActive) {
-        if (pageActive) hasLegacyCache = withContext(Dispatchers.IO) { ExtractionCatalogRemoteSource.hasLegacyDropCache() }
-    }
     val uiState = rememberSaveableStateHolder()
     val detailState = rememberSaveableStateHolder()
-    val current = difficulty
+    val current = selection()
     key(current) {
         DropDifficultyScreen(
-            current, taskOnSwitch, hasLegacyCache, uiState, detailState, onBack, onOpenWikiUrl,
-            isActive = { difficulty == current && isActive() },
+            current, taskOnSwitch, uiState, detailState, onBack, onOpenWikiUrl,
+            isActive = { selection() == current && isActive() },
             onDifficultyChange = { next, task ->
-                if (difficulty == current && isActive()) {
+                if (selection() == current && isActive()) {
                     taskOnSwitch = task
-                    difficulty = next
+                    difficultyKey = next.key
                 }
             }
         )
@@ -103,7 +96,7 @@ internal fun ExtractionDropsScreen(
 
 @Composable
 private fun DropDifficultyScreen(
-    difficulty: DropDifficulty, initialTask: DropTask, hasLegacyCache: Boolean,
+    difficulty: DropDifficulty, initialTask: DropTask,
     uiState: SaveableStateHolder, detailState: SaveableStateHolder,
     onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit, isActive: () -> Boolean,
     onDifficultyChange: (DropDifficulty, DropTask) -> Unit
@@ -166,11 +159,11 @@ private fun DropDifficultyScreen(
             navigationIcon = { BackNavButton(onClick = ::goBack) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
             actions = {
-                if (!difficulty.isLegacy) RefreshActionButton(
+                RefreshActionButton(
                     onClick = resources::refreshCurrent,
                     enabled = resources.canRefresh
                 )
-                if (!difficulty.isLegacy || location.reference == null) Box {
+                Box {
                     IconButton(onClick = { moreActions = true }, enabled = pageActive && !location.hasDetail) {
                         Icon(Icons.Outlined.MoreVert, texts.getString(R.string.ui_more_actions))
                     }
@@ -180,7 +173,7 @@ private fun DropDifficultyScreen(
                             leadingIcon = { Icon(Icons.Outlined.Info, null) },
                             onClick = { moreActions = false; navigate { it.openReference() } }
                         )
-                        if (!difficulty.isLegacy) DropdownMenuItem(
+                        DropdownMenuItem(
                             text = { Text(texts.getString(R.string.combat_chinese_wiki)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                             onClick = {
@@ -195,7 +188,7 @@ private fun DropDifficultyScreen(
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             DropScopeControls(
-                difficulty = difficulty, showLegacy = hasLegacyCache || difficulty.isLegacy,
+                difficulty = difficulty,
                 selectedTask = location.task.takeIf { location.reference == null },
                 enabled = pageActive && !location.hasDetail,
                 onSelectTask = { task -> if (location.task != task) navigate { it.selectTask(task) } },

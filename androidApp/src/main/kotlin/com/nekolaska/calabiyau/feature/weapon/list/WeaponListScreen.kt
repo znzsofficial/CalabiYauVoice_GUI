@@ -179,13 +179,16 @@ internal fun weaponListIssue(
     val issue = wikiListIssue(category.displayName, weapons.isNotEmpty(), false, data?.loadError, pageError)
     val imageError = data?.imageLoadError?.takeIf { weapons.isNotEmpty() && pageError == null }
     if (issue != null) {
-        return if (imageError == null) issue else issue.copy(diagnostic = "${issue.diagnostic}\n$imageError")
+        return issue.copy(
+            labelRes = issue.label?.let { category.labelRes },
+            diagnostic = listOfNotNull(issue.diagnostic, imageError).joinToString("\n")
+        )
     }
     if (imageError == null) return null
     val title = if (weapons.any { it.imageUrl == null }) {
-        "部分武器图片加载失败"
+        R.string.wiki_weapon_image_failed
     } else {
-        "部分武器图片未能更新"
+        R.string.wiki_weapon_image_retained
     }
     return WikiListIssue(title, imageError)
 }

@@ -624,10 +624,11 @@ private fun UserDetailRow(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(72.dp)
+            modifier = Modifier.weight(0.4f).padding(end = 8.dp)
         )
         Text(
             text = value,
+            modifier = Modifier.weight(0.6f),
             style = MaterialTheme.typography.bodyMedium.tacticalTabular(),
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,

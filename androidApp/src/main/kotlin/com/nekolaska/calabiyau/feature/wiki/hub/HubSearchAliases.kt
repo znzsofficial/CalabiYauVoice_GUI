@@ -2,8 +2,11 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 
 /** Offline search hints, never a source of routes. Keep short nicknames exact to avoid noisy matches. */
 internal object HubSearchAliases {
+    private fun aliasIndex(vararg entries: Pair<String, String>) =
+        entries.associate { (title, words) -> title to words.split(' ').map(::normalizeSearchText).filter(String::isNotEmpty).toSet() }
+
     // Player aliases follow downloadPage/src/nav/searchAliases.ts. The first tokens are pinyin initials.
-    private val characters = mapOf(
+    private val characters = aliasIndex(
         "星绘" to "xh 小绘 小灰 星星",
         "米雪儿" to "mxe mxel 糖猫 猫娘 猫猫 米姐 猫",
         "奥黛丽" to "adl adlglf 大小姐 富婆",
@@ -31,7 +34,7 @@ internal object HubSearchAliases {
         "莉莉丝" to "lls 母体 女皇 生化女皇"
     )
 
-    private val weapons = mapOf(
+    private val weapons = aliasIndex(
         "北极星" to "bjx famas", "警探" to "jt m4a1 m4", "卫冕" to "wm mg42 撕布机 大菠萝",
         "夜镰" to "yl mp5a1", "审判官" to "spg g3sg1 g3", "幻霜" to "hs mp5a5 mp5",
         "彩绘" to "ch g28", "影袭" to "yx xm8", "枫鸣" to "fm hk417 417",
@@ -52,7 +55,7 @@ internal object HubSearchAliases {
         "雪球" to "xq grenadesnowball", "防弹屏障" to "fdpz grenadeshield 防弹盾 护盾 冰墙"
     )
 
-    private val maps = mapOf(
+    private val maps = aliasIndex(
         "维里昂裂隙" to "wlalx 维里昂", "欧拉港口" to "olgk", "88区" to "88q",
         "404基地" to "404jd", "空间实验室" to "kjsys", "柯西街区" to "kxjq",
         "风曳镇" to "fyz", "离岛区" to "ldq", "极点" to "jd", "科斯玛能源中心" to "ksmnyzx",
@@ -67,6 +70,6 @@ internal object HubSearchAliases {
             SearchEntryKind.Map -> maps[title]
             else -> null
         }
-        return words?.split(' ')?.toSet().orEmpty()
+        return words.orEmpty()
     }
 }

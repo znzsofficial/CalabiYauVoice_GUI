@@ -46,16 +46,14 @@ internal fun validateDropCatalog(
 ): Set<String> {
     val body = root.selectFirst(".mw-parser-output") ?: root
     if (body.selectFirst(".error, .scribunto-error") != null) issues += "drop-catalog: template error in page content"
-    if (!difficulty.isLegacy) {
-        val active = body.select(".sec-rev__nav > b")
-        if (active.isNotEmpty() && content(active.singleOrNull()) != difficulty.label) {
-            issues += "drop-catalog: expected ${difficulty.label} difficulty"
-        }
-        if (body.select("#toc .toclevel-1 > a > .toctext").any { content(it) !in headings.values }) {
-            issues += "drop-catalog: missing section listed in contents"
-        }
-        if (linked.map { it.id }.distinct().size != linked.size) issues += "drop-catalog: duplicate record identity"
+    val active = body.select(".sec-rev__nav > b")
+    if (active.isNotEmpty() && content(active.singleOrNull()) != difficulty.label) {
+        issues += "drop-catalog: expected ${difficulty.label} difficulty"
     }
+    if (body.select("#toc .toclevel-1 > a > .toctext").any { content(it) !in headings.values }) {
+        issues += "drop-catalog: missing section listed in contents"
+    }
+    if (linked.map { it.id }.distinct().size != linked.size) issues += "drop-catalog: duplicate record identity"
 
     // linkDropSharedPools returns one entry per raw record (before variant deduplication).
     val bySection = linked.indices.groupBy { records[it].scope }
@@ -69,7 +67,7 @@ internal fun validateDropCatalog(
         val intro = intros[scope].orEmpty()
         val map = mapSection.matchEntire(heading)
         val expectedCards = map?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }?.toIntOrNull()
-        val identities = if (difficulty.isLegacy) sources.map { it.name } else sources.map { it.id }
+        val identities = sources.map { it.id }
         if (expectedCards != null && (sources.size != expectedCards || identities.distinct().size != expectedCards)) {
             issues += "drop-section $heading: expected $expectedCards distinct source cards, found ${sources.size}"
         }
@@ -94,23 +92,9 @@ internal fun validateDropCatalog(
                 record.element.hasClass("sec-drop-pool") &&
                     dropPoolTitle(record.element.selectFirst(".sec-drop-pool__head")) == "本档共用掉落池"
             }
-            if (difficulty.isLegacy) {
-                val tierNotes = sources.mapNotNull { entry -> entry.fields.singleOrNull { it.label == "本节掉落说明" }?.value }
-                    .mapNotNull(::declaredTierItems).distinct()
-                if (tierNotes.isNotEmpty()) {
-                    // In 120524 the explicit elite membership reference replaces its own list.
-                    if (localTierPools.isEmpty() && sources.all { it.sharedPoolId == null }) {
-                        issues += "drop-section $heading: missing declared tier item list"
-                    }
-                    if (localTierPools.any { sizes[it.entry.id] != tierNotes.singleOrNull() }) {
-                        issues += "drop-section $heading: tier note disagrees with item list size"
-                    }
-                }
-            } else {
-                val withheld = validateSplitTier(difficulty, heading, notes[scope]?.singleOrNull().orEmpty(), ordinaryNote,
-                    sources, localTierPools, sizes, issues)
-                if (withheld != null) omittedPools += withheld
-            }
+            val withheld = validateSplitTier(difficulty, heading, notes[scope]?.singleOrNull().orEmpty(), ordinaryNote,
+                sources, localTierPools, sizes, issues)
+            if (withheld != null) omittedPools += withheld
         }
         for (source in sources) {
             val actual = source.sharedPoolId?.let(sizes::get)
@@ -120,7 +104,7 @@ internal fun validateDropCatalog(
             val pool = pools[source.sharedPoolId]
             val itemList = pool != null && itemListTitle.containsMatchIn(pool.name)
             if (actual != null && (itemList || mapItemLists || bothLists || scope in distributionStages)) {
-                val redacted = !difficulty.isLegacy && mapItemLists &&
+                val redacted = mapItemLists &&
                     pool?.dropPoolGroups?.any { unpublishedDropChip in it.items } == true
                 source.fields.filter { it.label == "掉落池规模" }.forEach { field ->
                     val declared = declaredPoolItemCount(field.value)

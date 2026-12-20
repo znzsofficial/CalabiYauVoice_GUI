@@ -300,6 +300,16 @@ class LoadState<T> internal constructor(
         request.start()
     }
 
+    /** Stop this read without clearing the last result or disposing the owning composition. */
+    internal fun cancelPending() {
+        val request = activeRequestJob ?: return
+        requestVersion++
+        activeRequestJob = null
+        request.cancel()
+        isLoading = false
+        isShowingCachedPrefetch = false
+    }
+
     private fun showCachedData(cached: ApiResult.Success<T>) {
         data = cached.value
         isOffline = true
@@ -382,7 +392,6 @@ fun <T> ApiResourceContent(
     isDataEmpty: (T) -> Boolean = ::defaultIsDataEmpty,
     enablePullToRefresh: Boolean = true,
     loading: @Composable (Modifier) -> Unit = { mod -> LoadingState(modifier = mod) },
-    retainedErrorMessage: (ApiResult.Error) -> String = ::retainedWikiPageError,
     content: @Composable (T) -> Unit
 ) {
     val data = state.data
@@ -408,7 +417,7 @@ fun <T> ApiResourceContent(
                         WikiErrorCard(
                             message = failure.message,
                             loading = false,
-                            title = retainedErrorMessage(failure),
+                            title = stringResource(retainedWikiPageError(failure.kind)),
                             modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
                             supportingText = if (state.isOffline) offlineDataLabel(state.cacheAgeMs) else null,
                             onRetry = retry
@@ -416,7 +425,7 @@ fun <T> ApiResourceContent(
                     } else if (!pending && (state.isPartial || (state.isOffline && state.fallbackKind == ErrorKind.PARSE))) {
                         WikiErrorCard(
                             message = "", loading = false,
-                            title = stringResource(if (state.isPartial) R.string.page_partial_read else R.string.extraction_refresh_parse),
+                            title = stringResource(if (state.isPartial) R.string.page_partial_read else R.string.wiki_retained_parse),
                             modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
                             supportingText = if (state.isOffline) offlineDataLabel(state.cacheAgeMs) else null,
                             onRetry = retry
@@ -447,13 +456,13 @@ fun <T> ApiResourceContent(
 }
 
 /** Refresh failure copy for screens already showing previously loaded data. */
-internal fun retainedWikiPageError(error: ApiResult.Error): String = when (error.kind) {
-    ErrorKind.PARSE -> "新资料无法读取，正在显示上次内容"
-    ErrorKind.TIMEOUT -> "刷新超时，正在显示上次内容"
-    ErrorKind.CDN_BLOCKED -> "Wiki 暂时限制访问，正在显示上次内容"
-    ErrorKind.NETWORK -> "暂时无法连接 Wiki，正在显示上次内容"
-    ErrorKind.NOT_FOUND -> "未找到所需资料，正在显示上次内容"
-    ErrorKind.UNKNOWN -> "刷新失败，正在显示上次内容"
+internal fun retainedWikiPageError(kind: ErrorKind): Int = when (kind) {
+    ErrorKind.PARSE -> R.string.wiki_retained_parse
+    ErrorKind.TIMEOUT -> R.string.wiki_retained_timeout
+    ErrorKind.CDN_BLOCKED -> R.string.wiki_retained_cdn_blocked
+    ErrorKind.NETWORK -> R.string.wiki_retained_network
+    ErrorKind.NOT_FOUND -> R.string.wiki_retained_not_found
+    ErrorKind.UNKNOWN -> R.string.wiki_retained_unknown
 }
 
 private fun defaultIsDataEmpty(data: Any?): Boolean = when (data) {

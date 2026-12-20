@@ -53,7 +53,6 @@ import com.nekolaska.calabiyau.feature.wiki.game.fieldGuideContent
 import com.nekolaska.calabiyau.feature.wiki.map.api.MapDetailApi
 import com.nekolaska.calabiyau.feature.wiki.map.model.MapDetail
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_MAP
-import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_LABEL
 import com.nekolaska.calabiyau.feature.wiki.map.model.RIFT_WIDGET_URL
 import com.nekolaska.calabiyau.feature.wiki.map.model.UpdateEntry
 import util.wikiPathEncode
@@ -182,7 +181,7 @@ fun MapDetailScreen(
                     modifier = Modifier.padding(horizontal = HeaderCardPadding).heightIn(min = 48.dp), shape = AppShapes.compactCard) {
                     Icon(Icons.Outlined.Map, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(RIFT_WIDGET_LABEL, Modifier.weight(1f, fill = false))
+                    Text(strings.getString(R.string.extract_widget), Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
                 }

@@ -9,6 +9,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class WikiHubSearchTest {
+    @Test fun bilingualWeaponTermsMatchWithoutChangingTheTargetOrDuplicatingHits() {
+        val terms = mapOf("狙击步枪" to "Sniper rifle", "霰弹枪" to "Shotgun", "米雪儿" to "Michele")
+        val weapons = listOf(weapon("空境", listOf("米雪儿"), "狙击步枪"), weapon("潮音", emptyList(), "霰弹枪"))
+        val categories = listOf(WeaponCategoryData(WeaponCategory.PRIMARY, weapons))
+        val entries = buildDynamicSearchEntries(emptyList(), categories, emptyList())
+            .filter { it.kind == SearchEntryKind.Weapon }
+            .zip(weapons) { entry, weapon -> entry.copy(keywords = weapon.searchTerms(terms::get)) }
+        for ((query, name) in listOf("Sniper" to "空境", "Shotgun" to "潮音", "mi-chele" to "空境", "米雪儿" to "空境")) {
+            val match = buildGroupedSearchResults(query, entries).relatedWeapons.single()
+            assertEquals(WikiRoute.WeaponDetail(name), match.targetRoute)
+        }
+    }
+
     @Test fun bilingualTitlePrefixesKeepRoutesAndNicknamesStayExact() {
         val name = "米雪儿·李"
         val faction = FactionData("欧泊", listOf(CharacterInfo(name, "", "")))

@@ -124,7 +124,7 @@ internal fun MapListFullScreen(
                     label = currentMode?.let { stringResource(R.string.hub_mode_maps, hubModeName(it.displayName)) } ?: stringResource(R.string.page_map_info),
                     hasContent = maps.isNotEmpty(),
                     isPending = isLoading,
-                    groupError = currentMode?.loadError,
+                    groupKind = currentMode?.loadError, retryAfterSeconds = currentMode?.retryAfterSeconds,
                     pageError = error
                 )
                 WikiListGroupFeedback(

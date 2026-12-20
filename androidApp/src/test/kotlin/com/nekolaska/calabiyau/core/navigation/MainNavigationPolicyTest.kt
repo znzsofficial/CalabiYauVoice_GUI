@@ -46,7 +46,8 @@ class MainNavigationPolicyTest {
         assertFalse(shouldRecordDrawerBackdrop(false, false, partialDrag))
         assertFalse(shouldRecordDrawerBackdrop(false, true, false))
         assertFalse(shouldRecordDrawerBackdrop(true, false, false))
-        assertTrue(shouldRecordDrawerBackdrop(true, true, false))
+        assertFalse(shouldRecordDrawerBackdrop(true, true, false))
+        assertFalse(shouldRecordDrawerBackdrop(true, true, true))
         assertTrue(shouldRecordDrawerBackdrop(true, false, partialDrag))
     }
 

@@ -72,11 +72,10 @@ class ExtractionIntegrationTest {
         store.disk = null
         store.response = wrong
         assertFailsWith<UnusableWikiHtml> { read(kind = ExtractionCatalogKind.ATTACHMENTS) }
-        val drops = ExtractionCatalogKind.DROPS
-        store.response = articlePayload(drops.pageName, null, "<p>建设中</p>")
-        assertFailsWith<UnusableWikiHtml> { read(kind = drops) }
-        store.response = articlePayload(drops.pageName, null, fixture("drop_summary_20261103.html"))
-        assertFalse(assertNotNull(read(kind = drops)).isFromCache)
+        store.response = articlePayload(DropDifficulty.BASE.catalogPage, null, "<p>建设中</p>")
+        assertFailsWith<UnusableWikiHtml> { store.readBaseDropCatalog() }
+        store.response = baseDropArticle()
+        assertFalse(assertNotNull(store.readBaseDropCatalog()).isFromCache)
     }
 
     @Test fun modeOverviewReadsActualTeachingCaptionsWithoutCatalogNavigation() {
@@ -224,18 +223,21 @@ class ExtractionIntegrationTest {
     }
 
     @Test fun cancellationIsNotConvertedToAnEmptyCatalog() = runBlocking {
-        val api = Catalog(ExtractionCatalogKind.DROPS, cache = { null }, network = { _, _ -> throw CancellationException("cancel") })
+        val api = Catalog(ExtractionCatalogKind.LOOT, cache = { null }, network = { _, _ -> throw CancellationException("cancel") })
         assertFailsWith<CancellationException> { api.fetch() }
         Unit
     }
 
-    @Test fun survivingCardsCannotReplaceCompleteMemoryCacheAfterTableDamage() = runBlocking {
-        val good = fixture("drops.html") + fixture("drop_summary_20261103.html")
-        var html = good
-        val api = Catalog(ExtractionCatalogKind.DROPS, cache = { null }, network = { _, _ -> WikiHtmlPageSourceResult(html, false, 0) })
-        val first = assertIs<ApiResult.Success<List<ExtractionEntry>>>(api.fetch())
-        html = good.replace("掉落池条目（按稀有度分行）", "掉落池条目（未知表头）")
-        assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(api.fetch(forceRefresh = true)).kind)
-        assertEquals(first.value, assertIs<ApiResult.Success<List<ExtractionEntry>>>(api.fetch()).value)
+    @Test fun survivingCardsCannotReplaceCompleteBaseArticleAfterTableDamage() = runBlocking {
+        val table = "<h2>来源汇总</h2>" + fixture("drop_summary_20261103.html")
+        val good = baseDropArticle(additional = table)
+        val store = ArticlePublicationFixture(good)
+        val first = assertNotNull(store.readBaseDropCatalog())
+        assertFalse(first.isFromCache)
+        store.response = baseDropArticle(additional = table.replace("掉落池条目（按稀有度分行）", "掉落池条目（未知表头）"))
+        val fallback = assertNotNull(store.readBaseDropCatalog())
+        assertTrue(fallback.isFromCache)
+        assertEquals(first.value, fallback.value)
+        assertEquals(good, store.disk)
     }
 }

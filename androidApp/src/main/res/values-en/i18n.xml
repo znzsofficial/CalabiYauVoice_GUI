@@ -133,7 +133,6 @@
     <string name="drawer_home">Home</string>
     <string name="drawer_signed_in">Signed in</string>
     <string name="drawer_signed_out">Signed out</string>
-    <string name="drawer_board">Message board</string>
     <string name="drawer_tools">Tools</string>
     <string name="drawer_download">Downloads</string>
     <string name="drawer_files">Files</string>

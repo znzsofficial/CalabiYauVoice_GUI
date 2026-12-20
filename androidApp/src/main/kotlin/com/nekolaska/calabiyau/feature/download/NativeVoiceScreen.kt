@@ -481,7 +481,7 @@ internal fun VoiceCatalogRow(
         compact = true,
         modifier = Modifier.semantics {
             role = Role.Button
-            this.onClick(label = if (query == null) strings.getString(R.string.ui_open_lines, title) else strings.getString(R.string.ui_go_line, title), action = null)
+            this.onClick(label = if (query == null) strings.getString(R.string.ui_open_lines, strings.gameName(title)) else strings.getString(R.string.ui_go_line, strings.gameName(title)), action = null)
         }
     ) {
         VoiceRoleRowLayout(art = { VoiceRoleArt(avatarUrl) }) {

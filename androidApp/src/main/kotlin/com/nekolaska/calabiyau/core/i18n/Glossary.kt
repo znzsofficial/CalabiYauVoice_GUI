@@ -78,8 +78,9 @@ internal class Glossary(
     // Keep source keys intact: the same predicate drives ranking, comparison and range suggestions.
     fun weaponMatcher(table: WeaponStats, input: String): (WeaponStat) -> Boolean {
         val term = normalize(input)
-        val source = rankingQuery(table, input)
-        if (source == null && binding(table, input) != null) return { false }
+        val bound = binding(table, input)
+        if (bound != null && bound.target == null) return { false }
+        val source = bound?.target ?: entity(input)?.rankingName
         return { row ->
             when {
                 source != null -> row.name == source

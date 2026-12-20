@@ -47,7 +47,7 @@ internal class ExtractionDropRateApi(
 
     suspend fun fetch(name: String, cacheOnly: Boolean = false, forceRefresh: Boolean = false): ApiResult<List<DropRate>> =
         ioApiCall("单件抽中率加载失败") {
-            if (cacheOnly || difficulty.isLegacy) lookup(name, cacheOnly = true, force = false)
+            if (cacheOnly) lookup(name, cacheOnly = true, force = false)
             else live.withLock { lookup(name, cacheOnly = false, force = forceRefresh) }
         }
 

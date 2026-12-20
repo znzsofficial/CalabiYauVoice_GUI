@@ -126,7 +126,6 @@
     <string name="drawer_home">首页</string>
     <string name="drawer_signed_in">已登录</string>
     <string name="drawer_signed_out">未登录</string>
-    <string name="drawer_board">留言板</string>
     <string name="drawer_tools">工具</string>
     <string name="drawer_download">资源下载</string>
     <string name="drawer_files">文件管理</string>

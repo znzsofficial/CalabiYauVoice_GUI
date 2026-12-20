@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -39,6 +40,7 @@ internal object WallpaperSeedColor {
 
         val request = ImageRequest.Builder(context)
             .data(url)
+            .memoryCachePolicy(CachePolicy.DISABLED)
             .allowHardware(false)
             .size(Size(128, 128))
             .build()

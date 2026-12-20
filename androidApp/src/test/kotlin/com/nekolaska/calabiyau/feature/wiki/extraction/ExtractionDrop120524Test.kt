@@ -25,7 +25,8 @@ class ExtractionDrop120524Test {
         assertTrue(stages.all { it.field("件数概率") == "2件30%、3件40%、4件20%、5件10%" && it.dropPoolGroups.isEmpty() })
         val last = stages.last()
         assertEquals(listOf("1.9%", "12.7%", "43.9%", "41.4%"), listOf("Q5 臻藏", "Q4 完美", "Q3 卓越", "Q2 及以下").map { last.field(it) })
-        assertTrue(last.description.contains("基点") && last.description.contains("升变 / 危峰"))
+        assertContains(last.description, "「阈值」为首领战的阶段推进值")
+        assertFalse(last.description.contains("升变 / 危峰"))
         assertTrue(stages.none { it.matches("候选池") || it.fields.any { f -> f.label == "通用掉落" } })
         assertFalse(data.source("散点").matches("基点"))
         assertTrue(data.source("阶段 1").field("抽中率最高").contains("阵列礼盒Ⅰ · 4.5%"))
@@ -37,21 +38,21 @@ class ExtractionDrop120524Test {
         val data = entries()
         val elite = data.source("锋爪")
         assertEquals("0 件 10%、1 件 50%、2 件 40%", data.source("刺针").field("掉落件数"))
-        assertEquals("1 件 40%、2 件 50%、3 件 10%", elite.field("掉落件数"))
-        assertTrue(elite.matches("只是各物品的单件抽中率不同"))
-        assertEquals("pool:sec-pool-20101", elite.sharedPoolId)
+        assertTrue(elite.fields.none { it.label == "掉落件数" || it.label == "本节掉落说明" })
+        assertEquals(DropCountState.UNKNOWN, elite.dropCountState)
+        assertEquals("base:pool:sec-pool-20101", elite.sharedPoolId)
         val eliteItems = sourcePoolDetail(elite, linkedDropSharedPool(elite, data)!!)
         assertEquals(listOf("激化晶体"), eliteItems.dropPoolGroups.flatMap { it.items })
-        assertEquals("1 件 40%、2 件 50%、3 件 10%", eliteItems.field("掉落件数"))
+        assertFalse(eliteItems.fields.any { it.label == "掉落件数" })
         assertFalse(eliteItems.matches("0 件 10%"))
         assertEquals(elite.category, eliteItems.category)
-        assertEquals("pool:sec-bpool-1", data.source("阶段 6").sharedPoolId)
-        assertEquals("pool:sec-cpool-1", data.source("弹药仓").sharedPoolId)
+        assertEquals("base:pool:sec-bpool-1", data.source("阶段 6").sharedPoolId)
+        assertEquals("base:pool:sec-cpool-1", data.source("弹药仓").sharedPoolId)
         assertEquals(data.source("弹药仓").sharedPoolId, data.source("标准装备箱").sharedPoolId)
         val scatter = data.source("散点")
-        assertEquals("0 件 30%（合计 30%，数据不完整）", scatter.field("掉落件数"))
+        assertEquals("原文件数分布无效", scatter.field("掉落件数"))
         assertEquals(DropCountState.UNKNOWN, scatter.dropCountState)
-        assertEquals("pool:sec-cpool-2", scatter.sharedPoolId)
+        assertEquals("base:pool:sec-cpool-2", scatter.sharedPoolId)
         assertTrue(data.all { it.containerId == null && it.quality == null })
         assertTrue(data.none { it.fields.any { f -> f.label == "必掉物" || f.label.startsWith("掉落材料") } })
     }
@@ -115,8 +116,8 @@ class ExtractionDrop120524Test {
             assertNull(entries(html.replace(prefix, changed)).source("标准装备箱").sharedPoolId)
         }
         val inProse = entries(html.replace("按品质分组</span>", "按品质分组，也适用于散点</span>、散点"))
-        assertEquals("pool:sec-cpool-2", inProse.source("散点").sharedPoolId)
-        assertEquals("pool:sec-cpool-1", inProse.source("弹药仓").sharedPoolId)
+        assertEquals("base:pool:sec-cpool-2", inProse.source("散点").sharedPoolId)
+        assertEquals("base:pool:sec-cpool-1", inProse.source("弹药仓").sharedPoolId)
         assertNull(entries(html.replace("物品清单 · 散点<b>", "共用物品清单 · 散点、弹药仓<b>")).source("弹药仓").sharedPoolId)
         val nextSection = html + "<h2>另一区域</h2><div class='sec-drop-card'><div class='sec-drop-card__title'>弹药仓</div></div>"
         assertNull(entries(nextSection).last().sharedPoolId)
@@ -124,10 +125,16 @@ class ExtractionDrop120524Test {
 
     @Test fun brokenDistributionOrPoolCannotPublishTheSurvivingCards() {
         val html = fixture()
+        val incomplete = parse(html.replace("5件10%", "5件1%"))
+        assertTrue(incomplete.canCache, incomplete.issues.toString())
+        val stages = incomplete.entries.filter { it.type == ExtractionEntryType.DROP_STAGE }
+        assertEquals(6, stages.size)
+        assertTrue(stages.all { it.dropCountState == DropCountState.UNKNOWN && it.field("件数概率") == "原文件数分布无效" })
+        assertEquals("43.9%", stages.last().field("Q3 卓越"))
         val mutations = listOf(
             html.replace("<th>Q3 卓越</th>", "<th>品质</th>"), html.replace("<th>阈值</th>", "<th>Q5 臻藏</th>"),
             html.replace("<td>43.9%</td>", ""), html.replace("<td>41.4%</td>", "<td>41.4 项</td>"),
-            html.replace("<td>41.4%</td>", "<td>1.4%</td>"), html.replace("5件10%", "5件1%"),
+            html.replace("<td>41.4%</td>", "<td>1.4%</td>"),
             html.replace("<td>6</td><td>50</td>", "<td>2</td><td>50</td>"),
             Jsoup.parse(html).apply { select("table tr").last()!!.remove() }.html(),
             Jsoup.parse(html).apply { select("table").remove() }.html(),
@@ -180,12 +187,12 @@ class ExtractionDrop120524Test {
         assertEquals(6, stages.size)
         table.select("tr").drop(1).zip(stages).forEach { (row, stage) ->
             assertEquals(row.select("td").map { it.text() }.drop(1), headers.map { stage.field(it) })
-            assertTrue(stage.description.contains("升变 / 危峰"))
+            assertFalse(stage.description.contains("升变 / 危峰"))
         }
         assertTrue(sources.all { it.fields.none { f -> f.label == "必掉物" || f.label.startsWith("掉落材料") } })
         assertEquals("0 件 10%、1 件 50%、2 件 40%", data.source("刺针").field("掉落件数"))
         assertEquals(DropCountState.UNKNOWN, data.source("散点").dropCountState)
-        assertEquals("0 件 30%（合计 30%，数据不完整）", data.source("散点").field("掉落件数"))
+        assertEquals("原文件数分布无效", data.source("散点").field("掉落件数"))
         assertEquals(347, linkedDropSharedPool(data.source("空投"), data)!!.dropPoolGroups.sumOf { it.items.size })
     }
 }

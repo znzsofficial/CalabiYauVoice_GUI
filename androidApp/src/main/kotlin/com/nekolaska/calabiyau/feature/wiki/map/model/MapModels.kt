@@ -18,7 +18,8 @@ data class GameModeData(
     val displayName: String,
     val templateName: String,
     val maps: List<MapInfo>,
-    val loadError: String? = null,
+    val loadError: data.ErrorKind? = null,
+    val retryAfterSeconds: Long? = null,
     val offlineAgeMs: Long? = null
 )
 

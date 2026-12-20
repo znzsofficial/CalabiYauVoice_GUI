@@ -1,6 +1,6 @@
 # 社区本地联合验收
 
-这套工具只在本机使用。默认直接启动 `MessageBoardScreen`，也可用 `--full` 从完整主页和抽屉进入。两种模式都从留言板首屏发现能力。回环地址上的模拟 Cookie 只用于本地 Wiki 用户信息，Worker 的身份解析、写入验证、通知和后台权限检查照常执行。
+这套工具只在本机使用。默认直接启动 `MessageBoardScreen`，也可用 `--full` 从完整主页和抽屉进入。两种模式都直接请求社区帖子。回环地址上的模拟 Cookie 只用于本地 Wiki 用户信息，Worker 的身份解析、写入验证、通知和后台权限检查照常执行。
 
 ## 服务端
 
@@ -56,6 +56,6 @@ adb -s $serial shell am start -n $activity --es actor Bob
 adb -s $serial shell am start -n $activity --es actor guest
 ```
 
-仅在断开外网的只读模拟器测试，全程保持飞行模式并关闭 Wi-Fi，使用 adb reverse 访问本地服务。完整入口保留主应用导航，在副本中关闭匿名统计、跳过本次自动检查更新，并将账号验证指向本机；无网络时首页资源可能无法加载。省略 `--full` 可直接进入留言板，直达模式支持冷启动参数 `light`、`dark`、`amoled`。用 `python scripts/community/prepare.py --legacy <另一个新目录>` 可构建 2.6.0 留言板。两份副本使用同一个验收包名和本地调试签名，可以用 `install -r` 检查旧稿保留。正式签名升级仍需单独验证。
+仅在断开外网的只读模拟器测试，全程保持飞行模式并关闭 Wi-Fi，使用 adb reverse 访问本地服务。完整入口保留主应用导航，在副本中关闭匿名统计、跳过本次自动检查更新，并将账号验证指向本机；无网络时首页资源可能无法加载。省略 `--full` 可直接进入社区，直达模式支持冷启动参数 `light`、`dark`、`amoled`。用 `python scripts/community/prepare.py --legacy <另一个新目录>` 可构建 2.6.0 留言板。两份副本使用同一个验收包名和本地调试签名，可以用 `install -r` 检查旧稿保留。正式签名升级仍需单独验证。
 
 结束时移除该设备的反向转发并关掉自己启动的只读模拟器。模拟器镜像、本地快照和正式包均无需删除。

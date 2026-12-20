@@ -25,7 +25,7 @@ internal fun NotificationIssuePreview() {
                     issue = NotificationIssue(NotificationFailure.MARK_READ, data.ApiResult.Error("", data.ErrorKind.TIMEOUT)),
                     retainingItems = true,
                     loading = false,
-                    onDismiss = {},
+                    onLogin = {},
                     onRecover = {}
                 )
             }

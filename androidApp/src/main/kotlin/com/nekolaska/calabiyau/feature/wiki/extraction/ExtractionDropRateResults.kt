@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import com.nekolaska.calabiyau.core.ui.wikiDiagnostic
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
@@ -46,15 +47,12 @@ internal fun LazyListScope.dropRateItems(
                 onRefresh != null && error != null -> WikiListGroupError(
                     message = error.wikiDiagnostic(LocalResources.current),
                     loading = false,
-                    title = if (selection.rows.isEmpty()) stringResource(R.string.combat_per_draw_chances_unavailable) else LocalResources.current.extractionRefreshError(error.kind),
+                    title = if (selection.rows.isEmpty()) stringResource(R.string.combat_per_draw_chances_unavailable) else LocalResources.current.getString(retainedWikiPageError(error.kind)),
                     modifier = Modifier,
                     retryLabel = stringResource(R.string.combat_retry_per_draw_chances),
                     tactical = true,
                     onRetry = { if (state.error === error) onRefresh() }
                 )
-                onRefresh == null && error != null && state.data.isEmpty() -> {
-                    Text(stringResource(R.string.combat_no_per_draw_chances_in_the_legacy), style = MaterialTheme.typography.bodyMedium)
-                }
                 onRefresh != null && usingOfflineData && !pending -> {
                     TextButton(onClick = { if (state.isOffline && !state.isWikiListPending) onRefresh() },
                         modifier = Modifier.heightIn(min = 48.dp),

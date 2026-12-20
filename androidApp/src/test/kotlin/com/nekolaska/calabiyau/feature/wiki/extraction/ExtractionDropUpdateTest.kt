@@ -21,9 +21,9 @@ class ExtractionDropUpdateTest {
     @Test fun explicitSharedPoolDeclarationsRestoreLinksWithoutInventingContainerIds() {
         val entries = parse()
         val needle = entries.source("刺针")
-        assertEquals("pool:sec-pool-20101", needle.sharedPoolId)
+        assertEquals("base:pool:sec-pool-20101", needle.sharedPoolId)
         assertEquals(needle.sharedPoolId, entries.source("蜥犬").sharedPoolId)
-        assertEquals("pool:sec-bpool-3", entries.source("阶段 4").sharedPoolId)
+        assertEquals("base:pool:sec-bpool-3", entries.source("阶段 4").sharedPoolId)
         assertEquals(entries.source("阶段 4").sharedPoolId, entries.source("阶段 5").sharedPoolId)
         assertNull(entries.source("阶段 6").sharedPoolId)
         assertNull(entries.source("空投").sharedPoolId)
@@ -62,10 +62,13 @@ class ExtractionDropUpdateTest {
         document.select(".sec-drop-pool__head").last()!!.prependText("疑似")
         assertNull(parse(document.html()).source("据点箱子").sharedPoolId)
         val acrossSections = fixture() + "<h2>据点箱与空投</h2><div class='sec-drop-card'><div class='sec-drop-card__title'>据点箱子</div></div>"
-        assertNull(parse(acrossSections).last().sharedPoolId)
-        assertNull(parse(fixture().replace("本档 6 只晶源体共用同一套", "本档 6 只晶源体分别使用"))
-            .source("刺针").sharedPoolId)
-        assertNull(parse(fixture().replace("共用同一套", "不共用同一套")).source("刺针").sharedPoolId)
+        for (invalid in listOf(acrossSections,
+            fixture().replace("本档 2 只晶源体共用同一套", "本档 2 只晶源体分别使用"),
+            fixture().replace("共用同一套", "不共用同一套"))) {
+            val result = ExtractionCatalogParsers.parseResult(invalid, ExtractionCatalogKind.DROPS)
+            assertFalse(result.canCache)
+            assertTrue(result.issues.any { it.contains("duplicate record identity") || it.contains("missing tier item declaration") })
+        }
     }
 
     @Test fun competingPoolDeclarationsAndRepeatedSourceNamesFailClosed() {
@@ -76,7 +79,10 @@ class ExtractionDropUpdateTest {
         val duplicate = Jsoup.parse(fixture())
         val source = duplicate.select(".sec-drop-card").first()!!
         source.after(source.clone())
-        assertTrue(parse(duplicate.html()).filter { it.name == "刺针" }.all { it.sharedPoolId == null })
+        val rejected = ExtractionCatalogParsers.parseResult(duplicate.html(), ExtractionCatalogKind.DROPS)
+        assertFalse(rejected.canCache)
+        assertTrue(rejected.issues.any { "duplicate record identity" in it })
+        assertTrue(rejected.entries.filter { it.name == "刺针" }.all { it.sharedPoolId == null })
     }
 
     @Test fun sharedPoolDoesNotInheritZeroCountsFromOneOfItsSources() {
@@ -178,15 +184,13 @@ class ExtractionDropUpdateTest {
             assertEquals(raw.select(".sec-drop-chip").map { it.text() }, parsed.dropPoolGroups.flatMap { it.items })
             assertEquals(raw.select(".sec-drop-pool__tag").map { it.text() }, parsed.dropPoolGroups.map { it.label })
         }
-        val containers = ExtractionContainerParser.parseResult(File(directory, "drop-table.html").readText(Charsets.UTF_8))
-        assertTrue(containers.canCache, containers.issues.toString())
-        assertEquals(52, containers.entries.size)
-        assertEquals(249, containers.entries.sumOf { it.dropPoolGroups.size })
-        assertEquals(426, buildDropLookup(containers.entries).size)
-        assertTrue(containers.entries.flatMap { it.dropPoolGroups }.filter { it.qualityCode == 8 }.all { it.label == "Q8 特殊" })
+        val unsplit = File(directory, "drop-table.html").readText(Charsets.UTF_8)
+        for (difficulty in DropDifficulty.current) {
+            assertFalse(ExtractionContainerParser.parseResult(unsplit, difficulty).canCache, difficulty.label)
+        }
         val attachments = ExtractionCatalogParsers.parseResult(File(directory, "attachments.html").readText(Charsets.UTF_8), ExtractionCatalogKind.ATTACHMENTS)
         assertTrue(attachments.canCache, attachments.issues.toString())
         assertNotNull(attachments.entries.single { it.name == "稳定枪托 Ⅲ" }.imageUrl)
-        println("November 12: 53 sources, 21 pools, 6 stages, 50 declared shared-pool links; 52 containers / 426 identities")
+        println("November 12: 53 sources, 21 pools, 6 stages, 50 declared shared-pool links; unsplit table rejected")
     }
 }

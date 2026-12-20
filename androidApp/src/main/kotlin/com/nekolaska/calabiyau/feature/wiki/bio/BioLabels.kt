@@ -50,9 +50,9 @@ internal fun bioQualityLevel(quality: String): Int = when (quality) {
 }
 
 internal fun Resources.bioRarityName(level: Int): String = when (level) {
-    2 -> getString(R.string.extras_rare)
-    3 -> getString(R.string.extras_epic)
-    4 -> getString(R.string.extras_perfect)
+    2 -> getString(R.string.quality_refined)
+    3 -> getString(R.string.quality_rare)
+    4 -> getString(R.string.quality_epic)
     else -> ""
 }
 

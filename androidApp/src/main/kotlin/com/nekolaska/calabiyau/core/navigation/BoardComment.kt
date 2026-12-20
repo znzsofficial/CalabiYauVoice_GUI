@@ -1,12 +1,10 @@
 package com.nekolaska.calabiyau.core.navigation
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
@@ -81,11 +79,9 @@ internal fun CommentItemSkeleton() {
 @Composable
 internal fun CommentItem(
     comment: ProfileComment,
-    social: CommunityState? = null,
-    viewer: CommunityState? = social,
+    social: CommunityState,
     isPinned: Boolean = false,
     isRootThread: Boolean = false,
-    isThreadReply: Boolean = false,
     focused: Boolean = false,
     canDelete: Boolean,
     onDelete: () -> Unit,
@@ -94,8 +90,8 @@ internal fun CommentItem(
     onLongClick: (() -> Unit)? = null,
     action: (@Composable () -> Unit)? = null
 ) {
-    if (viewer != null && !comment.deleted && viewer.blocked(comment.authorWikiUserId)) {
-        BlockedComment(viewer, checkNotNull(comment.authorWikiUserId))
+    if (!comment.deleted && social.blocked(comment.authorWikiUserId)) {
+        BlockedComment(social, checkNotNull(comment.authorWikiUserId))
         return
     }
     if (comment.deleted) {
@@ -132,19 +128,7 @@ internal fun CommentItem(
         return
     }
 
-    val authorClickable = !comment.isGuest
-    val containerColor = when {
-        isPinned -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
-        isRootThread -> MaterialTheme.colorScheme.surfaceContainer
-        isThreadReply -> MaterialTheme.colorScheme.surfaceContainerLow
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val border = when {
-        isPinned -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-        isRootThread -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        else -> null
-    }
-    val shape = if (social != null) AppShapes.card else smoothCornerShape(16.dp)
+    val shape = AppShapes.card
 
     Surface(
         modifier = Modifier
@@ -161,126 +145,107 @@ internal fun CommentItem(
         shape = shape,
         color = when {
             focused -> MaterialTheme.colorScheme.secondaryContainer
-            social != null -> MaterialTheme.colorScheme.surfaceContainerLow
-            else -> containerColor
-        },
-        border = if (social != null) null else border
+            isPinned -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+            isRootThread -> MaterialTheme.colorScheme.surfaceContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        }
     ) {
         Column(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                CustomProfileAvatar(
-                    CustomUserProfile(
-                        comment.authorBid,
-                        customName = comment.authorName,
-                        avatarUrl = comment.authorAvatarUrl
-                    ),
-                    comment.authorLabel(),
-                    Modifier
-                        .size(38.dp)
-                        .clickable(enabled = authorClickable, onClick = onAuthor)
-                )
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clickable(enabled = authorClickable, onClick = onAuthor)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).then(if (comment.isGuest) Modifier else Modifier.clickable(onClick = onAuthor)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    CustomProfileAvatar(
+                        CustomUserProfile(
+                            comment.authorBid,
+                            customName = comment.authorName,
+                            avatarUrl = comment.authorAvatarUrl
+                        ),
+                        comment.authorLabel(),
+                        Modifier.size(38.dp).clearAndSetSemantics {}
+                    )
+                    Column(
+                        Modifier.weight(1f)
                     ) {
-                        Text(
-                            comment.authorLabel(),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (comment.pinnedAt != null) {
-                            Surface(
-                                shape = AppShapes.chip,
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                comment.authorLabel(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (comment.pinnedAt != null) {
+                                Surface(
+                                    shape = AppShapes.chip,
+                                    color = MaterialTheme.colorScheme.primaryContainer
                                 ) {
-                                    Icon(
-                                        Icons.Outlined.PushPin,
-                                        contentDescription = stringResource(R.string.core_ui_pinned),
-                                        modifier = Modifier.size(11.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Text(
-                                        stringResource(R.string.core_ui_pinned),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.PushPin,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(11.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            stringResource(R.string.core_ui_pinned),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    Text(
-                        boardRelativeTime(comment.createdAt),
-                        style = MaterialTheme.typography.labelSmall.tacticalTabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (social?.owner != null) {
-                    CommunityMenu(social, comment, onDelete.takeIf { canDelete })
-                } else if (canDelete) {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            Icons.Outlined.Delete,
-                            contentDescription = if (comment.rootId == null) stringResource(R.string.core_ui_delete_comment) else stringResource(R.string.core_ui_delete_response),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            boardRelativeTime(comment.createdAt),
+                            style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-            }
-            comment.title?.let { Text(it,style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold) }
-            if (comment.replyToId != null && !comment.replyToName.isNullOrBlank() && viewer?.blocked(comment.replyToWikiId) != true) {
-                Surface(
-                    shape = AppShapes.chip,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                ) {
-                    Text(
-                        comment.replyLabel(),
-                        style = MaterialTheme.typography.labelMedium.tacticalTabular(),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                if (social.owner != null) {
+                    CommunityMenu(social, comment, onDelete.takeIf { canDelete })
                 }
             }
-            comment.replyPreview?.takeUnless { viewer?.blocked(comment.replyToWikiId) == true }?.let {
-                Text(it,style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,overflow = TextOverflow.Ellipsis)
+            comment.title?.let { Text(it,style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold) }
+            if (comment.replyToId != null && !social.blocked(comment.replyToWikiId) &&
+                (!comment.replyToName.isNullOrBlank() || comment.replyPreview != null)
+            ) {
+                Surface(
+                    shape = AppShapes.compactCard,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (!comment.replyToName.isNullOrBlank()) {
+                            Text(comment.replyLabel(), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        comment.replyPreview?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
             Text(
                 comment.content,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            if (social != null) CommunityActions(social,comment,action)
-            else if (action != null) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    action()
-                }
-            }
+            CommunityActions(social, comment, action)
         }
     }
 }

@@ -84,7 +84,10 @@ internal fun MainDestinationPage(
                 }
             }
         }
-        DrawerDestination.MESSAGE_BOARD -> MessageBoardScreen(onBack = goHome)
+        DrawerDestination.MESSAGE_BOARD -> MessageBoardScreen(
+            onBack = goHome,
+            onLogin = { if (nav.owns(destination, owner)) nav.login() }
+        )
         DrawerDestination.FILE_MANAGER -> FileManagerScreen(rootPath = AppPrefs.savePath, onBack = goHome)
         DrawerDestination.TOOLS -> MainToolsPage(nav, owner)
         DrawerDestination.DOWNLOAD_HISTORY -> DownloadHistoryScreen(

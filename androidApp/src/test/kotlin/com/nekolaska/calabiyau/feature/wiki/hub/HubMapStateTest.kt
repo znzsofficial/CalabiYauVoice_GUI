@@ -10,12 +10,46 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.test.*
 
 class HubMapStateTest {
     private fun row(index: Int, name: String): GameModeData {
         val (display, template) = MapListApi.GAME_MODES[index]
         return GameModeData(display, template, listOf(MapInfo(name, "/wiki/$name", "")))
+    }
+
+    @Test fun resumingSelectionPreservesContentOrFailureAndRetriesOnlyInterruptedReads() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val maps = HubMapState(null, readMode = { index, force ->
+            calls++
+            if (calls == 1) withContext(NonCancellable) { gate.await() }
+            if (force) ApiResult.Error("offline") else ApiResult.Success(row(index, "地图$calls"))
+        })
+        val selection = maps.Selection(1, this)
+        val state = selection.state
+        selection.resume()
+        yield()
+        state.cancelPending()
+        selection.resume()
+        yield()
+        gate.complete(Unit)
+        yield()
+        assertEquals(row(1, "地图2"), state.data[1])
+        state.cancelPending()
+        selection.resume()
+        yield()
+        assertEquals(2, calls)
+        assertFalse(state.isLoading)
+        state.reload(forceRefresh = true)
+        yield()
+        state.cancelPending()
+        selection.resume()
+        yield()
+        assertEquals(3, calls)
+        assertEquals("offline", state.error?.message)
+        assertEquals(row(1, "地图2"), state.data[1])
     }
 
     @Test fun revisitingAModeDoesNotRenewItsVerificationTime() = runBlocking {

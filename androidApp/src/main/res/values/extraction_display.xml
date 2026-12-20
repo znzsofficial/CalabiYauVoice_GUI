@@ -2,14 +2,9 @@
     <string name="extraction_base">基点</string>
     <string name="extraction_rise">升变</string>
     <string name="extraction_peak">危峰</string>
-    <string name="extraction_legacy">旧版缓存</string>
     <string name="extraction_rise_added">升变新增</string>
     <string name="extraction_peak_added">危峰新增</string>
     <string name="extraction_fine">优秀</string>
-    <string name="extraction_refined">精致</string>
-    <string name="extraction_superior">卓越</string>
-    <string name="extraction_perfect">完美</string>
-    <string name="extraction_legend">传说</string>
     <string name="extraction_prized">臻藏</string>
     <string name="extraction_special">特殊</string>
     <string name="extraction_equipment">装备</string>
@@ -81,10 +76,6 @@
     <string name="extraction_item_list">%1$s的物品清单</string>
     <string name="extraction_match">%1$s（%2$s）</string>
     <string name="extraction_match_total">%1$s 等 %2$d 项</string>
-    <string name="extraction_refresh_parse">新资料无法读取，正在显示上次内容</string>
-    <string name="extraction_refresh_timeout">刷新超时，正在显示上次内容</string>
-    <string name="extraction_refresh_blocked">Wiki 暂时限制访问，正在显示上次内容</string>
-    <string name="extraction_refresh_failed">刷新失败，正在显示上次内容</string>
     <string name="extract_gear">物资与装备</string>
     <string name="extract_info">玩法资料</string>
     <string name="extract_rift">维里昂裂隙</string>
@@ -113,8 +104,6 @@
     <string name="extraction_recoil">后坐力控制</string>
     <string name="extraction_handling">操控速度</string>
     <string name="extraction_pve">对怪物减伤</string>
-    <string name="extraction_refresh_network">暂时无法连接 Wiki，正在显示上次内容</string>
-    <string name="extraction_refresh_missing">未找到所需资料，正在显示上次内容</string>
     <string name="extraction_rate_scope">单件抽中率不代表整箱至少获得一件该物品的概率。</string>
     <string name="extraction_count_chance">%1$s 件 %2$s%%</string>
 </resources>

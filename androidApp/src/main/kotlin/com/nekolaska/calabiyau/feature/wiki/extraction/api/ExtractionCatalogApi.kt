@@ -12,7 +12,7 @@ import data.ErrorKind
 import data.ioApiCall
 
 object ExtractionCatalogApi {
-    private val catalogs = ExtractionCatalogKind.entries.associateWith { Catalog(it) }
+    private val catalogs = ExtractionCatalogKind.entries.filterNot { it == ExtractionCatalogKind.DROPS }.associateWith { Catalog(it) }
 
     suspend fun fetch(kind: ExtractionCatalogKind, forceRefresh: Boolean = false, cacheOnly: Boolean = false,
                       allowMemoryCache: Boolean = true): ApiResult<List<ExtractionEntry>> =

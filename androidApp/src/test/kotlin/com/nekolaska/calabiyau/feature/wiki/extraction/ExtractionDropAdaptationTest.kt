@@ -1,10 +1,8 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
 import com.nekolaska.calabiyau.core.wiki.ArticlePublicationFixture
-import com.nekolaska.calabiyau.core.wiki.articlePayload
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionCatalogParsers
-import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
@@ -43,7 +41,7 @@ class ExtractionDropAdaptationTest {
         assertTrue(sources.first().fields.any { it.label == "本节掉落说明" && it.value.contains("1 件 50%") })
         assertFalse(sources.last().fields.any { it.label == "本节掉落说明" })
         val pool = pools.first()
-        assertEquals("pool:sec-pool-20101", pool.id)
+        assertEquals("base:pool:sec-pool-20101", pool.id)
         assertEquals("晶源体 · 普通档 · 共用掉落池", pool.name)
         assertEquals(listOf("「银河」", "切割器", "标准护甲充能球"), pool.dropPoolGroups.flatMap { it.items })
         assertTrue(pool.matches("标准护甲充能球"))
@@ -76,16 +74,15 @@ class ExtractionDropAdaptationTest {
 
     @Test fun missingCollapsedItemsOrWrongDeclaredCountsCannotReplaceGoodDiskCache() = runBlocking {
         val html = fixture("drop_shared_pools")
-        val kind = ExtractionCatalogKind.DROPS
-        val good = articlePayload(kind.pageName, null, html)
+        val good = baseDropArticle(ordinary = html)
         val store = ArticlePublicationFixture(null).also { it.disk = good }
         for (broken in listOf(html.replace("<span class=\"sec-drop-chip\">标准护甲充能球</span>", ""),
             html.replace("<b>3 项</b>", "<b>300 项</b>"), html.replace("Q2 精致", ""))) {
             val result = parse(broken)
             assertTrue(result.entries.isNotEmpty()) // Surviving cards do not make a complete response.
             assertFalse(result.canCache)
-            store.response = articlePayload(kind.pageName, null, broken)
-            assertTrue(assertNotNull(ExtractionCatalogRemoteSource.readCatalog(kind, true, false, store.load)).isFromCache)
+            store.response = baseDropArticle(ordinary = broken)
+            assertTrue(assertNotNull(store.readBaseDropCatalog()).isFromCache)
             assertEquals(good, store.disk)
         }
     }

@@ -221,9 +221,9 @@ fun MainScreen(
     val useLiquidGlassDrawer = liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val recordDrawerBackdrop = shouldRecordDrawerBackdrop(useLiquidGlassDrawer, useExpandedLayout, modalDrawerVisible)
-    val mainLayerBackdrop = rememberLayerBackdrop()
+    val mainLayerBackdrop = if (recordDrawerBackdrop) rememberLayerBackdrop() else null
     val emptyBackdrop = remember { emptyBackdrop() }
-    val drawerBackdrop = if (useLiquidGlassDrawer) mainLayerBackdrop else emptyBackdrop
+    val drawerBackdrop = mainLayerBackdrop ?: emptyBackdrop
 
     // Finish the drawer motion before constructing a potentially expensive destination.
     fun afterDrawerClosed(action: () -> Unit) {
@@ -258,7 +258,7 @@ fun MainScreen(
             onDestinationSelected = { dest -> afterDrawerClosed { nav.select(dest) } },
             onLoginRequested = { afterDrawerClosed { nav.login() } },
             backdrop = drawerBackdrop,
-            liquidGlassEnabled = useLiquidGlassDrawer,
+            liquidGlassEnabled = recordDrawerBackdrop,
             highReadabilityDrawer = highReadabilityDrawer,
             onDrawerWidthChanged = { drawerWidthPx = it }
         )
@@ -272,7 +272,7 @@ fun MainScreen(
                     PermanentNavigationDrawer(
                         drawerContent = drawerContent,
                         content = {
-                            Box(modifier = Modifier.fillMaxSize().then(if (recordDrawerBackdrop) Modifier.layerBackdrop(mainLayerBackdrop) else Modifier)) {
+                            Box(Modifier.fillMaxSize()) {
                                 pageContent()
                             }
                         }
@@ -283,7 +283,7 @@ fun MainScreen(
                         gesturesEnabled = nav.destination != DrawerDestination.WIKI && nav.webUrl == null,
                         drawerContent = drawerContent,
                         content = {
-                            Box(modifier = Modifier.fillMaxSize().then(if (recordDrawerBackdrop) Modifier.layerBackdrop(mainLayerBackdrop) else Modifier)) {
+                            Box(modifier = Modifier.fillMaxSize().then(if (mainLayerBackdrop != null) Modifier.layerBackdrop(mainLayerBackdrop) else Modifier)) {
                                 pageContent()
                             }
                         }

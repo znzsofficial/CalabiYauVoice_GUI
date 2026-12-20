@@ -52,13 +52,7 @@ internal object ExtractionDropRateParser {
             rows.map { element ->
                 val row = element as? JsonObject ?: return null
                 val pool = row.text("pool") ?: return null
-                val matchesDifficulty = if (difficulty.isLegacy) {
-                    // An older app could have cached the new 基点 payload under the shared title.
-                    DropDifficulty.current.none { it.label == pool }
-                } else {
-                    pool == difficulty.label
-                }
-                if (!matchesDifficulty) return null
+                if (pool != difficulty.label) return null
                 val rate = row["rate"] as? JsonPrimitive ?: return null
                 val percent = rate.takeUnless { it.isString }?.content?.toBigDecimalOrNull() ?: return null
                 if (percent.signum() < 0 || percent > BigDecimal.valueOf(100)) return null

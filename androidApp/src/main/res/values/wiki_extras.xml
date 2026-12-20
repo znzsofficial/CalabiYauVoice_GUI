@@ -78,9 +78,6 @@
     <string name="extras_sort">排序</string>
     <string name="extras_reset">重置</string>
     <string name="extras_load_cards">正在加载超弦推进卡牌</string>
-    <string name="extras_rare">精致</string>
-    <string name="extras_epic">卓越</string>
-    <string name="extras_perfect">完美</string>
     <string name="extras_rarity">品质</string>
     <string name="extras_unknown">未知</string>
     <string name="extras_levels">玩家等级</string>

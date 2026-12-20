@@ -45,7 +45,7 @@ import com.nekolaska.calabiyau.feature.wiki.tips.GameTipsScreen
 import com.nekolaska.calabiyau.feature.wiki.voting.VotingScreen
 
 /** Binds every callback to its own visit, even while AnimatedContent retains an outgoing page. */
-internal class HubPageScope(
+internal data class HubPageScope(
     val navigation: HubNavigation,
     val page: HubVisit,
     val browse: HubBrowseState,

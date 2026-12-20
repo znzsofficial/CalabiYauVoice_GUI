@@ -248,7 +248,7 @@ internal fun AppDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Forum,
-                label = stringResource(R.string.drawer_board),
+                label = stringResource(R.string.community_title),
                 selected = currentDestination == DrawerDestination.MESSAGE_BOARD,
                 onClick = { onDestinationSelected(DrawerDestination.MESSAGE_BOARD) },
                 colors = drawerItemColors

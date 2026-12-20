@@ -109,7 +109,6 @@ internal fun MechanicsPageLayout(
                     state = state,
                     modifier = Modifier.weight(1f),
                     isDataEmpty = MechanicsPage::isEmpty,
-                    retainedErrorMessage = ::retainedWikiPageError,
                     loading = { MechanicsSkeleton(it, kind, selection.selectedKey) }
                 ) {
                     val count = (current?.blocks?.size ?: 0) + if (roleOverview) 1 else 0

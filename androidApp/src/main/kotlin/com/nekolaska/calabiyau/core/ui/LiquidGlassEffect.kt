@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.shadow.Shadow
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -60,21 +61,21 @@ private data class ResolvedLiquidGlassTuning(
 )
 
 @Composable
-private fun rememberLiquidGlassTuning(surfaceAlpha: Float, isLightVariant: Boolean): ResolvedLiquidGlassTuning {
+private fun rememberLiquidGlassTuning(surfaceAlpha: Float): ResolvedLiquidGlassTuning {
     val isDark = isAppInDarkTheme()
-    return remember(isDark, surfaceAlpha, isLightVariant) {
+    return remember(isDark, surfaceAlpha) {
         if (isDark) {
             ResolvedLiquidGlassTuning(
-                brightness = if (isLightVariant) -0.02f else -0.04f,
-                contrast = if (isLightVariant) 1.04f else 1.08f,
-                saturation = if (isLightVariant) 1.10f else 1.16f,
+                brightness = -0.04f,
+                contrast = 1.08f,
+                saturation = 1.16f,
                 surfaceColor = Color.Black.copy(alpha = surfaceAlpha)
             )
         } else {
             ResolvedLiquidGlassTuning(
-                brightness = if (isLightVariant) 0.03f else 0.05f,
-                contrast = if (isLightVariant) 0.98f else 0.96f,
-                saturation = if (isLightVariant) 1.06f else 1.10f,
+                brightness = 0.05f,
+                contrast = 0.96f,
+                saturation = 1.10f,
                 surfaceColor = Color.White.copy(alpha = surfaceAlpha)
             )
         }
@@ -116,11 +117,12 @@ fun Modifier.liquidGlass(
     lensAmount: Dp = 24.dp,
     surfaceAlpha: Float = 0.35f,
     tuning: LiquidGlassTuning? = null,
+    shadow: (() -> Shadow?)? = { Shadow.Default },
     enabled: Boolean = LocalLiquidGlassEnabled.current.value
 ): Modifier {
     if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
-    val defaultTuning = rememberLiquidGlassTuning(surfaceAlpha = surfaceAlpha, isLightVariant = false)
-    return drawLiquidGlass(backdrop, shape, blurRadius, lensHeight, lensAmount, defaultTuning, tuning)
+    val defaultTuning = rememberLiquidGlassTuning(surfaceAlpha = surfaceAlpha)
+    return drawLiquidGlass(backdrop, shape, blurRadius, lensHeight, lensAmount, defaultTuning, tuning, shadow)
 }
 
 private fun Modifier.drawLiquidGlass(
@@ -131,10 +133,12 @@ private fun Modifier.drawLiquidGlass(
     lensAmount: Dp,
     defaults: ResolvedLiquidGlassTuning,
     tuning: LiquidGlassTuning?,
+    shadow: (() -> Shadow?)?,
 ): Modifier {
     return this.drawBackdrop(
         backdrop = backdrop,
         shape = shape,
+        shadow = shadow,
         effects = {
             colorControls(
                 brightness = tuning?.brightness ?: defaults.brightness,
@@ -148,23 +152,4 @@ private fun Modifier.drawLiquidGlass(
         },
         onDrawSurface = { drawRect(tuning?.surfaceColor ?: defaults.surfaceColor) }
     )
-}
-
-/**
- * 轻量级液态玻璃（用于小型组件如按钮、标签）
- */
-@Composable
-fun Modifier.liquidGlassLight(
-    backdrop: Backdrop = emptyBackdrop(),
-    shape: () -> Shape = { ContinuousCapsule },
-    enabled: Boolean = LocalLiquidGlassEnabled.current.value,
-    tuning: LiquidGlassTuning? = null,
-): Modifier {
-    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
-    val defaults = rememberLiquidGlassTuning(
-        surfaceAlpha = if (isAppInDarkTheme()) 0.22f else 0.26f,
-        isLightVariant = true
-    )
-
-    return drawLiquidGlass(backdrop, shape, 2.dp, 12.dp, 20.dp, defaults, tuning)
 }

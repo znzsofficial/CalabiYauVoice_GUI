@@ -28,23 +28,8 @@ import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.ReplyNotification
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NotificationsSheet(
-    state: BoardNotificationsState,
-    isOpen: () -> Boolean,
-    onDismiss: () -> Unit,
-    onOpen: (Long, Long) -> Unit
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(stringResource(R.string.core_ui_notifications), style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 20.dp))
-        ReplyInbox(state,isOpen,onDismiss,onOpen,Modifier.fillMaxHeight(0.85f))
-    }
-}
-
-@Composable
-internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, onDismiss: () -> Unit,
+internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, onLogin: () -> Unit,
                         onOpen: (Long,Long) -> Unit, modifier: Modifier,
                         position: LazyListState = remember { LazyListState() }) {
     val owner = state.listOwner
@@ -88,7 +73,7 @@ internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, o
                         issue = issue,
                         retainingItems = state.stale && state.items.isNotEmpty(),
                         loading = state.loading,
-                        onDismiss = onDismiss,
+                        onLogin = onLogin,
                         onRecover = { state.recover(issue) }
                     )
                 }
@@ -137,7 +122,7 @@ internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, o
                         issue = pageIssue,
                         retainingItems = false,
                         loading = state.loading,
-                        onDismiss = onDismiss,
+                        onLogin = onLogin,
                         onRecover = { state.recover(pageIssue) }
                     )
                 } else if (state.nextCursor != null) item(key = "notification-more") {
@@ -157,12 +142,12 @@ internal fun NotificationIssueCard(
     issue: NotificationIssue,
     retainingItems: Boolean,
     loading: Boolean,
-    onDismiss: () -> Unit,
+    onLogin: () -> Unit,
     onRecover: () -> Unit
 ) {
     val failure = issue.failure
     val action = when (failure) {
-        NotificationFailure.SIGN_IN -> stringResource(R.string.core_ui_close)
+        NotificationFailure.SIGN_IN -> stringResource(R.string.drawer_login)
         NotificationFailure.MORE -> stringResource(R.string.core_ui_retry)
         else -> stringResource(R.string.core_ui_refresh_notifications)
     }
@@ -173,7 +158,7 @@ internal fun NotificationIssueCard(
         modifier = Modifier,
         retryLabel = action,
         supportingText = stringResource(R.string.core_ui_stale).takeIf { retainingItems },
-        onRetry = if (failure == NotificationFailure.SIGN_IN) onDismiss else onRecover
+        onRetry = if (failure == NotificationFailure.SIGN_IN) onLogin else onRecover
     )
 }
 

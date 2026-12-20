@@ -147,7 +147,7 @@ internal fun decodeRoute(encoded: String): WikiRoute? {
             when (parts.size) {
                 2 -> WikiRoute.ExtractionCatalog(kind)
                 3 if kind == ExtractionCatalogKind.DROPS -> {
-                    DropDifficulty.current.firstOrNull { it.key == parts[2] }
+                    DropDifficulty.decode(parts[2])
                         ?.let { WikiRoute.ExtractionCatalog(kind, it) }
                 }
                 else -> null

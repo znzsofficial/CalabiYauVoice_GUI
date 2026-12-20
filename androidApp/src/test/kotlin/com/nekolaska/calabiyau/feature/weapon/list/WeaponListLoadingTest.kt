@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.weapon.list
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.mutableStateOf
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
@@ -88,8 +89,8 @@ class WeaponListLoadingTest {
             )
 
             state.reload()
-            assertEquals("部分武器图片加载失败", assertNotNull(state.issue(WeaponCategory.PRIMARY)).title)
-            assertEquals("近战武器加载失败", assertNotNull(state.issue(WeaponCategory.MELEE)).title)
+            assertEquals(R.string.wiki_weapon_image_failed, assertNotNull(state.issue(WeaponCategory.PRIMARY)).titleId)
+            assertEquals(R.string.wiki_group_failed, assertNotNull(state.issue(WeaponCategory.MELEE)).titleId)
             assertNull(state.issue(WeaponCategory.SECONDARY))
 
             state.reload(forceRefresh = true)

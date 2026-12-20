@@ -157,8 +157,9 @@ private fun WikiLibraryEntry.displayTitle(): String {
     // Library page titles can be more specific than the Chinese directory labels.
     if (!isEnglishUi()) return title
     if (target is WikiRoute.ModeMaps) return hubModeName(target.modeDisplayName())
-    val label = hubSearchEntries.firstOrNull { it.targetRoute == target }?.titleRes
-    return label?.let { stringResource(it) } ?: gameName(title)
+    val label = pageTitleRes?.let { stringResource(it) } ?: return gameName(title)
+    val difficulty = difficultyRes ?: return label
+    return stringResource(R.string.extraction_field, label, stringResource(difficulty))
 }
 
 internal fun WikiRoute.ModeMaps.modeDisplayName(): String =

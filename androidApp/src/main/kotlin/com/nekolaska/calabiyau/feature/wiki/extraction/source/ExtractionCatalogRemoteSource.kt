@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.source
 
+import com.nekolaska.calabiyau.core.wiki.WikiHtmlPageSourceResult
 import com.nekolaska.calabiyau.core.cache.OfflineCache
 import com.nekolaska.calabiyau.core.network.NetworkMonitor
 import com.nekolaska.calabiyau.core.wiki.WikiArticleLoader
@@ -30,8 +31,6 @@ internal enum class ExtractionDropPage(val title: String) {
 }
 
 object ExtractionCatalogRemoteSource {
-    const val CONTAINERS_PAGE = "$EXTRACTION_MODE_PAGE/掉落表格"
-    internal const val CONTAINERS_CACHE_KEY = "extraction_drop_containers_v1"
     private const val WIKI_API = "https://wiki.biligame.com/klbq/api.php"
     private val requestMutex = Mutex()
     private var nextRequestAt = 0L
@@ -49,25 +48,14 @@ object ExtractionCatalogRemoteSource {
 
     internal suspend fun readCatalog(
         kind: ExtractionCatalogKind, force: Boolean, cacheOnly: Boolean, load: WikiArticleLoader = ::loadCatalogPage
-    ) = WikiParseSource.readHtml(
-        WikiArticleRequest(kind.pageName, OfflineCache.Type.ITEMS, kind.cacheKey, force, cacheOnly,
-            legacyDiskTitles = if (kind == ExtractionCatalogKind.LOOT) setOf(null, "$EXTRACTION_MODE_PAGE/物品图鉴") else setOf(null)),
-        load
-    ) { ExtractionCatalogParsers.parseResult(it, kind).canCache }
-
-    suspend fun fetchContainers(forceRefresh: Boolean) = readContainers(forceRefresh, false)
-
-    suspend fun readContainersCache() = readContainers(false, true)
-
-    internal suspend fun readContainers(force: Boolean, cacheOnly: Boolean, load: WikiArticleLoader = ::loadCatalogPage) =
-        WikiParseSource.readHtml(
-            WikiArticleRequest(CONTAINERS_PAGE, OfflineCache.Type.ITEMS, CONTAINERS_CACHE_KEY, force, cacheOnly,
-                legacyDiskTitles = setOf(null)), load
-        ) { ExtractionContainerParser.parseResult(it).canCache }
-
-    internal suspend fun hasLegacyDropCache() =
-        OfflineCache.getEntry(OfflineCache.Type.ITEMS, CONTAINERS_CACHE_KEY) != null ||
-            OfflineCache.getEntry(OfflineCache.Type.ITEMS, ExtractionCatalogKind.DROPS.cacheKey) != null
+    ): WikiHtmlPageSourceResult? {
+        require(kind != ExtractionCatalogKind.DROPS)
+        return WikiParseSource.readHtml(
+            WikiArticleRequest(kind.pageName, OfflineCache.Type.ITEMS, kind.cacheKey, force, cacheOnly,
+                legacyDiskTitles = if (kind == ExtractionCatalogKind.LOOT) setOf(null, "$EXTRACTION_MODE_PAGE/物品图鉴") else setOf(null)),
+            load
+        ) { ExtractionCatalogParsers.parseResult(it, kind).canCache }
+    }
 
     internal suspend fun readDropPage(
         difficulty: DropDifficulty,

@@ -60,6 +60,7 @@ import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.CatalogGridCard
 import com.nekolaska.calabiyau.core.ui.CatalogPreviewImage
 import com.nekolaska.calabiyau.core.ui.QualityFilterChips
+import com.nekolaska.calabiyau.core.ui.catalogQualityLabel
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
@@ -83,10 +84,11 @@ private const val BASE_ICON_URL = "https://wiki.biligame.com/klbq/Special:Redire
 private const val BASE_ICON_FALLBACK_URL = "https://wiki.biligame.com/klbq/Special:Redirect/file/%E5%9B%BE%E6%A0%87-%E5%B0%8F%E5%9F%BA%E5%BC%A6.png"
 private val CostumeFilterMaxWidth = 124.dp
 private val CostumeFilterInlineMinWidth = 240.dp
-private val costumeQualityLevels = Quality.entries
+@Composable
+private fun costumeQualityLevels() = Quality.entries
     .filter { it != Quality.INITIAL }
     .sortedByDescending { it.level }
-    .map { it.level to it.displayName }
+    .map { it.level to catalogQualityLabel(it.level) }
 
 @Composable
 fun CostumeFilterScreen(
@@ -274,7 +276,7 @@ private fun CostumeFilterSkeleton(modifier: Modifier = Modifier) = ShimmerGroup 
                     Modifier.horizontalScroll(rememberScrollState(), enabled = false),
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
                 ) {
-                    (listOf(texts.getString(R.string.ui_rarity)) + costumeQualityLevels.map { it.second }).forEach { label ->
+                    (listOf(texts.getString(R.string.ui_rarity)) + costumeQualityLevels().map { it.second }).forEach { label ->
                         FilterChip(
                             selected = false, enabled = false, onClick = {}, shape = AppShapes.chip,
                             label = {
@@ -373,7 +375,7 @@ private fun CostumeFilterBar(
         // 品质筛选（跳过“初始”品质）
         QualityFilterChips(
             selectedLevel = selectedQuality?.level,
-            levels = costumeQualityLevels,
+            levels = costumeQualityLevels(),
             onSelectedLevelChange = { level -> onQualitySelected(level?.let(Quality::fromLevel)) },
             colorForLevel = { catalogQualityColor(it) }
         )
@@ -392,7 +394,7 @@ private fun CostumeCard(costume: CostumeInfo, onClick: () -> Unit) {
         name = costume.name,
         onClick = onClick,
         imageUrl = costume.thumbnailUrl,
-        qualityLabel = quality?.displayName,
+        qualityLabel = quality?.let { catalogQualityLabel(it.level) },
         qualityLevel = quality?.level,
         fallbackIcon = Icons.Outlined.Checkroom
     )
@@ -432,7 +434,7 @@ private fun CostumeDetailSheet(
         subtitle = costume.character,
         onDismiss = onDismiss,
         images = images,
-        qualityLabel = quality?.displayName,
+        qualityLabel = quality?.let { catalogQualityLabel(it.level) },
         qualityLevel = quality?.level,
         description = costume.description
     ) {
@@ -485,7 +487,7 @@ private fun CostumeDetailSheet(
             CatalogDetailRow(
                 icon = Icons.Outlined.Star,
                 label = texts.getString(R.string.combat_rarity),
-                value = quality.displayName,
+                value = catalogQualityLabel(quality.level),
                 valueColor = qColor
             )
         }

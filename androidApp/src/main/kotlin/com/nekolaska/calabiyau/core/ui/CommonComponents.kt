@@ -61,7 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -316,7 +316,7 @@ fun RefreshActionButton(onClick: () -> Unit, enabled: Boolean = true) {
 }
 
 /** The Hub owns the native destination, which can differ from its source article. */
-internal val LocalWikiFavoriteAction = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+internal val LocalWikiFavoriteAction = compositionLocalOf<@Composable () -> Unit> { {} }
 
 /** Opens the original Wiki URL when available; disabled for blank URLs. */
 @Composable

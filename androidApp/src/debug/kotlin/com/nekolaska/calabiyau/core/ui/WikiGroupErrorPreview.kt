@@ -47,7 +47,7 @@ internal fun WikiRetainedErrorPreview() {
         WikiErrorCard(
             message = failure.message,
             loading = false,
-            title = retainedWikiPageError(failure),
+            title = androidx.compose.ui.res.stringResource(retainedWikiPageError(failure.kind)),
             modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.small),
             supportingText = offlineDataLabel(7_200_000L),
             onRetry = {}

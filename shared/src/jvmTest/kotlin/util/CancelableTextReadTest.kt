@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.*
 import data.ApiResult
 import data.CustomUserApi
+import data.deleteReceipt
 import data.ErrorKind
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -80,6 +81,18 @@ class CancelableTextReadTest {
 
     @Test fun leavingDiscussionCancelsTheActualRepliesBody() = verifyDisconnect { client, origin ->
         CustomUserApi.fetchCommentsFrom(client, origin, "__public__", 1, 20, null, 17, null)
+    }
+
+    @Test fun deletionKeepsSessionFailureAndRequiresAnAcknowledgement() {
+        fun result(code: Int, body: String) = HttpTextResponse(code, body, okhttp3.Headers.Builder().build()).deleteReceipt()
+        val expired = assertIs<ApiResult.Error>(result(401, """{"error":"expired","errorCode":"login_required"}"""))
+        assertEquals(ApiResult.Error("expired", ErrorKind.NETWORK, 401, "login_required"), expired)
+        assertEquals(401, assertIs<ApiResult.Error>(result(401, "<html>sign in</html>")).httpStatus)
+        for (body in listOf("{}", "<html>redirect</html>", """{"success":true,"deleted":false}""")) {
+            assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(result(200, body)).kind)
+        }
+        assertEquals(ApiResult.Success(Unit), result(200, """{"success":true}"""))
+        assertEquals(ApiResult.Success(Unit), result(200, """{"success":true,"deleted":true,"changed":false}"""))
     }
 
     @Test fun commentErrorsKeepWorkerCodeAndHttpStatus() = runBlocking {

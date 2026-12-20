@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.core.ui
 
+import androidx.compose.ui.res.stringResource
+import com.nekolaska.calabiyau.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -54,16 +56,19 @@ internal fun FrostedOverlayPill(
     }
 }
 
-fun catalogQualityLabel(level: Int): String = when (level) {
-    1 -> "初始"
-    2 -> "精致"
-    3 -> "卓越"
-    4 -> "完美"
-    5 -> "传说"
-    6 -> "私服"
-    8 -> "臻藏"
-    else -> "未知"
-}
+@Composable
+internal fun catalogQualityLabel(level: Int): String = stringResource(
+    when (level) {
+        1 -> R.string.quality_default
+        2 -> R.string.quality_refined
+        3 -> R.string.quality_rare
+        4 -> R.string.quality_epic
+        5 -> R.string.quality_legendary
+        6 -> R.string.quality_dorm
+        8 -> R.string.extraction_prized
+        else -> R.string.core_ui_unknown
+    }
+)
 
 fun catalogQualityColor(level: Int): Color = when (level) {
     1 -> Color(0xFF94A3B8)

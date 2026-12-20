@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -80,7 +81,6 @@ internal fun ExtractionDetailSheet(
         fields.partition { entry.type == ExtractionEntryType.DROP_SOURCE && it.label in sourceSummaryLabels }
     }
     val otherFields = referenceFields.filterNot { it == countRule }
-    val visibleContainerId = entry.containerId.takeIf { difficulty.isLegacy }
     val evidence = remember(entry, query, evidenceGroups) { extractionDropMatchEvidence(entry, query, evidenceGroups) }
     val totalItems = entry.dropPoolGroups.sumOf { it.items.size }
     val referenceRotation by animateFloatAsState(
@@ -126,7 +126,7 @@ internal fun ExtractionDetailSheet(
                 }
             }
         }
-        if ((!difficulty.isLegacy && refreshError == null) || onViewSourceNotes != null) item(key = "detail-actions") {
+        if ((refreshError == null) || onViewSourceNotes != null) item(key = "detail-actions") {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -136,7 +136,7 @@ internal fun ExtractionDetailSheet(
                         Text(texts.getString(R.string.combat_source_notes))
                     }
                 }
-                if (!difficulty.isLegacy && refreshError == null) OutlinedButton(
+                if (refreshError == null) OutlinedButton(
                     onClick = onRefresh,
                     enabled = !pending,
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -172,23 +172,15 @@ internal fun ExtractionDetailSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 offlineAgeMs?.let { OfflineBanner(ageMs = it) }
                 refreshError?.let { error ->
-                    val title = texts.getString(R.string.extraction_field, subject, texts.extractionRefreshError(error.kind))
-                    if (difficulty.isLegacy) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
-                    } else {
-                        WikiListGroupError(
-                            message = error.wikiDiagnostic(texts),
-                            loading = false,
-                            title = title,
-                            modifier = Modifier,
-                            retryLabel = texts.getString(R.string.combat_retry, subject),
-                            onRetry = { if (resource.error === error) onRefresh() }
-                        )
-                    }
+                    val title = texts.getString(R.string.extraction_field, subject, texts.getString(retainedWikiPageError(error.kind)))
+                    WikiListGroupError(
+                        message = error.wikiDiagnostic(texts),
+                        loading = false,
+                        title = title,
+                        modifier = Modifier,
+                        retryLabel = texts.getString(R.string.combat_retry, subject),
+                        onRetry = { if (resource.error === error) onRefresh() }
+                    )
                 }
                 if (countRule != null && entry.dropCountState == DropCountState.POSITIVE) ExtractionDetailInfoCard(listOf(countRule))
                 if (containerDetails && entry.dropCountState == DropCountState.UNKNOWN) {
@@ -263,7 +255,7 @@ internal fun ExtractionDetailSheet(
         }
         dropPoolItems(entry, pool, sharedSourceList, difficulty, artwork, onFindItem)
         if (!referenceIsMainContent) {
-            val hasReference = otherFields.isNotEmpty() || readingDescription.isNotBlank() || containerDetails || visibleContainerId != null
+            val hasReference = otherFields.isNotEmpty() || readingDescription.isNotBlank() || containerDetails
             if (hasReference) item(key = "reference-toggle", contentType = "reference-toggle") {
                 TacticalCard(
                     onClick = { referenceExpanded = !referenceExpanded },
@@ -291,11 +283,6 @@ internal fun ExtractionDetailSheet(
                 }
             }
             if (referenceExpanded) {
-                if (visibleContainerId != null) item(key = "container-id", contentType = "field") {
-                    TacticalCard(Modifier.dropItemMotion(this), compact = true) {
-                        ExtractionDetailField(texts.getString(R.string.combat_container_id), visibleContainerId, Modifier.fillMaxWidth().padding(12.dp))
-                    }
-                }
                 if (containerDetails) item(key = "pool-rules", contentType = "description") {
                     TacticalCard(Modifier.dropItemMotion(this), compact = true) {
                         Text(

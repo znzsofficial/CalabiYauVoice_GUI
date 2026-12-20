@@ -31,22 +31,21 @@ internal fun buildGroupedSearchResults(
         .rankedMatches(normalized)
         .take(4)
     val matchedCharacterNames = characters.map { normalizeSearchText(it.title) }.toSet()
-    val weapons = dynamicEntries.filter { it.kind == SearchEntryKind.Weapon }
-    val exactWeapons = weapons.filter { normalized in it.titles || normalized in it.searchAliases }
-        .sortedBy { normalized !in it.titles }
-    val relatedWeapons = weapons
-        .mapNotNull { weapon ->
-            val userMatch = weapon.aliases
-                .map(::normalizeSearchText)
-                .any { alias ->
-                    alias.isNotBlank() && (alias in matchedCharacterNames || aliasMatchesQuery(alias, normalized))
-                }
-            if (userMatch) weapon.weaponRelationScore(normalized) to weapon else null
+    val exactWeapons = mutableListOf<HubSearchEntry>()
+    val related = mutableListOf<Pair<Int, HubSearchEntry>>()
+    val direct = mutableListOf<Pair<Int, HubSearchEntry>>()
+    for (weapon in dynamicEntries) {
+        if (weapon.kind != SearchEntryKind.Weapon) continue
+        if (normalized in weapon.titles || normalized in weapon.searchAliases) exactWeapons += weapon
+        val score = weapon.matchScore(normalized)
+        if (score != null) direct += score to weapon
+        if (weapon.aliasTexts.any { it in matchedCharacterNames || aliasMatchesQuery(it, normalized) }) {
+            related += weapon.weaponRelationScore(score) to weapon
         }
-        .sortedBy { it.first }
-        .map { it.second }
-    val directWeapons = weapons
-        .rankedMatches(normalized)
+    }
+    exactWeapons.sortBy { normalized !in it.titles }
+    val relatedWeapons = related.sortedBy { it.first }.map { it.second }
+    val directWeapons = direct.sortedBy { it.first }.map { it.second }
     val maps = dynamicEntries
         .filter { it.kind == SearchEntryKind.Map || it.kind == SearchEntryKind.MapMode }
         .rankedMatches(normalized)
@@ -74,7 +73,7 @@ private fun List<HubSearchEntry>.rankedMatches(query: String): List<HubSearchEnt
 private fun aliasMatchesQuery(alias: String, q: String): Boolean =
     alias.startsWith(q) || (!isShortSearchQuery(q) && alias.contains(q))
 
-private fun HubSearchEntry.weaponRelationScore(query: String): Int {
+private fun HubSearchEntry.weaponRelationScore(score: Int?): Int {
     val categoryScore = when (weaponCategory) {
         WeaponCategory.PRIMARY -> 0
         WeaponCategory.SECONDARY -> 10
@@ -82,13 +81,11 @@ private fun HubSearchEntry.weaponRelationScore(query: String): Int {
         WeaponCategory.TACTICAL -> 30
         null -> 40
     }
-    return categoryScore + (matchScore(query) ?: 25)
+    return categoryScore + (score ?: 25)
 }
 
 private fun HubSearchEntry.matchScore(q: String): Int? {
     if (q.isBlank()) return null
-    val keywordTexts = keywords.map(::normalizeSearchText).filter { it.isNotBlank() }
-    val aliasTexts = aliases.map(::normalizeSearchText).filter { it.isNotBlank() }
     val isShortQuery = isShortSearchQuery(q)
 
     val baseScore = when {

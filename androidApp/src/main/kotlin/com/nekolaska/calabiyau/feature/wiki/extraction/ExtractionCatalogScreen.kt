@@ -124,7 +124,6 @@ fun ExtractionCatalogScreen(
     }) { padding ->
         ApiResourceContent(
             state,
-            retainedErrorMessage = { texts.extractionRefreshError(it.kind) },
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             enablePullToRefresh = active(),
             loading = { ExtractionCatalogSkeleton(kind = kind, modifier = it) }

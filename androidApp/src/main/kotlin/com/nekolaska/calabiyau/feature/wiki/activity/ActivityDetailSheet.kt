@@ -30,7 +30,6 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.activity.api.ActivityDetailApi
@@ -161,7 +160,7 @@ internal fun ActivityArticle(
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            ApiResourceContent(state, retainedErrorMessage = ::retainedWikiPageError) { blocks ->
+            ApiResourceContent(state) { blocks ->
                 val bodySize = MaterialTheme.typography.bodyMedium.fontSize
                 val minCellWidth = with(LocalDensity.current) { bodySize.toDp() } * 10
                 BoxWithConstraints(Modifier.fillMaxWidth()) {

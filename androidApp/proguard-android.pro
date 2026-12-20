@@ -50,12 +50,8 @@
 
 # ---------- App 数据模型 ----------
 # 保留 @Serializable 数据类的字段名（JSON 解析依赖字段名）
--keepclassmembers class com.nekolaska.calabiyau.data.** {
-    <fields>;
-}
 -keepclassmembers class data.** {
     <fields>;
 }
 # 保留 API object 单例（反射/序列化可能用到）
--keepnames class com.nekolaska.calabiyau.data.** {}
 -keepnames class data.** {}

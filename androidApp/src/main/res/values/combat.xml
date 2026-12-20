@@ -50,7 +50,6 @@
     <string name="combat_compare_rarities">品质与对比</string>
     <string name="combat_container_drops">容器掉落表</string>
     <string name="combat_container_drops_alt">容器掉落表：%1$s</string>
-    <string name="combat_container_id">容器编号</string>
     <string name="combat_containers">%1$d 个容器</string>
     <string name="combat_cooldown">冷却时间</string>
     <string name="combat_copy_share_code">复制分享码</string>
@@ -157,8 +156,6 @@
     <string name="combat_mobile_cards">移动端卡牌</string>
     <string name="combat_needed">还差 %1$d 张</string>
     <string name="combat_no_birthdays_this_month">本月没有角色过生日喵</string>
-    <string name="combat_no_cached_data_for">本机没有可用的%1$s缓存</string>
-    <string name="combat_no_cached_drop_sources">本机没有可用的掉落来源缓存</string>
     <string name="combat_no_cached_per_draw_chances_for_this">缓存中未列出该品质的单件抽中率。</string>
     <string name="combat_no_cards_available_for_this_faction">当前阵营无可选卡牌</string>
     <string name="combat_no_characters_in_this_faction">该阵营暂无角色</string>
@@ -179,7 +176,6 @@
     <string name="combat_no_matching_sources">没有符合条件的来源</string>
     <string name="combat_no_matching_weapon_skins">没有匹配的武器外观</string>
     <string name="combat_no_more_birthdays_this_month">本月剩下的日子里没有寿星了喵</string>
-    <string name="combat_no_per_draw_chances_in_the_legacy">旧版缓存中没有可用的单件抽中率。</string>
     <string name="combat_no_pool_linked">未关联候选池</string>
     <string name="combat_no_possible_items_available">暂无候选物品</string>
     <string name="combat_no_possible_items_in_the_published_pool">已公布的掉落池中没有候选物品</string>

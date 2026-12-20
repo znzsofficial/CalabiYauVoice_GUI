@@ -22,7 +22,7 @@
 
 ## 导航与状态所有权
 
-`MainActivity → core/navigation/MainScreen → WikiHubScreen / 下载 / 工具 / 设置 / 留言板`。
+`MainActivity → core/navigation/MainScreen → WikiHubScreen / 下载 / 工具 / 设置 / 社区`。
 
 - `MainScreen` 持有抽屉、转场和页面保存域。[MainNavigationState](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/navigation/MainNavigationState.kt) 决定目的地、快捷方式去重、返回点和覆盖层；[MainDestinationPage](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/navigation/MainDestinationPage.kt) 分发页面并校验本次访问。访问身份与文件选择回调只活在本次宿主中，文件选择先消费再交付。
 - Hub 由 [HubNavigation](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/hub/HubNavigation.kt) 维护访问栈和预测返回。每次入栈分配独立访问编号，重复打开同一路由也能分别恢复筛选与滚动。出栈时释放被移除页面的保存状态。旧版只记录路由的历史仍可恢复。
@@ -53,7 +53,7 @@
 
 侧栏登录、普通浏览和弹窗的宿主边界见 [WebView 与身份](android-webview-auth.md)。原生写入绑定发起时的账号与任务，页面退出后不得自动重放。留言板身份轮询限于 STARTED，草稿与待确认发送按身份隔离，见[客户端契约](user-system-backend.md#客户端契约要点)。
 
-社区与旧留言板共用 `core/navigation/MessageBoardScreen.kt` 入口。入口按服务端能力选择界面，`BoardIdentity` 处理账号切换，`BoardPages` 管理公共分页和讨论，`CommunityHistory` 只保留当前会话的列表定位信息。排查草稿、身份过期或深页返回时，先看[社区状态边界](user-system-backend.md#社区扩展默认关闭)和[本地复现步骤](../scripts/community/README.md)。
+开发版侧栏「社区」直接打开 `core/navigation/MessageBoardScreen.kt`，首屏请求社区帖子。加载时沿用社区页签与卡片骨架，旧留言草稿只影响当前身份的编辑器。`BoardIdentity` 处理账号切换，`BoardPages` 管理公共分页和讨论，`CommunityHistory` 只保留当前会话的列表定位信息。排查草稿、身份过期或深页返回时，先看[社区状态边界](user-system-backend.md#社区扩展默认关闭)和[本地复现步骤](../scripts/community/README.md)。
 
 ## 原生覆盖边界
 

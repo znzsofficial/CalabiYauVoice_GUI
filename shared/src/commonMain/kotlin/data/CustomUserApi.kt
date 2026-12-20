@@ -17,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import util.wikiPathEncode
+import util.HttpTextResponse
 import util.awaitResponseText
 import util.withSafeReadRetries
 import java.util.concurrent.TimeUnit
@@ -26,6 +27,7 @@ import java.util.concurrent.TimeUnit
  */
 object CustomUserApi {
 
+    private const val MAX_RESPONSE_BYTES = 1024 * 1024
     private const val DEFAULT_BASE_URL = "https://wiki.nekolaska.vip"
 
     private fun baseUrl(): String = DEFAULT_BASE_URL.trimEnd('/')
@@ -41,8 +43,7 @@ object CustomUserApi {
 
     val community by lazy { CommunityApi(client.newBuilder().followRedirects(false).build(), baseUrl()) }
 
-    // 同一 Cookie 的 session 结果短期复用：留言板等页面每次进入都会确认身份，
-    // 60 秒内免一次 Worker→SMW 两跳请求。账号切换由 Cookie 变化自然失效。
+    // 仅同一 Cookie 的普通请求复用 60 秒内的验证结果，社区进入和主动刷新会强制复验。
     private var sessionCache: Pair<String, Pair<TimeSource.Monotonic.ValueTimeMark, UserSession>>? = null
 
     suspend fun fetchSession(wikiCookie: String, forceRefresh: Boolean = false): ApiResult<UserSession> = withContext(Dispatchers.IO) {
@@ -55,11 +56,12 @@ object CustomUserApi {
         try {
             val request = Request.Builder().url("${baseUrl()}/api/user/session")
                 .header("X-Wiki-Cookie", wikiCookie).get().build()
-            client.newCall(request).awaitResponseText().let { response ->
+            client.newCall(request).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { response ->
                 val body = response.body
                 nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.NETWORK, response.code) }
+                if (!response.isSuccessful) return@withContext response.userFailure("身份验证失败")
                 val parsed = json.decodeFromString<UserSessionResponse>(body)
-                if (!response.isSuccessful || parsed.user == null) {
+                if (parsed.user == null) {
                     ApiResult.Error(parsed.error ?: "身份验证失败 (${response.code})", ErrorKind.NETWORK,
                         response.code, parsed.errorCode)
                 } else ApiResult.Success(parsed.user).also {
@@ -90,14 +92,9 @@ object CustomUserApi {
                 }.toString()
                 builder.put(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             }
-            client.newCall(builder.build()).awaitResponseText().let { response ->
+            client.newCall(builder.build()).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { response ->
                 val body = response.body
-                if (!response.isSuccessful) {
-                    val error = runCatching { json.decodeFromString<ReplyNotificationsResponse>(body) }.getOrNull()
-                    return@withContext ApiResult.Error(
-                        error?.error ?: "通知请求失败 (${response.code})", ErrorKind.NETWORK, response.code, error?.errorCode
-                    )
-                }
+                if (!response.isSuccessful) return@withContext response.userFailure("通知请求失败")
                 nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.PARSE, response.code) }
                 val result = json.decodeFromString<ReplyNotificationsResponse>(body)
                 if (result.error != null) {
@@ -135,18 +132,15 @@ object CustomUserApi {
 
         try {
             val req = Request.Builder().url(url).get().build()
-            client.newCall(req).awaitResponseText().let { resp ->
+            client.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
                 val body = resp.body
                 nonJsonApiMessage(body)?.let { message ->
-                    return@withContext ApiResult.Error(message, kind = ErrorKind.NETWORK)
+                    return@withContext ApiResult.Error(message, ErrorKind.NETWORK, resp.code)
                 }
-                if (!resp.isSuccessful) {
-                    val errMsg = runCatching { json.decodeFromString<CustomUserProfileResponse>(body).error }.getOrNull()
-                    return@withContext ApiResult.Error(errMsg ?: "请求失败 (${resp.code})", kind = ErrorKind.NETWORK)
-                }
+                if (!resp.isSuccessful) return@withContext resp.userFailure("请求失败")
                 val parsed = json.decodeFromString<CustomUserProfileResponse>(body)
                 if (parsed.error != null) {
-                    return@withContext ApiResult.Error(parsed.error, kind = ErrorKind.UNKNOWN)
+                    return@withContext ApiResult.Error(parsed.error, ErrorKind.UNKNOWN, resp.code, parsed.errorCode)
                 }
                 if (parsed.profile == null && "profile" !in json.parseToJsonElement(body).jsonObject) {
                     return@withContext ApiResult.Error("响应缺少用户档案字段", ErrorKind.PARSE, resp.code)
@@ -204,14 +198,9 @@ object CustomUserApi {
                 .header("X-Wiki-Cookie", wikiCookie)
                 .build()
 
-            client.newCall(req).awaitResponseText().let { resp ->
+            client.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
                 val body = resp.body
-                if (!resp.isSuccessful) {
-                    val error = runCatching { json.decodeFromString<CustomUserAvatarUploadResponse>(body) }.getOrNull()
-                    return@withContext ApiResult.Error(
-                        error?.error ?: "头像上传失败 (${resp.code})", ErrorKind.NETWORK, resp.code, error?.errorCode
-                    )
-                }
+                if (!resp.isSuccessful) return@withContext resp.userFailure("头像上传失败")
                 nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.PARSE, resp.code) }
                 val parsed = json.decodeFromString<CustomUserAvatarUploadResponse>(body)
                 if (parsed.error == null && !parsed.avatarUrl.isNullOrBlank()) {
@@ -264,14 +253,9 @@ object CustomUserApi {
                 .header("X-Wiki-Cookie", wikiCookie)
                 .build()
 
-            client.newCall(req).awaitResponseText().let { resp ->
+            client.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
                 val body = resp.body
-                if (!resp.isSuccessful) {
-                    val error = runCatching { json.decodeFromString<CustomUserUpdateResponse>(body) }.getOrNull()
-                    return@withContext ApiResult.Error(
-                        error?.error ?: "保存失败 (${resp.code})", ErrorKind.NETWORK, resp.code, error?.errorCode
-                    )
-                }
+                if (!resp.isSuccessful) return@withContext resp.userFailure("保存失败")
                 nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.PARSE, resp.code) }
                 val parsed = json.decodeFromString<CustomUserUpdateResponse>(body)
                 if (parsed.error != null || !parsed.success || parsed.profile == null) {
@@ -321,23 +305,15 @@ object CustomUserApi {
             (focusId?.let { "&focusId=$it" } ?: "") + (if (discover) "&discover=1" else "")
         try {
             val req = Request.Builder().url(url).get().build()
-            transport.newCall(req).awaitResponseText().let { resp ->
+            transport.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
                 val body = resp.body
                 nonJsonApiMessage(body, replies = rootId != null)?.let { message ->
-                    return@withContext ApiResult.Error(message, kind = ErrorKind.NETWORK)
+                    return@withContext ApiResult.Error(message, ErrorKind.NETWORK, resp.code)
                 }
-                if (!resp.isSuccessful) {
-                    val parsed = runCatching { json.decodeFromString<ProfileCommentsResponse>(body) }.getOrNull()
-                    return@withContext ApiResult.Error(
-                        message = parsed?.error ?: "获取留言失败 (${resp.code})",
-                        kind = ErrorKind.NETWORK,
-                        httpStatus = resp.code,
-                        apiCode = parsed?.errorCode
-                    )
-                }
+                if (!resp.isSuccessful) return@withContext resp.userFailure("获取留言失败")
                 val parsed = json.decodeFromString<ProfileCommentsResponse>(body)
                 if (parsed.error != null) {
-                    return@withContext ApiResult.Error(parsed.error, kind = ErrorKind.UNKNOWN)
+                    return@withContext ApiResult.Error(parsed.error, ErrorKind.UNKNOWN, resp.code, parsed.errorCode)
                 }
                 ApiResult.Success(parsed)
             }
@@ -379,25 +355,17 @@ object CustomUserApi {
                 .apply { if (!wikiCookie.isNullOrBlank()) header("X-Wiki-Cookie", wikiCookie) }
                 .build()
 
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body.string()
+            client.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
+                val body = resp.body
                 nonJsonApiMessage(body, replies = replyToId != null)?.let { message ->
-                    return@withContext ApiResult.Error(message, kind = ErrorKind.NETWORK)
+                    return@withContext ApiResult.Error(message, ErrorKind.NETWORK, resp.code)
                 }
-                if (!resp.isSuccessful) {
-                    val parsed = runCatching { json.decodeFromString<ProfileCommentPostResponse>(body) }.getOrNull()
-                    return@withContext ApiResult.Error(
-                        message = parsed?.error ?: "发表留言失败 (${resp.code})",
-                        kind = ErrorKind.NETWORK,
-                        httpStatus = resp.code,
-                        apiCode = parsed?.errorCode
-                    )
-                }
+                if (!resp.isSuccessful) return@withContext resp.userFailure("发表留言失败")
                 val parsed = json.decodeFromString<ProfileCommentPostResponse>(body)
                 if (parsed.success && parsed.comment != null) {
                     ApiResult.Success(parsed.comment)
                 } else {
-                    ApiResult.Error(parsed.error ?: "发表留言失败", kind = ErrorKind.UNKNOWN)
+                    ApiResult.Error(parsed.error ?: "发表留言失败", ErrorKind.UNKNOWN, resp.code, parsed.errorCode)
                 }
             }
         } catch (e: CancellationException) {
@@ -425,14 +393,7 @@ object CustomUserApi {
                 .header("X-Wiki-Cookie", wikiCookie)
                 .build()
 
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body.string()
-                if (!resp.isSuccessful) {
-                    val errMsg = runCatching { json.decodeFromString<ProfileDeleteResponse>(body).error }.getOrNull()
-                    return@withContext ApiResult.Error(errMsg ?: "删除留言失败 (${resp.code})", kind = ErrorKind.NETWORK)
-                }
-                ApiResult.Success(Unit)
-            }
+            client.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).deleteReceipt()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -452,15 +413,12 @@ object CustomUserApi {
             val req = Request.Builder().url(url).get().apply {
                 if (!wikiCookie.isNullOrBlank()) header("X-Wiki-Cookie", wikiCookie)
             }.build()
-            client.newCall(req).awaitResponseText().let { resp ->
+            client.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
                 val body = resp.body
-                if (!resp.isSuccessful) {
-                    val errMsg = runCatching { json.decodeFromString<ProfileLikesResponse>(body).error }.getOrNull()
-                    return@withContext ApiResult.Error(errMsg ?: "获取点赞失败 (${resp.code})", kind = ErrorKind.NETWORK)
-                }
+                if (!resp.isSuccessful) return@withContext resp.userFailure("获取点赞失败")
                 val parsed = json.decodeFromString<ProfileLikesResponse>(body)
                 if (parsed.error != null) {
-                    return@withContext ApiResult.Error(parsed.error, kind = ErrorKind.UNKNOWN)
+                    return@withContext ApiResult.Error(parsed.error, ErrorKind.UNKNOWN, resp.code, parsed.errorCode)
                 }
                 if (parsed.count == 0 && json.parseToJsonElement(body).jsonObject["count"] != JsonPrimitive(0)) {
                     return@withContext ApiResult.Error("响应缺少获赞数", ErrorKind.PARSE, resp.code)
@@ -495,17 +453,14 @@ object CustomUserApi {
                 .header("X-Wiki-Cookie", wikiCookie)
                 .build()
 
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body.string()
-                if (!resp.isSuccessful) {
-                    val errMsg = runCatching { json.decodeFromString<ProfileLikeToggleResponse>(body).error }.getOrNull()
-                    return@withContext ApiResult.Error(errMsg ?: "点赞操作失败 (${resp.code})", kind = ErrorKind.NETWORK)
-                }
+            client.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
+                val body = resp.body
+                if (!resp.isSuccessful) return@withContext resp.userFailure("点赞操作失败")
                 val parsed = json.decodeFromString<ProfileLikeToggleResponse>(body)
                 if (parsed.success) {
                     ApiResult.Success(parsed)
                 } else {
-                    ApiResult.Error(parsed.error ?: "点赞操作失败", kind = ErrorKind.UNKNOWN)
+                    ApiResult.Error(parsed.error ?: "点赞操作失败", ErrorKind.UNKNOWN, resp.code, parsed.errorCode)
                 }
             }
         } catch (e: CancellationException) {
@@ -521,4 +476,27 @@ internal fun profileQuery(bid: String?, wikiId: Long?): String? = when {
     wikiId != null && wikiId > 0 -> "wiki_id=$wikiId"
     !bid.isNullOrBlank() -> "bid=${bid.trim().wikiPathEncode()}"
     else -> null
+}
+
+@kotlinx.serialization.Serializable
+private data class UserFailure(val error: String? = null, val errorCode: String? = null)
+
+private fun HttpTextResponse.userFailure(fallback: String): ApiResult.Error {
+    val failure = try {
+        SharedJson.decodeFromString<UserFailure>(body)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+    return ApiResult.Error(failure?.error ?: "$fallback ($code)", ErrorKind.NETWORK, code, failure?.errorCode)
+}
+
+internal fun HttpTextResponse.deleteReceipt(): ApiResult<Unit> {
+    if (!isSuccessful) return userFailure("删除留言失败")
+    val receipt = try {
+        SharedJson.decodeFromString<ProfileDeleteResponse>(body)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+    if (receipt?.success == true && receipt.error == null && receipt.deleted != false) return ApiResult.Success(Unit)
+    return ApiResult.Error(receipt?.error ?: "响应缺少删除确认", ErrorKind.PARSE, code, receipt?.errorCode)
 }

@@ -10,12 +10,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
+import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabelRes
 import java.net.URI
 import util.wikiPathEncode
 
 internal const val MAX_WIKI_FAVORITES = 200
 internal const val MAX_WIKI_HISTORY = 100
 private const val ARTICLE_ROOT = "https://wiki.biligame.com/klbq/"
+
+private val directoryTitles by lazy {
+    buildMap<WikiRoute, Int> {
+        for (entry in hubSearchEntries) {
+            val label = entry.titleRes ?: continue
+            if (entry.targetRoute !in this) put(entry.targetRoute, label)
+        }
+    }
+}
 
 /** Only stable navigation identities belong here, never artwork URLs, WebView titles or back stacks. */
 internal data class WikiLibraryEntry(
@@ -24,6 +34,14 @@ internal data class WikiLibraryEntry(
     val category: Int,
     val route: WikiRoute?
 ) {
+    private val drops get() = (route as? WikiRoute.ExtractionCatalog)?.takeIf { it.kind == ExtractionCatalogKind.DROPS }
+    val pageTitleRes: Int? get() = when {
+        drops != null -> R.string.hub_extraction_drops
+        route != null && key.startsWith("page|") -> directoryTitles[route]
+        else -> null
+    }
+    val difficultyRes: Int? get() = drops?.let { extractionLabelRes(it.difficulty.label) }
+
     val articleUrl: String? get() = if (route == null) ARTICLE_ROOT + title.split('/').joinToString("/") {
         it.wikiPathEncode()
     } else null
@@ -154,7 +172,7 @@ private fun restoreEntry(key: String): WikiLibraryEntry? {
             // Never decode serialized detail routes or arbitrary URL fields from a damaged record.
             if ('|' in value && value !in setOf("costumes|", "weaponSkins|") &&
                 !value.startsWith("mechanics|") && !value.startsWith("extractionCatalog|")) return null
-            decodeRoute(value)?.libraryEntry()?.takeIf { it.key == key }
+            decodeRoute(value)?.libraryEntry()?.takeIf { it.key == key || value == "extractionCatalog|DROPS|legacy" }
         }
         else -> namedEntry(type, value)
     }

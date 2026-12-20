@@ -51,18 +51,23 @@ internal fun rememberHubSearchSession(
     searching: Boolean,
 ): HubSearchSession {
 
-    val weaponSnapshot = HubListDataSnapshot.weaponCategories
+    val weaponSnapshot = HubListDataSnapshot.weaponCategories?.takeIf { it.isNotEmpty() }
     val readLocal = searching && normalizeSearchText(normalizedQuery).isNotEmpty()
     val needsWeaponIndex = readLocal && weaponSnapshot == null
-    // Focusing the empty field only shows history. Reuse a loaded index across edits in this session.
-    var lightweightWeapons by remember(snapshotGeneration, searching) {
+    // Keep successful reads across searches, but let the next search retry an empty response.
+    var lightweightWeapons by remember(snapshotGeneration) {
         mutableStateOf<List<WeaponListApi.WeaponCategoryData>?>(null)
     }
+    var isLoadingWeapons by remember(snapshotGeneration, needsWeaponIndex) {
+        mutableStateOf(needsWeaponIndex && lightweightWeapons.isNullOrEmpty())
+    }
     LaunchedEffect(snapshotGeneration, needsWeaponIndex) {
-        if (needsWeaponIndex && lightweightWeapons == null) lightweightWeapons = HubWeaponSearchIndex.load()
+        if (isLoadingWeapons) {
+            lightweightWeapons = HubWeaponSearchIndex.load()
+            isLoadingWeapons = false
+        }
     }
     val weaponCategories = weaponSnapshot ?: lightweightWeapons.orEmpty()
-    val isLoadingWeapons = needsWeaponIndex && lightweightWeapons == null
     val localIndex = if (readLocal) rememberLocalSearchEntries(factions, snapshotGeneration) else LocalSearchIndex()
     val localMatches = remember(normalizedQuery, localIndex) {
         matchingLocalEntries(normalizedQuery, localIndex.entries)

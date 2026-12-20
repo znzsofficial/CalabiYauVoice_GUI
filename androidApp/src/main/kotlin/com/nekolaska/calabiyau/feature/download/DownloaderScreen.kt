@@ -38,6 +38,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.MutableTransitionState
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -429,7 +430,10 @@ private fun DownloaderContent(
     ) { innerPadding ->
         val background = MaterialTheme.colorScheme.background
         val useGlass = LocalLiquidGlassEnabled.current.value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        val dlBackdrop = if (useGlass && useDockedToolbar && !editingWithIme) {
+        val dock = if (useDockedToolbar && !editingWithIme) {
+            remember { MutableTransitionState(isToolbarVisible) }.apply { targetState = isToolbarVisible }
+        } else null
+        val dlBackdrop = if (useGlass && dock != null && (dock.currentState || dock.targetState || !dock.isIdle)) {
             rememberLayerBackdrop {
                 drawRect(background)
                 drawContent()
@@ -564,9 +568,9 @@ private fun DownloaderContent(
                 } // content Box
             } // Column
 
-            if (useDockedToolbar && !editingWithIme) {
+            if (dock != null) {
                 AnimatedVisibility(
-                    visible = isToolbarVisible,
+                    visibleState = dock,
                     enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                     exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                     modifier = Modifier
@@ -744,15 +748,16 @@ private fun DownloadFloatingToolbar(
 private fun Modifier.downloadDockSurface(backdrop: Backdrop?, containerColor: Color): Modifier {
     val shape = TacticalStyle.cardShape
     val material = if (backdrop == null) {
-        Modifier.background(containerColor)
+        Modifier.clip(shape).background(containerColor)
     } else {
         Modifier.liquidGlass(
+            shadow = null,
             backdrop = backdrop,
             shape = { shape },
             tuning = LiquidGlassTuning(surfaceColor = containerColor.copy(alpha = 0.90f))
         )
     }
-    return clip(shape).then(material).border(TacticalStyle.cardBorder(), shape)
+    return then(material).border(TacticalStyle.cardBorder(), shape)
 }
 
 // ─────────────────────── 顶栏 ───────────────────────

@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,10 +33,10 @@ internal class HubCharacterState(restored: List<FactionData>? = HubListDataSnaps
 
     fun issueFor(group: FactionData?): WikiListIssue? {
         val issue = wikiListIssue(
-            group?.let { "${it.faction}角色" } ?: "角色资料",
+            group?.faction ?: "角色",
             !group?.characters.isNullOrEmpty(), pending, group?.loadError, error
         ) ?: return null
-        return if (group?.isBundled == true) issue.copy(title = "角色未能更新，正在显示内置名单") else issue
+        return if (group?.isBundled == true) issue.copy(titleId = R.string.wiki_bundled_characters, label = null) else issue
     }
 
     fun retry() {
@@ -80,11 +81,11 @@ internal class HubCharacterState(restored: List<FactionData>? = HubListDataSnaps
 }
 
 @Composable
-internal fun rememberHubCharacters(generation: Long, enabled: Boolean, preferred: Int): HubCharacterState {
+internal fun rememberHubCharacters(generation: Long, enabled: Boolean, preferred: () -> Int): HubCharacterState {
     val state = remember(generation) { HubCharacterState() }
     val current by rememberUpdatedState(preferred)
     LaunchedEffect(state, enabled, state.refreshId) {
-        if (enabled) state.load { current }
+        if (enabled) state.load { current() }
     }
     return state
 }

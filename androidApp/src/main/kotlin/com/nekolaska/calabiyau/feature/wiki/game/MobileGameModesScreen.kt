@@ -36,7 +36,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.game.api.MobileGameModesApi
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock
@@ -101,7 +100,6 @@ internal fun MobileGameModesPageLayout(
             state = state,
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             isDataEmpty = { it.chapters.isEmpty() },
-            retainedErrorMessage = ::retainedWikiPageError,
             loading = { MobileModesSkeleton(it) }
         ) {
             val key = chapter?.let { "chapter:${it.title}" } ?: "directory"

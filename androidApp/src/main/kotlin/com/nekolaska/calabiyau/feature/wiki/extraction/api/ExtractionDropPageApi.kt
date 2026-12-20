@@ -2,7 +2,6 @@ package com.nekolaska.calabiyau.feature.wiki.extraction.api
 
 import com.nekolaska.calabiyau.core.wiki.UnusableWikiHtml
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
-import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntry
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionCatalogRemoteSource
 import com.nekolaska.calabiyau.feature.wiki.extraction.source.ExtractionDropPage
@@ -15,12 +14,7 @@ internal suspend fun fetchExtractionDropPage(
     page: ExtractionDropPage,
     cacheOnly: Boolean = false,
     force: Boolean = false
-): ApiResult<List<ExtractionEntry>> = if (difficulty.isLegacy) {
-    when (page) {
-        ExtractionDropPage.CATALOG -> ExtractionCatalogApi.fetch(ExtractionCatalogKind.DROPS, cacheOnly = true)
-        ExtractionDropPage.TABLE -> extractionContainersApi.fetch(cacheOnly = true)
-    }
-} else ioApiCall("${page.title}加载失败") {
+): ApiResult<List<ExtractionEntry>> = ioApiCall("${page.title}加载失败") {
     val snapshot = try {
         ExtractionCatalogRemoteSource.readDropPage(difficulty, page, force, cacheOnly)
     } catch (_: UnusableWikiHtml) {

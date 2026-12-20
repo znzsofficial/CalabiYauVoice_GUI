@@ -87,7 +87,7 @@ class ExtractionSplitContainerTest {
     }
 
     @Test fun headingToggleAndPanelMustAgreeWithRequestedDifficulty() {
-        for (difficulty in listOf(DropDifficulty.BASE, DropDifficulty.RISE, DropDifficulty.LEGACY)) {
+        for (difficulty in DropDifficulty.current.filterNot { it == DropDifficulty.PEAK }) {
             assertFalse(parse(peakTable, difficulty).canCache, difficulty.label)
         }
         val mismatches = mapOf(
@@ -165,6 +165,13 @@ class ExtractionSplitContainerTest {
         val requests = fixture.requests
         assertTrue(assertNotNull(read(cacheOnly = true)).isFromCache)
         assertEquals(requests, fixture.requests)
+
+        val damaged = Jsoup.parse(peakTable).apply { selectFirst(".sec-drop-chip")!!.remove() }
+        fixture.response = articlePayload(title, wt = null, html = damaged.html())
+        val retained = assertNotNull(read())
+        assertTrue(retained.isFromCache)
+        assertEquals(fresh.value, retained.value)
+        assertEquals(page, fixture.disk)
 
         fixture.disk = null
         fixture.response = articlePayload(title, wt = null, html = peakTable.replace("sec-peak-", "sec-rise-"))

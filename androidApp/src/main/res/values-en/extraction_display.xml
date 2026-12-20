@@ -2,14 +2,9 @@
     <string name="extraction_base">Base</string>
     <string name="extraction_rise">Rise</string>
     <string name="extraction_peak">Peak</string>
-    <string name="extraction_legacy">Legacy cache</string>
     <string name="extraction_rise_added">New in Rise</string>
     <string name="extraction_peak_added">New in Peak</string>
     <string name="extraction_fine">Fine</string>
-    <string name="extraction_refined">Refined</string>
-    <string name="extraction_superior">Superior</string>
-    <string name="extraction_perfect">Perfect</string>
-    <string name="extraction_legend">Legend</string>
     <string name="extraction_prized">Prized</string>
     <string name="extraction_special">Special</string>
     <string name="extraction_equipment">Equipment</string>
@@ -81,10 +76,6 @@
     <string name="extraction_item_list">Items from %1$s</string>
     <string name="extraction_match">%1$s (%2$s)</string>
     <string name="extraction_match_total">%1$s (%2$d total)</string>
-    <string name="extraction_refresh_parse">Could not read the update. Showing previous data.</string>
-    <string name="extraction_refresh_timeout">Refresh timed out. Showing previous data.</string>
-    <string name="extraction_refresh_blocked">Wiki access is temporarily restricted. Showing previous data.</string>
-    <string name="extraction_refresh_failed">Refresh failed. Showing previous data.</string>
     <string name="extract_gear">Loot and gear</string>
     <string name="extract_info">Mode guide</string>
     <string name="extract_rift">Verion Rift</string>
@@ -113,8 +104,6 @@
     <string name="extraction_recoil">Recoil control</string>
     <string name="extraction_handling">Handling speed</string>
     <string name="extraction_pve">Damage reduction against monsters</string>
-    <string name="extraction_refresh_network">Could not connect to the Wiki. Showing previous data.</string>
-    <string name="extraction_refresh_missing">Data not found. Showing previous data.</string>
     <string name="extraction_rate_scope">The chance per draw does not tell you the chance of finding at least one in the container.</string>
     <string name="extraction_count_chance">%1$s: %2$s%%</string>
 </resources>

@@ -274,7 +274,7 @@ fun PortraitDetailContent(
         verticalArrangement = Arrangement.spacedBy(AppSpacing.itemGap)
     ) {
         Text(
-            text = characterName,
+            text = gameName(characterName),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = AppSpacing.screen, vertical = AppSpacing.xSmall)

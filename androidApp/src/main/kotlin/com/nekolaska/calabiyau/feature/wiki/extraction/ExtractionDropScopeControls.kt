@@ -1,5 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,8 +27,6 @@ import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -46,7 +46,7 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropTask
 
 @Composable
 internal fun DropScopeControls(
-    difficulty: DropDifficulty, showLegacy: Boolean, selectedTask: DropTask?,
+    difficulty: DropDifficulty, selectedTask: DropTask?,
     onSelectTask: (DropTask) -> Unit, onSelectDifficulty: (DropDifficulty) -> Unit,
     enabled: Boolean = true
 ) {
@@ -59,12 +59,12 @@ internal fun DropScopeControls(
         if (selectedTask != null) {
             DropTaskSwitcher(selectedTask, enabled, onSelectTask)
         }
-        DropDifficultyPicker(difficulty, showLegacy, enabled, onSelectDifficulty)
+        DropDifficultyPicker(difficulty, enabled, onSelectDifficulty)
     }
 }
 
 @Composable
-private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean, enabled: Boolean, onSelect: (DropDifficulty) -> Unit) {
+private fun DropDifficultyPicker(difficulty: DropDifficulty, enabled: Boolean, onSelect: (DropDifficulty) -> Unit) {
     val texts = LocalResources.current
     var expanded by remember(enabled) { mutableStateOf(false) }
     Box {
@@ -83,7 +83,7 @@ private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean
             Text(
                 texts.extractionLabel(difficulty.label),
                 Modifier.clearAndSetSemantics {
-                    contentDescription = if (difficulty.isLegacy) texts.extractionLabel(difficulty.label) else texts.getString(R.string.combat_difficulty, texts.extractionLabel(difficulty.label))
+                    contentDescription = texts.getString(R.string.combat_difficulty, texts.extractionLabel(difficulty.label))
                 },
                 style = MaterialTheme.typography.labelMedium
             )
@@ -91,7 +91,7 @@ private fun DropDifficultyPicker(difficulty: DropDifficulty, showLegacy: Boolean
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(expanded && enabled, onDismissRequest = { expanded = false }) {
-            val options = if (showLegacy) DropDifficulty.current + DropDifficulty.LEGACY else DropDifficulty.current
+            val options = DropDifficulty.current
             options.forEach { option ->
                 SelectableDropdownMenuItem(
                     selected = difficulty == option,

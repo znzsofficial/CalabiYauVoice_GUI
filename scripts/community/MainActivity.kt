@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity() {
                 val host = remember { SnackbarHostState() }
                 CompositionLocalProvider(LocalSnackbarHostState provides host) {
                     Box(Modifier.fillMaxSize()) {
-                        MessageBoardScreen { finish() }
+                        MessageBoardScreen(onBack = { finish() })
                         SnackbarHost(host, Modifier.align(Alignment.BottomCenter))
                     }
                 }

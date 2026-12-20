@@ -130,7 +130,7 @@ internal fun MapModeFinalFailurePreview() = MapPartialStatePreview(isLoading = f
 @Composable
 private fun MapPartialStatePreview(isLoading: Boolean) = PreviewTheme {
     val modes = listOf(
-        GameModeData("爆破/团队乱斗", "一般爆破", emptyList(), "地图模板未通过校验，且无有效缓存"),
+        GameModeData("爆破/团队乱斗", "一般爆破", emptyList(), data.ErrorKind.PARSE),
         GameModeData("弦溯战线", "弦溯战线", listOf(MapInfo("维里昂裂隙", "", "")))
     )
     MapListFullScreen({}, { _, _ -> }, modes, isLoading = isLoading, selectedTab = 0, onTabChanged = {})

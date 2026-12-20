@@ -30,7 +30,7 @@ internal object ExtractionDropParser {
         val sectionNotes = mutableMapOf<Int, MutableList<String>>()
         var splitStageSection = false
         fun addRecord(element: Element, entry: ExtractionEntry) {
-            val scoped = if (difficulty.isLegacy) entry else entry.copy(id = "${difficulty.key}:${entry.id}")
+            val scoped = entry.copy(id = "${difficulty.key}:${entry.id}")
             records += DropParsedRecord(element, scoped, scope, note)
         }
         // Earlier summary-table pages repeat entire grids (with prose only on the second copy).
@@ -44,7 +44,7 @@ internal object ExtractionDropParser {
                     note = ""
                     val intro = followingParagraph(element)
                     sectionIntros[scope] = intro
-                    splitStageSection = !difficulty.isLegacy && section in stageSections
+                    splitStageSection = section in stageSections
                     // The split-page prose says all six stages share an identical pool and distribution;
                     // the authored stage records disagree. Retain the threshold explanation.
                     sectionIntro = if (sectionedPools && !splitStageSection) intro else ""
@@ -70,10 +70,10 @@ internal object ExtractionDropParser {
                     if (card == null) issues += "drop-card: missing name" else addRecord(element,
                         card.copy(sectionIntroduction = paragraphs(sectionIntro, subsectionIntro, stageRules)))
                 }
-                element.hasClass("sec-drop-pool") -> parsePool(element, section, note, difficulty, issues)?.let {
+                element.hasClass("sec-drop-pool") -> parsePool(element, section, note, issues)?.let {
                     addRecord(element, it.copy(description = paragraphs(sectionIntro, subsectionIntro, stageRules)))
                 }
-                element.tagName() == "table" -> ExtractionDropTableParser.parse(element, difficulty, issues).forEach {
+                element.tagName() == "table" -> ExtractionDropTableParser.parse(element, issues).forEach {
                     val entry = if (it.type != ExtractionEntryType.DROP_STAGE) it else {
                         val block = element.parent()?.takeIf { parent -> parent.tagName() == "div" && parent.childrenSize() == 1 } ?: element
                         val preface = if (splitStageSection) "" else content(block.previousElementSibling()?.takeIf { sibling -> sibling.tagName() == "p" })
@@ -93,10 +93,9 @@ internal object ExtractionDropParser {
                 }
             }
         }
-        val linked = linkDropSharedPools(records, headings, sectionIntros, difficulty)
+        val linked = linkDropSharedPools(records, headings, sectionIntros)
         val omittedPools = validateDropCatalog(root, difficulty, headings, sectionIntros, sectionNotes,
             declaredStages.keys, records, linked, issues)
-        if (difficulty.isLegacy) return linked
 
         val redactedPools = linked.filter { it.dropPoolGroups.any { group -> unpublishedDropChip in group.items } }.map { it.id }.toSet()
         return linked.filterNot { it.id in omittedPools }.map { entry ->
@@ -125,7 +124,7 @@ internal object ExtractionDropParser {
         val containerId = crystalContainerId.findAll(content(card.selectFirst(".sec-drop-card__foot"))).map { it.groupValues[1] }
             .distinct().toList().singleOrNull()?.let(difficulty::containerId)
         // The split elite note is contradicted by the individual container rows (e.g. 战车).
-        val eliteNote = !difficulty.isLegacy && section == eliteDropSection
+        val eliteNote = section == eliteDropSection
         val fields = buildList<ExtractionField> {
             if (subtitle.isNotBlank()) add(ExtractionField("来源信息", subtitle))
             // New Boss cards reuse __must for weighted material draws. CSS is not semantics.
@@ -155,10 +154,10 @@ internal object ExtractionDropParser {
             if (note.isNotBlank() && !eliteNote) add(ExtractionField("本节掉落说明", note))
         }
         val countState = dropCountState(fields.singleOrNull { it.label == "掉落件数" }?.value.orEmpty())
-        val id = if (difficulty.isLegacy) "$section:$name:$badge:$subtitle" else "source:$section:$name${containerId?.let { ":$it" }.orEmpty()}"
+        val id = "source:$section:$name${containerId?.let { ":$it" }.orEmpty()}"
         return ExtractionEntry(
             id = id, name = name, category = section,
-            fields = if (difficulty.isLegacy || countState != DropCountState.UNKNOWN) fields else fields.map { field ->
+            fields = if (countState != DropCountState.UNKNOWN) fields else fields.map { field ->
                 when (field.label) {
                     "掉落件数" -> field.copy(value = unavailableDropCount)
                     "本节掉落说明" -> field.copy(value = sectionDropCount.replace(field.value) { "。件数未能核实" })
@@ -172,7 +171,7 @@ internal object ExtractionDropParser {
     }
 
     private fun parsePool(
-        pool: Element, section: String, note: String, difficulty: DropDifficulty, issues: MutableList<String>
+        pool: Element, section: String, note: String, issues: MutableList<String>
     ): ExtractionEntry? {
         val heading = pool.selectFirst(".sec-drop-pool__head")
         val title = dropPoolTitle(heading)
@@ -192,7 +191,7 @@ internal object ExtractionDropParser {
                 label = content(element.selectFirst(".sec-drop-pool__tag")).ifBlank { null }
                 val declared = element.selectFirst(".sec-drop-pool__cnt")
                 expectedCount = declaredPoolItemCount(content(declared))
-                if ((declared != null || !difficulty.isLegacy) && expectedCount == null) issues += "shared-pool $name: invalid group count"
+                if (expectedCount == null) issues += "shared-pool $name: invalid group count"
                 if (label == null) issues += "shared-pool $name: missing group label"
             } else {
                 val chips = element.select(dropChipSelector).map { it to content(it) }
@@ -202,7 +201,7 @@ internal object ExtractionDropParser {
                     if ((items.isEmpty() && expectedCount != 0) || (expectedCount != null && expectedCount != items.size)) {
                         issues += "shared-pool $name: group count mismatch"
                     }
-                    val exclusive = if (difficulty.isLegacy) emptySet() else chips.mapNotNull { [chip, item] ->
+                    val exclusive = chips.mapNotNull { [chip, item] ->
                         item.takeIf { it.isNotBlank() && chip.isExclusiveDropChip() }
                     }.toSet()
                     groups += ExtractionDropPoolGroup(label, items, qualityCode(label), exclusiveItems = exclusive)
@@ -217,19 +216,17 @@ internal object ExtractionDropParser {
             }
         }
         if (label != null) issues += "shared-pool $name: group without items"
-        val total = if (difficulty.isLegacy) heading?.selectFirst("b") else heading?.select("b")?.singleOrNull()
+        val total = heading?.select("b")?.singleOrNull()
         val declaredCount = declaredPoolItemCount(content(total))
         val itemCount = groups.sumOf { it.items.size }
-        if ((total != null || !difficulty.isLegacy) && declaredCount == null) issues += "shared-pool $name: invalid total count"
+        if (declaredCount == null) issues += "shared-pool $name: invalid total count"
         if ((groups.isEmpty() && declaredCount != 0) || (declaredCount != null && declaredCount != itemCount)) {
             issues += "shared-pool $name: total count mismatch"
         }
-        if (!difficulty.isLegacy) {
-            if (pool.select(dropChipSelector).count { it.closest(".sec-drop-pool") === pool } != itemCount) {
-                issues += "shared-pool $name: blank or orphan chips"
-            }
-            validatePoolSubcounts(pool, name, issues)
+        if (pool.select(dropChipSelector).count { it.closest(".sec-drop-pool") === pool } != itemCount) {
+            issues += "shared-pool $name: blank or orphan chips"
         }
+        validatePoolSubcounts(pool, name, issues)
         val fields = buildList {
             content(total).takeIf { it.isNotBlank() }?.let { add(ExtractionField("池规模", it)) }
             content(heading?.selectFirst(".sec-drop-pool__note")).takeIf { it.isNotBlank() }?.let { add(ExtractionField("物品池说明", it)) }

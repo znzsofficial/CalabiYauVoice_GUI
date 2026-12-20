@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.network.NetworkMonitor.NetworkProfile
 import com.nekolaska.calabiyau.core.network.NetworkMonitor.Route
 import com.nekolaska.calabiyau.feature.character.list.BundledCharacters
@@ -27,7 +28,7 @@ class HubCharacterStateTest {
         val failure = ApiResult.Error("offline")
         state.finish(failure)
         assertEquals(failure, state.error)
-        assertTrue(state.issueFor(state.factions.first())!!.title.contains("内置名单"))
+        assertTrue(state.issueFor(state.factions.first())!!.titleId == R.string.wiki_bundled_characters)
         assertEquals(BundledCharacters.factions, state.factions)
         state.retry()
         assertEquals(1, state.refreshId)

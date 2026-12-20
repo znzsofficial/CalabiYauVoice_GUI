@@ -1052,7 +1052,7 @@ internal fun HeroBalanceList(
                     else -> strings.getString(R.string.page_missing_compare)
                 }
                 val warningSupporting = when {
-                    warnings.size > 1 -> warnings.joinToString("\n") { "$it。" }
+                    warnings.size > 1 -> warnings.joinToString("\n")
                     settingsError != null -> strings.getString(R.string.page_keep_filters)
                     dataError != null -> strings.getString(R.string.page_keep_rank)
                     comparisonMalformed && hasComparisonValues -> strings.getString(R.string.page_keep_compare)

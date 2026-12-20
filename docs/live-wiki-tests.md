@@ -26,7 +26,6 @@
 | `EXTRACTION_NOV26_CATALOG_DIR` | 11 月 26 日弦溯物资材料标签 | 同时设置前一行的 11 月 24 日目录；`ExtractionMaterialTagsTest` 读取两个目录各自的 `loot.html`，按 ID 对照材料标签并核对「精致＋能量」及贵重物品。 |
 | `WIKI_ACTIVITY_NOV24_AUDIT_DIR` | 「欢迎光临卡邦尼！」活动、奖励获取途径和三份武器增幅资料 | `November24ActivityAuditTest` 对照首页卡片、活动列表、详情、聊天气泡和喷漆；`WeaponDefaultAugmentTest` 核对影袭／雨晦／破晓的同名 `.html` 与 `.txt` 快照。 |
 | `WIKI_ARCHIVED_ACTIVITY_DIR` | 2023–2026 往期活动 | `ArchivedActivityAuditTest` 用 `activity.html` 原生列表逐一匹配目录内 `item-*.json`（含 `parse.title`、`text.*`、`wikitext.*` 的原始响应），通过生产详情 API 重放首开、缓存读回，核对一级章节与原文章节锚点。样本不是固定的线上活动白名单。 |
-| `EXTRACTION_RATES_NOV24_DIR` | 弦溯单件抽中率 | 名称索引、全部八个分片及容器表快照，供 `ExtractionDropRatesNovember24Test` 对照全部名称／品质、百分数与阶段标签。 |
 | `WIKI_MAP_MODE_AUDIT_DIR` | 维里昂地图和模式阅读 | `ExtractionFieldGuideTest` 对照修订 120739／120758／120781／120798 的点位、测试页、原文与渲染表格。 |
 | `WIKI_MODE_NOV27_AUDIT_FILE` | 弦溯模式拆章后的完整响应 | 修订 121029 的 `action=parse&prop=wikitext\|text` JSON。`ExtractionModePublicationTest` 离线验证五章、表格记录、缓存重读与缺行回退。 |
 | `WIKI_DEC02_AUDIT_DIR` | 移动端战斗模式、角色趋势、S4 段位勋章 | `mobile-modes.json`、`qiuqiu-battle.json`、`hero-trend-article.json` 为双视图 parse 响应；`revision-texts.json` 是按修订号索引的 wikitext，`balance-settings.json` 是官网元数据，`contrib.json` 是贡献列表；`mobile-badges.html`、`pc-badges.html` 为勋章正文。 |

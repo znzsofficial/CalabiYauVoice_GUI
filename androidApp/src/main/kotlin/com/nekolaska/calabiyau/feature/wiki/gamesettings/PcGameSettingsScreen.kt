@@ -55,7 +55,6 @@ import com.nekolaska.calabiyau.core.ui.TacticalSelectionRow
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import com.nekolaska.calabiyau.feature.wiki.gamesettings.api.PcGameSettingsApi
 import com.nekolaska.calabiyau.feature.wiki.gamesettings.model.PC_GAME_SETTINGS_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.gamesettings.model.PcGameSettingsPage
@@ -201,7 +200,6 @@ internal fun PcGameSettingsPageLayout(
                 ApiResourceContent(
                     state = state, modifier = Modifier.weight(1f),
                     isDataEmpty = PcGameSettingsPage::isEmpty,
-                    retainedErrorMessage = ::retainedWikiPageError,
                     loading = { mod -> ShimmerGroup { PcSettingsSkeleton(modifier = mod, knowledge = view == PcSettingsView.KNOWLEDGE, header = listHeader) } }
                 ) {
                     LazyColumn(

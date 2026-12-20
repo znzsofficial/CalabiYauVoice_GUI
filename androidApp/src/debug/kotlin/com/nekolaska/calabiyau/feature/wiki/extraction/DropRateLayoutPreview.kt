@@ -77,14 +77,14 @@ private fun RatePreview(
 
 @Preview(name = "候选容器 · 旧版样本", widthDp = 320, heightDp = 650, fontScale = 1.5f, locale = "zh-rCN")
 @Composable
-internal fun DropCandidateLayoutPreview() = LookupPreview(DropDifficulty.LEGACY, DropTask.ITEMS) {
+internal fun DropCandidateLayoutPreview() = LookupPreview(DropDifficulty.BASE, DropTask.ITEMS) {
     ExtractionDropLookupList(historicalLookup, "标准弦能节点", "Q3 卓越", {}, {}, artwork = previewArtwork,
         rates = null, onShowRates = {}, status = { OfflineBanner(ageMs = 0) })
 }
 
 @Preview(name = "按来源 · 旧版样本", widthDp = 390, heightDp = 650, locale = "zh-rCN")
 @Composable
-internal fun DropSourceLayoutPreview() = LookupPreview(DropDifficulty.LEGACY, DropTask.SOURCES) {
+internal fun DropSourceLayoutPreview() = LookupPreview(DropDifficulty.BASE, DropTask.SOURCES) {
     ExtractionDropBrowser(historicalRecords, previewArtwork, onSelect = { _, _ -> })
 }
 
@@ -137,7 +137,7 @@ private fun LookupPreview(
     CompositionLocalProvider(LocalAsyncImagePreviewHandler provides imageHandler) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column {
-                DropScopeControls(difficulty, showLegacy = true, selectedTask = task, onSelectTask = {}, onSelectDifficulty = {})
+                DropScopeControls(difficulty, selectedTask = task, onSelectTask = {}, onSelectDifficulty = {})
                 Box(Modifier.weight(1f)) { content() }
             }
         }

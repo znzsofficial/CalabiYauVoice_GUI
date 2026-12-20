@@ -78,9 +78,6 @@
     <string name="extras_sort">Sort</string>
     <string name="extras_reset">Reset</string>
     <string name="extras_load_cards">Loading Outbreak cards</string>
-    <string name="extras_rare">Rare</string>
-    <string name="extras_epic">Epic</string>
-    <string name="extras_perfect">Perfect</string>
     <string name="extras_rarity">Rarity</string>
     <string name="extras_unknown">Unknown</string>
     <string name="extras_levels">Player level</string>

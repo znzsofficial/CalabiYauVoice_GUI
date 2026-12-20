@@ -24,7 +24,7 @@ class ExtractionDisplayTest {
         DropDifficulty.entries.forEach { difficulty ->
             assertNotNull(extractionLabelRes(difficulty.label))
             difficulty.exclusiveLabel?.let { assertNotNull(extractionLabelRes(it)) }
-            if (!difficulty.isLegacy) assertTrue(difficulty.containersPage.endsWith("(${difficulty.label})"))
+            assertTrue(difficulty.containersPage.endsWith("(${difficulty.label})"))
         }
     }
 }

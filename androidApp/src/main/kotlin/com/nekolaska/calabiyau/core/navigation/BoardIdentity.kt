@@ -41,7 +41,6 @@ internal class BoardIdentity(
         private set
 
     val signedOut get() = failure?.httpStatus == 401
-    val hasCookie get() = !observedCookie.isNullOrBlank()
     val verifiedCookie get() = observedCookie.takeIf { loaded }
 
     fun owns(token: Long) = token == generation && observedCookie == cookies()

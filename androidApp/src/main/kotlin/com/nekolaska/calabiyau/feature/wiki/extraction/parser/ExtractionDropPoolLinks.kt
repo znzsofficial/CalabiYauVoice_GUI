@@ -24,7 +24,7 @@ internal fun namedDropSources(title: String) = namedPool.matchEntire(title)?.gro
 
 /** November 10 removed card IDs. Use explicit pool declarations, never the numbers in pool anchors. */
 internal fun linkDropSharedPools(
-    records: List<DropParsedRecord>, headings: Map<Int, String>, intros: Map<Int, String>, difficulty: DropDifficulty
+    records: List<DropParsedRecord>, headings: Map<Int, String>, intros: Map<Int, String>
 ): List<ExtractionEntry> {
     val poolIdCounts = records.filter { it.entry.isDropPool }.groupingBy { it.entry.id }.eachCount()
     val byScope = records.groupBy { it.scope }
@@ -51,8 +51,7 @@ internal fun linkDropSharedPools(
         if (source.type != ExtractionEntryType.DROP_SOURCE) return@map source
         val scoped = byScope.getValue(record.scope)
         val repeatedName = scoped.count { it.entry.type == ExtractionEntryType.DROP_SOURCE && it.entry.name == source.name } != 1
-        val explicitMapGroups = !difficulty.isLegacy &&
-            declaresGroupedMapLists(headings.getValue(record.scope), intros[record.scope].orEmpty())
+        val explicitMapGroups = declaresGroupedMapLists(headings.getValue(record.scope), intros[record.scope].orEmpty())
         if (repeatedName && !explicitMapGroups) return@map source
         val candidates = scoped.filter { pool ->
             val title = titles[pool.element] ?: return@filter false

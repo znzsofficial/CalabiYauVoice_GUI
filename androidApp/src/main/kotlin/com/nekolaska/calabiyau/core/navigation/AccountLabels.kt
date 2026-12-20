@@ -50,3 +50,8 @@ internal fun Resources.groupLabel(key: String): String = when (key) {
     "autoreviewer" -> getString(R.string.account_group_autoreviewer)
     else -> key
 }
+
+internal fun Resources.boardError(error: BoardError): String = when (error) {
+    is BoardError.Label -> getString(error.id)
+    is BoardError.Request -> accountError(error.cause)
+}

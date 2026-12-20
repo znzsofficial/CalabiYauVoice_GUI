@@ -249,10 +249,10 @@ private fun BirthdayAlert(nearest: Pair<CharacterBirthday, Int>?) {
                 Text(texts.getString(R.string.combat_no_more_birthdays_this_month), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             } else if (nearest.second == 0) {
                 Text(texts.getString(R.string.combat_today), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(texts.getString(R.string.combat_happy_birthday, nearest.first.name), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(texts.getString(R.string.combat_happy_birthday, gameName(nearest.first.name)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             } else {
                 Text(texts.getString(R.string.combat_days_left, nearest.second), style = MaterialTheme.typography.headlineSmall.tacticalTabular(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(texts.getString(R.string.combat_until_the_birthday_of, nearest.first.name, nearest.first.dateText), style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(texts.getString(R.string.combat_until_the_birthday_of, gameName(nearest.first.name), nearest.first.dateText), style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
     }
@@ -274,7 +274,7 @@ private fun BirthdayRow(birthday: CharacterBirthday, today: Today) {
     }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(birthday.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color, modifier = Modifier.weight(1f))
+        Text(gameName(birthday.name), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color, modifier = Modifier.weight(1f))
         Text("${birthday.dateText} ($status)", style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = color)
     }
 }

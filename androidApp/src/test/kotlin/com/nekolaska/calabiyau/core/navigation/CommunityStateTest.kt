@@ -7,7 +7,7 @@ import kotlin.test.*
 class CommunityStateTest {
     private val original = CommentInteraction(12, false, false, 0)
 
-    @Test fun discoveryIsSharedButLegacyEditorsFollowTheCurrentAuthorAndThread() = runBlocking {
+    @Test fun legacyDraftsFollowTheCurrentAuthorAndThread() = runBlocking {
         var cookie = "Alice"
         val prefs = TestBoardPreferences().apply { postAsGuest = false }
         BoardDraftStore({ null }, { prefs.draftsJson = it }).apply {
@@ -27,52 +27,65 @@ class CommunityStateTest {
             fetchSession = { ApiResult.Success(UserSession(it, if (it == "Alice") 101 else 102)) },
             fetchProfile = { ApiResult.Success(null) })
         yield()
-        assertNull(board.community)
+        assertTrue(board.legacyDraft)
         assertEquals("legacy post", board.draft)
         cookie = "Bob"; board.syncIdentity(); yield()
-        assertNotNull(board.community)
+        assertFalse(board.legacyDraft)
         assertEquals("Bob title", board.postTitle)
         assertEquals(CommunityTopic.TEAM, board.postTopic)
         board.openThread(row); yield()
-        assertNull(board.community)
+        assertTrue(board.legacyDraft)
         assertEquals("legacy reply", board.draft)
         board.closeThread()
         assertEquals("Bob body", board.draft)
         cookie = "Alice"; board.syncIdentity(); yield()
-        assertNull(board.community)
+        assertTrue(board.legacyDraft)
         assertEquals("legacy post", board.draft)
         assertEquals("", board.postTitle)
     }
 
-    @Test fun failedDiscoveryDoesNotExposeCachedCommentsToAnUnverifiedViewer() = runBlocking {
-        val cached = ProfileCommentsResponse(comments = listOf(ProfileComment(1, "Bob", content = "cached")))
-        val board = MessageBoardState(this, preferences = TestBoardPreferences(), cookies = { "Alice" },
-            fetchSession = { ApiResult.Success(UserSession("Alice", 101)) },
-            fetchProfile = { ApiResult.Success(null) }, readListCache = { SharedJson.encodeToString(cached) },
-            reserveListWrite = { { error("unexpected cache write") } },
-            fetchPage = { _,_,_ -> ApiResult.Error("offline") })
+    @Test fun clearingAnUnsentLegacyDraftRestoresTheCommunityComposer() = runBlocking {
+        val prefs = TestBoardPreferences()
+        BoardDraftStore({ null }, { prefs.draftsJson = it }).apply {
+            useIdentity("guest:${prefs.guestId}")
+            edit(null, "old draft")
+        }
+        val board = MessageBoardState(this, preferences = prefs, cookies = { null },
+            source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) }))
         yield()
-        assertEquals(cached.comments, board.comments)
-        assertTrue(board.viewerPending)
-        assertFalse(board.loading)
-        assertEquals("offline", board.error)
+        assertTrue(board.legacyDraft)
+        board.draft = ""
+        assertFalse(board.legacyDraft)
+        board.editPost("new title", CommunityTopic.TEAM)
+        assertEquals("new title", board.postTitle)
     }
 
-    @Test fun discoveryAndSessionChangesNeverRenderBeforeTheViewersRules() = runBlocking {
+    @Test fun unavailableCommunityNeverSwitchesToLegacyPosting() = runBlocking {
+        val board = MessageBoardState(this, preferences = TestBoardPreferences(), cookies = { null },
+            source = CommunitySource(page = { _, _, _, _ -> ApiResult.Error("closed", apiCode = "COMMUNITY_UNAVAILABLE") }))
+        yield()
+        assertFalse(board.legacyDraft)
+        assertFalse(board.loading)
+        assertEquals("closed", assertIs<BoardError.Request>(board.error).cause.message)
+        board.draft = "body"
+        assertFalse(board.canSend)
+    }
+
+    @Test fun sessionChangesNeverRenderBeforeTheViewersRules() = runBlocking {
         var cookie = "A"
-        val discovery = CompletableDeferred<ApiResult<ProfileCommentsResponse>>()
+        val feed = CompletableDeferred<ApiResult<ProfileCommentsResponse>>()
         val first = CompletableDeferred<ApiResult<UserSession>>()
         val block = CommunityRule("block", 102)
         val social = CommunityState(this, { cookie }, { error("unexpected failure") },
             preferences = { _, owner, _, _ -> ApiResult.Success(if (owner == 101L) setOf(block) else emptySet()) })
-        val board = MessageBoardState(this, readListCache = { null }, reserveListWrite = { { error("cache write") } },
+        val board = MessageBoardState(this,
             preferences = TestBoardPreferences().apply { postAsGuest = false }, cookies = { cookie },
             fetchSession = { if (it == "A") first.await() else ApiResult.Success(UserSession("B", 103)) },
-            fetchProfile = { ApiResult.Success(null) }, fetchPage = { _, _, _ -> discovery.await() },
+            fetchProfile = { ApiResult.Success(null) }, source = CommunitySource(page = { _, _, _, _ -> feed.await() }),
             socialFactory = { social })
         yield()
         assertTrue(board.viewerPending)
-        discovery.complete(ApiResult.Success(ProfileCommentsResponse(communityEnabled = true)))
+        feed.complete(ApiResult.Success(ProfileCommentsResponse()))
         yield()
         assertTrue(board.viewerPending)
         first.complete(ApiResult.Success(UserSession("A", 101)))
@@ -160,19 +173,22 @@ class CommunityStateTest {
         assertFalse(social.busy)
     }
 
-    @Test fun automaticDiscoveryRequiresLiveResponseAndProtectsExistingDrafts() = runBlocking {
+    @Test fun pendingFeedPreservesDraftAndEditorIdentity() = runBlocking {
         for (hasDraft in listOf(false,true)) {
             val prefs = TestBoardPreferences()
             if (hasDraft) BoardDraftStore({ null }, { prefs.draftsJson = it }).apply {
                 useIdentity("guest:${prefs.guestId}"); edit(null,"pending legacy",null,null)
             }
             val response = CompletableDeferred<ApiResult<ProfileCommentsResponse>>()
-            val board = MessageBoardState(this, readListCache = { null },reserveListWrite = { { error("community snapshot cached") } },
-                preferences = prefs,cookies = { null },fetchPage = { _,_,_ -> response.await() })
-            yield(); assertNull(board.community)
-            response.complete(ApiResult.Success(ProfileCommentsResponse(communityEnabled = true)))
+            val board = MessageBoardState(this, preferences = prefs, cookies = { null },
+                source = CommunitySource(page = { _, _, _, _ -> response.await() }))
             yield()
-            assertEquals(!hasDraft,board.community != null)
+            assertTrue(board.loading)
+            assertEquals(hasDraft, board.legacyDraft)
+            assertEquals(hasDraft, board.hasPostDraft)
+            response.complete(ApiResult.Success(ProfileCommentsResponse()))
+            yield()
+            assertEquals(hasDraft, board.legacyDraft)
             if (hasDraft) assertEquals("pending legacy",board.draft)
         }
     }
@@ -287,9 +303,8 @@ class CommunityStateTest {
             assertNull(cookie); assertNull(owner); submissions += pending
             if (submissions.size == 1) ApiResult.Error("closed",apiCode = "COMMUNITY_UNAVAILABLE") else ApiResult.Success(row)
         })
-        fun screen() = MessageBoardState(this, readListCache = { error("legacy cache") },
-            reserveListWrite = { error("legacy write") }, preferences = prefs, cookies = { null },
-            fetchPage = { _,_,_ -> error("legacy page") }, post = { _,_,_,_ -> error("legacy post") }, source = source)
+        fun screen() = MessageBoardState(this, preferences = prefs, cookies = { null },
+            postLegacyDraft = { _,_,_,_ -> error("legacy post") }, source = source)
         val board = screen(); yield()
         board.changeFilter(CommunityFilter(CommunityTopic.GUIDES)); yield()
         board.loadMore(); yield(); board.openThread(row); yield(); board.closeThread()
@@ -302,6 +317,35 @@ class CommunityStateTest {
         restored.send(); withTimeout(3000) { while (restored.posting) yield() }
         assertEquals(2, submissions.size); assertEquals(submissions.first(), submissions.last())
         assertEquals("",restored.postTitle); assertEquals("",restored.draft)
+    }
+
+    @Test fun confirmedPostReturnsToAllBoardsAndReplyKeepsTheDiscussion() = runBlocking {
+        val post = ProfileComment(12, "anon", content = "body", title = "title", topic = "guides")
+        val board = MessageBoardState(this, preferences = TestBoardPreferences(), cookies = { null },
+            source = CommunitySource(
+                page = { _, root, _, _ -> ApiResult.Success(ProfileCommentsResponse(root = root?.let { post })) },
+                publish = { pending, _, _, _ ->
+                    ApiResult.Success(if (pending.replyToId == null) post else post.copy(id = 13, rootId = post.id))
+                }
+            ))
+        yield()
+        board.changeFilter(CommunityFilter(query = "old search"))
+        yield()
+        board.editPost("title", CommunityTopic.GUIDES)
+        board.draft = "body"
+        board.send()
+        withTimeout(3000) { while (board.posting || board.loading) yield() }
+        assertEquals(CommunityFilter(), board.filter)
+        assertEquals(1, board.published)
+        board.openThread(post)
+        yield()
+        board.draft = "reply"
+        board.send()
+        withTimeout(3000) { while (board.posting || board.loading) yield() }
+        assertEquals(post.id, board.threadId)
+        assertEquals(1, board.repliesSent)
+        assertEquals(1, board.published)
+        assertEquals("", board.draft)
     }
 
     @Test fun uncertainWriteReadsOnceAndNeverReplays() = runBlocking {

@@ -50,7 +50,6 @@
     <string name="combat_compare_rarities">Compare rarities</string>
     <string name="combat_container_drops">Container drops</string>
     <string name="combat_container_drops_alt">Container drops: %1$s</string>
-    <string name="combat_container_id">Container ID</string>
     <string name="combat_containers">Containers: %1$d</string>
     <string name="combat_cooldown">Cooldown</string>
     <string name="combat_copy_share_code">Copy share code</string>
@@ -157,8 +156,6 @@
     <string name="combat_mobile_cards">Mobile cards</string>
     <string name="combat_needed">Needed: %1$d</string>
     <string name="combat_no_birthdays_this_month">No birthdays this month</string>
-    <string name="combat_no_cached_data_for">No cached data for %1$s</string>
-    <string name="combat_no_cached_drop_sources">No cached drop sources</string>
     <string name="combat_no_cached_per_draw_chances_for_this">No cached per-draw chances for this rarity.</string>
     <string name="combat_no_cards_available_for_this_faction">No cards available for this faction</string>
     <string name="combat_no_characters_in_this_faction">No characters in this faction</string>
@@ -179,7 +176,6 @@
     <string name="combat_no_matching_sources">No matching sources</string>
     <string name="combat_no_matching_weapon_skins">No matching weapon skins</string>
     <string name="combat_no_more_birthdays_this_month">No more birthdays this month</string>
-    <string name="combat_no_per_draw_chances_in_the_legacy">No per-draw chances in the legacy cache.</string>
     <string name="combat_no_pool_linked">No pool linked</string>
     <string name="combat_no_possible_items_available">No possible items available</string>
     <string name="combat_no_possible_items_in_the_published_pool">No possible items in the published pool</string>

@@ -88,7 +88,6 @@ private fun WikiHubWallpaperBackground(
                 .data(url)
                 .crossfade(true)
                 .memoryCacheKey(cacheKey)
-                .diskCacheKey(cacheKey)
                 .apply {
                     WikiHubWallpaperState.placeholderCacheKey(cacheKey)?.let { placeholderMemoryCacheKey(it) }
                 }
@@ -238,8 +237,11 @@ fun WikiHubScreen(
                     }
                     routeStates.SaveableStateProvider(page.id) {
                         val pageData = browse.forVisit(navigation, page)
-                        val scope = HubPageScope(navigation, page, pageData, hubBackdrop, this@SharedTransitionLayout,
-                            this@AnimatedContent, onOpenWikiUrl)
+                        val shared = this@SharedTransitionLayout
+                        val visibility = this@AnimatedContent
+                        val scope = remember(navigation, page, pageData, hubBackdrop, shared, visibility, onOpenWikiUrl) {
+                            HubPageScope(navigation, page, pageData, hubBackdrop, shared, visibility, onOpenWikiUrl)
+                        }
                         val entry = remember(route) { route.libraryEntry() }
                         val active = scope.isPageInteractive()
                         LaunchedEffect(page, active) {

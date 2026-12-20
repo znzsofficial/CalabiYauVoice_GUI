@@ -214,13 +214,15 @@ internal fun data.ApiResult.Error.wikiDiagnostic(strings: android.content.res.Re
     httpStatus?.takeIf { it in 100..599 }?.let { add("HTTP $it") }
     apiCode?.takeIf { it.length in 1..64 && it.all { c -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' || c == '_' } }
         ?.let { add("Wiki: $it") }
-    val reason = when (kind) {
-        data.ErrorKind.NETWORK -> R.string.core_ui_network
-        data.ErrorKind.TIMEOUT -> R.string.core_ui_timeout
-        data.ErrorKind.CDN_BLOCKED -> R.string.core_ui_restricted
-        data.ErrorKind.PARSE -> R.string.core_ui_parse
-        data.ErrorKind.NOT_FOUND -> R.string.core_ui_missing_data
-        data.ErrorKind.UNKNOWN -> null
-    }
+    val reason = kind.wikiReason()
     if (reason != null) add(strings.getString(reason))
 }.joinToString("\n")
+
+internal fun data.ErrorKind.wikiReason(): Int? = when (this) {
+    data.ErrorKind.NETWORK -> R.string.core_ui_network
+    data.ErrorKind.TIMEOUT -> R.string.core_ui_timeout
+    data.ErrorKind.CDN_BLOCKED -> R.string.core_ui_restricted
+    data.ErrorKind.PARSE -> R.string.core_ui_parse
+    data.ErrorKind.NOT_FOUND -> R.string.core_ui_missing_data
+    data.ErrorKind.UNKNOWN -> null
+}

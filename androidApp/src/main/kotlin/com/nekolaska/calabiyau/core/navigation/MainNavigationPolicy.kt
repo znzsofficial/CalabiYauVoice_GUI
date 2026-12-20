@@ -22,7 +22,7 @@ internal fun modalDrawerCoversContent(
     (offsetPx.isFinite() && drawerWidthPx > 0 && offsetPx > -drawerWidthPx + 0.5f))
 
 internal fun shouldRecordDrawerBackdrop(glassSupportedAndEnabled: Boolean, permanentDrawer: Boolean, modalDrawerVisible: Boolean) =
-    glassSupportedAndEnabled && (permanentDrawer || modalDrawerVisible)
+    glassSupportedAndEnabled && !permanentDrawer && modalDrawerVisible
 
 /** New shortcuts/back/resize can invalidate a pending click before the close animation finishes. */
 internal class DrawerNavigationQueue(private val scope: CoroutineScope) {

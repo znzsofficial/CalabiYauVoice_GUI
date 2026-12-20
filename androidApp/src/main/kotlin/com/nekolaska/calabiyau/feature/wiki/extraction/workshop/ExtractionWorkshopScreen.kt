@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.nekolaska.calabiyau.R
-import com.nekolaska.calabiyau.feature.wiki.extraction.extractionRefreshError
 import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.TacticalCard
@@ -105,7 +104,6 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
     }) { padding ->
         ApiResourceContent(
             state,
-            retainedErrorMessage = { texts.extractionRefreshError(it.kind) },
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             isDataEmpty = { it.recipes.isEmpty() },
             enablePullToRefresh = active,

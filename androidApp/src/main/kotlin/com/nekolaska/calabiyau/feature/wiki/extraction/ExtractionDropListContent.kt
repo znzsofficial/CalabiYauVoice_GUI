@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction
 
+import com.nekolaska.calabiyau.core.ui.retainedWikiPageError
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,7 +13,6 @@ import com.nekolaska.calabiyau.core.ui.OfflineBanner
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
 import com.nekolaska.calabiyau.core.ui.wikiDiagnostic
-import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropNavigation
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropSourceRecord
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.extractionEntriesForView
@@ -32,26 +32,21 @@ private fun dropSourceDiagnostics(texts: android.content.res.Resources, containe
 
 @Composable
 internal fun DropLoadIssue(
-    difficulty: DropDifficulty,
     subject: String,
     error: ApiResult.Error,
     hasPreviousContent: Boolean = false,
     onRetry: () -> Unit
 ) {
     val texts = LocalResources.current
-    if (difficulty.isLegacy) {
-        Text(texts.getString(R.string.combat_no_cached_data_for, subject), style = MaterialTheme.typography.bodySmall)
-    } else {
-        WikiListGroupError(
-            message = error.wikiDiagnostic(texts),
-            loading = false,
-            title = if (hasPreviousContent) texts.getString(R.string.extraction_field, subject, texts.extractionRefreshError(error.kind))
-                else dropLoadMessage(texts, subject, error.kind),
-            modifier = Modifier,
-            retryLabel = texts.getString(R.string.combat_retry, subject),
-            onRetry = onRetry
-        )
-    }
+    WikiListGroupError(
+        message = error.wikiDiagnostic(texts),
+        loading = false,
+        title = if (hasPreviousContent) texts.getString(R.string.extraction_field, subject, texts.getString(retainedWikiPageError(error.kind)))
+            else dropLoadMessage(texts, subject, error.kind),
+        modifier = Modifier,
+        retryLabel = texts.getString(R.string.combat_retry, subject),
+        onRetry = onRetry
+    )
 }
 
 @Composable
@@ -73,7 +68,7 @@ internal fun DropResources.DropListContent(
     val activeError = active.settledError
     val pending = active.isWikiListPending
     val blockingError: (@Composable () -> Unit)? = if (activeError != null &&
-        !difficulty.isLegacy && location.itemName == null && active.data.isEmpty()) {
+        location.itemName == null && active.data.isEmpty()) {
         {
             ErrorState(message = activeError.wikiDiagnostic(texts), kind = activeError.kind, onRetry = {
                 retry(active, activeError)
@@ -84,7 +79,7 @@ internal fun DropResources.DropListContent(
         active.offlineAge?.let { OfflineBanner(ageMs = it) }
         activeError?.let { error ->
             val subject = if (reference != null) texts.getString(R.string.combat_drop_catalog) else texts.getString(R.string.combat_container_drops)
-            DropLoadIssue(difficulty, subject, error, active.data.isNotEmpty()) {
+            DropLoadIssue(subject, error, active.data.isNotEmpty()) {
                 retry(active, error)
             }
         }
@@ -107,7 +102,7 @@ internal fun DropResources.DropListContent(
             onChooseItem = { item -> if (item == null) goBack() else navigate { it.openItem(item) } },
             onSource = { source -> navigate { it.openContainer(source.id, location.itemName.orEmpty(), location.itemQuality) } },
             artwork = artwork, isActive = pageActive, rates = rates, onShowRates = { show -> navigate { it.showItemRates(show) } },
-            onRefreshRates = if (rates != null && !difficulty.isLegacy) ({ refresh(rates) }) else null,
+            onRefreshRates = if (rates != null) ({ refresh(rates) }) else null,
             loading = pending, loadFailed = activeError != null, status = status,
             blockingError = blockingError,
             filtersAuthoritative = !pending && activeError == null,
@@ -134,7 +129,7 @@ private fun DropResources.DropSources(onSelect: (DropSourceRecord, String) -> Un
         loading = pending,
         loadFailed = error != null,
         filtersAuthoritative = !pending && error == null,
-        blockingError = if (!difficulty.isLegacy && !pending && sourceRecords.isEmpty() && error != null) {
+        blockingError = if (!pending && sourceRecords.isEmpty() && error != null) {
             {
                 val kind = if (containerError != null && catalogError != null &&
                     containerError.kind != catalogError.kind) ErrorKind.UNKNOWN else error.kind
@@ -153,9 +148,7 @@ private fun DropResources.DropSources(onSelect: (DropSourceRecord, String) -> Un
             }
             if (sourceRecords.isNotEmpty() || !pending) when {
                 containerError != null && catalogError != null -> {
-                    if (difficulty.isLegacy) {
-                        Text(texts.getString(R.string.combat_no_cached_drop_sources), style = MaterialTheme.typography.bodySmall)
-                    } else WikiListGroupError(
+                    WikiListGroupError(
                         message = dropSourceDiagnostics(texts, containerError, catalogError),
                         loading = false,
                         title = texts.getString(R.string.combat_could_not_refresh_sources_showing_previous_data),
@@ -163,9 +156,9 @@ private fun DropResources.DropSources(onSelect: (DropSourceRecord, String) -> Un
                         onRetry = ::retrySourceErrors
                     )
                 }
-                containerError != null -> DropLoadIssue(difficulty, texts.getString(R.string.combat_container_drops), containerError,
+                containerError != null -> DropLoadIssue(texts.getString(R.string.combat_container_drops), containerError,
                     containers.data.isNotEmpty(), onRetry = ::retrySourceErrors)
-                catalogError != null -> DropLoadIssue(difficulty, texts.getString(R.string.combat_source_notes), catalogError,
+                catalogError != null -> DropLoadIssue(texts.getString(R.string.combat_source_notes), catalogError,
                     catalog.data.isNotEmpty(), onRetry = ::retrySourceErrors)
                 else -> Unit
             }

@@ -258,7 +258,7 @@ internal fun MapPreviewSection(
         label = stringResource(R.string.hub_mode_maps, hubModeName(mode.displayName)),
         hasContent = mode.maps.isNotEmpty(),
         isPending = isLoading,
-        groupError = mode.loadError,
+        groupKind = mode.loadError, retryAfterSeconds = mode.retryAfterSeconds,
         pageError = error
     )
     MapModePicker(gameModes, currentIndex, isPageActive, onSelectedModeChanged)
@@ -296,7 +296,7 @@ internal fun PreviewMessage(message: String) {
 
 @Composable
 internal fun PreviewLoadIssue(issue: WikiListIssue, onRetry: () -> Unit) {
-    WikiListGroupError(message = issue.diagnostic, loading = false, title = issue.title, modifier = Modifier, onRetry = onRetry)
+    WikiListGroupError(message = issue.details, loading = false, title = issue.title, modifier = Modifier, onRetry = onRetry)
 }
 
 @Composable

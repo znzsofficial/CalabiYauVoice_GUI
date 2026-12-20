@@ -89,7 +89,7 @@ internal fun DropResources.DropDetailHost(
                 onFindItem = { item -> navigate { it.openItem(item) } },
                 onViewSourceNotes = notes?.let { note -> { navigate { it.openSource(note.id) } } },
                 onViewCompletePool = if (source?.canOpenPool == true) ({ navigate { it.openLinkedPool() } }) else null,
-                onViewTableOriginal = if (!difficulty.isLegacy && entry.type == ExtractionEntryType.DROP_SOURCE &&
+                onViewTableOriginal = if (entry.type == ExtractionEntryType.DROP_SOURCE &&
                     source?.canOpenPool == false) ({ openWikiArticle(difficulty.containersPage) }) else null,
                 onRefresh = { refresh(owner) },
                 dismissLabel = texts.getString(if (detail is DropDetail.Shared) R.string.combat_back_to_source_notes
@@ -128,7 +128,7 @@ private fun DropResources.MissingDropDetail(source: ExtractionEntry?, goBack: ()
                         failed === containers -> R.string.combat_container_drops
                         else -> R.string.combat_source_notes
                     }
-                    DropLoadIssue(difficulty, texts.getString(subject), error) { retry(failed, error) }
+                    DropLoadIssue(texts.getString(subject), error) { retry(failed, error) }
                 }
                 else -> TacticalEmptyResults(texts.getString(if (linked) R.string.combat_no_matching_drop_pool else R.string.combat_source_not_found))
             }

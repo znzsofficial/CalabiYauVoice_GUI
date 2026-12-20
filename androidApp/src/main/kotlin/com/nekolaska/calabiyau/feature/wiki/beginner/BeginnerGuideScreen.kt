@@ -73,7 +73,6 @@ internal fun BeginnerGuidePageLayout(
                 label = { it.title }, onSelected = { selection.select(it.id) }, modifier = Modifier.padding(horizontal = 16.dp))
             ApiResourceContent(
                 state = state, modifier = Modifier.weight(1f), isDataEmpty = BeginnerGuidePage::isEmpty,
-                retainedErrorMessage = ::retainedWikiPageError,
                 loading = { BeginnerGuideSkeleton(it) }
             ) {
                 val count = current?.let { it.blocks.size + if (it.title == "常见问题") 1 else 0 } ?: 0

@@ -25,7 +25,7 @@ enum class DrawerDestination {
     FILE_MANAGER,      // 文件管理
     TOOLS,             // 素材工具
     DOWNLOAD_HISTORY,  // 下载历史（仅从资源下载页打开）
-    MESSAGE_BOARD,     // 留言板（登录用户）
+    MESSAGE_BOARD,     // 社区
     SETTINGS           // 设置
 }
 

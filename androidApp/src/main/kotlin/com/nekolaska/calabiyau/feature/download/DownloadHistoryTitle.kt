@@ -20,5 +20,8 @@ internal fun DownloadRecord.historyTitle(): String {
 internal fun DownloadRecord.localizedTitle(strings: Resources): String = when (val source = historyTitle()) {
     FILE_SEARCH_NAME -> strings.getString(R.string.ui_files)
     EXACT_FILES_NAME -> strings.getString(R.string.ui_file_names)
-    else -> strings.gameName(source)
+    else -> {
+        val name = source.substringBefore(" / ")
+        strings.gameName(name) + source.removePrefix(name)
+    }
 }

@@ -46,7 +46,7 @@ class NetworkInfrastructureTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             requests.incrementAndGet()
-            exchange.requestBody.use { it.readBytes() }
+            exchange.requestBody.use { it.copyTo(java.io.OutputStream.nullOutputStream()) }
             exchange.responseHeaders.add("Retry-After", "0")
             exchange.sendResponseHeaders(503, 2)
             exchange.responseBody.use { it.write("{}".toByteArray()) }

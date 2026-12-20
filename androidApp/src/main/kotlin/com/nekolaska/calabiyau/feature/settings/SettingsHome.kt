@@ -208,7 +208,7 @@ private fun WallpaperHeroCard(
     val scope = rememberCoroutineScope()
     val pageIsActive by rememberUpdatedState(isActive)
     var isRefreshing by remember { mutableStateOf(false) }
-    var refreshFeedback by remember(wallpaperUrl) { mutableStateOf<String?>(null) }
+    var refreshFeedback by remember(wallpaperUrl) { mutableStateOf<Int?>(null) }
 
     val triggerRefresh: () -> Unit = {
         if (!isRefreshing && pageIsActive()) {
@@ -220,8 +220,8 @@ private fun WallpaperHeroCard(
                     if (pageIsActive()) {
                         refreshFeedback = when (result) {
                             WallpaperRefresh.UPDATED -> null
-                            WallpaperRefresh.RETAINED -> "沿用当前壁纸"
-                            WallpaperRefresh.UNAVAILABLE -> "获取失败"
+                            WallpaperRefresh.RETAINED -> R.string.ui_keeping_current_wallpaper
+                            WallpaperRefresh.UNAVAILABLE -> R.string.ui_could_not_load_wallpaper
                         }
                     }
                 } finally {
@@ -332,7 +332,7 @@ private fun WallpaperHeroCard(
                     }
 
                     Text(
-                        text = refreshFeedback ?: if (wallpaperAutoRefresh) stringResource(R.string.wall_auto) else stringResource(R.string.wall_manual),
+                        text = refreshFeedback?.let { stringResource(it) } ?: if (wallpaperAutoRefresh) stringResource(R.string.wall_auto) else stringResource(R.string.wall_manual),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 2,

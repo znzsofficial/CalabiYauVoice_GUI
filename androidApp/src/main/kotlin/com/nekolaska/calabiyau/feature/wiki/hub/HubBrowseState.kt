@@ -78,7 +78,7 @@ internal fun rememberHubBrowseState(backStack: List<WikiRoute>, resetKey: Int): 
     }
     val characterState = rememberHubCharacters(
         snapshotGeneration, shouldLoadCharacterList,
-        if (backStack.last() is WikiRoute.Characters) tabs.characters else tabs.homeFaction
+        { if (backStack.last() is WikiRoute.Characters) tabs.characters else tabs.homeFaction }
     )
     val mapState = rememberHubMaps(snapshotGeneration)
     val shouldLoadWeaponList = backStack.any { it is WikiRoute.Weapons }

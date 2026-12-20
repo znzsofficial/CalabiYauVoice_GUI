@@ -42,7 +42,6 @@ class ExtractionSplitCatalogTest {
             .replaceFirst("物品清单 · 加强型弦元保险箱", "物品清单 · 保险箱甲"), DropDifficulty.PEAK)
         assertTrue(renamed.canCache, renamed.issues.toString())
         assertEquals(sources.last().id, renamed.entries.single { it.name == "加强型弦元保险箱" }.id)
-        assertFalse(parse(html, DropDifficulty.LEGACY).canCache)
         assertFalse(parse(html.replace("组下方是该组的完整物品清单", "以下是部分物品"), DropDifficulty.PEAK).canCache)
         assertFalse(parse(html.replace("sec-cpool-9", "sec-cpool-8"), DropDifficulty.PEAK).canCache)
         assertFalse(parse(html.replace("2 项", "1 项"), DropDifficulty.PEAK).canCache)
@@ -95,7 +94,6 @@ class ExtractionSplitCatalogTest {
             table.replace("2件60%、3件50%", ""))) {
             assertFalse(parse(changed, DropDifficulty.RISE).canCache)
         }
-        assertFalse(parse(table, DropDifficulty.LEGACY).canCache)
 
         val card = parse(cardGrid("容器", "1 件 200%", 1), DropDifficulty.RISE).entries.single()
         assertEquals(DropCountState.UNKNOWN, card.dropCountState)

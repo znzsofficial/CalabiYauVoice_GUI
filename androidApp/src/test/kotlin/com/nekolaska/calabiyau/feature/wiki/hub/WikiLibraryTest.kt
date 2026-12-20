@@ -1,9 +1,23 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
+import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
 import kotlin.test.*
 
 class WikiLibraryTest {
+    @Test fun dropFavoritesResolveTheDirectoryAndDifficultySeparately() {
+        val titles = listOf(R.string.extraction_base, R.string.extraction_rise, R.string.extraction_peak)
+        val keys = DropDifficulty.entries.map { WikiRoute.ExtractionCatalog(ExtractionCatalogKind.DROPS, it).libraryEntry()!!.key }
+        val library = WikiLibrary(savedFavorites = keys.joinToString("\n"))
+        assertEquals(keys, library.favorites.map { it.key })
+        assertEquals(titles, library.favorites.map { it.difficultyRes })
+        assertTrue(library.favorites.all { it.pageTitleRes == R.string.hub_extraction_drops })
+        val restored = WikiLibrary(savedHistory = "page|extractionCatalog|DROPS|legacy\npage|extractionCatalog|DROPS|invalid")
+        assertEquals(keys.first(), restored.history.single().key)
+    }
+
     private val root = "https://wiki.biligame.com/klbq/"
 
     @Test fun modeHistoryResolvesThePickerLabelWithoutChangingTheStoredTemplate() {

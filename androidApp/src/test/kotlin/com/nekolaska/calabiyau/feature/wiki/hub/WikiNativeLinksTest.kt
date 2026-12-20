@@ -104,7 +104,7 @@ class WikiNativeLinksTest {
             assertNull(nativeWikiRoute(extractionArticleUrl(difficulty.containersPage)))
         }
         val existing = WikiRoute.ExtractionCatalog(ExtractionCatalogKind.DROPS)
-        assertEquals(existing, nativeWikiRoute(extractionArticleUrl(DropDifficulty.LEGACY.catalogPage)))
+        assertEquals(existing, decodeRoute("extractionCatalog|DROPS|legacy"))
         assertEquals(existing, decodeRoute("extractionCatalog|DROPS"))
         assertNull(decodeRoute("extractionCatalog|DROPS|unknown"))
         assertNull(decodeRoute("extractionCatalog|LOOT|peak"))

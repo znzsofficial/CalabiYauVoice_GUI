@@ -1,17 +1,20 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.ui.rememberLoadState
+import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.feature.wiki.map.api.MapListApi
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 import data.ApiResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -56,6 +59,22 @@ internal class HubMapState(
         if (!cacheOnly || supplementalNames.isEmpty()) supplementalNames = result.value
     }
 
+    internal inner class Selection(private val index: Int, scope: CoroutineScope) {
+        private var completedAt: Long? = null
+        val state = LoadState(modes, scope, mutableStateOf(::fetch))
+
+        private suspend fun fetch(force: Boolean): ApiResult<List<GameModeData>> {
+            val result = select(index, force)
+            currentCoroutineContext().ensureActive()
+            completedAt = verified[index] ?: now()
+            return result
+        }
+
+        fun resume() {
+            if (completedAt?.let { now() - it in 0L until OfflineCache.LIST_FRESH_MS } != true) state.reload()
+        }
+    }
+
     suspend fun select(index: Int, force: Boolean): ApiResult<List<GameModeData>> {
         val time = now()
         verified.entries.removeAll { time - it.value !in 0L until OfflineCache.LIST_FRESH_MS }
@@ -87,6 +106,12 @@ internal fun rememberHubMaps(generation: Long): HubMapState {
 
 /** Changing the selection or hiding its route cancels the old request, including queued reads. */
 @Composable
-internal fun HubMapState.rememberSelection(index: Int, active: Boolean) = key(this, index, active) {
-    rememberLoadState(initial = modes, enabled = active) { force -> select(index, force) }
+internal fun HubMapState.rememberSelection(index: Int, active: Boolean) = key(this, index) {
+    val scope = rememberCoroutineScope()
+    val selection = remember { this@rememberSelection.Selection(index, scope) }
+    if (active) DisposableEffect(selection) {
+        selection.resume()
+        onDispose { selection.state.cancelPending() }
+    }
+    selection.state
 }

@@ -6,7 +6,6 @@ import com.nekolaska.calabiyau.feature.wiki.extraction.api.ExtractionDropRateApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.api.extractionDropRateApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.*
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty.BASE
-import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty.LEGACY
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty.PEAK
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty.RISE
 import com.nekolaska.calabiyau.feature.wiki.extraction.parser.ExtractionContainerParser
@@ -31,12 +30,12 @@ class ExtractionDropRatesNovember24Test {
     private val manifest = """{"n":8,"index":{"切割器":7,"巧克力":7,"警探":6},"q":{"切割器":3,"巧克力":1,"警探":[1,8]}}"""
     private val index = assertNotNull(Parser.index(manifest))
     private val baseIndex = dropRateIndexPage(BASE)
-    private fun fixture(part: Int, difficulty: DropDifficulty = LEGACY): String {
+    private fun fixture(part: Int, difficulty: DropDifficulty = BASE): String {
         val raw = checkNotNull(javaClass.getResource("/fixtures/extraction/drop_rates_20261124_$part.json")).readText(Charsets.UTF_8)
-        return if (difficulty.isLegacy) raw else raw.replace("\"pool\":\"掉落池\"", "\"pool\":\"${difficulty.label}\"")
+        return raw.replace("\"pool\":\"掉落池\"", "\"pool\":\"${difficulty.label}\"")
     }
 
-    private fun rows(name: String, difficulty: DropDifficulty = LEGACY): List<DropRate> {
+    private fun rows(name: String, difficulty: DropDifficulty = BASE): List<DropRate> {
         val key = index.getValue(name)
         return assertNotNull(Parser.shard(fixture(key.number, difficulty), key, difficulty)).getValue(name)
     }
@@ -53,7 +52,7 @@ class ExtractionDropRatesNovember24Test {
         val anonymous = cutter.take(2).map { it.copy(source = "晶骸核心") }
         val repeated = selectDropRates(anonymous + anonymous.first(), 3, true).rows
         assertEquals(3, repeated.map { it.key }.distinct().size)
-        assertTrue(repeated.all { it.rate.source == "晶骸核心" && it.rate.pool == "掉落池" })
+        assertTrue(repeated.all { it.rate.source == "晶骸核心" && it.rate.pool == BASE.label })
 
         val police = rows("警探")
         assertEquals(listOf("0.008%"), selectDropRates(police, 8, false).rows.map { it.rate.displayPercent })
@@ -76,21 +75,21 @@ class ExtractionDropRatesNovember24Test {
     }
 
     @Test fun rejectsMalformedOrMisdirectedRevisionsAndTruncatedShards() {
-        val title = dropRateShardTitle(7, LEGACY)
+        val title = dropRateShardTitle(7, BASE)
         val raw = fixture(7)
         assertEquals(raw, Parser.content(envelope(title, raw), title))
-        assertNull(Parser.content(envelope(dropRateShardTitle(0, LEGACY), raw), title))
+        assertNull(Parser.content(envelope(dropRateShardTitle(0, BASE), raw), title))
         assertNull(Parser.content("<html>blocked</html>", title))
         assertNull(Parser.content("""{"query":{"pages":[{"title":"$title","missing":true}]}}""", title))
         val key = index.getValue("切割器")
         for (broken in listOf(fixture(6), "{}", """{"切割器":[],"巧克力":[]}""", raw.replace("巧克力", "其他"),
             raw.replace("0.936", "null"), raw.replace("0.936", "\"0.936\""), raw.replace("0.936", "100.01"),
-            raw.replace("0.936", "-1"), raw.replace("\"rate\"", "\"weight\""), raw.replace("\"掉落池\"", "\"\""))) {
-            assertNull(Parser.shard(broken, key, LEGACY))
+            raw.replace("0.936", "-1"), raw.replace("\"rate\"", "\"weight\""), raw.replace("\"基点\"", "\"\""))) {
+            assertNull(Parser.shard(broken, key, BASE))
         }
         assertNull(Parser.index(manifest.replace(":7", ":8")))
         assertNull(Parser.index(manifest.replace("[1,8]", "[8,1]")))
-        val unclassified = assertNotNull(Parser.shard(raw.replace("\"q\":3", "\"q\":null"), key, LEGACY)).getValue("切割器")
+        val unclassified = assertNotNull(Parser.shard(raw.replace("\"q\":3", "\"q\":null"), key, BASE)).getValue("切割器")
         assertTrue(selectDropRates(unclassified, 3, true).rows.isEmpty())
         assertEquals(7, selectDropRates(unclassified, null, true).total)
     }
@@ -122,37 +121,19 @@ class ExtractionDropRatesNovember24Test {
         }
     }
 
-    @Test fun baseAndLegacyKeepSeparatePhysicalKeysAndSameTierFallbackAge() = runBlocking { with(Store()) {
+    @Test fun difficultiesIsolatePhysicalKeysAndPreserveSameTierFallbackAge() = runBlocking { with(Store()) {
         val name = "切割器"
         val shard = index.getValue(name)
-        val legacyIndex = dropRateIndexPage(LEGACY)
-        val legacyShard = shard.page(LEGACY)
-        val legacyBindings = "extraction_drop_rate_verified_v1"
-        assertEquals("extraction_drop_rate_v1:MediaWiki:弦溯战线掉落反向索引.json", legacyIndex.cacheKey)
-        assertEquals("extraction_drop_rate_v1:shard:7:d3057d125b318f5ff931b62a454deb330458ea972cbf232eaf72027c452f49bb",
-            legacyShard.cacheKey)
-        assertEquals(legacyBindings, dropRateBindingKey(LEGACY))
-        assertEquals(legacyIndex.title, baseIndex.title)
-        assertEquals(legacyShard.title, shard.page(BASE).title)
-        assertEquals(4, DropDifficulty.entries.map { dropRateIndexPage(it).cacheKey }.toSet().size)
-        assertEquals(4, DropDifficulty.entries.map { shard.page(it).cacheKey }.toSet().size)
-        assertEquals(4, DropDifficulty.entries.map(::dropRateBindingKey).toSet().size)
+        assertEquals(3, DropDifficulty.entries.map { dropRateIndexPage(it).cacheKey }.toSet().size)
+        assertEquals(3, DropDifficulty.entries.map { shard.page(it).cacheKey }.toSet().size)
+        assertEquals(3, DropDifficulty.entries.map(::dropRateBindingKey).toSet().size)
         assertSame(extractionDropRateApi(BASE), extractionDropRateApi(BASE))
-        assertNotSame(extractionDropRateApi(LEGACY), extractionDropRateApi(BASE))
-
-        disk[legacyIndex.cacheKey] = 800L to envelope(legacyIndex.title, manifest)
-        disk[legacyShard.cacheKey] = 900L to envelope(legacyShard.title, fixture(7))
-        val legacyBinding = """[{"number":7,"names":["巧克力","切割器"],"indexTime":120}]"""
-        bindings[legacyBindings] = legacyBinding
-        val legacy = assertIs<ApiResult.Success<List<DropRate>>>(api(LEGACY).fetch(name, forceRefresh = true))
-        assertTrue(legacy.isOffline)
-        assertEquals(880L, legacy.cacheAgeMs)
-        assertEquals(rows(name), legacy.value)
+        assertNotSame(extractionDropRateApi(RISE), extractionDropRateApi(BASE))
         assertTrue(requests.isEmpty())
 
         val base = api(BASE)
         assertIs<ApiResult.Error>(base.fetch(name, cacheOnly = true))
-        live[seven] = fixture(7) // Same title and names, but a pre-split payload is not 基点.
+        live[seven] = fixture(7).replace(BASE.label, "掉落池") // Same title and names, but a pre-split payload is not 基点.
         assertEquals(ErrorKind.PARSE, assertIs<ApiResult.Error>(base.fetch(name)).kind)
         assertEquals(listOf(baseIndex.title, seven), requests)
         assertFalse(shard.page(BASE).cacheKey in disk)
@@ -162,18 +143,11 @@ class ExtractionDropRatesNovember24Test {
         live[seven] = fixture(7, BASE)
         assertEquals(rows(name, BASE), assertIs<ApiResult.Success<List<DropRate>>>(base.fetch(name)).value)
         disk.remove(baseIndex.cacheKey)
-        disk.remove(legacyIndex.cacheKey)
         clock += 15
         val cachedBase = assertIs<ApiResult.Success<List<DropRate>>>(api(BASE).fetch(name, cacheOnly = true))
         assertTrue(cachedBase.isOffline)
         assertEquals(40L, cachedBase.cacheAgeMs) // The index was verified before the raw shard.
         assertEquals(rows(name, BASE), cachedBase.value)
-        val cachedLegacy = assertIs<ApiResult.Success<List<DropRate>>>(api(LEGACY).fetch(name, cacheOnly = true))
-        assertEquals(920L, cachedLegacy.cacheAgeMs)
-        assertEquals(rows(name), cachedLegacy.value)
-        assertEquals(legacyBinding, bindings[legacyBindings])
-        disk[legacyShard.cacheKey] = clock to envelope(legacyShard.title, fixture(7, BASE))
-        assertIs<ApiResult.Error>(api(LEGACY).fetch(name, cacheOnly = true))
 
         val riseIndex = dropRateIndexPage(RISE)
         val riseShard = shard.page(RISE)
@@ -390,7 +364,6 @@ class ExtractionDropRatesNovember24Test {
                 BASE -> "base-table.json"
                 RISE -> "elevated-table.json"
                 PEAK -> "danger-table.json"
-                LEGACY -> error("Expected current difficulty")
             }
             val html = SharedJson.parseToJsonElement(File(directory, tableFile).readText()).jsonObject
                 .getValue("parse").jsonObject.getValue("text").jsonPrimitive.content
@@ -400,43 +373,4 @@ class ExtractionDropRatesNovember24Test {
         }
     }
 
-    @Test fun currentSnapshotMatchesEveryNativeItemQualityAndAllTwelveBossStageNames() {
-        val directory = System.getenv("EXTRACTION_RATES_NOV24_DIR")
-        assumeTrue("Set EXTRACTION_RATES_NOV24_DIR to the local November 24 snapshot", !directory.isNullOrBlank())
-        fun read(file: String) = File(directory!!, file).readText(Charsets.UTF_8)
-        val current = assertNotNull(Parser.index(read("index.json")))
-        assertEquals(360, current.size)
-        val shards = current.values.distinctBy { it.number }.sortedBy { it.number }
-        assertEquals((0..7).toList(), shards.map { it.number })
-        val all = shards.flatMap { part ->
-            val raw = read("${part.number}.json")
-            val parsed = assertNotNull(Parser.shard(raw, part, LEGACY))
-            val json = SharedJson.parseToJsonElement(raw).jsonObject
-            parsed.forEach { (name, rows) ->
-                val expected = json.getValue(name).jsonArray.map { it.jsonObject }
-                assertEquals(expected.map { it.getValue("rate").jsonPrimitive.content.toBigDecimal() }, rows.map { it.percent })
-                assertTrue(rows.zipWithNext().all { (a, b) -> a.percent >= b.percent }, name)
-                rows.groupBy { it.quality }.forEach { (q, group) ->
-                    assertEquals(group, selectDropRates(rows, q, true).rows.map { it.rate })
-                }
-            }
-            parsed.toList()
-        }.toMap()
-        val rows = all.values.flatten()
-        assertEquals(13_779, rows.size)
-        assertEquals(5_892, rows.count { it.percent < BigDecimal("0.005") })
-        assertEquals(557, rows.count { it.percent.compareTo(BigDecimal("0.005")) == 0 })
-        val cores = rows.filter { it.type == "Boss阶段" }.groupingBy { it.source }.eachCount()
-        val names = (1..6).flatMap { n -> listOf("基点", "升变").map { "晶骸核心（阶段 $n·$it）" } }
-        assertEquals(names.associateWith { 166 }, cores)
-        assertEquals("0.936%", all.getValue("切割器").first().displayPercent)
-        val containerTable = ExtractionContainerParser.parseResult(read("table.html"))
-        assertTrue(containerTable.canCache, containerTable.issues.toString())
-        val native = buildDropLookup(containerTable.entries).keys.map { it.name to it.qualityCode }.toSet()
-        assertEquals(528, native.size)
-        assertEquals(native, all.flatMap { (name, rates) -> rates.map { name to it.quality } }.toSet())
-        val paper = selectDropRates(all.getValue("纸飞机"), 4, false)
-        assertEquals(12, paper.total); assertEquals(5, paper.rows.size)
-        assertTrue(paper.rows.all { it.rate.percent.signum() == 0 })
-    }
 }

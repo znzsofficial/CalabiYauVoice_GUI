@@ -1,12 +1,12 @@
 <resources>
     <string name="community_title">社区</string>
     <string name="community_no_posts">暂无帖子</string>
-    <string name="community_empty_filtered">当前条件下没有可显示的帖子。</string>
-    <string name="community_body_hint">写下帖子正文…</string>
+    <string name="community_empty_filtered">试试其他关键词或板块。</string>
+    <string name="community_body_hint">写正文…</string>
     <string name="community_hidden_target">引用的发言已隐藏</string>
     <string name="community_deleted_target">引用的发言已删除</string>
     <string name="community_recent">最新讨论</string>
-    <string name="community_clear_filter">清除板块与搜索条件</string>
+    <string name="community_clear_filter">清除板块筛选</string>
     <string name="community_options">更多操作</string>
     <string name="community_report">举报</string>
     <string name="community_submit_report">提交举报</string>
@@ -23,13 +23,14 @@
     <string name="community_user_id">Wiki 用户 #%1$d</string>
     <string name="community_thread_id">讨论 #%1$d</string>
     <string name="community_inbox">消息</string>
-    <string name="community_signin">登录 Wiki 后可查看个人内容</string>
+    <string name="community_signin">登录 Wiki 后可查看自己的发言和收藏</string>
     <string name="community_me">我的</string>
     <string name="community_posts">我的发言</string>
     <string name="community_likes">收到的赞</string>
     <string name="community_received">%1$d 人赞了这条发言</string>
     <string name="community_no_likes">暂时还没有收到赞</string>
-    <string name="community_guest">匿名发言</string>
+    <string name="community_guest">访客</string>
+    <string name="community_post_as">当前身份：%1$s</string>
     <string name="community_guest_author">访客#%1$s</string>
     <string name="community_continue_guest">以访客身份继续</string>
     <string name="community_feed">广场</string>
@@ -45,10 +46,17 @@
     <string name="community_like">点赞</string>
     <string name="community_unlike">取消点赞</string>
     <string name="community_search">搜索帖子</string>
-    <string name="community_search_hint">标题或正文</string>
+    <string name="community_search_hint">搜索标题或正文</string>
     <string name="community_new">发布帖子</string>
     <string name="community_subject">标题</string>
-    <string name="community_closed">社区暂未开放</string>
-    <string name="community_changed">账号已切换，操作未完成</string>
-    <string name="community_show_latest">回到最新记录</string>
+    <string name="community_closed">社区暂时关闭，草稿已保留</string>
+    <string name="community_changed">账号已切换，请重新操作</string>
+    <string name="community_show_latest">查看最新动态</string>
+    <string name="community_compose">发帖</string>
+    <string name="community_post_sent">帖子已发布</string>
+    <string name="community_reply_sent">回复已发送</string>
+    <string name="community_resume">继续编辑</string>
+    <string name="community_legacy_draft">未发送的留言</string>
+    <string name="community_inbox_signin">登录 Wiki 后可查看回复和收到的赞</string>
+    <string name="community_clear_search">清除搜索词</string>
 </resources>

@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 /** Outgoing routes and routes covered by the Wiki browser can still be composed. */
-internal val LocalWikiReadActive = staticCompositionLocalOf { true }
+internal val LocalWikiReadActive = compositionLocalOf { true }
 
 internal class WikiReconnectGate {
     private var previous: Route? = null

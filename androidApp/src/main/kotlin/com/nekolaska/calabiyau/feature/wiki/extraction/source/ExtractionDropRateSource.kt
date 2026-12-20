@@ -25,10 +25,10 @@ internal fun DropRateShard.page(difficulty: DropDifficulty): DropRatePage {
 
 // The 基点 titles were reused upstream. Its pages and verified bindings need new disk keys.
 private fun DropDifficulty.pageCacheKey(page: String) =
-    if (isLegacy) "extraction_drop_rate_v1:$page" else "extraction_drop_rate_v2:$key:$page"
+    "extraction_drop_rate_v2:$key:$page"
 
 internal fun dropRateBindingKey(difficulty: DropDifficulty) =
-    if (difficulty.isLegacy) "extraction_drop_rate_verified_v1" else "extraction_drop_rate_verified_v2:${difficulty.key}"
+    "extraction_drop_rate_verified_v2:${difficulty.key}"
 
 internal interface DropRateDirectory {
     suspend fun readBindings(key: String): String?
