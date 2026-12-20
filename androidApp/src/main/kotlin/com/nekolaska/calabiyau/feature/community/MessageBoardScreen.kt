@@ -48,9 +48,10 @@ import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import kotlinx.coroutines.flow.first
 
 @Composable
-internal fun MessageBoardScreen(onBack: () -> Unit, onLogin: () -> Unit = onBack) {
+internal fun MessageBoardScreen(onBack: () -> Unit, onLogin: () -> Unit = onBack, onSessionExpired: (Long) -> Unit = {}) {
     val scope = rememberCoroutineScope()
-    val state = remember(scope) { MessageBoardState(scope) }
+    val currentExpired by rememberUpdatedState(onSessionExpired)
+    val state = remember(scope) { MessageBoardState(scope, onSessionExpired = { currentExpired(it) }) }
     val notifications = remember(scope) { BoardNotificationsState(scope, state::handleSessionError) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state, notifications, lifecycle) {
@@ -210,11 +211,13 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                 if (state.verifyingIdentity || failure == null) CommunityLoading()
                 else Column(Modifier.padding(16.dp)) {
                     Text(failure)
-                    TextButton({ if (ruleFailure != null) social.reloadRules() else state.refresh() }) {
-                        Text(stringResource(R.string.core_ui_retry))
-                    }
                     if (state.canContinueAsGuest) {
+                        Button(onLogin) { Text(stringResource(R.string.drawer_login)) }
                         TextButton(state::togglePostingAsGuest) { Text(stringResource(R.string.community_continue_guest)) }
+                    } else {
+                        TextButton({ if (ruleFailure != null) social.reloadRules() else state.refresh() }) {
+                            Text(stringResource(R.string.core_ui_retry))
+                        }
                     }
                 }
                 return@Column

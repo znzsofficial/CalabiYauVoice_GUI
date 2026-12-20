@@ -35,6 +35,9 @@ Invoke-RestMethod $control -Method Post -ContentType application/json -Body '{"d
 
 ## Android
 
+普通模式和 `--full` 使用当前工作树。`--legacy` 使用 `22e5d05` 的 2.6.0 源码与 `3c79121` 中的验收入口和账号适配文件，避免依赖后续的社区包名和会话 API。需要两个提交都在本地历史中。跨版验收先安装旧包并写入未发送草稿，再用 `adb install -r` 覆盖安装新版验收包。
+
+
 在仓库根目录运行，使用新的仓库外目录，环境变量 `ANDROID_HOME` 指向已有 SDK。工具复制构建所需的工作树文件，不带入根目录的签名配置。仅副本使用独立包名和固定回环地址，不能用作发布工程。源码删除或切换分支时使用新目录，以免旧文件残留。
 
 ```powershell

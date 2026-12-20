@@ -65,7 +65,16 @@ def prepare(dest, legacy, full):
     app = Path("androidApp/src/main/kotlin/com/nekolaska/calabiyau")
     replace(app / "core/wiki/WikiAuthHelper.kt", 'WIKI_ROOT_URL = "https://wiki.biligame.com"',
             f'WIKI_ROOT_URL = "{LOOPBACK}"')
-    shutil.copyfile(Path(__file__).with_name("FixtureAccount.kt"), dest / app / "FixtureAccount.kt")
+    def install_adapter(name):
+        target = dest / app / name
+        if legacy:
+            # The 2.6.0 client predates both feature.community and refreshCookies().
+            target.write_bytes(subprocess.check_output(
+                ["git", "show", f"3c79121:scripts/community/{name}"], cwd=ROOT))
+        else:
+            shutil.copyfile(Path(__file__).with_name(name), target)
+
+    install_adapter("FixtureAccount.kt")
     if full:
         replace(app / "core/wiki/WikiUserApi.kt", '"https://wiki.biligame.com/klbq/api.php"',
                 f'"{LOOPBACK}/klbq/api.php"')
@@ -76,7 +85,7 @@ def prepare(dest, legacy, full):
         replace(app / "MainActivity.kt", "super.onNewIntent(intent)",
                 "super.onNewIntent(intent)\n        selectFixtureAccount(intent)")
     else:
-        shutil.copyfile(Path(__file__).with_name("MainActivity.kt"), dest / app / "MainActivity.kt")
+        install_adapter("MainActivity.kt")
     print("Prepared isolated community client in", dest)
 
 

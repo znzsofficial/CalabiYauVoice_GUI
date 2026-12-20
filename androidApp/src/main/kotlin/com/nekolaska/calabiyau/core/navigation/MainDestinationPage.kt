@@ -82,7 +82,8 @@ internal fun MainDestinationPage(
         }
         DrawerDestination.MESSAGE_BOARD -> MessageBoardScreen(
             onBack = goHome,
-            onLogin = { if (nav.owns(destination, owner)) nav.login() }
+            onLogin = { if (nav.owns(destination, owner)) nav.login() },
+            onSessionExpired = account::sessionExpired
         )
         DrawerDestination.FILE_MANAGER -> FileManagerScreen(rootPath = AppPrefs.savePath, onBack = goHome)
         DrawerDestination.TOOLS -> MainToolsPage(nav, owner)

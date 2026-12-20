@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nekolaska.calabiyau.core.wiki.WikiUserApi
+import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
 import data.ApiResult
 import data.CustomUserProfile
 import data.UserSession
@@ -19,6 +20,7 @@ internal fun ApiResult.Error.sessionRejected() = invalidatesNotificationSession(
 internal class BoardIdentity(
     private val scope: CoroutineScope,
     private val cookies: () -> String?,
+    private val session: WikiCookieSession,
     private val now: () -> Long,
     private val fetchSession: suspend (String) -> ApiResult<UserSession>,
     private val fetchProfile: suspend (Long) -> ApiResult<CustomUserProfile?>,
@@ -28,6 +30,8 @@ internal class BoardIdentity(
     var retryAt by mutableStateOf(Long.MAX_VALUE)
         private set
     private var observedCookie by mutableStateOf<String?>(null)
+    var version = -1L
+        private set
     var generation = 0L
         private set
     var user by mutableStateOf<WikiUserApi.UserInfo?>(null)
@@ -44,10 +48,12 @@ internal class BoardIdentity(
     val signedOut get() = failure?.httpStatus == 401
     val verifiedCookie get() = observedCookie.takeIf { loaded }
 
-    fun owns(token: Long) = token == generation && observedCookie == cookies()
+    private fun current() = observedCookie == cookies() && version == session.version
+
+    fun owns(token: Long) = token == generation && current()
 
     fun sync() {
-        if (observedCookie != cookies() || (!loaded && job?.isActive != true && now() >= retryAt)) refresh()
+        if (!current() || (!loaded && job?.isActive != true && now() >= retryAt)) refresh()
     }
 
     private fun clear(rejection: ApiResult.Error?) {
@@ -69,6 +75,7 @@ internal class BoardIdentity(
     fun refresh() {
         val cookie = cookies()
         observedCookie = cookie
+        version = session.version
         clear(null)
         val token = generation
         job = scope.launch {
@@ -99,7 +106,7 @@ internal class BoardIdentity(
                 if (generation == token) {
                     verifying = false
                     // The cookie can change while a non-cancellable request is in flight.
-                    if (observedCookie != cookies()) {
+                    if (!current()) {
                         clear(null)
                         verifying = false
                         retryAt = now()

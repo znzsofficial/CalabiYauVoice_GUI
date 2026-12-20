@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.feature.community
 
 import androidx.compose.runtime.*
+import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
+import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
 import data.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -41,9 +43,10 @@ internal class CommunityState(
     },
     private val submitReport: suspend (String, Long, Long, ReportReason) -> ApiResult<Unit> = { cookie, owner, id, reason ->
         CustomUserApi.community.report(cookie, owner, id, reason)
-    }
+    },
+    private val cookieSession: WikiCookieSession = WikiAuthHelper.session
 ) {
-    private class Session(val owner: Long, val cookie: String)
+    private class Session(val owner: Long, val cookie: String, val version: Long)
     private var session by mutableStateOf<Session?>(null)
     // A revalidated session of the same owner still needs new rules and interaction state.
     val sessionKey: Any? get() = session
@@ -164,10 +167,10 @@ internal class CommunityState(
         if (!current || owner != positionOwner) history.reset()
         positionOwner = null
         clearSession()
-        if (current) session = Session(owner, cookie)
+        if (current) session = Session(owner, cookie, cookieSession.version)
     }
 
-    private fun owns(s: Session) = session === s && currentCookie() == s.cookie
+    private fun owns(s: Session) = session === s && currentCookie() == s.cookie && cookieSession.version == s.version
     fun state(id: Long) = states[id]?.takeIf { session?.let(::owns) == true }
 
     suspend fun hydrate(ids: Set<Long>, refresh: Boolean = false) {

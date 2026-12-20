@@ -12,6 +12,8 @@
 
 以下变量只指向已有文件或目录。未设置时相应的可选审计跳过；显式配置后需满足测试要求的文件结构。完整网页、parse JSON、正文 HTML 和 wikitext 分开保留。
 
+复核前先检查已有的离线采集目录。本机历史快照也可能位于 `%TEMP%/opencode`，按文件名和修订号核对用途。武器整页审计会写入 `parsed-audit.json`，请将 `WEAPON_AUDIT_DIR` 指向工作副本，保留原始样本和上次结果。
+
 | 环境变量 | 资料范围 | 格式与说明 |
 | --- | --- | --- |
 | `BEGINNER_GUIDE_AUDIT_FILE` | 新人指南 | 完整parse HTML；[专题](beginner-guide.md) |
@@ -20,6 +22,7 @@
 | `DECORATION_SOURCE_AUDIT_DIR` / `PLAYER_DECORATION_AUDIT_DIR` / `DECORATION_NOV30_AUDIT_DIR` | 装饰Lua/HTML及名片手办 | [主源与文件说明](player-decoration-catalogs.md) |
 | `CHARACTER_SETTINGS_AUDIT_FILE` | 超弦体补充设定 | [设定审计](character-detail-presentation.md) |
 | `WIKI_LIST_AUDIT_DIR` | 角色、武器、地图列表 | [列表审计](wiki-list-resilience.md) |
+| `WIKI_FACTION_AUDIT_FILE` | 11 月 12 日完整阵营页 | `factions-latest.html` 原始渲染页，检查 29 个角色与立绘。不要使用单个阵营模板的 JSON。 |
 | `EXTRACTION_AUDIT_DIR`、`EXTRACTION_DROPS_AUDIT_FILE`、`EXTRACTION_CONTAINERS_AUDIT_DIR`、`EXTRACTION_UPDATED_AUDIT_DIR` | 多代弦溯结构 | 各自对应不同上游结构，不相互替代；[专题](extraction-mode-implementation.md) |
 | `EXTRACTION_SPLIT_AUDIT_DIR` | 11 月 21 日晚的弦溯物资、配件、装备和工坊 | 新旧物资入口与配件 Q8 使用迁页快照；同批 `guns`、`armor`、`workshop` 捕获供新栏目的离线验证。工坊保留完整 `.json`（含 HTML 与 wikitext）和 `.html`；不要覆盖白天的基线。 |
 | `EXTRACTION_NOV24_CATALOG_DIR` | 11 月 24 日简写装备价值与新版来源说明 | 解析接口返回的正文分别存为 `guns.html`、`armor.html`、`loot.html`、`attachments.html`；由 `November24CatalogAuditTest` 离线核对，与 11 月 21 日快照共存。 |

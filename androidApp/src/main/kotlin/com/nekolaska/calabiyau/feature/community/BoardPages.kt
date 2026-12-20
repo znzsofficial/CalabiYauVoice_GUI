@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import data.ApiResult
+import data.ErrorKind
 import data.ProfileComment
 import data.ProfileCommentsResponse
 import kotlinx.coroutines.CoroutineScope
@@ -80,11 +81,13 @@ internal class BoardPages(
     private var list: BoardPage? = null
     private var readJob: Job? = null
     private var generation = 0L
+    private var interruptedRefresh: ApiResult.Error? = null
 
     fun finishFocusScroll() { focusScrollPending = false }
 
     private fun cancelRead() {
         generation++
+        interruptedRefresh = null
         readJob?.cancel()
         loading = false
     }
@@ -133,6 +136,9 @@ internal class BoardPages(
         if (!loading) current.nextCursor?.let { load(it, null) }
     }
 
+    /** A recovered identity proves connectivity, not that the parallel public read succeeded. */
+    fun isInterruptedRefresh(error: ApiResult.Error) = interruptedRefresh === error
+
     private fun load(cursor: String?, focus: Long?) {
         cancelRead()
         val token = generation
@@ -168,6 +174,10 @@ internal class BoardPages(
                                 old.copy(comments = kept, pinned = old.pinned.filterNot { it.id == selected },
                                     total = (old.total - (old.comments.size - kept.size)).coerceAtLeast(0))
                             }
+                        }
+                        if (cursor == null && result.httpStatus == null &&
+                            (result.kind == ErrorKind.NETWORK || result.kind == ErrorKind.TIMEOUT)) {
+                            interruptedRefresh = result
                         }
                         onError(result)
                     }

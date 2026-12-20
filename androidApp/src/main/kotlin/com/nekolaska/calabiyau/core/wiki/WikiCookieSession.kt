@@ -13,13 +13,8 @@ internal class WikiCookieSession(
     private val now: () -> Long = { System.nanoTime() / 1_000_000 }
 ) {
     private val revision = MutableStateFlow(0L)
-    private var observed: String? = null
-
-    fun observe(cookie: String?) {
-        if (observed == cookie) return
-        observed = cookie
-        revision.value++
-    }
+    val guard = CookieSessionGuard { revision.value = it }
+    val version get() = revision.value
 
     /** One initial sync per foreground visit. Only failed lookups schedule a wake-up. */
     suspend fun watch(retryAt: () -> Long, sync: () -> Unit): Unit = coroutineScope {

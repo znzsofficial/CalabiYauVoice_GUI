@@ -21,7 +21,7 @@ internal object WikiAuthHelper {
     private var cookieMemo: Pair<Long, String?>? = null
     private val cookieLock = Any()
     val session = WikiCookieSession()
-    private val sessionGuard = CookieSessionGuard()
+    private val sessionGuard = session.guard
     private val voteGuard = CookieSessionGuard()
     private var clearingCookies = false
 
@@ -53,7 +53,6 @@ internal object WikiAuthHelper {
         cookieMemo = android.os.SystemClock.elapsedRealtime() to it
         voteGuard.observe(voteLoginKey(it))
         sessionGuard.observe(it)
-        session.observe(it)
     }
 
     /** Capture the login once; issue each transport ticket with the latest cookies for that login. */
@@ -81,7 +80,6 @@ internal object WikiAuthHelper {
         sessionGuard.invalidate()
         voteGuard.invalidate()
         csrfCache.clear(); cookieMemo = null; clearingCookies = true
-        session.observe(null)
         try {
             CookieManager.getInstance().removeAllCookies {
                 synchronized(cookieLock) {

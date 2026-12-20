@@ -17,7 +17,8 @@ internal class WikiAccountState(
     private val cookies: () -> String? = WikiAuthHelper::getWikiCookies,
     private val fetchUser: suspend (String) -> ApiResult<WikiUserApi.UserInfo?> = { WikiUserApi.fetchCurrentUserInfo(it) },
     private val fetchProfile: suspend (Long) -> ApiResult<CustomUserProfile?> = { CustomUserApi.fetchProfile(wikiId = it) },
-    private val now: () -> Long = { System.nanoTime() / 1_000_000 }
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val session: WikiCookieSession = WikiAuthHelper.session
 ) {
     var userInfo by mutableStateOf<WikiUserApi.UserInfo?>(null)
         private set
@@ -29,8 +30,8 @@ internal class WikiAccountState(
         private set
     var revision by mutableIntStateOf(0)
         private set
-    private var initialized = false
     private var accountCookie: String? = null
+    private var accountVersion = -1L
     private var job: Job? = null
     private var profileRevision = 0
     var nextRetryAt by mutableStateOf(Long.MAX_VALUE)
@@ -38,24 +39,22 @@ internal class WikiAccountState(
 
     fun syncAccount() {
         val cookie = cookies()
-        if (initialized && cookie == accountCookie &&
+        if (accountVersion == session.version && cookie == accountCookie &&
             (cookie.isNullOrBlank() || userInfo != null || loading || now() < nextRetryAt)) return
-        initialized = true
-        accountCookie = cookie
-        val token = ++revision
-        val profileToken = ++profileRevision
-        job?.cancel()
-        userInfo = null; profile = null; profileLoaded = false; loading = false
-        nextRetryAt = Long.MAX_VALUE
+        reset(cookie)
         if (cookie.isNullOrBlank()) return
+        val token = revision
+        val profileToken = profileRevision
         loading = true
         job = scope.launch {
             try {
                 val result = fetchUser(cookie)
                 if (!isCurrent(token, cookie)) return@launch
-                if (result is ApiResult.Error) { nextRetryAt = now() + 20_000; return@launch }
                 val user = (result as? ApiResult.Success)?.value?.takeIf { it.isLoggedIn }
-                if (user == null) { nextRetryAt = now() + 20_000; return@launch }
+                if (user == null) {
+                    scheduleRetry()
+                    return@launch
+                }
                 userInfo = user
                 val custom = fetchProfile(user.id)
                 if (isCurrent(token, cookie) && profileToken == profileRevision && custom is ApiResult.Success) {
@@ -63,6 +62,30 @@ internal class WikiAccountState(
                 }
             } finally { if (token == revision && profileToken == profileRevision) loading = false }
         }
+    }
+
+    private fun reset(cookie: String?) {
+        accountCookie = cookie
+        accountVersion = session.version
+        revision++
+        profileRevision++
+        job?.cancel()
+        userInfo = null
+        profile = null
+        profileLoaded = false
+        loading = false
+        nextRetryAt = Long.MAX_VALUE
+    }
+
+    fun sessionExpired(version: Long) {
+        val cookie = cookies()
+        if (version != session.version || cookie.isNullOrBlank()) return
+        reset(cookie)
+        scheduleRetry()
+    }
+
+    private fun scheduleRetry() {
+        nextRetryAt = now() + 20_000
     }
 
     fun refreshProfile() {
@@ -91,5 +114,6 @@ internal class WikiAccountState(
         return true
     }
 
-    private fun isCurrent(token: Int, cookie: String?) = token == revision && cookie == cookies()
+    private fun isCurrent(token: Int, cookie: String?) =
+        token == revision && cookie == cookies() && accountVersion == session.version
 }

@@ -3,14 +3,18 @@ package com.nekolaska.calabiyau.core.wiki
 import java.security.MessageDigest
 
 /** Caller serializes cookie-store reads/writes. Explicit logout invalidates even an identical-cookie ABA. */
-internal class CookieSessionGuard {
+internal class CookieSessionGuard(private val onChange: (Long) -> Unit = {}) {
     class Ticket internal constructor(internal val revision: Long, internal val cookies: String)
     private var revision = 0L
     private var initialized = false
     private var observed: String? = null
 
     fun observe(current: String?) {
-        if (!initialized || current != observed) { revision++; observed = current; initialized = true }
+        if (!initialized || current != observed) {
+            observed = current
+            initialized = true
+            onChange(++revision)
+        }
     }
     fun capture(requestCookies: String, currentCookies: String?): Ticket {
         observe(currentCookies)
@@ -25,7 +29,11 @@ internal class CookieSessionGuard {
         write()
         return true
     }
-    fun invalidate() { revision++; initialized = false; observed = null }
+    fun invalidate() {
+        initialized = false
+        observed = null
+        onChange(++revision)
+    }
 }
 
 /** Bilibili login, not the whole WebView header. The Wiki username is independently asserted by the server. */

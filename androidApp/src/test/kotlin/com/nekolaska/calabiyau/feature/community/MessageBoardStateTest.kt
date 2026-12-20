@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.community
 
 import data.CommunityTopic
+import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
 import data.ApiResult
 import data.CustomUserProfile
 import data.ErrorKind
@@ -34,6 +35,59 @@ internal class TestBoardPreferences : BoardPreferences {
 }
 
 class MessageBoardStateTest {
+    @Test fun recoveringSessionRetriesOnlyAnInterruptedFirstPage() = runBlocking {
+        suspend fun checkFailure(error: ApiResult.Error, expectedReads: Int) {
+            var time = 0L
+            var reads = 0
+            val board = MessageBoardState(this, TestBoardPreferences(), { "A" },
+                now = { time }, fetchProfile = { ApiResult.Success(null) },
+                fetchSession = {
+                    if (time == 0L) ApiResult.Error("offline", ErrorKind.NETWORK)
+                    else ApiResult.Success(UserSession("Alice", 1))
+                },
+                source = CommunitySource(page = { _, _, _, _ ->
+                    if (++reads == 1) error else ApiResult.Success(ProfileCommentsResponse())
+                }))
+            yield()
+            assertEquals(1, reads)
+            time = 20_000
+            board.syncIdentity()
+            yield()
+            yield()
+            assertEquals(expectedReads, reads)
+            if (expectedReads == 2) assertEquals(null, board.error)
+            else assertSame(error, assertIs<BoardError.Request>(board.error).cause)
+        }
+        checkFailure(ApiResult.Error("offline", ErrorKind.NETWORK), 2)
+        checkFailure(ApiResult.Error("timeout", ErrorKind.TIMEOUT), 2)
+        checkFailure(ApiResult.Error("limited", ErrorKind.NETWORK, 429), 1)
+        checkFailure(ApiResult.Error("closed", ErrorKind.NETWORK, 404), 1)
+    }
+
+    @Test fun rapidReturnToIdenticalCookiesStillRevokesTheOldBoard() = runBlocking {
+        val session = WikiCookieSession()
+        session.guard.observe("A")
+        val expired = mutableListOf<Long>()
+        var checks = 0
+        val board = MessageBoardState(this, preferences = TestBoardPreferences(), cookies = { "A" },
+            session = session, onSessionExpired = { expired += it },
+            source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) }),
+            fetchSession = {
+                if (++checks == 1) ApiResult.Success(UserSession("Alice", 1))
+                else ApiResult.Error("expired", httpStatus = 401)
+            }, fetchProfile = { ApiResult.Success(null) })
+        yield()
+        assertEquals(1L, board.community.owner)
+        session.guard.observe("B")
+        session.guard.observe("A")
+        assertEquals(null, board.community.owner)
+        board.syncIdentity()
+        yield()
+        assertEquals(2, checks)
+        assertEquals(listOf(session.version), expired)
+        assertEquals(null, board.userInfo)
+    }
+
     @Test fun lateProfileCannotReplaceTheNewOwnerEvenWhenNetworkIgnoresCancellation() = runBlocking {
         val reply = CompletableDeferred<Unit>()
         var cookie = "A"

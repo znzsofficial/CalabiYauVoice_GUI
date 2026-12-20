@@ -16,6 +16,31 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WikiAccountStateTest {
+    @Test fun expiredLoginInvalidatesTheDrawerWithoutClearingTheNextSession() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            val session = WikiCookieSession()
+            session.guard.observe("A")
+            val original = session.version
+            var checks = 0
+            val account = WikiAccountState(scope, { "A" }, {
+                checks++
+                ApiResult.Success(WikiUserApi.UserInfo(1, "A"))
+            }, { ApiResult.Success(null) }, session = session)
+            account.syncAccount()
+            account.sessionExpired(original)
+            account.syncAccount()
+            assertNull(account.userInfo)
+            assertEquals(1, checks)
+            session.guard.observe("B")
+            session.guard.observe("A")
+            account.syncAccount()
+            account.sessionExpired(original)
+            assertEquals("A", account.userInfo?.name)
+            assertEquals(2, checks)
+        } finally { scope.cancel() }
+    }
+
     @Test
     fun nullOrAnonymousIdentityCanRecoverWithTheSameCookiesAfterBackoff() {
         for (initial in listOf(null, WikiUserApi.UserInfo(id = 0, name = "anon"))) {

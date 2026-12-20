@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
+import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
 import data.ApiResult
 import data.CommunityTopic
 import data.CustomUserApi
@@ -38,9 +39,11 @@ internal class MessageBoardState(
     now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val deleteRemote: suspend (Long, String) -> ApiResult<Unit> = CustomUserApi::deleteComment,
     private val source: CommunitySource = CommunitySource(),
-    socialFactory: (() -> CommunityState)? = null
+    socialFactory: (() -> CommunityState)? = null,
+    session: WikiCookieSession = WikiAuthHelper.session,
+    private val onSessionExpired: (Long) -> Unit = {}
 ) {
-    private val identity = BoardIdentity(scope, cookies, now, fetchSession, fetchProfile, ::identityChanged)
+    private val identity = BoardIdentity(scope, cookies, session, now, fetchSession, fetchProfile, ::identityChanged)
     private val pages = BoardPages(
         scope, source,
         onDiscussionLoaded = ::discussionLoaded,
@@ -86,7 +89,7 @@ internal class MessageBoardState(
     // UI positions survive revalidation. Permissions always use the live session.
     var viewerId by mutableStateOf<Long?>(null)
         private set
-    val community = socialFactory?.invoke() ?: CommunityState(scope, cookies, ::handleSessionError)
+    val community = socialFactory?.invoke() ?: CommunityState(scope, cookies, ::handleSessionError, cookieSession = session)
     var legacyDraft by mutableStateOf(false)
         private set
     val canContinueAsGuest get() = identity.signedOut && !postingAsGuest
@@ -218,7 +221,10 @@ internal class MessageBoardState(
         replyTarget = null
         if (!identityLoaded) {
             community.reset(revalidating = identity.verifying && identity.failure == null)
-            if (identity.signedOut) viewerId = null
+            if (identity.signedOut) {
+                viewerId = null
+                onSessionExpired(identity.version)
+            }
         } else {
             val owner = userInfo
             if (viewerId != owner?.id) {
@@ -226,6 +232,11 @@ internal class MessageBoardState(
                 if (operationError is BoardError.Label) operationError = null
             }
             if (owner != null) community.bind(owner.id, checkNotNull(identityCookie)) else community.reset()
+            val failure = operationError as? BoardError.Request
+            if (failure != null && pages.isInterruptedRefresh(failure.cause)) {
+                operationError = null
+                pages.refresh(keepFocus = true)
+            }
         }
         bindDraftIdentity()
         if (identityLoaded || postingAsGuest) restoreReplyTarget()
@@ -367,14 +378,14 @@ internal class MessageBoardState(
                     operationError = BoardError.Label(R.string.core_ui_draft_error)
                     return@launch
                 }
-                if (!postingAsGuest && (authToken != identity.generation || cookies() != cookie)) {
+                if (!postingAsGuest && !identity.owns(authToken)) {
                     unsent()
                     operationError = BoardError.Label(R.string.core_ui_changed_unsent)
                     return@launch
                 }
                 val response = if (submissionSource == null) postLegacyDraft(pending.targetBid ?: targetBid, pending, cookie, guestId)
                     else submissionSource.publish(pending, cookie?.takeIf { it.isNotBlank() }, ownerId, guestId)
-                if (!postingAsGuest && (authToken != identity.generation || cookies() != cookie)) {
+                if (!postingAsGuest && !identity.owns(authToken)) {
                     if (response is ApiResult.Success) {
                         drafts.acknowledge(selected, pending.requestId, actor)
                         draftVersion++
