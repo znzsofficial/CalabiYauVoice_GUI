@@ -3,7 +3,7 @@
 ## 从这里开始
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 从源码运行。
-- **接续开发**：[协作指南与命令](../AGENTS.md) · [社区发布前审查与后续顺序](handoffs/2.6.0-opencode.md#release-review) · [2.6.0 后的本地提交及验收证据](handoffs/2.6.0-opencode.md#12-月-19-日架构整理)
+- **接续开发**：[协作指南与命令](../AGENTS.md) · [本地开发状态与验收结论](handoffs/2.6.0-opencode.md) · [发布前后待办](handoffs/2.6.0-opencode.md#release-review)
 - **核查 Wiki**：[先回放本地样本](live-wiki-tests.md#本地完整快照入口) · [联网测试与 CI](live-wiki-tests.md#怎样判断每日-ci-是否真的联网) · [站长巡检进度与断点](wiki-inspection.md)
 - **验证与发版**：[设备反馈及按条件补验](device-acceptance.md) · [版本发布清单](release-version-checklist.md) · [当前版本](#发布记录)
 
@@ -17,6 +17,7 @@
 | 首页与返回 | [导航和搜索](android-navigation-followup.md) · [收藏与最近浏览](android-navigation-followup.md#收藏与最近浏览) · [阅读进度](android-navigation-followup.md#本机阅读进度) · [Hub 转场](hub-transition-stability.md) |
 | 资源与本机文件 | [搜索、试听、下载与恢复](resource-download-implementation.md) · [文件管理和素材工具](android-core-file-manager.md) · [应用更新](android-core-file-manager.md#更新提醒与安装) |
 | 登录、内置浏览器与账号写入 | [WebView 与 Cookie](android-webview-auth.md) · [Wiki 投票](android-webview-auth.md#wiki-写入与投票) |
+| 社区与旧版留言板 | [入口与客户端职责](user-system-backend.md#社区扩展默认关闭) · [举报与审核](user-system-backend.md#社区治理) · [隔离联调与旧版对照](../scripts/community/README.md) · [开关与回退](worker-operations.md#部署与运维) |
 | 桌面端与网页 | [Windows 客户端](desktop-implementation-guide.md) · [下载站与网页工具](../downloadPage/README.md) · [网页视觉规范](web-ui-design-guide.md) |
 | 服务端、管理与数据 | [账号、留言、通知和崩溃报告](user-system-backend.md) · [Worker、D1 迁移与代理](worker-operations.md) · [匿名使用统计](app-usage.md) |
 

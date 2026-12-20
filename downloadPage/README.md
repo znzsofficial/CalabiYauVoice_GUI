@@ -37,4 +37,13 @@
 
 ## 验证与上线
 
-在本目录运行 `pnpm dev` 或 `pnpm check`；按改动选择 `pnpm test:search`、`pnpm test:nav`、`pnpm test:balance` 或 `pnpm test:worker`。`pnpm build` 用于本地构建。上线按[发布清单](../docs/release-version-checklist.md)执行，测试数和线上检查结果记在[对应发布记录](../docs/releases/README.md#站点独立发布)。[12 月 5 日交接](../docs/handoffs/2026-12-05-web-search.md)保留搜索、导航和联网恢复的原始验证场景。
+| 变更范围 | 本地检查 |
+| --- | --- |
+| Worker 与网页 | `pnpm check` 同时检查 Worker 和 Svelte，`pnpm test:worker` 使用本地 D1 和 R2 |
+| 搜索、导航或平衡数据 | 按改动选择 `pnpm test:search`、`pnpm test:nav` 或 `pnpm test:balance` |
+| 旧版账号、留言与统计接口 | `pnpm test:compat` 对照 2.6.0 源码，覆盖社区关闭和开启两种情况，见[隔离联调](../scripts/community/README.md) |
+| 静态资源、更新清单与 APK 路径 | 先按 [Pages 路由说明](../docs/worker-operations.md#pages-routes)启动本地 Pages，再运行 `pnpm test:routes` |
+
+在本目录运行 `pnpm dev` 启动开发服务，`pnpm build` 用于本地构建。[12 月 5 日交接](../docs/handoffs/2026-12-05-web-search.md)保留搜索、导航和联网恢复的原始验证场景。
+
+上线按[发布清单](../docs/release-version-checklist.md)执行，生产变更顺序见[迁移与回退](../docs/worker-operations.md#部署与运维)。部署兼容 Worker 和开放社区分开执行，测试数和线上检查结果记在[对应发布记录](../docs/releases/README.md#站点独立发布)。

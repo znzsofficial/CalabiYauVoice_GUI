@@ -53,6 +53,8 @@
 
 侧栏登录、普通浏览和弹窗的宿主边界见 [WebView 与身份](android-webview-auth.md)。原生写入绑定发起时的账号与任务，页面退出后不得自动重放。留言板身份轮询限于 STARTED，草稿与待确认发送按身份隔离，见[客户端契约](user-system-backend.md#客户端契约要点)。
 
+社区与旧留言板共用 `core/navigation/MessageBoardScreen.kt` 入口。入口按服务端能力选择界面，`BoardIdentity` 处理账号切换，`BoardPages` 管理公共分页和讨论，`CommunityHistory` 只保留当前会话的列表定位信息。排查草稿、身份过期或深页返回时，先看[社区状态边界](user-system-backend.md#社区扩展默认关闭)和[本地复现步骤](../scripts/community/README.md)。
+
 ## 原生覆盖边界
 
 完整导航按 [WikiNativeLinks](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/hub/WikiNativeLinks.kt) 分流。支持列表及例外见[原生分流](native-mechanics-pages.md#完整导航的原生分流)。特别行动、赫尔墨斯和赛事系统保留网页入口，视频交给外部播放器。原文、登录、编辑和投稿按各自入口处理。
