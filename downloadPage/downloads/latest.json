@@ -1,8 +1,8 @@
 {
     "versionName": "2.7.1",
     "versionCode": 81,
-    "apkUrl": "/downloads/CalabiYauVoice-2.7.1.apk",
-    "apkSize": 0,
+    "apkUrl": "/downloads/CalabiYauVoice-2.7.1.apk?build=6273ceb361dbf49a",
+    "apkSize": 5529775,
     "releaseUrl": "/",
     "changelog": [
         "从侧栏「社区」直接进入广场。搜索帖子和切换板块更方便，切回收藏时能接着上次的位置浏览。",
@@ -13,6 +13,13 @@
     ],
     "publishedAt": "2026-12-20",
     "releases": [
+        {
+            "versionName": "2.7.1",
+            "versionCode": 81,
+            "apkUrl": "/downloads/CalabiYauVoice-2.7.1.apk?build=6273ceb361dbf49a",
+            "apkSize": 5529775,
+            "publishedAt": "2026-12-20"
+        },
         {
             "versionName": "2.7.0",
             "versionCode": 80,
