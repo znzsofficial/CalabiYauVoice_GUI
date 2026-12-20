@@ -82,7 +82,7 @@ async function deleteProfile(env, url, ctx) {
 const ADMIN_COMMENT_FROM = `FROM profile_comments c ${AUTHOR_JOIN}`;
 const ADMIN_COMMENT_COLUMNS = `c.id,c.target_bid AS targetBid,c.author_bid AS authorBid,
   COALESCE(NULLIF(p.custom_name,''),c.author_name,c.author_bid) AS authorName,c.author_tag AS authorTag,
-  CASE WHEN c.deleted_at IS NULL THEN c.content ELSE '该留言已删除' END AS content,
+  CASE WHEN c.deleted_at IS NULL THEN COALESCE(c.title || char(10),'') || c.content ELSE '该留言已删除' END AS content,
   c.root_id AS rootId,c.reply_to_id AS replyToId,c.deleted_at AS deletedAt,
   c.hidden_at AS hiddenAt,c.pinned_at AS pinnedAt,c.created_at AS createdAt`;
 
@@ -91,6 +91,7 @@ const PROFILE_SEARCH = `WHERE instr(lower(bid),lower(?1))>0 OR instr(lower(custo
   OR wiki_user_id=?2 OR wiki_user_id IN (
     SELECT wiki_user_id FROM wiki_user_names WHERE instr(lower(current_bid),lower(?1))>0)`;
 const COMMENT_SEARCH = `WHERE instr(lower(c.content),lower(?1))>0
+  OR instr(lower(c.title),lower(?1))>0
   OR instr(lower(c.author_bid),lower(?1))>0 OR instr(lower(c.target_bid),lower(?1))>0
   OR instr(lower(c.author_name),lower(?1))>0 OR instr(lower(p.custom_name),lower(?1))>0
   OR instr(lower(c.author_tag),lower(?1))>0`;

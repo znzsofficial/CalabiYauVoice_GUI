@@ -1,5 +1,6 @@
 import { HttpError, json, text, integer } from "./http.js";
 import { storedProfileBid } from "./identity.js";
+import { communityTopic, requireCommunity } from "./community.js";
 
 const COMMENT_COLUMNS = `c.id,c.target_bid AS targetBid,
   COALESCE((SELECT current_bid FROM wiki_user_names WHERE wiki_user_id=c.author_wiki_user_id),c.author_bid) AS authorBid,
@@ -19,10 +20,21 @@ const COMMENT_JOINS = `${AUTHOR_JOIN}
   LEFT JOIN user_profiles pp ON pp.wiki_user_id=parent.author_wiki_user_id
     OR (parent.author_wiki_user_id IS NULL AND parent.author_bid<>'anon' AND pp.bid=parent.author_bid)`;
 const JOIN = `FROM profile_comments c ${COMMENT_JOINS}`;
+// Quotes are live projections, never stored copies. No viewer-specific data on public pages.
+function columns(community) {
+  if (!community) return COMMENT_COLUMNS;
+  return `${COMMENT_COLUMNS},
+    CASE WHEN c.root_id IS NULL AND c.target_bid='__public__' THEN c.topic END AS topic,
+    c.title,
+    CASE WHEN parent.hidden_at IS NULL AND parent.deleted_at IS NULL AND parent.target_bid=c.target_bid
+      AND COALESCE(parent.root_id,parent.id)=c.root_id THEN substr(parent.content,1,80) END AS replyPreview,
+    (SELECT COUNT(*) FROM comment_interactions i WHERE i.comment_id=c.id AND i.kind='like') AS likeCount`;
+}
 function absoluteComment(row, origin) {
   if (!row) return row;
   const { deletedAt, hiddenAt, ...comment } = row;
-  if (deletedAt != null) return { ...comment, deleted: true, authorBid: "", authorWikiUserId: null, authorName: "已删除留言", authorTag: null,
+  if (deletedAt != null) return { ...comment, ...('title' in comment ? {title:null, replyPreview:null, likeCount:0} : {}),
+    deleted: true, authorBid: "", authorWikiUserId: null, authorName: "已删除留言", authorTag: null,
     authorAvatarUrl: null, content: "该留言已删除", replyToName: null, replyToTag: null };
   return { ...comment, deleted: false, authorAvatarUrl: row.authorAvatarUrl?.startsWith("/") ? origin + row.authorAvatarUrl : row.authorAvatarUrl };
 }
@@ -43,14 +55,27 @@ export async function listComments(request, env, url) {
   const size = integer(url.searchParams.get("size"), 20, 50);
   const page = integer(url.searchParams.get("page"), 1, 100000);
   const cursor = url.searchParams.get("before");
-  const bindings = [bid];
+  const topic = communityTopic(url.searchParams.get('topic'), bid);
+  const search = text(url.searchParams.get('q'), 'q', 60);
+  if (search && bid !== '__public__') throw new HttpError(400, '仅支持搜索公共帖子');
+  const community = !!topic || !!search || url.searchParams.get('community') === '1';
+  if (community) requireCommunity(env);
+  const select = columns(community);
+  const filters = [bid];
+  let where = `c.target_bid=? AND ${VISIBLE_ROOT}`;
+  if (topic) { where += ' AND c.topic=?'; filters.push(topic); }
+  if (search) {
+    where += ' AND c.deleted_at IS NULL AND (instr(lower(c.title),lower(?))>0 OR instr(lower(c.content),lower(?))>0)';
+    filters.push(search, search);
+  }
+  const bindings = [...filters];
   const condition = olderThan(cursor, bindings);
   const [count, rows, pins] = await env.DB.batch([
-    env.DB.prepare(`SELECT COUNT(*) AS count FROM profile_comments c WHERE target_bid=? AND ${VISIBLE_ROOT}`).bind(bid),
-    env.DB.prepare(`SELECT ${COMMENT_COLUMNS} ${JOIN} WHERE c.target_bid=? AND ${VISIBLE_ROOT} ${condition}
+    env.DB.prepare(`SELECT COUNT(*) AS count FROM profile_comments c WHERE ${where}`).bind(...filters),
+    env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where} ${condition}
       ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...bindings, size + 1, cursor ? 0 : (page - 1) * size),
-    env.DB.prepare(`SELECT ${COMMENT_COLUMNS} ${JOIN} WHERE c.target_bid=? AND ${VISIBLE_ROOT}
-      AND c.deleted_at IS NULL AND c.pinned_at IS NOT NULL ORDER BY c.pinned_at DESC,c.id DESC LIMIT 3`).bind(bid),
+    env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where}
+       AND c.deleted_at IS NULL AND c.pinned_at IS NOT NULL ORDER BY c.pinned_at DESC,c.id DESC LIMIT 3`).bind(...filters),
   ]);
   const hasMore = rows.results.length > size;
   const comments = rows.results.slice(0, size).map(row => absoluteComment(row, url.origin));
@@ -59,6 +84,9 @@ export async function listComments(request, env, url) {
 }
 
 export async function listReplies(request, env, url) {
+  const community = url.searchParams.get('community') === '1';
+  if (community) requireCommunity(env);
+  const select = columns(community);
   const rootId = integer(url.searchParams.get("rootId"));
   if (!rootId) throw new HttpError(400, "缺少讨论 id");
   const size = integer(url.searchParams.get("size"), 20, 50);
@@ -74,9 +102,9 @@ export async function listReplies(request, env, url) {
     bindings.push(focus.created_at, focus.id);
   }
   const [roots, count, rows] = await env.DB.batch([
-    env.DB.prepare(`SELECT ${COMMENT_COLUMNS} ${JOIN} WHERE c.id=? AND c.root_id IS NULL AND c.hidden_at IS NULL`).bind(rootId),
+    env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.id=? AND c.root_id IS NULL AND c.hidden_at IS NULL`).bind(rootId),
     env.DB.prepare("SELECT COUNT(*) AS count FROM profile_comments WHERE root_id=? AND hidden_at IS NULL").bind(rootId),
-    env.DB.prepare(`SELECT ${COMMENT_COLUMNS} ${JOIN} WHERE c.root_id=? AND c.hidden_at IS NULL ${condition}
+    env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.root_id=? AND c.hidden_at IS NULL ${condition}
       ORDER BY c.created_at DESC,c.id DESC LIMIT ?`).bind(...bindings, size + 1),
   ]);
   const root = roots.results[0];
@@ -89,8 +117,20 @@ export async function listReplies(request, env, url) {
     nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
 }
 
-export async function replayComment(db, actor, key, fingerprint, origin) {
-  const saved = await db.prepare(`SELECT w.fingerprint, ${COMMENT_COLUMNS},
+export async function listBookmarks(db, userId, url) {
+  const size = integer(url.searchParams.get('size'), 20, 50);
+  const before = integer(url.searchParams.get('before'), null);
+  const { results } = await db.prepare(`SELECT b.id AS bookmarkId, ${columns(true)}
+    FROM comment_interactions b JOIN profile_comments c ON c.id=b.comment_id ${COMMENT_JOINS}
+    WHERE b.wiki_user_id=? AND b.kind='bookmark' ${before ? 'AND b.id<?' : ''}
+      AND c.target_bid='__public__' AND c.root_id IS NULL AND c.deleted_at IS NULL AND c.hidden_at IS NULL
+    ORDER BY b.id DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all();
+  const comments = results.slice(0, size).map(({ bookmarkId, ...row }) => absoluteComment(row, url.origin));
+  return json({ comments, nextCursor: results.length > size ? String(results[size - 1].bookmarkId) : null });
+}
+
+export async function replayComment(db, actor, key, fingerprint, origin, community = false) {
+  const saved = await db.prepare(`SELECT w.fingerprint, ${columns(community)},
     c.root_id IS NOT NULL AND (root.id IS NULL OR root.hidden_at IS NOT NULL) AS rootUnavailable
     FROM write_requests w LEFT JOIN profile_comments c ON c.id=w.comment_id
     ${COMMENT_JOINS} LEFT JOIN profile_comments root ON root.id=c.root_id

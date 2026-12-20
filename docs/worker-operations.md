@@ -31,8 +31,11 @@
 | [0013](../downloadPage/migrations/0013_limit_merged_board_pins.sql) | 合并后的留言板按置顶时间、ID 倒序保留前三条可见主留言，清除多余标记，保留正文和普通排序 |
 | [0014](../downloadPage/migrations/0014_app_crash_reports.sql) | [主动发送的崩溃报告](user-system-backend.md#崩溃报告)分组及去重收据 |
 | [0015](../downloadPage/migrations/0015_legacy_identity_lookups.sql) | 仅为待补归属的留言、点赞和通知增加局部索引，不改业务行。按下方流程先备份、应用索引再部署 Worker；旧 Worker 可保留索引运行。建索引仍需扫描原表。 |
+| [0016](../downloadPage/migrations/0016_community_posts.sql) | 新增主帖标题、板块、公共板块索引和独立互动表。旧留言 ID、回复关系、原档案点赞均保留。含此改动的 Worker 即使关闭社区也依赖该迁移。 |
 
 ## 部署与运维
+
+[社区扩展](user-system-backend.md#社区扩展默认关闭)仅在本地测试环境启用。生产先备份、按序应用 `0015`、`0016`，再部署兼容 Worker，保留 `COMMUNITY_ENABLED` 未设置。客户端和举报、屏蔽、审核功能验收并获准后才设为字符串 `1`。需暂停时关闭开关并保留新表与字段，继续使用支持清除标题和互动记录的 Worker；已有公开帖的正文仍按普通留言可见。开关不替代内容审核。
 
 在 `downloadPage/` 下用 `pnpm exec wrangler d1 migrations list calabiyau-db --remote` 核对生产库待迁移清单。新环境需按顺序应用[迁移目录](../downloadPage/migrations/)中的脚本；统计迁移的上线顺序与生产记录见[统计专题](app-usage.md#d1-和上线顺序)。
 

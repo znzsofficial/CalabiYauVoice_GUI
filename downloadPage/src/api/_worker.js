@@ -6,6 +6,7 @@ import { getProfile, saveProfile, getSession } from "./profiles.js";
 import { listComments, listReplies } from "./commentQueries.js";
 import { postComment, deleteComment } from "./comments.js";
 import { likes } from "./likes.js";
+import { interactions } from "./interactions.js";
 import { admin } from "./admin.js";
 import { notifications } from "./notifications.js";
 import { recordUsage } from "./usage.js";
@@ -32,6 +33,10 @@ export default {
           case "GET /api/user/replies": return await listReplies(request, env, url);
           case "POST /api/user/replies": return await postComment(request, env, url, true);
           case "DELETE /api/user/comments": return await deleteComment(request, env, url);
+          case "GET /api/user/bookmarks":
+          case "GET /api/user/interactions":
+          case "PUT /api/user/interactions":
+          case "DELETE /api/user/interactions": return await interactions(request, env, url);
           case "GET /api/user/notifications":
           case "PUT /api/user/notifications": return await notifications(request, env, url);
           case "GET /api/user/likes":

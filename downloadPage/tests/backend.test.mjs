@@ -9,6 +9,7 @@ import { cleanupAvatars, retireAvatar } from "../src/api/avatars.js";
 import { deleteComment } from "../src/api/comments.js";
 import { listComments } from "../src/api/commentQueries.js";
 import { recordWikiIdentity } from "../src/api/identity.js";
+import worker from "../src/api/_worker.js";
 import { likes } from "../src/api/likes.js";
 import { notifications } from "../src/api/notifications.js";
 import { patchProfile } from "../src/api/profiles.js";
@@ -31,7 +32,7 @@ async function call(path, method = "GET", body, headers = {}) {
 }
 async function reset() {
   const tables = [
-    "admin_audit", "write_requests", "profile_comments", "profile_likes", "user_profiles", "write_throttle",
+    "admin_audit", "write_requests", "comment_interactions", "profile_comments", "profile_likes", "user_profiles", "write_throttle",
     "avatar_assets", "wiki_user_aliases", "wiki_user_names", "user_profile_archive", "reply_notifications",
     "maintenance_state", "app_usage_daily", "app_usage_history",
     "app_crash_reports", "app_crash_receipts",
@@ -73,7 +74,7 @@ before(async () => {
   mf = new Miniflare({
     modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-05-25",
     d1Databases: ["DB", "MIGRATION_DB", "LEGACY_NOTIFICATION_DB", "INDEX_DB"], r2Buckets: ["USER_ASSETS", "RELEASES"],
-    bindings: { ADMIN_PASSWORD: "test-admin", GUEST_SECRET: secret },
+    bindings: { ADMIN_PASSWORD: "test-admin", GUEST_SECRET: secret, COMMUNITY_ENABLED: '1' },
     outboundService: async (request) => {
       const url = new URL(request.url);
       if (url.hostname === "wiki.biligame.com" && url.searchParams.get("list") === "search") {
@@ -555,6 +556,148 @@ test("0015 preserves boards and pending ownership on an existing 0014 database",
   assert.deepEqual((await board()).comments.map(c => c.authorWikiUserId), [null, 101]);
   assert.equal(await DB.prepare('SELECT author_wiki_user_id FROM profile_likes').first('author_wiki_user_id'), 101);
   assert.equal(await DB.prepare('SELECT recipient_wiki_user_id FROM reply_notifications').first('recipient_wiki_user_id'), 101);
+  await migrate(DB, { from: '0016', through: '0016' });
+  const topicUrl = new URL(`${url}&topic=general`);
+  const migrated = await (await listComments(new Request(topicUrl), { DB, COMMUNITY_ENABLED: '1' }, topicUrl)).json();
+  assert.deepEqual(migrated.comments.map(({ id, title, topic, likeCount }) => [id, title, topic, likeCount]),
+    before.comments.map(c => [c.id, null, 'general', 0]));
+  assert.equal(await DB.prepare('SELECT COUNT(*) FROM profile_likes').first('COUNT(*)'), 1);
+});
+
+test('community is closed by default while old clients can still post, read and delete', async t => {
+  await reset();
+  mockWikiUser(t, 101, 'Alice');
+  const local = (path, method='GET', body) => worker.fetch(new Request(base+'/api/user/'+path,
+    { method, headers:user('Alice'), body:body && JSON.stringify(body) }), {DB:db}, {});
+  const legacy = {targetBid:'__public__',content:'old client'};
+  for (const response of [await local('comments?bid=__public__&topic=team'), await local('replies?rootId=1&community=1'),
+    await local('comments','POST',{...legacy,title:'new post'}), await local('interactions?ids=1'),
+    await local('interactions','PUT',{commentId:1,kind:'like',expectedWikiUserId:101}), await local('bookmarks')]) {
+    assert.equal((await response.json()).errorCode,'COMMUNITY_UNAVAILABLE');
+  }
+  const post = (await (await local('comments','POST',legacy)).json()).comment;
+  assert.equal((await (await local('comments?bid=__public__')).json()).total,1);
+  assert.equal((await local(`comments?id=${post.id}`,'DELETE')).status,200);
+});
+
+test('community topics, search, pins and post receipts preserve old board contracts', async () => {
+  await reset();
+  const path = '/api/user/comments';
+  const feed = async query => (await call(`${path}?bid=__public__${query}`)).json();
+  const admin = { 'X-Admin-Password': 'test-admin' };
+  const old = { targetBid: '__public__', content: 'legacy' };
+  const headers = { ...user('Alice'), 'Idempotency-Key':'community-post-1' };
+  const post = { ...old, title:'A 100% Guide', topic:'guides', content:'route', expectedWikiUserId:101 };
+  for (const invalid of [{topic:'unknown'}, {title:' '}, {title:'x'.repeat(61)}, {title:'line\nbreak'}, {targetBid:'Alice'}]) {
+    assert.equal((await call(path, 'POST', {...post, ...invalid}, headers)).status, 400);
+  }
+  assert.equal((await call(path,'POST',post,user('Bob'))).status,409);
+  const original = await (await call(path, 'POST', post, headers)).json();
+  assert.equal(original.comment.title, post.title);
+  assert.deepEqual(await (await call(path,'POST',post,headers)).json(), original);
+  for (const change of [{topic:'team'}, {title:'Different'}]) {
+    assert.equal((await call(path,'POST',{...post,...change},headers)).status,409);
+  }
+  assert.equal((await call(path,'POST',old,guest('203.0.113.45'))).status,200);
+  const id = original.comment.id;
+  assert.equal((await call('/api/admin/comment','PUT',{id,action:'pin'},admin)).status,200);
+  assert.equal((await feed('')).total,2);
+  assert.ok((await feed('')).comments.every(c => !('title' in c) && !('liked' in c)));
+  assert.equal((await feed('&topic=general')).pinnedComments.length,0);
+  const filtered = await feed('&topic=guides&q=%25%20guide');
+  assert.equal(filtered.total,1);
+  assert.equal(filtered.pinnedComments[0].id,id);
+  assert.equal((await feed('&topic=team&q=route')).total,0);
+  assert.equal((await call(`${path}?bid=Alice&topic=guides`)).status,400);
+  const audit = await (await call('/api/admin/comments?q=guide','GET',null,admin)).json();
+  assert.equal(audit.comments[0].content,`${post.title}\nroute`);
+  assert.equal((await call(`${path}?id=${id}`,'DELETE',null,user('Alice'))).status,200);
+  assert.equal((await db.prepare('SELECT title FROM profile_comments WHERE id=?').bind(id).first()).title,null);
+  assert.equal((await call(path,'POST',post,headers)).status,410);
+});
+
+test('live reply excerpts follow moderation, deletion and idempotent replay', async () => {
+  await reset();
+  const admin = { 'X-Admin-Password':'test-admin' };
+  const replyPath = '/api/user/replies?community=1';
+  const send = async (who, content, replyToId) => (await call(replyToId ? replyPath : '/api/user/comments', 'POST',
+    { targetBid:'__public__', content, replyToId }, { ...user(who), 'Idempotency-Key':`post-by-${who}` })).json();
+  const root = (await send('Alice','main')).comment;
+  const parent = (await send('Bob','雪'.repeat(90),root.id)).comment;
+  const replay = () => send('Carol','response',parent.id);
+  assert.equal((await replay()).comment.replyPreview,'雪'.repeat(80));
+  const thread = async () => (await call(`${replyPath}&rootId=${root.id}`)).json();
+  const moderate = action => call('/api/admin/comment','PUT',{id:parent.id,action},admin);
+  await moderate('hide');
+  assert.equal((await replay()).comment.replyPreview,null);
+  assert.equal((await thread()).comments[0].replyPreview,null);
+  await moderate('restore');
+  assert.equal((await thread()).comments[0].replyPreview,'雪'.repeat(80));
+  await call(`/api/user/comments?id=${parent.id}`,'DELETE',null,user('Bob'));
+  assert.equal((await thread()).comments[0].replyPreview,null);
+  assert.equal((await replay()).comment.replyPreview,null);
+  assert.equal((await thread()).comments[1].replyPreview,null);
+});
+
+test('community reactions are private per actor, explicit and idempotent across retries and rename', async () => {
+  await reset();
+  const path = '/api/user/interactions';
+  const bob = user('Bob');
+  const id = (await db.prepare(`INSERT INTO profile_comments(target_bid,author_bid,content) VALUES('__public__','anon','guest')`).run()).meta.last_row_id;
+  const reply = (await db.prepare(`INSERT INTO profile_comments(target_bid,author_bid,content,root_id,reply_to_id)
+    VALUES('__public__','Alice','reply',?,?)`).bind(id,id).run()).meta.last_row_id;
+  const change = (commentId,kind,method='PUT',headers=bob) => call(path,method,{commentId,kind,expectedWikiUserId:102},headers);
+  const read = async headers => (await (await call(`${path}?ids=${id},${reply}`,'GET',null,headers)).json()).states;
+  assert.equal((await change(id,'like','PUT',{})).status,401);
+  assert.equal((await change(id,'like','PUT',user('Carol'))).status,409);
+  assert.equal((await change(reply,'bookmark')).status,400);
+  assert.equal((await change(id,'other')).status,400);
+  assert.equal((await call(`${path}?ids=${Array(54).fill(id).join(',')}`,'GET',null,bob)).status,400);
+  const receipts = await Promise.all(Array.from({length:4},async () => (await change(id,'like')).json()));
+  assert.ok(receipts.every(r => r.state.likeCount === 1 && r.state.liked));
+  assert.equal((await change(reply,'like')).status,200);
+  assert.equal((await change(id,'bookmark')).status,200);
+  assert.ok((await read(user('Carol'))).every(s => !s.liked && !s.bookmarked && s.likeCount === 1));
+  const me = await read(renamedUser(102,'BobNew'));
+  assert.equal(me.find(s => s.commentId === id).bookmarked,true);
+  assert.equal(me.find(s => s.commentId === reply).liked,true);
+  const page = await (await call(`/api/user/replies?rootId=${id}&community=1`)).json();
+  assert.equal(page.root.likeCount,1);
+  assert.equal(page.comments[0].likeCount,1);
+  assert.ok(!('bookmarked' in page.root) && !('liked' in page.root));
+  for (let i=0; i<2; i++) assert.equal((await (await change(id,'like','DELETE')).json()).state.likeCount,0);
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM profile_likes').first('n'),0);
+});
+
+test('bookmarks page by save order and respect hidden threads and deleted posts', async () => {
+  await reset();
+  const admin = { 'X-Admin-Password':'test-admin' };
+  const actor = user('Carol');
+  const change = (commentId,kind='bookmark',method='PUT') => call('/api/user/interactions',method,{commentId,kind,expectedWikiUserId:103},actor);
+  const list = async (before='', headers=actor) => (await call(`/api/user/bookmarks?size=1${before}`, 'GET', null, headers)).json();
+  const create = async bid => (await db.prepare('INSERT INTO profile_comments(target_bid,author_bid,content) VALUES(?,?,?)').bind(bid,'Alice','test').run()).meta.last_row_id;
+  const a = await create('__public__'), b = await create('__public__');
+  assert.equal((await change(await create('Alice'))).status,404);
+  const reply = (await db.prepare(`INSERT INTO profile_comments(target_bid,author_bid,content,root_id,reply_to_id)
+    VALUES('__public__','Bob','response',?,?)`).bind(a,a).run()).meta.last_row_id;
+  for (const id of [b,a,b]) assert.equal((await change(id)).status,200);
+  assert.equal((await list('',user('Alice'))).comments.length,0);
+  const first = await list();
+  assert.equal(first.comments[0].id,a);
+  assert.equal((await list(`&before=${first.nextCursor}`)).comments[0].id,b);
+  const moderate = action => call('/api/admin/comment','PUT',{id:a,action},admin);
+  await moderate('hide');
+  assert.equal((await list()).comments[0].id,b);
+  assert.equal((await change(reply,'like')).status,404);
+  await moderate('restore');
+  assert.equal((await list()).comments[0].id,a);
+  await call(`/api/admin/comment?id=${a}`,'DELETE',null,admin);
+  assert.equal((await change(a)).status,404);
+  assert.equal((await change(reply,'like')).status,404);
+  assert.equal((await list()).comments[0].id,b);
+  assert.equal((await change(b,'bookmark','DELETE')).status,200);
+  assert.equal((await list()).comments.length,0);
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM comment_interactions').first('n'),0);
 });
 
 test("board read costs and pagination contract on a populated database", async t => {
@@ -1394,6 +1537,7 @@ test("0009 migrates pre-0009 rows so renamed owners keep access", async t => {
   const data = await (await notifications(new Request(inbox, { headers }), env, inbox)).json();
   assert.equal(data.unreadCount, 2);
   assert.equal(data.notifications.find(row => row.commentId === reply)?.authorName, "anon");
+  await migrate(legacy, { from: '0011', through: '0016' });
   const comment = new URL(`/api/user/comments?id=${root}`, base);
   const deletion = await deleteComment(new Request(comment, { method: "DELETE", headers }), env, comment);
   assert.equal((await deletion.json()).deleted, true);

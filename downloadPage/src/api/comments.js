@@ -5,6 +5,7 @@ import { auditStatement } from "./moderation.js";
 import { replyNotificationStatement } from "./notifications.js";
 import { storedProfileBid } from "./identity.js";
 import { replayComment } from "./commentQueries.js";
+import { checkActor, postFields, requireCommunity } from "./community.js";
 
 async function resolveTargetBid(db, bid) {
   if (bid === "__public__") return bid;
@@ -17,6 +18,10 @@ export async function postComment(request, env, url, reply = false) {
   const user = await wikiUser(request, false, env.DB);
   const body = await readJson(request);
   const requestedTarget = text(body.targetBid, "targetBid", 128, true);
+  checkActor(body.expectedWikiUserId, user);
+  const { topic, title } = postFields(body, requestedTarget, reply);
+  const community = title != null || url.searchParams.get('community') === '1';
+  if (community) requireCommunity(env);
   const content = text(body.content, "content", 200, true);
   const name = user ? null : text(body.authorName, "authorName", 20) || "访客";
   let replyToId = null;
@@ -30,8 +35,13 @@ export async function postComment(request, env, url, reply = false) {
   const actor = user ? `wiki:${user.wikiUserId}` : guest.actor;
   const requestKey = request.headers.get("Idempotency-Key") || crypto.randomUUID();
   if (!/^[a-zA-Z0-9_-]{8,128}$/.test(requestKey)) throw new HttpError(400, "请求编号无效");
-  const fingerprint = await sha256(JSON.stringify(reply ? [requestedTarget, content, name, replyToId] : [requestedTarget, content, name]));
-  const previous = await replayComment(env.DB, actor, requestKey, fingerprint, url.origin);
+  // Preserve the exact pre-community fingerprint for outstanding drafts and reply retries.
+  const fields = [requestedTarget, content, name];
+  if (reply) fields.push(replyToId);
+  if (title) fields.push(topic, title);
+  const fingerprint = await sha256(JSON.stringify(fields));
+  const replay = () => replayComment(env.DB, actor, requestKey, fingerprint, url.origin, community);
+  const previous = await replay();
   if (previous) return previous;
   const target = await resolveTargetBid(env.DB, requestedTarget);
   let rootId = null;
@@ -51,8 +61,8 @@ export async function postComment(request, env, url, reply = false) {
   const gate = writeGate(env.DB, user ? `wiki:${user.wikiUserId}` : guest.throttleKey, user ? 10 : 30);
   const results = await env.DB.batch([
     gate.claim,
-    env.DB.prepare(`INSERT INTO profile_comments(target_bid,author_bid,author_wiki_user_id,author_name,author_tag,author_ip_hash,content,created_at,root_id,reply_to_id)
-      SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${gateCondition}
+    env.DB.prepare(`INSERT INTO profile_comments(target_bid,author_bid,author_wiki_user_id,author_name,author_tag,author_ip_hash,content,created_at,root_id,reply_to_id,topic,title)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ${gateCondition}
       AND NOT EXISTS(SELECT 1 FROM write_requests WHERE actor=? AND request_key=?)
       AND (?='__public__' OR EXISTS(SELECT 1 FROM user_profiles WHERE bid=?))
       ${reply ? `AND EXISTS(SELECT 1 FROM profile_comments parent JOIN profile_comments root ON root.id=?
@@ -60,7 +70,7 @@ export async function postComment(request, env, url, reply = false) {
         AND root.root_id IS NULL AND COALESCE(parent.root_id,parent.id)=root.id
         AND parent.deleted_at IS NULL AND root.deleted_at IS NULL AND parent.hidden_at IS NULL AND root.hidden_at IS NULL)` : ""}`)
       .bind(target, user?.bid || "anon", user?.wikiUserId || null, name, guest?.tag || null, guest?.throttleKey || null, content, gate.now, rootId, replyToId,
-        gate.key, gate.token, actor, requestKey, target, target, ...(reply ? [rootId, replyToId, target] : [])),
+        topic, title, gate.key, gate.token, actor, requestKey, target, target, ...(reply ? [rootId, replyToId, target] : [])),
     env.DB.prepare(`INSERT INTO write_requests(actor,request_key,fingerprint,comment_id,created_at)
       SELECT ?,?,?,last_insert_rowid(),? WHERE changes()=1`).bind(actor, requestKey, fingerprint, gate.now),
     replyNotificationStatement(env.DB, actor, requestKey),
@@ -68,7 +78,7 @@ export async function postComment(request, env, url, reply = false) {
       SELECT 1 FROM write_requests WHERE actor=? AND request_key=?)`).bind(gate.key, gate.token, actor, requestKey),
   ]);
   // A concurrent retry may have won: return its stored result before reporting 429.
-  const response = await replayComment(env.DB, actor, requestKey, fingerprint, url.origin);
+  const response = await replay();
   if (response) return response;
   requireClaim(results[0], gate.seconds);
   throw new HttpError(409, "留言目标已变化，请刷新后重试", {}, "REPLY_TARGET_UNAVAILABLE");
@@ -79,11 +89,14 @@ export async function deleteComment(request, env, url, admin = false) {
   const id = integer(url.searchParams.get("id"));
   if (!id) throw new HttpError(400, "缺少留言 id");
   const owner = admin ? "" : "AND (author_wiki_user_id=? OR (author_wiki_user_id IS NULL AND author_bid<>'anon' AND author_bid=?))";
-  const statement = env.DB.prepare(`UPDATE profile_comments SET content='',pinned_at=NULL,deleted_at=COALESCE(deleted_at,unixepoch())
+  const statement = env.DB.prepare(`UPDATE profile_comments SET content='',title=NULL,pinned_at=NULL,deleted_at=COALESCE(deleted_at,unixepoch())
     WHERE id=? AND deleted_at IS NULL ${owner}`)
     .bind(...(admin ? [id] : [id, user.wikiUserId, user.bid]));
   const statements = [statement];
   if (admin) statements.push(auditStatement(env.DB, "delete_comment", id));
+  statements.push(env.DB.prepare(`DELETE FROM comment_interactions WHERE comment_id=? AND EXISTS(
+    SELECT 1 FROM profile_comments WHERE id=? AND deleted_at IS NOT NULL ${owner})`)
+    .bind(...(admin ? [id, id] : [id, id, user.wikiUserId, user.bid])));
   statements.push(env.DB.prepare(`SELECT deleted_at FROM profile_comments WHERE id=? ${owner}`)
     .bind(...(admin ? [id] : [id, user.wikiUserId, user.bid])));
   const results = await env.DB.batch(statements);

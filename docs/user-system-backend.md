@@ -123,6 +123,17 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 旧客户端不传 key 仍可发帖，但无法保证跨请求重试去重。
 成功响应直接包含作者昵称和头像，不再让客户端等待刷新后才显示。
 
+#### 社区扩展（默认关闭）
+
+依赖 [0016 与上线开关](worker-operations.md#部署与运维)。`COMMUNITY_ENABLED` 未设为字符串 `1` 时新增入口返回 `404 / COMMUNITY_UNAVAILABLE`。保留原留言板接口与响应字段，客户端遇到关闭状态保留草稿，不得去掉标题或板块重新提交。
+
+- 公共主帖继续使用 `POST /api/user/comments`，额外传单行 `title`（1–60，长度按 UTF-16）和 `topic`：`general` 综合交流、`guides` 攻略研究、`team` 组队招募、`feedback` 反馈建议。只传标题默认综合；只传板块不接受。正文仍为 1–200。个人板和回复不接受标题或板块。游客仍可发帖，实名发帖或回复可附 `expectedWikiUserId` 防止切号。新帖指纹包含标题和板块；两者均省略时沿用旧指纹与原 ID。管理搜索包含标题，审核列表在正文前展示标题，软删除同时清空标题和正文。
+- `GET /api/user/comments?bid=__public__&community=1` 返回 `title`、`topic` 和 `likeCount`。旧公共主帖标题为空、归入综合。可按 `topic` 和 `q`（最长 60，按标题或正文作字面子串匹配）组合筛选，两者均可单独启用社区字段；总数、分页和置顶使用相同条件。默认仍按发布时间、ID 倒序。公共列表不返回本人互动状态。
+- `GET/POST /api/user/replies?community=1` 使用原 `rootId` / `replyToId` 规则。`replyPreview` 只取同一讨论内可见的直接父留言前 80 个字符，不存引用副本；父留言隐藏或删除后，重新读取和重放原回执均无摘要。客户端不能把摘要写入长期离线缓存。
+- `GET /api/user/interactions?ids=1,2` 需登录，最多 53 个编号（50 条加 3 条置顶），仅返回可互动公共留言的 `states`，每项为 `commentId,liked,bookmarked,likeCount`，按 ID 对应。不可见或已关闭讨论的缺项不可当成未点赞。切号丢弃旧结果。
+- `PUT/DELETE /api/user/interactions` 需要登录，正文 `{commentId,kind,expectedWikiUserId}`；`like` 用于公共主帖和回复，`bookmark` 仅公共主帖。按稳定 Wiki ID 显式设定或取消，写入和状态查询同一事务。返回 `success,state`；目标不可见时仍允许取消自己的互动，返回空状态。超时只回读，不自动重发。与档案点赞 `/api/user/likes` 分开，暂不发点赞通知。
+- `GET /api/user/bookmarks?before=&size=` 仅本人，返回 `comments,nextCursor`，按收藏顺序倒序，默认 20、最多 50。隐藏暂时排除，恢复可见；删除清理该条互动。游标沿用返回的字符串，不使用帖子时间。
+
 #### 两层讨论与删除规则
 
 - 主列表仅返回主留言（旧版客户端不混入回复）；新增 `replyCount` 表示未删除回复数。
