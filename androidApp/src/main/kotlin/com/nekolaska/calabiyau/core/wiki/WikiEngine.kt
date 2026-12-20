@@ -78,6 +78,8 @@ object WikiEngine {
         .build()
 
     val client: OkHttpClient = httpWithWikiHeaders.newBuilder().withSafeReadRetries().build()
+    // Visible art and speculative image reads must not occupy the API dispatch queue.
+    internal val imageClient by lazy { client.newBuilder().dispatcher(okhttp3.Dispatcher()).build() }
     // Observe actual public API responses only, never cache hits or locally rejected reads.
     private val metadataClient = httpWithWikiHeaders.newBuilder().addInterceptor { chain ->
         chain.proceed(chain.request()).also { response ->

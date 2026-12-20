@@ -5,7 +5,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.OkHttpClient
+import util.SiteHttp
 import okhttp3.Request
 import util.HttpStatusFailure
 import util.awaitResponseText
@@ -20,7 +20,7 @@ internal object WikiCachedVoicePages {
     private const val MAX_BODY_BYTES = 6 * 1024 * 1024
 
     private val client by lazy {
-        OkHttpClient.Builder()
+        SiteHttp.builder()
             .callTimeout(2500, TimeUnit.MILLISECONDS)
             .followRedirects(false)
             .retryOnConnectionFailure(false)

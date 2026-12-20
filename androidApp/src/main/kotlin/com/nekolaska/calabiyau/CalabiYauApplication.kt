@@ -38,7 +38,7 @@ class CalabiYauApplication : Application(), SingletonImageLoader.Factory {
         return ImageLoader.Builder(context)
             .components {
                 add(OkHttpNetworkFetcherFactory(
-                    callFactory = { WikiEngine.client },
+                    callFactory = { WikiEngine.imageClient },
                     concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() }
                 ))
                 if (Build.VERSION.SDK_INT >= 28) {

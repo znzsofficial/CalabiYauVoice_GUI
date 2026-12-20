@@ -3,6 +3,8 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
+import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
+import com.nekolaska.calabiyau.core.wiki.SharedArtwork
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.rememberTransition
@@ -197,6 +199,7 @@ fun WikiHubScreen(
         )
 
         androidx.compose.runtime.CompositionLocalProvider(
+            LocalSharedArtwork provides remember(resetKey) { SharedArtwork() },
             LocalHubSearchNavigation provides rememberHubSearchNavigation(resetKey, currentRoute),
             LocalHasWallpaper provides hasWallpaper,
             LocalLiquidGlassEnabled provides effectiveGlass

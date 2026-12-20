@@ -97,6 +97,8 @@
     <string name="combat_expand_to_import_a_code_or_edit">Expand to import a code or edit a deck</string>
     <string name="combat_expand_to_sign_in_to_the_wiki">Expand to sign in to the Wiki and edit</string>
     <string name="combat_faction">Faction</string>
+    <string name="combat_by_faction">By faction</string>
+    <string name="combat_by_role">By role</string>
     <string name="combat_failed_to_load">Failed to load %1$s</string>
     <string name="combat_filter">Filter</string>
     <string name="combat_filter_and_sort">Filter and sort</string>

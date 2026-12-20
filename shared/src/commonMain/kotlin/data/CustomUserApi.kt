@@ -13,7 +13,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
+import util.SiteHttp
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import util.wikiPathEncode
@@ -32,7 +32,7 @@ object CustomUserApi {
 
     private fun baseUrl(): String = DEFAULT_BASE_URL.trimEnd('/')
 
-    private val client = OkHttpClient.Builder()
+    private val client = SiteHttp.builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         // Profile and discussion writes share this transport; GET retains the existing recovery configuration.
@@ -281,48 +281,6 @@ object CustomUserApi {
     }
 
     // ───── 留言板与点赞 ──────────────────────────────────────────────
-
-    /**
-     * 拉取指定用户的留言列表（按时间倒序）。
-     */
-    suspend fun fetchComments(
-        bid: String,
-        page: Int = 1,
-        size: Int = 20,
-        before: String? = null,
-        rootId: Long? = null,
-        focusId: Long? = null,
-        discover: Boolean = false
-    ): ApiResult<ProfileCommentsResponse> = fetchCommentsFrom(client, baseUrl(), bid, page, size, before, rootId, focusId, discover)
-
-    internal suspend fun fetchCommentsFrom(
-        transport: OkHttpClient, origin: String, bid: String, page: Int, size: Int,
-        before: String?, rootId: Long?, focusId: Long?, discover: Boolean = false
-    ): ApiResult<ProfileCommentsResponse> = withContext(Dispatchers.IO) {
-        val path = if (rootId == null) "comments?bid=${bid.trim().wikiPathEncode()}&page=$page" else "replies?rootId=$rootId"
-        val url = "$origin/api/user/$path&size=$size" +
-            (before?.let { "&before=${it.wikiPathEncode()}" } ?: "") +
-            (focusId?.let { "&focusId=$it" } ?: "") + (if (discover) "&discover=1" else "")
-        try {
-            val req = Request.Builder().url(url).get().build()
-            transport.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
-                val body = resp.body
-                nonJsonApiMessage(body, replies = rootId != null)?.let { message ->
-                    return@withContext ApiResult.Error(message, ErrorKind.NETWORK, resp.code)
-                }
-                if (!resp.isSuccessful) return@withContext resp.userFailure("获取留言失败")
-                val parsed = json.decodeFromString<ProfileCommentsResponse>(body)
-                if (parsed.error != null) {
-                    return@withContext ApiResult.Error(parsed.error, ErrorKind.UNKNOWN, resp.code, parsed.errorCode)
-                }
-                ApiResult.Success(parsed)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ApiResult.Error(e.message ?: "获取留言网络异常", kind = e.toErrorKind())
-        }
-    }
 
     /**
      * 发表留言。登录用户自动带身份署名（10 秒限流）；

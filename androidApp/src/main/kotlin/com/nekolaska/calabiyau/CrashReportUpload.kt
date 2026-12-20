@@ -6,7 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import util.SiteHttp
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import util.awaitResponseText
@@ -22,7 +22,7 @@ private data class CrashUploadReceipt(val accepted: Boolean)
 
 // Only the report page uses this client. No Wiki session, redirects, or background submissions.
 private val crashUploadClient by lazy {
-    OkHttpClient.Builder()
+    SiteHttp.builder()
         .followRedirects(false)
         .retryOnConnectionFailure(false)
         .withSafeReadRetries(retryReadStatuses = false)

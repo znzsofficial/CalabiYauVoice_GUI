@@ -50,6 +50,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.core.i18n.gameTerms
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -116,7 +118,7 @@ fun CostumeFilterScreen(
             (selectedCharacter == null || costume.character == selectedCharacter) &&
                     (selectedQuality == null || costume.quality == selectedQuality) &&
                     (searchQuery.isBlank() || costume.name.contains(searchQuery, ignoreCase = true)
-                            || costume.character.contains(searchQuery, ignoreCase = true))
+                            || gameTerms.matches(costume.character, searchQuery))
         }.let { filtered ->
             if (selectedQuality == null) {
                 filtered.sortedWith(
@@ -431,7 +433,7 @@ private fun CostumeDetailSheet(
     }
     CatalogDetailSheet(
         title = costume.name,
-        subtitle = costume.character,
+        subtitle = gameName(costume.character),
         onDismiss = onDismiss,
         images = images,
         qualityLabel = quality?.let { catalogQualityLabel(it.level) },

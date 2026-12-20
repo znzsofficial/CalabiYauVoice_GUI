@@ -30,6 +30,9 @@ import com.nekolaska.calabiyau.core.ui.PreviewImage
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
+import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
+import com.nekolaska.calabiyau.core.wiki.wikiPortraitUrl
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
 import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
 
@@ -56,7 +59,11 @@ internal fun CharacterPortraitStage(
     val portrait = rememberCharacterPortrait(preferredUrl, alternateUrl, refreshId)
     val currentRefresh = rememberUpdatedState(refreshId)
     val imageUrl = portrait.current
-    val request = remember(context, imageUrl, loading) { wikiPortraitRequest(context, imageUrl, crossfade = !loading) }
+    val artwork = LocalSharedArtwork.current
+    val request = remember(context, imageUrl, alternateUrl, loading, artwork) {
+        val placeholder = artwork?.get(imageUrl) ?: artwork?.get(wikiPortraitUrl(alternateUrl))
+        wikiPortraitRequest(context, imageUrl, crossfade = !loading && placeholder == null, placeholder = placeholder)
+    }
     val canPreview = !loading && imageUrl != null && onPreviewImage != null
     Box(Modifier.fillMaxWidth()) {
         Box(
@@ -81,7 +88,7 @@ internal fun CharacterPortraitStage(
                                 Modifier.sharedElement(
                                     sharedContentState = rememberSharedContentState(key = sharedElementKey),
                                     animatedVisibilityScope = animatedVisibilityScope,
-                                    boundsTransform = { _, _ -> tween(500) }
+                                    boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) }
                                 )
                             }
                         } else Modifier

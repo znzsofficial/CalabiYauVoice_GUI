@@ -25,7 +25,7 @@ class CommunityApiTest {
                 .build()
             val api = CommunityApi(client, origin)
             runBlocking {
-                assertTrue(CustomUserApi.fetchCommentsFrom(client,origin,"__public__",1,20,null,null,null,true).value().communityEnabled)
+                assertTrue(api.posts().value().comments.isEmpty())
                 suspend fun post() = api.publish("入口与回防", "守点 + 100%", CommunityTopic.GUIDES, null,
                     "local-community-post", "Alice", 101, "", null)
                 val root = post().value()

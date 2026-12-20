@@ -93,8 +93,7 @@ data class ProfileCommentsResponse(
     val root: ProfileComment? = null,
     val pinnedComments: List<ProfileComment> = emptyList(),
     val error: String? = null,
-    val errorCode: String? = null,
-    val communityEnabled: Boolean = false
+    val errorCode: String? = null
 )
 
 @Serializable

@@ -11,6 +11,17 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 class GlossaryTest {
+    @Test fun selectorsMatchLocalizedLabelsWithoutChangingStoredNames() {
+        val labels = File("../downloadPage/src/i18n/data/labels.json").readText()
+        val glossary = Glossary(emptyList(), descriptors = SharedJson.decodeFromString(labels))
+        assertEquals(true, glossary.matches("战术道具", "tactical"))
+        assertEquals(true, glossary.matches("近战武器", "Melee"))
+        assertEquals(true, glossary.matches("先锋", "vanguard"))
+        assertEquals(true, glossary.matches("剪刀手", "Scissors"))
+        assertEquals(true, glossary.matches("战术道具", "道具"))
+        assertEquals(false, glossary.matches("主武器", "secondary"))
+    }
+
     private val source = File("../downloadPage/public/data/weapons/weapons-v1.json").readText()
     private val table = WeaponStats.parse(source)
     @Test fun bilingualNamesResolveWithoutChangingUnknownQueries() {

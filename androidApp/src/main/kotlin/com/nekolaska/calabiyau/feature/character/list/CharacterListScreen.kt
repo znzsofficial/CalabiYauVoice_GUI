@@ -75,6 +75,8 @@ import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
+import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.feature.character.CharacterPortraitState
 import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
 import com.nekolaska.calabiyau.feature.wiki.hub.HubCharacterState
@@ -399,7 +401,7 @@ private fun CharacterCard(
                         Modifier.sharedElement(
                             sharedContentState = rememberSharedContentState(key = "list-char-image-${character.name}"),
                             animatedVisibilityScope = animatedVisibilityScope,
-                            boundsTransform = { _, _ -> tween(500) }
+                            boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) }
                         )
                     }
                 } else Modifier
@@ -434,6 +436,7 @@ internal fun CharacterListPortrait(
     val url = portrait.current
     // Only reuse a successfully decoded image from this character while a newer URL loads.
     val lastImage = remember(name) { mutableStateOf<MemoryCache.Key?>(null) }
+    val artwork = LocalSharedArtwork.current
     val request = remember(context, name, url, crossfade) {
         wikiPortraitRequest(context, url, crossfade, lastImage.value)
     }
@@ -447,6 +450,7 @@ internal fun CharacterListPortrait(
                 alignment = BiasAlignment(0f, -0.85f),
                 onSuccess = {
                     lastImage.value = it.result.memoryCacheKey
+                    artwork?.record(url, it.result.memoryCacheKey)
                     if (BuildConfig.DEBUG) {
                         val image = it.result.image
                         android.util.Log.d("WikiPortrait", "decoded=${image.width}x${image.height}")

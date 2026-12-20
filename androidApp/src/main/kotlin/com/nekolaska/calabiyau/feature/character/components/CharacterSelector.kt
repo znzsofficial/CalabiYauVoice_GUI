@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.core.i18n.gameTerms
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -72,9 +74,9 @@ data class CharacterSelectorOption(
     val positionName: String = ""
 )
 
-enum class CharacterSelectorGroupMode(val label: String) {
-    FACTION("阵营"),
-    POSITION("定位")
+enum class CharacterSelectorGroupMode(@androidx.annotation.StringRes val label: Int) {
+    FACTION(R.string.combat_by_faction),
+    POSITION(R.string.combat_by_role)
 }
 
 private val characterNameCollator: Collator = Collator.getInstance(Locale.CHINA)
@@ -126,7 +128,7 @@ fun CharacterSelector(
     if (compact) {
         val activeName = selectedOption?.name ?: selectedName?.takeIf(String::isNotBlank)
         val hasFilter = activeName != null
-        val selection = activeName ?: allLabel
+        val selection = activeName?.let(texts::gameName) ?: allLabel
         val colors = MaterialTheme.colorScheme
         Surface(
             onClick = { showSheet = true },
@@ -175,14 +177,15 @@ fun CharacterSelector(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        selectedOption?.name ?: allLabel,
+                        selectedOption?.name?.let(texts::gameName) ?: allLabel,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     val meta = selectedOption?.let { option ->
-                        listOf(option.faction, option.positionName).filter { it.isNotBlank() }.joinToString(", ")
+                        listOf(option.faction, option.positionName).filter { it.isNotBlank() }
+                            .joinToString(", ", transform = texts::gameName)
                     }.orEmpty()
                     if (meta.isNotBlank()) {
                         Text(
@@ -240,9 +243,9 @@ private fun CharacterSelectorSheet(
         options
             .filter { option ->
                 trimmed.isBlank() ||
-                    option.name.contains(trimmed, ignoreCase = true) ||
-                    option.faction.contains(trimmed, ignoreCase = true) ||
-                    option.positionName.contains(trimmed, ignoreCase = true)
+                    gameTerms.matches(option.name, trimmed) ||
+                    gameTerms.matches(option.faction, trimmed) ||
+                    gameTerms.matches(option.positionName, trimmed)
             }
             .sortedWith { left, right -> characterNameCollator.compare(left.name, right.name) }
     }
@@ -258,7 +261,7 @@ private fun CharacterSelectorSheet(
                     FilterChip(
                         selected = groupMode == mode,
                         onClick = { groupMode = mode },
-                        label = { Text("按${mode.label}") },
+                        label = { Text(stringResource(mode.label)) },
                         leadingIcon = if (groupMode == mode) {
                             { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         } else null,
@@ -319,7 +322,7 @@ private fun CharacterSelectorSheet(
                 grouped.forEach { [groupName, groupOptions] ->
                     item(key = "group-$groupName") {
                         Text(
-                            groupName,
+                            gameName(groupName),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
@@ -335,7 +338,7 @@ private fun CharacterSelectorSheet(
                             groupOptions.forEach { option ->
                                 CharacterOptionCard(
                                     option = option,
-                                    label = option.name,
+                                    label = gameName(option.name),
                                     selected = option.name == selectedName,
                                     onClick = { onSelectedNameChange(option.name) }
                                 )
@@ -431,7 +434,7 @@ private fun CharacterAvatar(option: CharacterSelectorOption?, modifier: Modifier
             if (!option?.avatarUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = option.avatarUrl,
-                    contentDescription = option.name,
+                    contentDescription = gameName(option.name),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()

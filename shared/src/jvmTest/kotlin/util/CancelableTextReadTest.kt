@@ -3,7 +3,7 @@ package util
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.*
 import data.ApiResult
-import data.CustomUserApi
+import data.CommunityApi
 import data.deleteReceipt
 import data.ErrorKind
 import okhttp3.OkHttpClient
@@ -80,7 +80,7 @@ class CancelableTextReadTest {
     }
 
     @Test fun leavingDiscussionCancelsTheActualRepliesBody() = verifyDisconnect { client, origin ->
-        CustomUserApi.fetchCommentsFrom(client, origin, "__public__", 1, 20, null, 17, null)
+        CommunityApi(client, origin).posts(rootId = 17)
     }
 
     @Test fun deletionKeepsSessionFailureAndRequiresAnAcknowledgement() {
@@ -102,11 +102,9 @@ class CancelableTextReadTest {
                 .body("""{"error":"冲突","errorCode":"CONFLICT"}""".toResponseBody()).build()
         }.build()
         try {
-            val result = CustomUserApi.fetchCommentsFrom(
-                client, "https://test.invalid", "__public__", 1, 20, null, 17, null
-            )
+            val result = CommunityApi(client, "https://test.invalid").posts(rootId = 17)
             assertEquals(
-                ApiResult.Error(message = "冲突", kind = ErrorKind.NETWORK, httpStatus = 409, apiCode = "CONFLICT"),
+                ApiResult.Error(message = "社区请求失败", kind = ErrorKind.NETWORK, httpStatus = 409, apiCode = "CONFLICT"),
                 result
             )
         } finally { client.dispatcher.executorService.shutdownNow(); client.connectionPool.evictAll() }

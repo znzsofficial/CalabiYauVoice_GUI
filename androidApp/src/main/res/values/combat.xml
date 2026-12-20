@@ -97,6 +97,8 @@
     <string name="combat_expand_to_import_a_code_or_edit">展开导入分享码或编辑卡组</string>
     <string name="combat_expand_to_sign_in_to_the_wiki">未登录 Wiki，展开登录并编辑</string>
     <string name="combat_faction">阵营</string>
+    <string name="combat_by_faction">按阵营</string>
+    <string name="combat_by_role">按定位</string>
     <string name="combat_failed_to_load">%1$s加载失败</string>
     <string name="combat_filter">筛选</string>
     <string name="combat_filter_and_sort">筛选与排序</string>

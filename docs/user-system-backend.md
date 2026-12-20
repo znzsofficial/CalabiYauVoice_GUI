@@ -134,6 +134,8 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 <a id="社区扩展默认关闭"></a>
 #### 社区扩展
 
+开发中的共享客户端只通过 `CommunityApi` 读取公开帖子和回复。旧版公开列表的 `offline_cache/message_board` 在启动清理时移除，独立保存的草稿不受影响。旧草稿发送接口和服务端留言、发现协议继续保留，旧版兼容用 [本地协议对照](../scripts/community/README.md) 验证。
+
 [2.7.0 上线](releases/2.7.0.md)后，生产已启用社区。未配置开关的环境默认关闭。
 
 依赖 [0016、0017 与上线开关](worker-operations.md#部署与运维)。`COMMUNITY_ENABLED` 未设为字符串 `1` 时新增入口返回 `404 / COMMUNITY_UNAVAILABLE`。保留原留言板接口与响应字段，客户端遇到关闭状态保留草稿，不得去掉标题或板块重新提交。

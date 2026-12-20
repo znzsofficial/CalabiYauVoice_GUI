@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.feature.weapon.components
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -94,7 +95,7 @@ fun WeaponCategorySelector(
 ) {
     var showSheet by remember { mutableStateOf(false) }
     WeaponFilterTrigger(
-        label, selectedCategory ?: allLabel, hasFilter = selectedCategory != null,
+        label, selectedCategory?.let { gameName(it) } ?: allLabel, hasFilter = selectedCategory != null,
         modifier = modifier, onClick = { showSheet = true }
     )
 
@@ -226,7 +227,7 @@ private fun WeaponCategoryGridItem(
 
             Column {
                 Text(
-                    option.category,
+                    gameName(option.category),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -254,7 +255,7 @@ private fun weaponOptionMeta(texts: android.content.res.Resources,
     return buildList {
         if (option.skinCount > 0) add(texts.getString(R.string.combat_skins, option.skinCount))
         if (showSubTypes && option.subTypes.isNotEmpty()) {
-            add(option.subTypes.take(maxSubTypes).joinToString(", "))
+            add(option.subTypes.take(maxSubTypes).joinToString(", ", transform = texts::gameName))
         }
     }.joinToString(", ")
 }
@@ -317,7 +318,7 @@ fun WeaponSelector(
         )
     }
 
-    val selectedLabel = selectedWeapon ?: selectedCategory ?: allLabel
+    val selectedLabel = (selectedWeapon ?: selectedCategory)?.let { gameName(it) } ?: allLabel
     WeaponFilterTrigger(
         label, selectedLabel, hasFilter = selectedWeapon != null || selectedCategory != null,
         modifier = modifier, onClick = { showSheet = true }
@@ -374,7 +375,7 @@ fun WeaponSelector(
                         grouped.forEach { [type, typedWeapons] ->
                             item(key = "type-$type") {
                                 Text(
-                                    type,
+                                    gameName(type),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold,
@@ -455,7 +456,7 @@ private fun WeaponOptionCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = option.weapon,
+                    text = gameName(option.weapon),
                     modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold

@@ -7,9 +7,11 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,7 +63,7 @@ import androidx.core.net.toUri
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlinx.coroutines.launch
 
-class CrashReportActivity : ComponentActivity() {
+class CrashReportActivity : AppCompatActivity() {
 
     private var reportId: String? = null
 
@@ -77,6 +79,10 @@ class CrashReportActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         val id = savedInstanceState?.getString(CrashHandler.EXTRA_CRASH_ID)
             ?: intent.getStringExtra(CrashHandler.EXTRA_CRASH_ID) ?: CrashHandler.pendingId(this)
@@ -181,46 +187,10 @@ private fun CrashReportScreen(
                 Spacer(Modifier.height(8.dp))
             }
 
-            OutlinedButton(
-                onClick = onCopy,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(stringResource(R.string.core_ui_copy_log))
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onReport,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.BugReport,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.size(6.dp))
-                    Text(stringResource(R.string.core_ui_feedback))
-                }
-                OutlinedButton(
-                    onClick = onRestart,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.size(6.dp))
-                    Text(stringResource(R.string.core_ui_restart))
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CrashAction(Icons.Outlined.ContentCopy, stringResource(R.string.core_ui_copy_log), onCopy)
+                CrashAction(Icons.Outlined.BugReport, stringResource(R.string.core_ui_feedback), onReport)
+                CrashAction(Icons.Outlined.Refresh, stringResource(R.string.core_ui_restart), onRestart)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -244,6 +214,15 @@ private fun CrashReportScreen(
 
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun CrashAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.size(8.dp))
+        Text(label)
     }
 }
 

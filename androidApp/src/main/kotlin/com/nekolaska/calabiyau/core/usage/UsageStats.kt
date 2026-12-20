@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import util.SiteHttp
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
@@ -75,7 +75,7 @@ internal object UsageStats {
     private fun day() = ((System.currentTimeMillis() + OFFSET) / DAY).toInt()
     private val serial = Executors.newSingleThreadScheduledExecutor()
     private val transport = Executors.newSingleThreadExecutor()
-    private val client by lazy { OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
+    private val client by lazy { SiteHttp.builder().followRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(10, TimeUnit.SECONDS).build() }
     @Volatile private var attached = false
     @Volatile private var enabled = false

@@ -9,13 +9,13 @@ import com.nekolaska.calabiyau.core.i18n.gameTerms
 import data.WeaponStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import util.SiteHttp
 import okhttp3.Request
 import util.awaitResponseText
 
 internal object WeaponStatsRepository {
     private const val FILE = "weapons-v1.json"
-    private val client by lazy { OkHttpClient.Builder().followRedirects(false).build() }
+    private val client by lazy { SiteHttp.builder().followRedirects(false).build() }
 
     private val type = OfflineCache.Type.WEAPON_STATS
 

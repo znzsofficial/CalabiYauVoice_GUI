@@ -32,6 +32,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
@@ -95,11 +97,12 @@ internal fun MapSharedArtwork(
     clipShape: Shape
 ) {
     var failed by remember(map.imageUrl) { mutableStateOf(false) }
+    val artwork = LocalSharedArtwork.current
     val shared = if (sharedScope != null && visibilityScope != null) with(sharedScope) {
         Modifier.sharedElement(
             rememberSharedContentState(key),
             visibilityScope,
-            boundsTransform = { _, _ -> tween(350) },
+            boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) },
             clipInOverlayDuringTransition = remember(sharedScope, clipShape) { OverlayClip(clipShape) }
         )
     } else Modifier
@@ -112,6 +115,7 @@ internal fun MapSharedArtwork(
         if (map.imageUrl.isNotBlank() && !failed) {
             AsyncImage(
                 model = map.imageUrl,
+                onSuccess = { artwork?.record(map.imageUrl, it.result.memoryCacheKey) },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onError = { failed = true },

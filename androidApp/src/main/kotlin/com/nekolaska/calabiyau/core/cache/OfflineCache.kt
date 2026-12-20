@@ -57,7 +57,6 @@ object OfflineCache {
         COSTUMES("costumes", 3 * DAY),
         WEAPON_SKINS("weapon_skins", 3 * DAY),
         BIO_CARDS("bio_cards", 3 * DAY),
-        MESSAGE_BOARD("message_board", 6 * HOUR),
         GALLERY("gallery", 3 * DAY),
         GAME_HISTORY("game_history", 3 * DAY),
         DECORATIONS("decorations", 3 * DAY),
@@ -265,8 +264,11 @@ object OfflineCache {
      * 建议在 App 启动时异步调用一次。
      */
     suspend fun pruneExpired() = withContext(Dispatchers.IO) {
-        if (AppPrefs.offlineCacheNeverExpire) return@withContext
         if (!::cacheDir.isInitialized) return@withContext
+        // Public posts can be hidden or removed. Retire the pre-community snapshot even on unlimited retention.
+        val retired = File(cacheDir, "message_board")
+        if (retired.isDirectory) cacheMutationLock.withLock { retired.deleteRecursively() }
+        if (AppPrefs.offlineCacheNeverExpire) return@withContext
         val now = System.currentTimeMillis()
         cacheDir.walkTopDown().filter { it.isFile }.forEach { file ->
             val dirName = file.parentFile?.name ?: return@forEach

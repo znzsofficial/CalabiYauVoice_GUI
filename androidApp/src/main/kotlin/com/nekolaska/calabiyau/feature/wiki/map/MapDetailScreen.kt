@@ -34,6 +34,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.ui.platform.LocalContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.FrostedOverlayPill
@@ -130,7 +135,7 @@ fun MapDetailScreen(
                     Modifier.sharedElement(
                         sharedContentState = rememberSharedContentState(key = sharedElementKey),
                         animatedVisibilityScope = animatedVisibilityScope,
-                        boundsTransform = { _, _ -> tween(350) },
+                        boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) },
                         clipInOverlayDuringTransition = remember(sharedTransitionScope, cardShape) {
                             OverlayClip(cardShape)
                         }
@@ -148,8 +153,15 @@ fun MapDetailScreen(
                 colors = mapCardColors()
             ) {
                 if (imageUrl != null) {
+                    val context = LocalContext.current
+                    val artwork = LocalSharedArtwork.current
+                    val request = remember(context, artwork, imageUrl) {
+                        ImageRequest.Builder(context).data(imageUrl).apply {
+                            artwork?.get(imageUrl)?.let { placeholderMemoryCacheKey(it).crossfade(false) }
+                        }.build()
+                    }
                     AsyncImage(
-                        model = imageUrl,
+                        model = request,
                         contentDescription = gameName(mapName),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

@@ -46,7 +46,7 @@ internal suspend fun ImageLoader.prefetchWikiPortraits(context: Context, urls: C
                 try {
                     portraitPrefetchBudget.run(url) {
                         // Another caller may have completed while this request waited.
-                        if (withContext(Dispatchers.IO) { isWikiPortraitCached(url) }) return@run
+                        if (withContext(Dispatchers.IO) { isWikiPortraitOnDisk(url) }) return@run
                         val result = execute(
                             ImageRequest.Builder(context)
                                 .data(url)
@@ -69,8 +69,8 @@ internal suspend fun ImageLoader.prefetchWikiPortraits(context: Context, urls: C
     }
 }
 
-private fun ImageLoader.isWikiPortraitCached(url: String): Boolean {
-    if (memoryCache?.get(MemoryCache.Key(url)) != null) return true
+// Prefetch populates disk only. A decoded image may have a size-specific key or outlive its file.
+private fun ImageLoader.isWikiPortraitOnDisk(url: String): Boolean {
     val snapshot = diskCache?.openSnapshot(url) ?: return false
     snapshot.close()
     return true

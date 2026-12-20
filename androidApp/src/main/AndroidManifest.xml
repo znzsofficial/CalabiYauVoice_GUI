@@ -60,7 +60,7 @@
         <activity
             android:name=".CrashReportActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar"
             android:process=":crash_report" />
 
         <service

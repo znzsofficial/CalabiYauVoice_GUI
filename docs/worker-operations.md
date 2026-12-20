@@ -57,6 +57,10 @@
 
 ### 日常维护
 
+按 Pages 项目的 `production_script_name` 筛选 `pagesFunctionsInvocationsAdaptiveGroups`。按状态分别记录成功、客户端断开和内部错误。D1 的 `d1AnalyticsAdaptiveGroups` 按绑定的数据库 ID 过滤，行数涵盖整个站点。比较社区上线前后时，按部署时间切分窗口，另看社区表汇总；函数执行成功数不能代替发帖成功数。
+
+2026-12-20 本地开发期间只读抽查，时间均为 UTC。从 00:00 到约 15:20，生产项目共 729 次调用，655 次成功、71 次客户端断开、3 次内部错误（07:42 和 09:17）。2.7.1 部署后从 14:47 至 15:20 的 36 次调用均成功。D1 当日截至约 15:19 读取 9,575 行、写入 213 行。北京时间当日截至 23:19 无新增公开主帖或回复，无法由此估算单次社区写入成本或失败率。
+
 - 在 `downloadPage/` 执行 `pnpm check`。它先用 [Worker 配置](../downloadPage/tsconfig.worker.json)检查严格 TypeScript 和 Cloudflare 绑定，再检查网页。单查后端可用 `pnpm check:worker`。构建命令 `pnpm build` 将 TS 入口打包为 `dist/_worker.js`，不执行部署。
 - `pnpm test:worker` 用 Miniflare 和本地 D1/R2 验证鉴权、并发、事务、代理和下载。测试直接导入可擦除类型的 TS 源码，本次使用 Node 26.13.1。变更旧接口时增加 [`pnpm test:compat`](../scripts/community/README.md)，需本地 Git 含 `22e5d05`。
 - TS 迁移本身没有新增 SQL 或调整社区开关。当前后端仍需 0015 至 0017，回退时遵循上面的数据保护顺序。

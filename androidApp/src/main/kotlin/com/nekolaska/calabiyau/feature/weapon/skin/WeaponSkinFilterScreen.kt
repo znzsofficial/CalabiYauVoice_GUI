@@ -2,6 +2,8 @@ package com.nekolaska.calabiyau.feature.weapon.skin
 
 import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.i18n.gameName
+import com.nekolaska.calabiyau.core.i18n.gameTerms
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,9 +125,9 @@ fun WeaponSkinFilterScreen(
                     (selectedWeaponCategory == null || skin.weaponCategory == selectedWeaponCategory) &&
                     (selectedQuality == null || skin.quality == selectedQuality) &&
                     (searchQuery.isBlank() || skin.name.contains(searchQuery, ignoreCase = true)
-                            || skin.weapon.contains(searchQuery, ignoreCase = true)
-                            || skin.weaponCategory.contains(searchQuery, ignoreCase = true)
-                            || skin.weaponType.contains(searchQuery, ignoreCase = true))
+                            || gameTerms.matches(skin.weapon, searchQuery)
+                            || gameTerms.matches(skin.weaponCategory, searchQuery)
+                            || gameTerms.matches(skin.weaponType, searchQuery))
         }.let { filtered ->
             if (selectedQuality == null) {
                 filtered.sortedWith(
@@ -430,7 +432,7 @@ private fun WeaponSkinDetailSheet(
     }
     CatalogDetailSheet(
         title = skin.name,
-        subtitle = skin.weapon,
+        subtitle = gameName(skin.weapon),
         onDismiss = onDismiss,
         images = images,
         qualityLabel = skin.quality?.let { catalogQualityLabel(it.level) },
