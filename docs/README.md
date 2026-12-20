@@ -43,7 +43,7 @@
 
 ## 发布记录
 
-当前 Android 版本为 [2.7.0（80）](releases/2.7.0.md)，发布于 2026-12-20。APK 指纹、部署和验证结果见[历版发布记录](releases/README.md)，下载地址及归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+当前 Android 版本为 [2.7.1（81）](releases/2.7.1.md)，发布于 2026-12-20。APK 指纹、部署和验证结果见[历版发布记录](releases/README.md)，下载地址及归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
 ## 历史审查与交接
 

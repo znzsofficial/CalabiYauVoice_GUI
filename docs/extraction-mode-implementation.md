@@ -33,7 +33,7 @@ Android 按**基点、升变、危峰**读取掉落图鉴、容器全表和单�
 
 ### 难度隔离和失败恢复
 
-- 图鉴、全表、反查索引、分片及已验证绑定都按难度隔离。基点复用过旧 Wiki 标题，但使用新的缓存键。开发版不再读取旧合并页或旧反查绑定。仅在路由和状态解码时把旧难度键 `legacy` 还原为基点，重新读取基点资料。
+- 图鉴、全表、反查索引、分片及已验证绑定都按难度隔离。基点复用过旧 Wiki 标题，但使用新的缓存键。从 2.7.1 起不再读取旧合并页或旧反查绑定。仅在路由和状态解码时把旧难度键 `legacy` 还原为基点，重新读取基点资料。
 - 分片名称集合、图鉴声明和全表实际结构通过校验才发布。索引已移动物品而新分片未到齐时，只回退该物品在本难度的已验证绑定，保留其离线时间。其它难度及未有记录的物品不共享这个回退。
 - 来源和容器资料分别加载、更新和报错。候选配图只使用已验证的物品名与品质身份；遇到同名歧义或缺图保留占位。品质编号被省略时，只在同一物品与反查分片有唯一对应时恢复旧筛选或关联，不把同名的「臻藏」强行套到另一个档。
 - 解析与缓存入口在 [`feature/wiki/extraction`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/wiki/extraction/)；`ExtractionCatalogRemoteSource` 负责专题串行读取，`ExtractionDropRateSource` 管理难度分片和离线绑定。搜词、品质和来源筛选只处理已加载资料。
@@ -62,7 +62,7 @@ Android 按**基点、升变、危峰**读取掉落图鉴、容器全表和单�
 
 [件数原始配置核对](https://github.com/znzsofficial/CalabiYauVoice_GUI/blob/efef086418683c25467f77563fa0289d12e09d0f/docs/extraction-mode-implementation.md#件数配置溯源)保留超额行、末档重复与旧表的对照。仍需可核验的游戏抽取规则或同难度、同阶段的游戏样本。
 
-#### Android 开发版适配
+#### Android 分难度适配
 
 [拆分时的实抓回放](https://github.com/znzsofficial/CalabiYauVoice_GUI/blob/efef086418683c25467f77563fa0289d12e09d0f/docs/extraction-mode-implementation.md#android-开发版适配)记录六份正文、三组索引及 24 份分片的核对范围。`WIKI_DEC04_SPLIT_DIR` 与较早的阶段异常样本分别使用，文件格式见快照索引。
 

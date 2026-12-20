@@ -53,7 +53,7 @@
 
 侧栏登录、普通浏览和弹窗的宿主边界见 [WebView 与身份](android-webview-auth.md)。原生写入绑定发起时的账号与任务，页面退出后不得自动重放。留言板身份轮询限于 STARTED，草稿与待确认发送按身份隔离，见[客户端契约](user-system-backend.md#客户端契约要点)。
 
-开发版侧栏「社区」直接打开 `core/navigation/MessageBoardScreen.kt`，首屏请求社区帖子。加载时沿用社区页签与卡片骨架，旧留言草稿只影响当前身份的编辑器。`BoardIdentity` 处理账号切换，`BoardPages` 管理公共分页和讨论，`CommunityHistory` 只保留当前会话的列表定位信息。排查草稿、身份过期或深页返回时，先看[社区状态边界](user-system-backend.md#社区扩展默认关闭)和[本地复现步骤](../scripts/community/README.md)。
+从 2.7.1 起，侧栏「社区」直接打开 `core/navigation/MessageBoardScreen.kt`，首屏请求社区帖子。加载时沿用社区页签与卡片骨架，旧留言草稿只影响当前身份的编辑器。`BoardIdentity` 处理账号切换，`BoardPages` 管理公共分页和讨论，`CommunityHistory` 只保留当前会话的列表定位信息。排查草稿、身份过期或深页返回时，先看[社区状态边界](user-system-backend.md#社区扩展默认关闭)和[本地复现步骤](../scripts/community/README.md)。
 
 ## 原生覆盖边界
 
