@@ -16,7 +16,9 @@ internal data class PendingBoardPost(
     // Local draft owner is not necessarily the server's submitting identity.
     // null marks a pre-fix uncertain request whose transport identity is unknown.
     val submissionActor: String? = null,
-    val targetBid: String? = null
+    val targetBid: String? = null,
+    val title: String? = null,
+    val topic: String? = null
 )
 
 @Serializable
@@ -25,7 +27,9 @@ internal data class BoardDraft(
     val replyToId: Long? = null,
     val replyToName: String? = null,
     val pending: PendingBoardPost? = null,
-    val targetUnavailable: Boolean = false
+    val targetUnavailable: Boolean = false,
+    val title: String = "",
+    val topic: String? = null
 ) {
     val replyTargetIssue: Int?
         get() = when {
@@ -60,6 +64,8 @@ internal class BoardDraftStore(
             targetUnavailable = old.targetUnavailable && !targetChanged))
     }
 
+    fun editPost(title: String, topic: String) = put(null, get(null).copy(title = title, topic = topic))
+
     /** Background refresh may invalidate a target, but must never rewrite an uncertain payload. */
     fun markTargetUnavailable(threadId: Long?) {
         val old = get(threadId)
@@ -77,6 +83,7 @@ internal class BoardDraftStore(
         val draft = get(threadId)
         draft.replyTargetIssue?.let { throw DraftBlocked(it) }
         val content = draft.content.trim()
+        val title = draft.title.trim().ifEmpty { null }
         val replyTo = if (threadId == null) null else draft.replyToId ?: threadId
         val previous = draft.pending
         if (previous != null && previous.content == content && previous.replyToId == replyTo) {
@@ -85,13 +92,14 @@ internal class BoardDraftStore(
             if (previousSubmission != submissionActor) throw DraftBlocked(R.string.core_ui_pending)
         }
         if (previous != null && previous.content == content && previous.authorName == authorName &&
-            previous.actor == actor && previous.replyToId == replyTo) {
+            previous.actor == actor && previous.replyToId == replyTo && previous.title == title && previous.topic == draft.topic) {
             // Server retains deduplication records for seven days. Do not silently
             // resend an uncertain request after that guarantee expires.
             if (now() - previous.createdAt >= 7L * 24 * 60 * 60 * 1000) throw DraftBlocked(R.string.account_expired_draft)
             return previous
         }
-        val pending = PendingBoardPost(content, authorName, actor, replyTo, UUID.randomUUID().toString(), now(), submissionActor, targetBid)
+        val pending = PendingBoardPost(content, authorName, actor, replyTo, UUID.randomUUID().toString(), now(), submissionActor, targetBid,
+            title, draft.topic)
         put(threadId, draft.copy(pending = pending))
         return pending
     }

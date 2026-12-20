@@ -19,7 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
-private class TestBoardPreferences : BoardPreferences {
+internal class TestBoardPreferences : BoardPreferences {
     override var nickname: String? = null
     override var postAsGuest = true
     override var lastIdentity: String? = null

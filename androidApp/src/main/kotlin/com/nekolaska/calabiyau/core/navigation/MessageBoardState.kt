@@ -11,6 +11,7 @@ import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import com.nekolaska.calabiyau.core.wiki.WikiUserApi
 import data.ApiResult
 import data.CustomUserApi
+import data.CommunityTopic
 import data.CustomUserProfile
 import data.ProfileComment
 import data.ProfileCommentsResponse
@@ -44,7 +45,8 @@ internal data class BoardPage(
 
     fun afterDelete(comment: ProfileComment): BoardPage {
         fun ProfileComment.deletedCopy() = copy(deleted = true, content = "该留言已删除", authorBid = "", authorWikiUserId = null,
-            authorName = "已删除留言", authorTag = null, authorAvatarUrl = null, replyToName = null, replyToTag = null)
+            authorName = "已删除留言", authorTag = null, authorAvatarUrl = null, replyToName = null, replyToTag = null,
+            title = null, replyPreview = null, likeCount = 0)
         val newRoot = when {
             root?.id == comment.id -> root.deletedCopy()
             root != null && root.id == comment.rootId && !comment.deleted -> root.copy(replyCount = (root.replyCount - 1).coerceAtLeast(0))
@@ -53,7 +55,7 @@ internal data class BoardPage(
         val updated = comments.map {
             when {
                 it.id == comment.id -> it.deletedCopy()
-                it.replyToId == comment.id -> it.copy(replyToName = "已删除留言", replyToTag = null)
+                it.replyToId == comment.id -> it.copy(replyToName = "已删除留言", replyToTag = null, replyPreview = null)
                 else -> it
             }
         }
@@ -91,7 +93,8 @@ internal class MessageBoardState(
     private val deleteRemote: suspend (Long, String) -> ApiResult<Unit> = CustomUserApi::deleteComment,
     private val textFor: (Int, String) -> String = { _, fallback -> fallback },
     private val errorText: (ApiResult.Error) -> String = { it.message },
-    private val invalidateListCache: suspend () -> Unit = { OfflineCache.invalidate(OfflineCache.Type.MESSAGE_BOARD, "public_list") }
+    private val invalidateListCache: suspend () -> Unit = { OfflineCache.invalidate(OfflineCache.Type.MESSAGE_BOARD, "public_list") },
+    private val source: CommunitySource? = null
 ) {
     var userInfo by mutableStateOf<WikiUserApi.UserInfo?>(null)
         private set
@@ -123,8 +126,35 @@ internal class MessageBoardState(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    val community = source?.let { CommunityState(scope, cookies, { error = errorText(it) }) }
+    var filter by mutableStateOf(CommunityFilter())
+        private set
+    var published by mutableIntStateOf(0)
+        private set
+    var pageRevision by mutableIntStateOf(0)
+        private set
     private val drafts = BoardDraftStore({ preferences.draftsJson }, { preferences.draftsJson = it })
     private var draftVersion by mutableIntStateOf(0)
+    private fun editable() = !posting && (postingAsGuest || (identityLoaded && cookies() == identityCookie))
+    val postTitle: String get() { draftVersion; return if (postingAsGuest || cookies() == identityCookie) drafts.get(null).title else "" }
+    val postTopic: CommunityTopic get() {
+        draftVersion
+        return CommunityTopic.entries.find { it.wire == drafts.get(null).topic } ?: filter.topic ?: CommunityTopic.GENERAL
+    }
+    fun editPost(title: String, topic: CommunityTopic) {
+        if (community == null || threadId != null || !editable() || title.length > 60 || title.any { it in "\r\n\u2028\u2029" }) return
+        drafts.editPost(title, topic.wire)
+        draftVersion++
+    }
+
+    fun changeFilter(value: CommunityFilter) {
+        if (community == null || threadId != null || posting || deletingId != null || value == filter) return
+        cancelRead()
+        filter = value
+        boardPage = null; pageLoaded = false
+        restorePage(BoardPage())
+        load(null)
+    }
     val replyTargetIssue: Int?
         get() { draftVersion; return drafts.get(threadId).replyTargetIssue }
     val replyTargetUnavailable: Boolean get() = replyTargetIssue != null
@@ -133,6 +163,9 @@ internal class MessageBoardState(
         set(value) {
             if (!postingAsGuest && (!identityLoaded || cookies() != identityCookie)) { syncIdentity(); return }
             if (value.length <= 200) {
+                if (community != null && threadId == null && drafts.get(null).topic == null) {
+                    drafts.editPost(postTitle, postTopic.wire)
+                }
                 drafts.edit(threadId, value, replyTarget?.id, replyTarget?.displayAuthor())
                 draftVersion++
             }
@@ -166,7 +199,7 @@ internal class MessageBoardState(
             if (posting || loading || deletingId != null) return false
             if (!postingAsGuest && !identityLoaded) return false
             val discussionAcceptsReplies = threadId == null || root?.deleted == false
-            return discussionAcceptsReplies && draft.isNotBlank()
+            return discussionAcceptsReplies && draft.isNotBlank() && (community == null || threadId != null || postTitle.isNotBlank())
         }
 
     fun togglePostingAsGuest() {
@@ -183,11 +216,12 @@ internal class MessageBoardState(
     }
 
     private fun bindDraftIdentity() {
-        drafts.useIdentity(when {
+        val owner = when {
             postingAsGuest -> "guest:$guestId"
             identityLoaded -> userInfo?.id?.let { "wiki:$it" } ?: "guest:$guestId"
             else -> null
-        })
+        }
+        drafts.useIdentity(if (community != null && owner != null) "community:$owner" else owner)
         draftVersion++
     }
 
@@ -204,6 +238,7 @@ internal class MessageBoardState(
     }
 
     private fun refreshIdentity() {
+        community?.reset()
         val token = ++authGeneration
         identityJob?.cancel()
         identityLoaded = false
@@ -223,6 +258,7 @@ internal class MessageBoardState(
                     is ApiResult.Success -> {
                         if (token != authGeneration || cookies() != cookie) return@launch
                         userInfo = WikiUserApi.UserInfo(result.value.wikiUserId, result.value.bid)
+                        community?.bind(result.value.wikiUserId, cookie)
                     }
                     is ApiResult.Error -> {
                         if (token == authGeneration) {
@@ -298,7 +334,7 @@ internal class MessageBoardState(
     private fun savePage() {
         if (!pageLoaded) return
         val id = threadId
-        if (id == null) boardPage = page() else threadPages[id] = page()
+        if (id == null) boardPage = page() else if (community == null) threadPages[id] = page()
     }
     private fun cancelRead() {
         generation++
@@ -356,7 +392,7 @@ internal class MessageBoardState(
         // 首屏主列表：先渲染磁盘缓存（公开数据，身份类 UI 由独立状态驱动），
         // 网络刷新在后台继续，完成后无感覆盖。缓存读取独立于 listJob（不受取消影响），
         // 仅在期间没有新数据到达时渲染。
-        if (cursor == null && focusId == null && selected == null && comments.isEmpty()) {
+        if (community == null && cursor == null && focusId == null && selected == null && comments.isEmpty()) {
             scope.launch {
                 readListCache()?.let { cached ->
                     bestEffort {
@@ -378,8 +414,10 @@ internal class MessageBoardState(
         loading = true; error = null
         listJob = scope.launch {
             try {
-                val publish = if (cursor == null && focusId == null && selected == null) reserveListWrite() else null
-                when (val result = fetchPage(cursor, selected, focusId)) {
+                val publish = if (community == null && cursor == null && focusId == null && selected == null) reserveListWrite() else null
+                val response = if (source == null) fetchPage(cursor, selected, focusId)
+                    else source.page(filter, selected, cursor, focusId)
+                when (val result = response) {
                     is ApiResult.Success -> if (token == generation) {
                         val data = result.value
                         networkSucceeded = true
@@ -388,6 +426,7 @@ internal class MessageBoardState(
                         nextCursor = data.nextCursor; total = data.total
                         root = data.root
                         pinned = data.pinnedComments
+                        if (cursor == null) pageRevision++
                         val target = replyTarget
                         if ((identityLoaded || postingAsGuest) && (data.root?.deleted == true || comments.any { it.id == target?.id && it.deleted } ||
                                 (target != null && cursor == null && !data.hasMore && comments.none { it.id == target.id }))) {
@@ -407,6 +446,12 @@ internal class MessageBoardState(
                             return@launch
                         }
                         if (selected != null && result.invalidatesDiscussion()) {
+                            if (community != null) {
+                                boardPage = boardPage?.let { old ->
+                                    old.copy(comments = old.comments.filterNot { it.id == selected }, pinned = old.pinned.filterNot { it.id == selected })
+                                }
+                                community.clearBookmarks()
+                            }
                             restorePage(page().afterLoadFailure(result))
                             threadPages.remove(selected)
                             pageLoaded = false
@@ -428,7 +473,9 @@ internal class MessageBoardState(
         }
         val authorName = if (cookie.isNullOrBlank()) nickname.trim().ifBlank { null } else null
         val actor = drafts.currentOwner ?: return
-        val submissionActor = if (cookie.isNullOrBlank()) "guest:$guestId" else userInfo?.id?.let { "wiki:$it" } ?: return
+        val ownerId = if (cookie.isNullOrBlank()) null else userInfo?.id ?: return
+        val submissionActor = if (ownerId == null) "guest:$guestId" else "wiki:$ownerId"
+        val authToken = authGeneration
         val targetBid = root?.targetBid ?: "__public__"
         val pending = try { drafts.prepare(selected, authorName, actor, submissionActor, targetBid) }
             catch (e: DraftBlocked) { error = textFor(e.label, "留言未发送"); return }
@@ -439,11 +486,26 @@ internal class MessageBoardState(
                     error = textFor(R.string.core_ui_draft_error, "待发送留言保存失败")
                     return@launch
                 }
-                when (val result = post(pending.targetBid ?: targetBid, pending, cookie, guestId)) {
+                if (community != null && !postingAsGuest && (authToken != authGeneration || cookies() != cookie)) {
+                    error = textFor(R.string.core_ui_changed_unsent, "登录身份已切换，本次未发送")
+                    return@launch
+                }
+                val response = if (source == null) post(pending.targetBid ?: targetBid, pending, cookie, guestId)
+                    else source.publish(pending, cookie?.takeIf { it.isNotBlank() }, ownerId, guestId)
+                if (community != null && !postingAsGuest && (authToken != authGeneration || cookies() != cookie)) {
+                    if (response is ApiResult.Success) drafts.acknowledge(selected, pending.requestId, actor)
+                    return@launch
+                }
+                when (val result = response) {
                     is ApiResult.Success -> {
                         drafts.acknowledge(selected, pending.requestId, actor)
                         draftVersion++
                         if (postingAsGuest || (identityLoaded && identityCookie == cookie)) replyTarget = null
+                        if (community != null && selected == null) {
+                            published++
+                            filter = CommunityFilter(CommunityTopic.entries.find { it.wire == pending.topic })
+                            boardPage = null; restorePage(BoardPage()); pageLoaded = false
+                        }
                         load(null)
                     }
                     is ApiResult.Error -> {

@@ -1,0 +1,22 @@
+<resources>
+    <string name="community_title">Community</string>
+    <string name="community_guest">Guest</string>
+    <string name="community_feed">Feed</string>
+    <string name="community_topics">Boards</string>
+    <string name="community_general">Chat</string>
+    <string name="community_guides">Guides</string>
+    <string name="community_team">Team up</string>
+    <string name="community_feedback">Feedback</string>
+    <string name="community_bookmarks">Saved</string>
+    <string name="community_empty">No saved posts yet</string>
+    <string name="community_save">Save post</string>
+    <string name="community_unsave">Unsave post</string>
+    <string name="community_like">Like</string>
+    <string name="community_unlike">Unlike</string>
+    <string name="community_search">Search posts</string>
+    <string name="community_search_hint">Title or text</string>
+    <string name="community_new">New post</string>
+    <string name="community_subject">Title</string>
+    <string name="community_closed">Community is unavailable</string>
+    <string name="community_changed">Account changed. Action incomplete.</string>
+</resources>

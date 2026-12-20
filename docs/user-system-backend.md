@@ -127,6 +127,12 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 
 依赖 [0016 与上线开关](worker-operations.md#部署与运维)。`COMMUNITY_ENABLED` 未设为字符串 `1` 时新增入口返回 `404 / COMMUNITY_UNAVAILABLE`。保留原留言板接口与响应字段，客户端遇到关闭状态保留草稿，不得去掉标题或板块重新提交。
 
+**Android 联调**：`-PcommunityPreview=true` 仅在 Debug 构建启用。默认 Debug 与 Release 走原留言板。`CommunityApi` 使用专用 `GET/POST /api/user/community/posts` 和 `/api/user/community/replies`，旧 Worker 不识别路径时不能把只有正文的留言当成新帖发出。GET 自动限定公共入口并启用社区字段；POST 使用 `targetBid: "__public__"`，主帖必填标题，实名发帖和回复必传 `expectedWikiUserId`。下列原路径表示服务端兼容接口，新客户端不回退写入。
+
+`MessageBoardState` 复用按讨论分页、草稿及返回位置管理。社区草稿按 `community:` 前缀与原留言板隔离，待确认载荷包含板块、标题、回复目标和请求编号。`CommunityState` 只在当前会话内保存互动与收藏，翻页补查新增 ID；写入结果不确定时只回读，不自动重发。社区列表不读取或覆盖原留言板的 `public_list`，离开讨论不保留引用摘要页。
+
+`CommunityBoardPreview.kt` 用本地夹具渲染实际界面，`CommunityPreviews.kt` 保留六页设计原型。`CommunityApiTest` 在安装 `downloadPage` 依赖后启动仅监听回环地址的临时 Worker，用模拟 Wiki 身份与本地 D1 验证请求；未安装依赖时跳过。Android 构建开关不替换站点地址，联调测试不向生产提交内容。
+
 - 公共主帖继续使用 `POST /api/user/comments`，额外传单行 `title`（1–60，长度按 UTF-16）和 `topic`：`general` 综合交流、`guides` 攻略研究、`team` 组队招募、`feedback` 反馈建议。只传标题默认综合；只传板块不接受。正文仍为 1–200。个人板和回复不接受标题或板块。游客仍可发帖，实名发帖或回复可附 `expectedWikiUserId` 防止切号。新帖指纹包含标题和板块；两者均省略时沿用旧指纹与原 ID。管理搜索包含标题，审核列表在正文前展示标题，软删除同时清空标题和正文。
 - `GET /api/user/comments?bid=__public__&community=1` 返回 `title`、`topic` 和 `likeCount`。旧公共主帖标题为空、归入综合。可按 `topic` 和 `q`（最长 60，按标题或正文作字面子串匹配）组合筛选，两者均可单独启用社区字段；总数、分页和置顶使用相同条件。默认仍按发布时间、ID 倒序。公共列表不返回本人互动状态。
 - `GET/POST /api/user/replies?community=1` 使用原 `rootId` / `replyToId` 规则。`replyPreview` 只取同一讨论内可见的直接父留言前 80 个字符，不存引用副本；父留言隐藏或删除后，重新读取和重放原回执均无摘要。客户端不能把摘要写入长期离线缓存。

@@ -570,7 +570,8 @@ test('community is closed by default while old clients can still post, read and 
   const local = (path, method='GET', body) => worker.fetch(new Request(base+'/api/user/'+path,
     { method, headers:user('Alice'), body:body && JSON.stringify(body) }), {DB:db}, {});
   const legacy = {targetBid:'__public__',content:'old client'};
-  for (const response of [await local('comments?bid=__public__&topic=team'), await local('replies?rootId=1&community=1'),
+  for (const response of [await local('community/posts'),await local('community/replies','POST',{...legacy,replyToId:1}),
+    await local('comments?bid=__public__&topic=team'), await local('replies?rootId=1&community=1'),
     await local('comments','POST',{...legacy,title:'new post'}), await local('interactions?ids=1'),
     await local('interactions','PUT',{commentId:1,kind:'like',expectedWikiUserId:101}), await local('bookmarks')]) {
     assert.equal((await response.json()).errorCode,'COMMUNITY_UNAVAILABLE');

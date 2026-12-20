@@ -39,6 +39,8 @@ object CustomUserApi {
 
     private val json = SharedJson
 
+    val community by lazy { CommunityApi(client.newBuilder().followRedirects(false).build(), baseUrl()) }
+
     // 同一 Cookie 的 session 结果短期复用：留言板等页面每次进入都会确认身份，
     // 60 秒内免一次 Worker→SMW 两跳请求。账号切换由 Cookie 变化自然失效。
     private var sessionCache: Pair<String, Pair<TimeSource.Monotonic.ValueTimeMark, UserSession>>? = null

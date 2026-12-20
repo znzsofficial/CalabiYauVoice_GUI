@@ -7,6 +7,7 @@ import { listComments, listReplies } from "./commentQueries.js";
 import { postComment, deleteComment } from "./comments.js";
 import { likes } from "./likes.js";
 import { interactions } from "./interactions.js";
+import { requireCommunity } from "./community.js";
 import { admin } from "./admin.js";
 import { notifications } from "./notifications.js";
 import { recordUsage } from "./usage.js";
@@ -23,6 +24,17 @@ export default {
       if (url.pathname.startsWith("/api/user/") || url.pathname.startsWith("/api/admin/")) {
         requireDb(env);
         if (url.pathname.startsWith("/api/admin/")) return await admin(request, env, url, ctx);
+        // A distinct path prevents old Workers silently accepting only the body of a new post.
+        if (url.pathname === '/api/user/community/posts' || url.pathname === '/api/user/community/replies') {
+          requireCommunity(env);
+          const reply = url.pathname.endsWith('/replies');
+          url.searchParams.set('community', '1');
+          if (request.method === 'POST') return await postComment(request, env, url, reply);
+          if (request.method === 'GET') {
+            url.searchParams.set('bid', '__public__');
+            return await (reply ? listReplies : listComments)(request, env, url);
+          }
+        }
         switch (`${request.method} ${url.pathname}`) {
           case "GET /api/user/profile": return await getProfile(request, env, url);
           case "GET /api/user/session": return await getSession(request, env);

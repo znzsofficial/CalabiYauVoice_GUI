@@ -20,6 +20,10 @@ export async function postComment(request, env, url, reply = false) {
   const requestedTarget = text(body.targetBid, "targetBid", 128, true);
   checkActor(body.expectedWikiUserId, user);
   const { topic, title } = postFields(body, requestedTarget, reply);
+  if (url.pathname.startsWith('/api/user/community/')) {
+    if (requestedTarget !== '__public__' || (!reply && !title)) throw new HttpError(400, '社区帖子缺少标题或目标无效');
+    if (user && body.expectedWikiUserId == null) throw new HttpError(400, '缺少当前账号');
+  }
   const community = title != null || url.searchParams.get('community') === '1';
   if (community) requireCommunity(env);
   const content = text(body.content, "content", 200, true);

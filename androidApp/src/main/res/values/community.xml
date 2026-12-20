@@ -1,0 +1,22 @@
+<resources>
+    <string name="community_title">社区</string>
+    <string name="community_guest">匿名发言</string>
+    <string name="community_feed">广场</string>
+    <string name="community_topics">板块</string>
+    <string name="community_general">综合交流</string>
+    <string name="community_guides">攻略研究</string>
+    <string name="community_team">组队招募</string>
+    <string name="community_feedback">反馈建议</string>
+    <string name="community_bookmarks">收藏</string>
+    <string name="community_empty">还没有收藏的帖子</string>
+    <string name="community_save">收藏帖子</string>
+    <string name="community_unsave">取消收藏</string>
+    <string name="community_like">点赞</string>
+    <string name="community_unlike">取消点赞</string>
+    <string name="community_search">搜索帖子</string>
+    <string name="community_search_hint">标题或正文</string>
+    <string name="community_new">发布帖子</string>
+    <string name="community_subject">标题</string>
+    <string name="community_closed">社区暂未开放</string>
+    <string name="community_changed">账号已切换，操作未完成</string>
+</resources>

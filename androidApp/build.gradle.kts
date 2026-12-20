@@ -107,7 +107,12 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            val community = providers.gradleProperty("communityPreview").orNull == "true"
+            buildConfigField("boolean", "COMMUNITY_PREVIEW", community.toString())
+        }
         getByName("release") {
+            buildConfigField("boolean", "COMMUNITY_PREVIEW", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

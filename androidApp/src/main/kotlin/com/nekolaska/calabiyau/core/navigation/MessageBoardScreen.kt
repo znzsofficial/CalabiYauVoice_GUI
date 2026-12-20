@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.BuildConfig
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -80,13 +81,10 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
     val strings = LocalResources.current
     val scope = rememberCoroutineScope()
     val state = remember(scope) {
-        MessageBoardState(scope, textFor = { id, _ -> strings.getString(id) }, errorText = { strings.accountError(it) })
+        MessageBoardState(scope, textFor = { id, _ -> strings.getString(id) }, errorText = { strings.accountError(it) },
+            source = if (BuildConfig.COMMUNITY_PREVIEW) CommunitySource() else null)
     }
     val notifications = remember(scope) { BoardNotificationsState(scope) }
-    val showSnack = rememberSnackbarLauncher()
-    val haptics = LocalHapticFeedback.current
-    val copyCommentText = rememberPlainTextClipboardCopier { showSnack(strings.getString(R.string.core_ui_copied)) }
-    var showNotifications by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state, notifications, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -100,14 +98,39 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
     LaunchedEffect(state.userInfo?.id) {
         if (state.userInfo != null) notifications.refresh()
     }
+    MessageBoardContent(state, notifications, onBack)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardNotificationsState, onBack: () -> Unit) {
+    val strings = LocalResources.current
+    val showSnack = rememberSnackbarLauncher()
+    val haptics = LocalHapticFeedback.current
+    val copyCommentText = rememberPlainTextClipboardCopier { showSnack(strings.getString(R.string.core_ui_copied)) }
+    var showNotifications by remember { mutableStateOf(false) }
     var profileAuthor by remember { mutableStateOf<ProfileComment?>(null) }
     var deleteTarget by remember { mutableStateOf<ProfileComment?>(null) }
     val thread = state.threadId != null
-    val busy = state.posting || state.deletingId != null
+    val social = state.community
+    val busy = state.posting || state.deletingId != null || social?.busy == true
+    var editing by remember(state.published) { mutableStateOf(false) }
+    if (social != null) {
+        var loadedRevision by remember { mutableIntStateOf(-1) }
+        LaunchedEffect(state.userInfo?.id, state.identityLoaded, state.pageRevision, state.threadId, state.loading) {
+            if (state.identityLoaded && state.userInfo != null && !state.loading) {
+                val rows = listOfNotNull(state.root) + state.pinned + state.comments
+                val revision = state.pageRevision
+                social.hydrate(rows.filterNot { it.deleted }.map { it.id }.toSet(), loadedRevision != revision)
+                loadedRevision = revision
+            }
+        }
+    }
     val back = { if (thread) state.closeThread() else onBack() }
     BackHandler(enabled = thread || busy) { if (!busy) state.closeThread() }
     val listPositions = remember { mutableMapOf<Long, LazyListState>() }
     val listState = listPositions.getOrPut(state.threadId ?: 0L) { LazyListState() }
+    if (social != null) LaunchedEffect(state.filter, state.published) { listPositions[0L]?.scrollToItem(0) }
     LaunchedEffect(state.focusedReplyId, state.loading, state.focusScrollPending) {
         val index = state.comments.indexOfFirst { it.id == state.focusedReplyId }
         if (state.focusScrollPending && !state.loading && state.root != null && index >= 0) {
@@ -117,15 +140,25 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
     }
 
     Scaffold(
+        floatingActionButton = {
+            if (social != null && !thread && !busy) FloatingActionButton(onClick = { editing = true },
+                shape = AppShapes.compactCard,containerColor = MaterialTheme.colorScheme.primary) {
+                Icon(Icons.Outlined.Edit,stringResource(R.string.community_new))
+            }
+        },
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Horizontal + WindowInsetsSides.Top
         ),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        containerColor = if (social != null) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        if (thread) stringResource(R.string.core_ui_discussion) else stringResource(R.string.core_ui_board),
+                        stringResource(when {
+                            thread -> R.string.core_ui_discussion
+                            social != null -> R.string.community_title
+                            else -> R.string.core_ui_board
+                        }),
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -168,6 +201,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                 .padding(padding)
                 .consumeWindowInsets(padding)
         ) {
+            if (!thread && social != null) CommunityFilters(state, !busy)
             key(state.threadId) {
                 val displayComments = if (thread) state.comments
                 else state.comments.filterNot { row -> state.pinned.any { it.id == row.id } }
@@ -177,7 +211,8 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = AppSpacing.large),
+                    contentPadding = PaddingValues(AppSpacing.screen, AppSpacing.large, AppSpacing.screen,
+                        if (social != null && !thread) 96.dp else AppSpacing.large),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (!thread && state.pinned.isNotEmpty()) {
@@ -204,6 +239,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                             CommentItem(
                                 comment = comment,
                                 isPinned = true,
+                                social = social,
                                 canDelete = !busy && !state.loading && state.userInfo?.let { user ->
                                     comment.isOwnedBy(user.id, user.name)
                                 } == true,
@@ -246,6 +282,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                                 CommentItem(
                                     comment = root,
                                     isRootThread = true,
+                                    social = social,
                                     canDelete = !busy && !state.loading && !root.deleted && state.userInfo?.let { user ->
                                         root.isOwnedBy(user.id, user.name)
                                     } == true,
@@ -280,6 +317,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                         CommentItem(
                             comment = comment,
                             isThreadReply = thread,
+                            social = social,
                             canDelete = !busy && !state.loading && !comment.deleted && state.userInfo?.let { user ->
                                 comment.isOwnedBy(user.id, user.name)
                             } == true,
@@ -401,12 +439,31 @@ internal fun MessageBoardScreen(onBack: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
                 }
-            } else {
+            } else if (social == null || thread) {
                 BoardComposerPanel(
                     state = state,
                     thread = thread,
                     busy = busy
                 )
+            } else Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+    if (social != null && editing) {
+        ModalBottomSheet(onDismissRequest = { if (!busy) editing = false }, shape = AppShapes.sheet,
+            sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.padding(horizontal = 20.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.community_new),style = MaterialTheme.typography.titleLarge,fontWeight = FontWeight.Bold)
+                    val editable = !busy && (state.identityLoaded || state.postingAsGuest)
+                    CommunityTopics(state.postTopic,editable) { state.editPost(state.postTitle,it) }
+                    OutlinedTextField(state.postTitle, { state.editPost(it,state.postTopic) }, Modifier.fillMaxWidth(),
+                        enabled = editable,singleLine = true,shape = AppShapes.compactCard,
+                        label = { Text(stringResource(R.string.community_subject)) },
+                        supportingText = { Text("${state.postTitle.length} / 60") })
+                    state.error?.let { Text(it,color = MaterialTheme.colorScheme.error,style = MaterialTheme.typography.bodySmall) }
+                }
+                BoardComposerPanel(state, false, busy)
             }
         }
     }
@@ -474,7 +531,9 @@ private fun BoardComposerPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                when {
+                if (state.community != null) {
+                    CommunityIdentity(state, busy) { editingNickname = !editingNickname }
+                } else when {
                     state.postingAsGuest -> {
                         Surface(
                             onClick = { editingNickname = !editingNickname },
@@ -1011,6 +1070,7 @@ private fun CommentItemSkeleton() {
 @Composable
 private fun CommentItem(
     comment: ProfileComment,
+    social: CommunityState? = null,
     isPinned: Boolean = false,
     isRootThread: Boolean = false,
     isThreadReply: Boolean = false,
@@ -1067,7 +1127,7 @@ private fun CommentItem(
         isRootThread -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         else -> null
     }
-    val shape = smoothCornerShape(16.dp)
+    val shape = if (social != null) AppShapes.card else smoothCornerShape(16.dp)
 
     Surface(
         modifier = Modifier
@@ -1082,8 +1142,8 @@ private fun CommentItem(
                 } else mod
             },
         shape = shape,
-        color = containerColor,
-        border = border
+        color = if (social != null) MaterialTheme.colorScheme.surfaceContainerLow else containerColor,
+        border = if (social != null) null else border
     ) {
         Column(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1163,6 +1223,7 @@ private fun CommentItem(
                     }
                 }
             }
+            comment.title?.let { Text(it,style = MaterialTheme.typography.titleMedium,fontWeight = FontWeight.Bold) }
             if (comment.replyToId != null) {
                 Surface(
                     shape = AppShapes.chip,
@@ -1178,12 +1239,17 @@ private fun CommentItem(
                     )
                 }
             }
+            comment.replyPreview?.let {
+                Text(it,style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,overflow = TextOverflow.Ellipsis)
+            }
             Text(
                 comment.content,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            if (action != null) {
+            if (social != null) CommunityActions(social,comment,action)
+            else if (action != null) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Start,

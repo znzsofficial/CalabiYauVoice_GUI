@@ -7,6 +7,8 @@ import data.ErrorKind
 
 // Never surface transport exception text, account identifiers or raw server bodies here.
 internal fun accountFailureLabel(error: ApiResult.Error): Int = when {
+    error.apiCode == "COMMUNITY_UNAVAILABLE" -> R.string.community_closed
+    error.apiCode == "IDENTITY_CHANGED" -> R.string.community_changed
     error.apiCode == "FOCUS_UNAVAILABLE" || error.apiCode == "REPLY_TARGET_UNAVAILABLE" -> R.string.account_reply_missing
     error.apiCode == "IDEMPOTENT_RESULT_DELETED" || error.apiCode == "IDEMPOTENT_RESULT_HIDDEN" -> R.string.core_ui_posted_removed
     error.apiCode == "login_required" || error.httpStatus == 401 -> R.string.core_ui_login
