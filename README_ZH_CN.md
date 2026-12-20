@@ -118,7 +118,7 @@
 | 构建工具  | Vite 8                                  |
 | 包管理    | pnpm workspace                            |
 | 部署    | Cloudflare Pages                        |
-| 边缘接口  | Cloudflare Worker（`src/api/_worker.js`） |
+| 边缘接口  | Cloudflare Worker（`src/api/_worker.ts`） |
 | 存储    | D1（账号、留言及独立的使用统计表）；R2（头像、APK） |
 | 依赖库    | `jszip`（批量导出）                        |
 | 页面    | 首页 / 下载 / Wiki 搜索 / Wiki 导航 / 管理后台           |

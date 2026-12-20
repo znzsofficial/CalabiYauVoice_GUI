@@ -1,7 +1,8 @@
-import { HttpError } from "./http.js";
+import type { WikiUser } from "./types.ts";
+import { HttpError } from "./http.ts";
 
 /** Only call with identity verified by MediaWiki, never with a client-supplied ID. */
-export async function recordWikiIdentity(db, user) {
+export async function recordWikiIdentity(db: D1Database, user: WikiUser) {
   // Recheck ownership on every verified request, including legacy rows added after a rename.
   const { results: [state] } = await db.prepare(`WITH aliases AS (SELECT bid FROM wiki_user_aliases WHERE wiki_user_id=?2)
     SELECT (SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?1) AS aliasOwner,
@@ -14,12 +15,12 @@ export async function recordWikiIdentity(db, user) {
       OR EXISTS(SELECT 1 FROM reply_notifications WHERE recipient_wiki_user_id IS NULL
         AND recipient_bid<>'anon' AND recipient_bid IN (SELECT bid FROM aliases))
       OR EXISTS(SELECT 1 FROM profile_likes WHERE author_wiki_user_id IS NULL
-        AND author_bid IN (SELECT bid FROM aliases)) AS pending`).bind(user.bid, user.wikiUserId).all();
+        AND author_bid IN (SELECT bid FROM aliases)) AS pending`).bind(user.bid, user.wikiUserId).all<{ aliasOwner: number | null; profileOwner: number | null; currentName: string | null; pending: number }>();
   if ([state.aliasOwner, state.profileOwner].some(id => id != null && id !== user.wikiUserId)) {
     throw new HttpError(409, "账号名称与历史档案冲突，请联系管理员核对", {}, "IDENTITY_CONFLICT");
   }
   if (state.aliasOwner === user.wikiUserId && state.currentName === user.bid && !state.pending) return;
-  const results = await db.batch([
+  const results = await db.batch<{ wiki_user_id: number }>([
     db.prepare("INSERT INTO wiki_user_aliases(bid,wiki_user_id) VALUES(?,?) ON CONFLICT DO NOTHING").bind(user.bid, user.wikiUserId),
     db.prepare(`INSERT INTO wiki_user_names(wiki_user_id,current_bid) SELECT ?,? WHERE EXISTS(
       SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?)
@@ -40,15 +41,15 @@ export async function recordWikiIdentity(db, user) {
       AND author_bid IN (SELECT bid FROM wiki_user_aliases WHERE wiki_user_id=?)`).bind(user.wikiUserId, user.wikiUserId),
     db.prepare("SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?").bind(user.bid),
   ]);
-  if (results.at(-1).results[0]?.wiki_user_id !== user.wikiUserId) {
+  if (results.at(-1)?.results[0]?.wiki_user_id !== user.wikiUserId) {
     throw new HttpError(409, "账号名称与历史档案冲突，请联系管理员核对", {}, "IDENTITY_CONFLICT");
   }
 }
 
-export async function storedProfileBid(db, bid) {
+export async function storedProfileBid(db: D1Database, bid: string) {
   const row = await db.prepare(`SELECT bid FROM user_profiles WHERE
     wiki_user_id=(SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?) OR bid=?
     ORDER BY CASE WHEN wiki_user_id=(SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?) THEN 0 ELSE 1 END LIMIT 1`)
-    .bind(bid, bid, bid).first();
+    .bind(bid, bid, bid).first<{ bid: string }>();
   return row?.bid ?? null;
 }

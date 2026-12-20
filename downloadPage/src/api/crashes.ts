@@ -1,6 +1,13 @@
-import { hmac, sha256 } from "./auth.js";
-import { HttpError, integer, json, readJson, requireDb } from "./http.js";
-import { gateCondition, requireClaim, writeGate } from "./writes.js";
+import { hmac, sha256 } from "./auth.ts";
+import { HttpError, integer, json, readJson, requireDb } from "./http.ts";
+import type { Env } from "./types.ts";
+import { gateCondition, requireClaim, writeGate } from "./writes.ts";
+
+type Receipt = { fingerprint: string };
+type ReportRow = {
+  versionName: string; versionCode: number; androidApi: number; exception: string; frames: string;
+  reportCount: number; firstSeen: number; lastSeen: number;
+};
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const VERSION_NAME = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
@@ -12,22 +19,23 @@ const DAY_SECONDS = 86400;
 const REPORT_TTL = 30 * DAY_SECONDS;
 const RECEIPT_TTL = 7 * DAY_SECONDS;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
-const matches = (value, pattern) => typeof value === "string" && pattern.test(value);
-const inRange = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+const matches = (value: unknown, pattern: RegExp): value is string => typeof value === "string" && pattern.test(value);
+const inRange = (value: unknown, min: number, max: number): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 
-function hasExactFields(value, fields) {
+function hasExactFields(value: unknown, fields: string[]): value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const keys = Object.keys(value);
   return keys.length === fields.length && keys.every(key => fields.includes(key));
 }
 
-function checkedFrames(body) {
+function checkedReport(body: Record<string, unknown>) {
   if (!hasExactFields(body, REPORT_FIELDS) || body.schema !== 1 || !matches(body.versionName, VERSION_NAME) ||
       !inRange(body.versionCode, 1, 2147483647) || !inRange(body.androidApi, 1, 1000) ||
       !matches(body.exception, CLASS_NAME) || !Array.isArray(body.frames) || body.frames.length > 12) {
     throw new HttpError(400, "崩溃报告格式无效");
   }
-  return body.frames.map(frame => {
+  const frames = body.frames.map((frame: unknown) => {
     if (!hasExactFields(frame, FRAME_FIELDS)) throw new HttpError(400, "崩溃报告堆栈帧无效");
     const { className, methodName, line } = frame;
     if (!matches(className, CLASS_NAME) || !matches(methodName, METHOD_NAME) || !inRange(line, 0, 1000000)) {
@@ -36,9 +44,11 @@ function checkedFrames(body) {
     // Rebuild in fixed key order so property order does not affect either hash.
     return { className, methodName, line };
   });
+  const { schema, versionName, versionCode, androidApi, exception } = body;
+  return { schema, versionName, versionCode, androidApi, exception, frames };
 }
 
-export function pruneCrashes(db, now = nowSeconds(), limit = 100) {
+export function pruneCrashes(db: D1Database, now = nowSeconds(), limit = 100) {
   return [
     db.prepare(`DELETE FROM app_crash_reports WHERE signature IN (
       SELECT signature FROM app_crash_reports WHERE last_seen<=? ORDER BY last_seen,signature LIMIT ?)`)
@@ -49,18 +59,16 @@ export function pruneCrashes(db, now = nowSeconds(), limit = 100) {
   ];
 }
 
-function acknowledge(fingerprint, previous) {
+function acknowledge(fingerprint: string, previous: Receipt | undefined) {
   if (previous && previous.fingerprint !== fingerprint) throw new HttpError(409, "请求编号已用于不同崩溃报告");
   return json({ accepted: true });
 }
 
-export async function recordCrash(request, env) {
+export async function recordCrash(request: Request, env: Env) {
   const db = requireDb(env);
   const id = request.headers.get("Idempotency-Key");
   if (!matches(id, UUID_V4)) throw new HttpError(400, "请求编号无效");
-  const body = await readJson(request);
-  const frames = checkedFrames(body);
-  const { schema, versionName, versionCode, androidApi, exception } = body;
+  const { schema, versionName, versionCode, androidApi, exception, frames } = checkedReport(await readJson(request));
   if (!env.GUEST_SECRET || env.GUEST_SECRET.length < 32) throw new HttpError(503, "崩溃报告暂不可用");
   const ip = request.headers.get("CF-Connecting-IP");
   if (!ip) throw new HttpError(400, "缺少请求来源");
@@ -70,7 +78,7 @@ export async function recordCrash(request, env) {
     sha256(JSON.stringify([schema, versionName, versionCode, androidApi, exception, frames])),
   ]);
   const lookupReceipt = db.prepare("SELECT fingerprint FROM app_crash_receipts WHERE report_id_hash=? AND received_at>?");
-  const previous = await lookupReceipt.bind(reportIdHash, nowSeconds() - RECEIPT_TTL).first();
+  const previous = await lookupReceipt.bind(reportIdHash, nowSeconds() - RECEIPT_TTL).first<Receipt>();
   if (previous) return acknowledge(fingerprint, previous);
 
   const day = Math.floor(nowSeconds() / DAY_SECONDS);
@@ -85,7 +93,7 @@ export async function recordCrash(request, env) {
 
   // Recheck the receipt in the transaction; a concurrent send can win after the lookup above.
   // changes() gates each dependent write on the immediately preceding write in this transaction.
-  const [claim, receipts] = await db.batch([
+  const [claim, receipts] = await db.batch<Receipt>([
     gate.claim,
     lookupReceipt.bind(reportIdHash, receiptCutoff),
     db.prepare(`INSERT INTO app_crash_receipts(report_id_hash,fingerprint,received_at)
@@ -111,7 +119,7 @@ export async function recordCrash(request, env) {
   return acknowledge(fingerprint, saved);
 }
 
-export async function listCrashes(db, url) {
+export async function listCrashes(db: D1Database, url: URL) {
   const page = integer(url.searchParams.get("page"), 1, 100000);
   const size = integer(url.searchParams.get("size"), 20, 50);
   const cutoff = nowSeconds() - REPORT_TTL;
@@ -121,7 +129,7 @@ export async function listCrashes(db, url) {
       exception,frames,report_count AS reportCount,first_seen AS firstSeen,last_seen AS lastSeen
       FROM app_crash_reports WHERE last_seen>? ORDER BY last_seen DESC,signature DESC LIMIT ? OFFSET ?`)
       .bind(cutoff, size, (page - 1) * size),
-  ]);
-  const reports = rows.results.map(row => ({ ...row, frames: JSON.parse(row.frames) }));
+  ]) as [D1Result<{ count: number }>, D1Result<ReportRow>];
+  const reports = rows.results.map(row => ({ ...row, frames: JSON.parse(row.frames) as ReturnType<typeof checkedReport>["frames"] }));
   return json({ reports, total: count.results[0].count, page, size });
 }

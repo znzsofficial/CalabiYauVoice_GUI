@@ -1,6 +1,40 @@
-import { HttpError, json, text, integer } from "./http.js";
-import { storedProfileBid } from "./identity.js";
-import { communityTopic, requireCommunity } from "./community.js";
+import { HttpError, json, text, integer } from "./http.ts";
+import { storedProfileBid } from "./identity.ts";
+import { communityTopic, requireCommunity } from "./community.ts";
+import type { DbEnv } from "./types.ts";
+
+type CountResult = D1Result<{ count: number }>;
+interface CommentRow {
+  id: number;
+  targetBid: string;
+  authorBid: string;
+  authorWikiUserId: number | null;
+  authorTag: string | null;
+  authorName: string;
+  authorAvatarUrl: string | null;
+  content: string;
+  createdAt: number;
+  rootId: number | null;
+  replyToId: number | null;
+  deletedAt: number | null;
+  hiddenAt: number | null;
+  pinnedAt: number | null;
+  replyCount: number;
+  replyToName: string | null;
+  replyToTag: string | null;
+  // The legacy projection omits these fields entirely.
+  blockedQuote?: number;
+  topic?: string | null;
+  title?: string | null;
+  replyToWikiId?: number | null;
+  replyPreview?: string | null;
+  likeCount?: number;
+}
+
+type ActivityRow = CommentRow & { latestLike: number | null; receivedLikes?: number };
+type BookmarkRow = CommentRow & { bookmarkId: number };
+// The write receipt can outlive its comment (LEFT JOIN).
+type ReplayRow = (CommentRow | { id: null }) & { fingerprint: string; rootUnavailable: number };
 
 const COMMENT_COLUMNS = `c.id,c.target_bid AS targetBid,
   COALESCE((SELECT current_bid FROM wiki_user_names WHERE wiki_user_id=c.author_wiki_user_id),c.author_bid) AS authorBid,
@@ -21,7 +55,7 @@ const COMMENT_JOINS = `${AUTHOR_JOIN}
     OR (parent.author_wiki_user_id IS NULL AND parent.author_bid<>'anon' AND pp.bid=parent.author_bid)`;
 const JOIN = `FROM profile_comments c ${COMMENT_JOINS}`;
 // Quotes are live projections, never stored copies. No viewer-specific data on public pages.
-function columns(community, ownComment = false) {
+function columns(community: boolean, ownComment = false) {
   if (!community) return COMMENT_COLUMNS;
   return `${COMMENT_COLUMNS},
     ${ownComment ? `EXISTS(SELECT 1 FROM community_preferences pref WHERE pref.owner=c.author_wiki_user_id
@@ -32,8 +66,7 @@ function columns(community, ownComment = false) {
       AND COALESCE(parent.root_id,parent.id)=c.root_id THEN substr(parent.content,1,80) END AS replyPreview,
     (SELECT COUNT(*) FROM comment_interactions i WHERE i.comment_id=c.id AND i.kind='like') AS likeCount`;
 }
-function absoluteComment(row, origin) {
-  if (!row) return row;
+function absoluteComment(row: CommentRow, origin: string) {
   const { deletedAt, hiddenAt, blockedQuote, ...comment } = row;
   if (deletedAt != null) return { ...comment, ...('title' in comment ? {title:null, replyPreview:null, replyToWikiId:null, likeCount:0} : {}),
     deleted: true, authorBid: "", authorWikiUserId: null, authorName: "已删除留言", authorTag: null,
@@ -45,7 +78,7 @@ function absoluteComment(row, origin) {
 const VISIBLE_ROOT = `c.root_id IS NULL AND c.hidden_at IS NULL AND (c.deleted_at IS NULL OR EXISTS(
   SELECT 1 FROM profile_comments r WHERE r.root_id=c.id AND r.deleted_at IS NULL AND r.hidden_at IS NULL))`;
 
-function olderThan(cursor, bindings) {
+function olderThan(cursor: string | null, bindings: (string | number)[]) {
   if (!cursor) return "";
   const parts = /^(\d+):(\d+)$/.exec(cursor);
   if (!parts) throw new HttpError(400, "分页游标无效");
@@ -53,7 +86,7 @@ function olderThan(cursor, bindings) {
   return "AND (c.created_at,c.id) < (?,?)";
 }
 
-export async function listComments(request, env, url) {
+export async function listComments(_request: Request, env: DbEnv, url: URL) {
   const requestedBid = text(url.searchParams.get("bid"), "bid", 128, true);
   const bid = requestedBid === "__public__" ? requestedBid : (await storedProfileBid(env.DB, requestedBid) ?? requestedBid);
   const size = integer(url.searchParams.get("size"), 20, 50);
@@ -73,7 +106,7 @@ export async function listComments(request, env, url) {
     where += ' AND c.deleted_at IS NULL AND (instr(lower(c.title),lower(?))>0 OR instr(lower(c.content),lower(?))>0)';
     filters.push(search, search);
   }
-  const bindings = [...filters];
+  const bindings: (string | number)[] = [...filters];
   const condition = olderThan(cursor, bindings);
   const [count, rows, pins] = await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS count FROM profile_comments c WHERE ${where}`).bind(...filters),
@@ -81,18 +114,18 @@ export async function listComments(request, env, url) {
       ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...bindings, size + 1, cursor ? 0 : (page - 1) * size),
     env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where}
        AND c.deleted_at IS NULL AND c.pinned_at IS NOT NULL ORDER BY c.pinned_at DESC,c.id DESC LIMIT 3`).bind(...filters),
-  ]);
+  ]) as [CountResult, D1Result<CommentRow>, D1Result<CommentRow>];
   const hasMore = rows.results.length > size;
   const comments = rows.results.slice(0, size).map(row => absoluteComment(row, url.origin));
   const last = comments.at(-1);
   return json({ ...(discover ? {communityEnabled:true} : {}), total: count.results[0].count, page, size, comments, pinnedComments: pins.results.map(row => absoluteComment(row, url.origin)), hasMore, nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
 }
 
-export async function listReplies(request, env, url) {
+export async function listReplies(_request: Request, env: DbEnv, url: URL) {
   const community = url.searchParams.get('community') === '1';
   if (community) requireCommunity(env);
   const select = columns(community);
-  const rootId = integer(url.searchParams.get("rootId"));
+  const rootId = integer(url.searchParams.get("rootId"), null);
   if (!rootId) throw new HttpError(400, "缺少讨论 id");
   const size = integer(url.searchParams.get("size"), 20, 50);
   const cursor = url.searchParams.get("before");
@@ -101,7 +134,8 @@ export async function listReplies(request, env, url) {
   const bindings = [rootId];
   let condition = olderThan(cursor, bindings);
   if (focusId) {
-    const focus = await env.DB.prepare("SELECT id,created_at FROM profile_comments WHERE id=? AND root_id=? AND hidden_at IS NULL").bind(focusId, rootId).first();
+    const focus = await env.DB.prepare("SELECT id,created_at FROM profile_comments WHERE id=? AND root_id=? AND hidden_at IS NULL")
+      .bind(focusId, rootId).first<{ id: number; created_at: number }>();
     if (!focus) throw new HttpError(404, "回复已不可用", {}, "FOCUS_UNAVAILABLE");
     condition = "AND (c.created_at,c.id) <= (?,?)";
     bindings.push(focus.created_at, focus.id);
@@ -111,7 +145,7 @@ export async function listReplies(request, env, url) {
     env.DB.prepare("SELECT COUNT(*) AS count FROM profile_comments WHERE root_id=? AND hidden_at IS NULL").bind(rootId),
     env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.root_id=? AND c.hidden_at IS NULL ${condition}
       ORDER BY c.created_at DESC,c.id DESC LIMIT ?`).bind(...bindings, size + 1),
-  ]);
+  ]) as [D1Result<CommentRow>, CountResult, D1Result<CommentRow>];
   const root = roots.results[0];
   if (!root || (community && root.targetBid !== '__public__')) throw new HttpError(404, "讨论不存在", {}, "DISCUSSION_UNAVAILABLE");
   const hasMore = rows.results.length > size;
@@ -123,7 +157,7 @@ export async function listReplies(request, env, url) {
 }
 
 // A live summary per post/reply, not a second notification log. Removing a like removes its contribution.
-export async function listActivity(db, userId, url) {
+export async function listActivity(db: D1Database, userId: number, url: URL) {
   const size = integer(url.searchParams.get('size'), 20, 50);
   const before = integer(url.searchParams.get('before'), null);
   const likes = url.pathname.endsWith('/received-likes');
@@ -138,13 +172,13 @@ export async function listActivity(db, userId, url) {
       AND (c.root_id IS NULL OR (root.id IS NOT NULL AND root.hidden_at IS NULL AND root.deleted_at IS NULL
         AND root.target_bid=c.target_bid AND parent.id IS NOT NULL AND parent.hidden_at IS NULL AND parent.deleted_at IS NULL))
       ${likes ? 'GROUP BY c.id' : ''} ${before ? (likes ? 'HAVING MAX(i.id)<?' : 'AND c.id<?') : ''}
-    ORDER BY ${order} DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all();
+    ORDER BY ${order} DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all<ActivityRow>();
   const comments = results.slice(0, size).map(({latestLike, ...row}) => absoluteComment(row, url.origin));
   const last = results[size - 1];
   return json({ comments, nextCursor: results.length > size ? String(last.latestLike ?? last.id) : null });
 }
 
-export async function listBookmarks(db, userId, url) {
+export async function listBookmarks(db: D1Database, userId: number, url: URL) {
   const size = integer(url.searchParams.get('size'), 20, 50);
   const before = integer(url.searchParams.get('before'), null);
   const { results } = await db.prepare(`SELECT b.id AS bookmarkId, ${columns(true)}
@@ -153,17 +187,17 @@ export async function listBookmarks(db, userId, url) {
       AND c.target_bid='__public__' AND c.root_id IS NULL AND c.deleted_at IS NULL AND c.hidden_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM community_preferences pref WHERE pref.owner=b.wiki_user_id
         AND pref.kind='block' AND pref.target=c.author_wiki_user_id)
-    ORDER BY b.id DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all();
+    ORDER BY b.id DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all<BookmarkRow>();
   const comments = results.slice(0, size).map(({ bookmarkId, ...row }) => absoluteComment(row, url.origin));
   return json({ comments, nextCursor: results.length > size ? String(results[size - 1].bookmarkId) : null });
 }
 
-export async function replayComment(db, actor, key, fingerprint, origin, community = false) {
+export async function replayComment(db: D1Database, actor: string, key: string, fingerprint: string, origin: string, community = false) {
   const saved = await db.prepare(`SELECT w.fingerprint, ${columns(community, true)},
     c.root_id IS NOT NULL AND (root.id IS NULL OR root.hidden_at IS NOT NULL) AS rootUnavailable
     FROM write_requests w LEFT JOIN profile_comments c ON c.id=w.comment_id
     ${COMMENT_JOINS} LEFT JOIN profile_comments root ON root.id=c.root_id
-    WHERE w.actor=? AND w.request_key=?`).bind(actor, key).first();
+    WHERE w.actor=? AND w.request_key=?`).bind(actor, key).first<ReplayRow>();
   if (!saved) return null;
   const { fingerprint: savedFingerprint, rootUnavailable, ...comment } = saved;
   if (savedFingerprint !== fingerprint) throw new HttpError(409, "请求编号已用于不同留言");

@@ -1,12 +1,20 @@
-import { HttpError, CORS, json, readLimited } from "./http.js";
-import { wikiUser } from "./auth.js";
-import { writeGate, requireClaim, releaseGate } from "./writes.js";
+import type { DbEnv, Env } from "./types.ts";
+import { HttpError, CORS, json, readLimited } from "./http.ts";
+import { wikiUser } from "./auth.ts";
+import { writeGate, requireClaim, releaseGate } from "./writes.ts";
+
+type LegacyReference = { avatar_url: string };
+type AvatarAsset = {
+  owner_bid: string;
+  owner_wiki_user_id: number | null;
+  state: "active" | "deleting";
+};
 
 const PREFIX = "/api/user/avatar/";
 const MAX_IMAGE = 2 * 1024 * 1024;
 const MAINTENANCE_BATCH_SIZE = 100;
 
-export function avatarPath(value, origin) {
+export function avatarPath(value: unknown, origin: string) {
   if (value == null || value === "") return null;
   if (typeof value !== "string") throw new HttpError(400, "头像地址无效");
   let url;
@@ -20,7 +28,7 @@ export function avatarPath(value, origin) {
 }
 
 // Legacy keys encode BID followed by EXACTLY 16 hash digits. Do not use a loose prefix check.
-function legacyOwnerBid(key) {
+function legacyOwnerBid(key: string) {
   const match = /^avatars\/(.+)_([a-f0-9]{16})\.(png|jpg|webp)$/.exec(key);
   return match?.[1] ?? null;
 }
@@ -29,8 +37,8 @@ const LEGACY_AVATAR_REFERENCES = `SELECT DISTINCT avatar_url FROM user_profiles
   WHERE instr(avatar_url,?1)>0
     AND (substr(avatar_url,1,length(?1))<>?1 OR instr(avatar_url,'%')>0)`;
 
-function legacyReferencedKeys(rows, origin) {
-  const keys = new Set();
+function legacyReferencedKeys(rows: LegacyReference[], origin: string) {
+  const keys = new Set<string>();
   for (const { avatar_url: reference } of rows) {
     try {
       const url = new URL(reference, origin);
@@ -44,11 +52,12 @@ function legacyReferencedKeys(rows, origin) {
   return keys;
 }
 
-export async function validateAvatar(env, path, bid, wikiUserId = null) {
+export async function validateAvatar(env: DbEnv, path: string | null, bid: string, wikiUserId: number | null = null) {
   if (!path) return;
   if (!env.USER_ASSETS) throw new HttpError(503, "头像存储未配置");
   const key = decodeURIComponent(path.slice(PREFIX.length));
-  let asset = await env.DB.prepare("SELECT owner_bid,owner_wiki_user_id,state FROM avatar_assets WHERE object_key=?").bind(key).first();
+  const lookup = env.DB.prepare("SELECT owner_bid,owner_wiki_user_id,state FROM avatar_assets WHERE object_key=?").bind(key);
+  let asset = await lookup.first<AvatarAsset>();
   if (!asset) {
     const legacyBid = legacyOwnerBid(key);
     const ownsLegacy = legacyBid === bid || (wikiUserId != null && legacyBid != null && !!(await env.DB.prepare(
@@ -57,12 +66,13 @@ export async function validateAvatar(env, path, bid, wikiUserId = null) {
     if (!(await env.USER_ASSETS.head(key))) throw new HttpError(400, "头像文件不存在，请重新上传");
     await env.DB.prepare("INSERT INTO avatar_assets(object_key,owner_bid,owner_wiki_user_id,created_at) VALUES(?,?,?,unixepoch()) ON CONFLICT DO NOTHING")
       .bind(key, legacyBid, wikiUserId).run();
-    asset = await env.DB.prepare("SELECT owner_bid,owner_wiki_user_id,state FROM avatar_assets WHERE object_key=?").bind(key).first();
+    asset = await lookup.first<AvatarAsset>();
   }
-  const owns = asset?.owner_wiki_user_id != null
+  if (!asset) throw new HttpError(403, "头像与当前档案不匹配");
+  const owns = asset.owner_wiki_user_id != null
     ? asset.owner_wiki_user_id === wikiUserId
-    : asset?.owner_bid === bid || (wikiUserId != null && !!(await env.DB.prepare(
-      "SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?").bind(asset?.owner_bid ?? "", wikiUserId).first()));
+    : asset.owner_bid === bid || (wikiUserId != null && !!(await env.DB.prepare(
+      "SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?").bind(asset.owner_bid, wikiUserId).first()));
   if (!owns) throw new HttpError(403, "头像与当前档案不匹配");
   if (asset.state !== "active" || !(await env.USER_ASSETS.head(key))) throw new HttpError(409, "头像已过期，请重新上传");
   if (wikiUserId != null && asset.owner_wiki_user_id == null) {
@@ -71,15 +81,15 @@ export async function validateAvatar(env, path, bid, wikiUserId = null) {
   }
 }
 
-export function avatarKey(path) { return path ? decodeURIComponent(path.slice(PREFIX.length)) : null; }
+export function avatarKey(path: string | null) { return path ? decodeURIComponent(path.slice(PREFIX.length)) : null; }
 
-export async function cleanupAvatars(env, origin) {
+export async function cleanupAvatars(env: DbEnv, origin: string) {
   if (!env.USER_ASSETS) throw new HttpError(503, "头像存储未配置");
   const db = env.DB;
   const [savedCursor, legacyReferences] = await db.batch([
     db.prepare("SELECT value FROM maintenance_state WHERE key='avatar_scan'"),
     db.prepare(LEGACY_AVATAR_REFERENCES).bind(PREFIX),
-  ]);
+  ]) as [D1Result<{ value: string | null }>, D1Result<LegacyReference>];
   const cursor = savedCursor.results[0]?.value ?? null;
   const page = await env.USER_ASSETS.list({
     prefix: "avatars/", limit: MAINTENANCE_BATCH_SIZE, cursor: cursor ?? undefined,
@@ -108,19 +118,19 @@ export async function cleanupAvatars(env, origin) {
         AND NOT EXISTS(SELECT 1 FROM user_profiles
           WHERE avatar_url=? || a.object_key OR avatar_url=? || a.object_key)
       ORDER BY a.created_at,a.object_key LIMIT ?
-    ) RETURNING object_key`).bind(JSON.stringify(legacyKeys), PREFIX, origin + PREFIX, MAINTENANCE_BATCH_SIZE).all();
-  await deleteMarkedAvatars(env, results.map(row => row.object_key));
+    ) RETURNING object_key`).bind(JSON.stringify(legacyKeys), PREFIX, origin + PREFIX, MAINTENANCE_BATCH_SIZE).all<{ object_key: string }>();
+  await deleteMarkedAvatars(db, env.USER_ASSETS, results.map(row => row.object_key));
 }
 
-export async function retireAvatar(env, value, bid, origin) {
+export async function retireAvatar(env: DbEnv, value: string | null, bid: string, origin: string) {
   if (!value || !env.USER_ASSETS) return;
   const path = avatarPath(value, origin);
   const key = avatarKey(path);
   if (!key) return;
-  const { results } = await env.DB.prepare(LEGACY_AVATAR_REFERENCES).bind(PREFIX).all();
+  const { results } = await env.DB.prepare(LEGACY_AVATAR_REFERENCES).bind(PREFIX).all<LegacyReference>();
   if (legacyReferencedKeys(results, origin).has(key)) return;
   const legacyBid = legacyOwnerBid(key);
-  const identity = await env.DB.prepare("SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?").bind(bid).first();
+  const identity = await env.DB.prepare("SELECT wiki_user_id FROM wiki_user_aliases WHERE bid=?").bind(bid).first<{ wiki_user_id: number }>();
   // Never delete an unowned object, even if a historic profile referenced another user.
   const ownsLegacy = legacyBid === bid || (identity && legacyBid != null && !!(await env.DB.prepare(
     "SELECT 1 FROM wiki_user_aliases WHERE bid=? AND wiki_user_id=?").bind(legacyBid, identity.wiki_user_id).first()));
@@ -131,27 +141,27 @@ export async function retireAvatar(env, value, bid, origin) {
   const marked = await env.DB.prepare(`UPDATE avatar_assets SET state='deleting' WHERE object_key=?
     AND (owner_wiki_user_id=? OR (owner_wiki_user_id IS NULL AND owner_bid=?))
     AND NOT EXISTS(SELECT 1 FROM user_profiles WHERE avatar_url=? OR avatar_url=?)
-    RETURNING object_key`).bind(key, identity?.wiki_user_id ?? null, bid, path, origin + path).first();
-  if (marked) await deleteMarkedAvatars(env, [marked.object_key]);
+    RETURNING object_key`).bind(key, identity?.wiki_user_id ?? null, bid, path, origin + path).first<{ object_key: string }>();
+  if (marked) await deleteMarkedAvatars(env.DB, env.USER_ASSETS, [marked.object_key]);
 }
 
-async function deleteMarkedAvatars(env, keys) {
+async function deleteMarkedAvatars(db: D1Database, bucket: R2Bucket, keys: string[]) {
   if (!keys.length) return;
   // A failed R2 delete leaves the D1 markers available for the next sweep.
-  await env.USER_ASSETS.delete(keys);
+  await bucket.delete(keys);
   const placeholders = keys.map(() => "?").join(",");
-  await env.DB.prepare(`DELETE FROM avatar_assets WHERE state='deleting' AND object_key IN (${placeholders})`)
+  await db.prepare(`DELETE FROM avatar_assets WHERE state='deleting' AND object_key IN (${placeholders})`)
     .bind(...keys).run();
 }
 
-function sniff(bytes) {
+function sniff(bytes: Uint8Array) {
   if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v)) return "image/png";
   if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
   if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0,4)) === "RIFF" && String.fromCharCode(...bytes.slice(8,12)) === "WEBP") return "image/webp";
   return null;
 }
 
-export async function uploadAvatar(request, env) {
+export async function uploadAvatar(request: Request, env: DbEnv) {
   const user = await wikiUser(request, true, env.DB);
   if (!env.USER_ASSETS) throw new HttpError(503, "头像存储未配置");
   const type = request.headers.get("Content-Type") || "";
@@ -171,7 +181,7 @@ export async function uploadAvatar(request, env) {
   if (bytes.length > MAX_IMAGE) throw new HttpError(413, "图片大小不能超过 2MB");
   const detected = sniff(bytes);
   if (!detected || detected !== mime) throw new HttpError(400, "图片格式无效或与声明不符");
-  const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[mime];
+  const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[detected];
   const key = `avatars/${crypto.randomUUID()}.${ext}`;
   // R2 cannot join a D1 transaction. Hold a bounded lease, compensate failures, and
   // record the object BEFORE put so a process interruption remains collectible.
@@ -192,15 +202,16 @@ export async function uploadAvatar(request, env) {
   return json({ avatarUrl: PREFIX + key, objectKey: key });
 }
 
-export async function serveAvatar(request, env, url) {
+export async function serveAvatar(request: Request, env: Env, url: URL) {
   if (!["GET", "HEAD"].includes(request.method)) throw new HttpError(405, "Method Not Allowed", { Allow: "GET, HEAD" });
   if (!env.USER_ASSETS) throw new HttpError(503, "头像存储未配置");
   const key = decodeURIComponent(url.pathname.slice(PREFIX.length));
-  const object = request.method === "HEAD" ? await env.USER_ASSETS.head(key) : await env.USER_ASSETS.get(key);
+  const download = request.method === "GET" ? await env.USER_ASSETS.get(key) : null;
+  const object = request.method === "HEAD" ? await env.USER_ASSETS.head(key) : download;
   if (!object) throw new HttpError(404, "头像不存在");
   const headers = new Headers({ ...CORS, "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" });
   object.writeHttpMetadata(headers);
   headers.set("ETag", object.httpEtag);
   headers.set("Content-Length", String(object.size));
-  return new Response(request.method === "HEAD" ? null : object.body, { headers });
+  return new Response(download?.body ?? null, { headers });
 }

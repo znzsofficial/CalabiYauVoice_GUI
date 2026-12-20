@@ -1,14 +1,28 @@
-import { json } from './http.js';
+import type { D1Database } from "@cloudflare/workers-types";
+import { json } from './http.ts';
+
+interface GateState {
+  status: number;
+  until: number;
+  probeUntil?: number;
+}
+
+interface Admission {
+  blocked?: Response;
+  token?: string;
+}
+
+export type ProbeOutcome = 'cancelled' | 'recovered' | 'failed';
 
 const POLICY_STATUSES = new Set([403, 429, 503, 567]);
 const PROBE_LEASE_MS = 25_000;
 const PROBE_RETRY_MS = 30_000;
 
-function gateKey(host) {
+function gateKey(host: string) {
   return `wiki_upstream:${host}`;
 }
 
-function blockedResponse(status, until, now) {
+function blockedResponse(status: number, until: number, now: number) {
   const retryAfter = String(Math.max(1, Math.ceil((until - now) / 1000)));
   const error = status === 429 ? 'Wiki 请求频率受限，请稍后再试'
     : status === 503 ? 'Wiki 上游暂时不可用，请稍后重试' : 'Wiki 暂时限制访问，请稍后再试';
@@ -22,28 +36,28 @@ function probeBusy() {
     503, { 'Retry-After': '2' });
 }
 
-function gateStoreError(operation, host, error) {
+function gateStoreError(operation: string, host: string, error: unknown) {
   console.error(JSON.stringify({ event: 'wiki_gate_store_error', operation, host, error: String(error) }));
 }
 
-export function isWikiPolicyStatus(status) {
+export function isWikiPolicyStatus(status: number) {
   return POLICY_STATUSES.has(status);
 }
 
-function retryDelay(retryAfter, now, fallback) {
+function retryDelay(retryAfter: string | null | undefined, now: number, fallback: number) {
   const value = (retryAfter || '').trim();
   const upstream = /^\d+$/.test(value) ? Number(value) * 1000 : /^[a-z]/i.test(value) ? Date.parse(value) - now : NaN;
   if (Number.isSafeInteger(now + upstream)) return Math.max(1000, upstream);
   return fallback;
 }
 
-async function readGate(db, key) {
-  const row = await db.prepare('SELECT value FROM maintenance_state WHERE key=?').bind(key).first();
+async function readGate(db: D1Database, key: string): Promise<GateState | null> {
+  const row = await db.prepare('SELECT value FROM maintenance_state WHERE key=?').bind(key).first<{ value: string }>();
   return row ? JSON.parse(row.value) : null;
 }
 
 /** A healthy origin has no coordination write. After a block, only one request can probe recovery. */
-export async function beginWikiUpstream(db, host) {
+export async function beginWikiUpstream(db: D1Database | undefined, host: string): Promise<Admission> {
   if (!db) return {};
   try {
     return await acquireWikiProbe(db, host);
@@ -55,13 +69,13 @@ export async function beginWikiUpstream(db, host) {
   }
 }
 
-async function acquireWikiProbe(db, host) {
+async function acquireWikiProbe(db: D1Database, host: string): Promise<Admission> {
   const key = gateKey(host);
   let state = await readGate(db, key);
   if (!state) return {};
   const now = Date.now();
   if (state.until > now) return { blocked: blockedResponse(state.status, state.until, now) };
-  if (state.probeUntil > now) return { blocked: probeBusy() };
+  if ((state.probeUntil ?? 0) > now) return { blocked: probeBusy() };
 
   const token = crypto.randomUUID();
   const probeUntil = now + PROBE_LEASE_MS;
@@ -78,7 +92,7 @@ async function acquireWikiProbe(db, host) {
   return { blocked: state.until > Date.now() ? blockedResponse(state.status, state.until, Date.now()) : probeBusy() };
 }
 
-export async function recordWikiBlock(db, host, status, retryAfter) {
+export async function recordWikiBlock(db: D1Database | undefined, host: string, status: number, retryAfter?: string | null) {
   const now = Date.now();
   const fallback = status === 429 ? 60_000 : status === 503 ? PROBE_RETRY_MS : 300_000;
   const until = now + retryDelay(retryAfter, now, fallback);
@@ -90,8 +104,9 @@ export async function recordWikiBlock(db, host, status, retryAfter) {
         'status', CASE WHEN json_extract(maintenance_state.value,'$.until')>json_extract(excluded.value,'$.until')
           THEN json_extract(maintenance_state.value,'$.status') ELSE json_extract(excluded.value,'$.status') END,
         'until', MAX(json_extract(maintenance_state.value,'$.until'),json_extract(excluded.value,'$.until')))
-      RETURNING value`).bind(gateKey(host), status, until).first();
-      const saved = JSON.parse(row.value);
+      RETURNING value`).bind(gateKey(host), status, until).first<{ value: string }>();
+      if (!row) throw new Error("Missing gate write result");
+      const saved: GateState = JSON.parse(row.value);
       return blockedResponse(saved.status, saved.until, Date.now());
     } catch (error) {
       gateStoreError('record', host, error);
@@ -100,7 +115,7 @@ export async function recordWikiBlock(db, host, status, retryAfter) {
   return blockedResponse(status, until, now);
 }
 
-export async function finishWikiProbe(db, host, token, outcome, retryAfter) {
+export async function finishWikiProbe(db: D1Database | undefined, host: string, token: string, outcome: ProbeOutcome, retryAfter?: string | null) {
   if (!db || !token) return;
   const key = gateKey(host);
   try {

@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { cp, mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
@@ -37,7 +37,7 @@ async function start(legacy = false, d1Persist = false) {
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
-      contents: `import worker from './src/api/_worker.js';
+      contents: `import worker from '${legacy ? "released:worker" : "./src/api/_worker.ts"}';
         export default { fetch(request, env, ctx) {
           if (request.headers.has('X-Fixture-Disabled')) env = { ...env, COMMUNITY_ENABLED: '' };
           return worker.fetch(request, env, ctx);
@@ -47,8 +47,13 @@ async function start(legacy = false, d1Persist = false) {
     plugins: legacy ? [{
       name: 'released-2-6-0',
       setup(builder) {
-        builder.onLoad({ filter: /[\\/]src[\\/]api[\\/].*\.js$/ }, ({ path }) => ({
-          contents: execFileSync('git', ['show', '22e5d05:downloadPage/' + relative('.', path).split(sep).join('/')]),
+        // Resolve the entire released module graph from Git. No fallback to working-tree files.
+        const namespace = 'release-260';
+        builder.onResolve({ filter: /^released:worker$/ }, () => ({ path: '_worker.js', namespace }));
+        builder.onResolve({ filter: /^\.\/\w+\.js$/, namespace }, ({ path }) => ({ path: path.slice(2), namespace }));
+        builder.onLoad({ filter: /.*/, namespace }, ({ path }) => ({
+          contents: execFileSync('git', ['show', '22e5d05:downloadPage/src/api/' + path]),
+          loader: 'js',
         }));
       },
     }] : [],
@@ -74,6 +79,65 @@ async function migrate(db, first, last) {
     assert.ok(file, 'Missing migration ' + version);
     const sql = await readFile('migrations/' + file, 'utf8');
     await db.batch(sql.replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
+  }
+}
+
+// Compare the wire contract a released client actually uses, including nulls,
+// error responses and the legacy POST toggle. Wall-clock values vary per run.
+async function legacyContract(legacy, enabled) {
+  const worker = await start(legacy);
+  const transcript = [];
+  try {
+    await migrate(await worker.getD1Database('DB'), 1, legacy ? 14 : 17);
+    async function call(path, actor, method = 'GET', body, key, status = 200) {
+      const headers = { 'CF-Connecting-IP': '192.0.2.10' };
+      if (!enabled) headers['X-Fixture-Disabled'] = '1';
+      if (actor) headers['X-Wiki-Cookie'] = actor;
+      if (key) headers['Idempotency-Key'] = key;
+      if (body) headers['Content-Type'] = 'application/json';
+      const response = await worker.dispatchFetch('http://localhost/api/user/' + path, {
+        method, headers, body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      assert.equal(response.status, status, method + ' ' + path + ' ' + JSON.stringify(result));
+      transcript.push([path, method, response.status, result]);
+      return result;
+    }
+    await call('session', null, 'GET', undefined, undefined, 401);
+    await call('session', 'Alice');
+    await call('profile', 'Alice', 'PUT', { customName: '旧版玩家', bio: '2.6.0' });
+    await call('profile?bid=Alice');
+    const targetBid = '__public__';
+    const post = { targetBid, content: 'legacy root' };
+    const { comment } = await call('comments', 'Alice', 'POST', post, 'legacy-root');
+    const retry = await call('comments', 'Alice', 'POST', post, 'legacy-root');
+    assert.equal(retry.comment.id, comment.id);
+    const reply = { targetBid, content: 'legacy reply', replyToId: comment.id };
+    await call('replies', 'Bob', 'POST', reply, 'legacy-reply');
+    await call('comments?bid=__public__');
+    await call('replies?rootId=' + comment.id);
+    const inbox = await call('notifications', 'Alice');
+    assert.equal(inbox.unreadCount, 1);
+    await call('notifications', 'Alice', 'PUT', { throughId: inbox.notifications[0].id });
+    await call('likes', 'Bob', 'POST', { targetBid });
+    await call('likes?bid=__public__', 'Bob');
+    await call('likes', 'Bob', 'POST', { targetBid });
+    await call('comments', null, 'POST', { targetBid, authorName: 'Guest', content: 'guest' }, 'legacy-guest');
+    await call('comments?id=' + comment.id, 'Alice', 'DELETE');
+    await call('replies?rootId=' + comment.id);
+    return JSON.parse(JSON.stringify(transcript, (name, value) => {
+      if (name !== 'createdAt' && name !== 'updatedAt') return value;
+      assert.ok(Number.isSafeInteger(value) && value > 0);
+      return '<unix>';
+    }));
+  } finally { await worker.dispose(); }
+}
+
+async function compareLegacy() {
+  const released = await legacyContract(true, false);
+  for (const enabled of [false, true]) {
+    assert.deepEqual(await legacyContract(false, enabled), released);
+    console.log('2.6.0 compatibility OK, community enabled:', enabled, 'requests:', released.length);
   }
 }
 
@@ -214,5 +278,6 @@ async function serve() {
   }
 }
 
-if (process.argv.includes('--rehearse')) await rehearse();
+if (process.argv.includes('--compat')) await compareLegacy();
+else if (process.argv.includes('--rehearse')) await rehearse();
 else await serve();

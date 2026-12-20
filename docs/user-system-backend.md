@@ -11,7 +11,7 @@
    ├── 发留言 / 点赞（带 Wiki Cookie）  POST /api/user/*
    ├── 更新资料 / 上传头像（带 Cookie） PUT/POST /api/user/*
    │        ▼
-   │   Cloudflare Pages Worker (downloadPage/src/api/_worker.js)
+   │   Cloudflare Pages Worker (downloadPage/src/api/_worker.ts)
    │        ├── D1  calabiyau-db       用户档案 / 留言 / 点赞 / 限流
    │        ├── R2  calabiyau-releases  APK
    │        ├── R2  calabiyau-user-assets 用户头像
@@ -23,10 +23,14 @@
 - 客户端共享封装：`shared/src/commonMain/kotlin/data/CustomUserApi.kt`
 - 数据模型：`shared/src/commonMain/kotlin/data/CustomUserProfile.kt`
 
-Worker 按职责拆分：[`_worker.js`](../downloadPage/src/api/_worker.js) 只负责路由和统一错误处理；`http.js` 负责限量读取与参数校验，
-`auth.js` 负责 Wiki/管理员鉴权及访客 HMAC，`identity.js` 负责已验证名字别名及旧行归属补全，`writes.js` 负责原子写入门禁，
-`profiles.js`、`avatars.js` 处理档案与头像；`commentQueries.js` 负责留言读取、分页、作者展示和幂等结果查询，`comments.js` 负责发布、回复与删除。`likes.js`、`notifications.js`、`moderation.js`、`admin.js` 处理互动及管理业务，`usage.js` 处理独立的安装日统计与归档，
-`crashes.js` 处理崩溃报告，`releases.js` 负责 APK Range/HEAD/ETag，`proxy.js` 负责上游代理。
+Worker 按职责拆分：[`_worker.ts`](../downloadPage/src/api/_worker.ts) 只负责路由和统一错误处理；`http.ts` 负责限量读取与参数校验，
+`auth.ts` 负责 Wiki/管理员鉴权及访客 HMAC，`identity.ts` 负责已验证名字别名及旧行归属补全，`writes.ts` 负责原子写入门禁，
+`profiles.ts`、`avatars.ts` 处理档案与头像；`commentQueries.ts` 负责留言读取、分页、作者展示和幂等结果查询，`comments.ts` 负责发布、回复与删除。`likes.ts`、`notifications.ts`、`moderation.ts`、`admin.ts` 处理互动及管理业务，`usage.ts` 处理独立的安装日统计与归档，
+`crashes.ts` 处理崩溃报告，`releases.ts` 负责 APK Range/HEAD/ETag，`proxy.ts` 负责上游代理。
+
+[`types.ts`](../downloadPage/src/api/types.ts) 定义运行环境、后台任务上下文和已验证身份。用户与管理路由先检查 D1 绑定，再把 `DbEnv` 传给业务层。请求体字段从 `unknown` 开始校验，查询行类型靠近各自的 SQL 定义。数据库行、旧客户端 JSON 和社区扩展字段各自独立，避免把内部列直接暴露到旧接口。
+
+`community.ts` 集中处理开关、板块和发帖身份校验，`interactions.ts` 负责社区点赞和收藏，`communityModeration.ts` 负责举报和个人规则。旧档案点赞仍由 `likes.ts` 处理。代理与身份校验共用 `wikiOrigin.ts` 的上游地址和公开请求头，Wiki 登录凭据只在身份校验时附加。
 
 ## 稳定身份与归属
 

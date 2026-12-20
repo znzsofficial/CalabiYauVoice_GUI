@@ -1,6 +1,7 @@
-import { HttpError, CORS } from "./http.js";
+import { HttpError, CORS } from "./http.ts";
+import type { Env } from "./types.ts";
 
-function parseRange(value, size) {
+function parseRange(value: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/.exec(value);
   if (!match || (!match[1] && !match[2])) return null; // Ignore unsupported/malformed ranges.
   let start, end;
@@ -17,7 +18,7 @@ function parseRange(value, size) {
   return { offset: start, length: end - start + 1 };
 }
 
-export async function serveRelease(request, env, url) {
+export async function serveRelease(request: Request, env: Env, url: URL) {
   const match = /^\/downloads\/(CalabiYauVoice-(?:latest|\d+\.\d+\.\d+)\.apk)$/.exec(url.pathname);
   if (!match) return null;
   if (!["GET", "HEAD"].includes(request.method)) throw new HttpError(405, "Method Not Allowed", { Allow: "GET, HEAD" });
@@ -39,7 +40,8 @@ export async function serveRelease(request, env, url) {
   if (request.method === "HEAD") return new Response(null, { headers });
   const ifRange = request.headers.get("If-Range");
   const rangeAllowed = !ifRange || ifRange === head.httpEtag || (Number.isFinite(Date.parse(ifRange)) && Math.floor(head.uploaded.getTime() / 1000) <= Date.parse(ifRange) / 1000);
-  const range = rangeAllowed && request.headers.has("Range") ? parseRange(request.headers.get("Range"), head.size) : null;
+  const rangeHeader = rangeAllowed ? request.headers.get("Range") : null;
+  const range = rangeHeader === null ? null : parseRange(rangeHeader, head.size);
   if (range === false) {
     headers.set("Content-Range", `bytes */${head.size}`); headers.set("Content-Length", "0");
     return new Response(null, { status: 416, headers });

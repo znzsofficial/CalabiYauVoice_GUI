@@ -118,7 +118,7 @@ Exact versions are maintained in [`gradle/libs.versions.toml`](gradle/libs.versi
 | Bundler     | Vite 8                                          |
 | Package mgr | pnpm workspace                                  |
 | Hosting     | Cloudflare Pages                                |
-| Edge API    | Cloudflare Worker (`src/api/_worker.js`)        |
+| Edge API    | Cloudflare Worker (`src/api/_worker.ts`)        |
 | Storage     | D1 for accounts, the message board and separate usage counters; R2 for avatars and APKs |
 | Libraries   | `jszip` (batch export)                          |
 | Pages       | Home / Download / Wiki Search / Wiki Navigation / Admin console |

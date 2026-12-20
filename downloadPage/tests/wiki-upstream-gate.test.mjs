@@ -15,8 +15,8 @@ const workerConfig = JSON.parse(await readFile(new URL('../wrangler.jsonc', impo
 
 async function setup(t, outboundService) {
   const { outputFiles } = await build({
-    stdin: { contents: `import { proxyApi } from './src/api/proxy.js';
-      import { recordWikiBlock } from './src/api/wikiUpstreamGate.js';
+    stdin: { contents: `import { proxyApi } from './src/api/proxy.ts';
+      import { recordWikiBlock } from './src/api/wikiUpstreamGate.ts';
       export default { async fetch(request, env, ctx) {
         const url = new URL(request.url);
         if (url.pathname === '/fixture/age-cache') {

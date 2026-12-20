@@ -26,7 +26,7 @@ Group routine changes into an approved release. Reuse passing evidence for uncha
 
 ## Site build
 
-`downloadPage/dist/` is generated; do not edit or commit it. `webBuild` runs `pnpm build` in `downloadPage/`: Vite builds the site, then esbuild bundles `src/api/_worker.js` into `dist/_worker.js`. `webStatic` copies `_headers`, `_redirects`, `download.html`, `downloads/latest.json` and `icon.svg` into `dist/`. Do not copy the Worker source over the bundle. `webPush` deploys that output; `webDeploy` runs `webDist` before the site build and push.
+`downloadPage/dist/` is generated; do not edit or commit it. `webBuild` runs `pnpm build` in `downloadPage/`: Vite builds the site, then esbuild bundles `src/api/_worker.ts` into `dist/_worker.js`. `webStatic` copies `_headers`, `_redirects`, `download.html`, `downloads/latest.json` and `icon.svg` into `dist/`. Do not copy the Worker source over the bundle. `webPush` deploys that output; `webDeploy` runs `webDist` before the site build and push.
 
 ## Change-scoped checks
 

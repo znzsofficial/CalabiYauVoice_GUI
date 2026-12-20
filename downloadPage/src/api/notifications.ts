@@ -1,5 +1,22 @@
-import { HttpError, integer, json, readJson } from "./http.js";
-import { wikiUser } from "./auth.js";
+import { HttpError, integer, isPositiveId, json, readJson } from "./http.ts";
+import { wikiUser } from "./auth.ts";
+import type { DbEnv } from "./types.ts";
+
+interface NotificationRow {
+  id: number;
+  rootId: number;
+  commentId: number;
+  createdAt: number;
+  readAt: number | null;
+  status: "unavailable" | "hidden" | "deleted" | "available";
+  content: string | null;
+  authorBid: string | null;
+  authorTag: string | null;
+  authorName: string | null;
+  authorAvatarUrl: string | null;
+}
+
+type NotificationSummary = { unreadCount: number; latestId: number | null };
 
 // Disjoint owner sets let each branch seek by recipient and ID before loading any content.
 const CURRENT = 'recipient_wiki_user_id=?1';
@@ -9,7 +26,7 @@ const UNREAD = `(SELECT COUNT(*) FROM reply_notifications WHERE ${CURRENT} AND r
 
 // Created in the SAME transaction as the reply and its idempotency record.
 // Only the immediately preceding successful request-record INSERT may notify.
-export function replyNotificationStatement(db, actor, requestKey) {
+export function replyNotificationStatement(db: D1Database, actor: string, requestKey: string) {
   return db.prepare(`INSERT INTO reply_notifications(recipient_bid,recipient_wiki_user_id,comment_id,root_id,created_at)
     SELECT parent.author_bid,parent.author_wiki_user_id,c.id,c.root_id,c.created_at
     FROM write_requests w JOIN profile_comments c ON c.id=w.comment_id
@@ -27,7 +44,7 @@ export function replyNotificationStatement(db, actor, requestKey) {
     ON CONFLICT(recipient_bid,comment_id) DO NOTHING`).bind(actor, requestKey);
 }
 
-export async function notifications(request, env, url) {
+export async function notifications(request: Request, env: DbEnv, url: URL) {
   const user = await wikiUser(request, true, env.DB);
   if (request.method === "PUT") {
     const body = await readJson(request);
@@ -35,8 +52,8 @@ export async function notifications(request, env, url) {
     const through = body.throughId;
     if ((id == null) === (through == null)) throw new HttpError(400, "请提供 id 或 throughId");
     const value = id ?? through;
-    if (!Number.isSafeInteger(value) || value < 1) throw new HttpError(400, "通知编号无效");
-    const [changed, count] = await env.DB.batch([
+    if (!isPositiveId(value)) throw new HttpError(400, "通知编号无效");
+    const [changed, count] = await env.DB.batch<{ count: number }>([
       env.DB.prepare(`UPDATE reply_notifications SET read_at=unixepoch()
         WHERE (recipient_wiki_user_id=? OR (recipient_wiki_user_id IS NULL AND recipient_bid=?))
         AND read_at IS NULL AND id ${id != null ? "=" : "<="} ?`).bind(user.wikiUserId, user.bid, value),
@@ -71,7 +88,7 @@ export async function notifications(request, env, url) {
       LEFT JOIN profile_comments parent ON parent.id=c.reply_to_id
       ORDER BY n.id DESC`)
       .bind(user.wikiUserId, user.bid, ...(before ? [before] : []), size + 1),
-  ]);
+  ]) as [D1Result<NotificationSummary>, D1Result<NotificationRow>];
   const hasMore = rows.results.length > size;
   const items = rows.results.slice(0, size).map(row => {
     const available = row.status === "available";
@@ -83,5 +100,6 @@ export async function notifications(request, env, url) {
       authorTag: available ? row.authorTag : null,
       authorAvatarUrl: available ? (row.authorAvatarUrl?.startsWith("/") ? url.origin + row.authorAvatarUrl : row.authorAvatarUrl) : null };
   });
-  return json({ ...summary.results[0], notifications: items, nextCursor: hasMore ? String(items.at(-1).id) : null });
+  const last = items.at(-1);
+  return json({ ...summary.results[0], notifications: items, nextCursor: hasMore && last ? String(last.id) : null });
 }

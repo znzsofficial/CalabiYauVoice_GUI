@@ -1,21 +1,22 @@
-import { CORS, HttpError, json, requireDb } from "./http.js";
-import { serveRelease } from "./releases.js";
-import { proxyApi } from "./proxy.js";
-import { serveAvatar, uploadAvatar } from "./avatars.js";
-import { getProfile, saveProfile, getSession } from "./profiles.js";
-import { listComments, listReplies } from "./commentQueries.js";
-import { postComment, deleteComment } from "./comments.js";
-import { likes } from "./likes.js";
-import { interactions } from "./interactions.js";
-import { communityModeration } from './communityModeration.js';
-import { requireCommunity } from "./community.js";
-import { admin } from "./admin.js";
-import { notifications } from "./notifications.js";
-import { recordUsage } from "./usage.js";
-import { recordCrash } from "./crashes.js";
+import type { Env, WorkerContext } from "./types.ts";
+import { CORS, HttpError, json, requireDbEnv } from "./http.ts";
+import { serveRelease } from "./releases.ts";
+import { proxyApi } from "./proxy.ts";
+import { serveAvatar, uploadAvatar } from "./avatars.ts";
+import { getProfile, saveProfile, getSession } from "./profiles.ts";
+import { listComments, listReplies } from "./commentQueries.ts";
+import { postComment, deleteComment } from "./comments.ts";
+import { likes } from "./likes.ts";
+import { interactions } from "./interactions.ts";
+import { communityModeration } from './communityModeration.ts';
+import { requireCommunity } from "./community.ts";
+import { admin } from "./admin.ts";
+import { notifications } from "./notifications.ts";
+import { recordUsage } from "./usage.ts";
+import { recordCrash } from "./crashes.ts";
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request: Request, env: Env, ctx: WorkerContext): Promise<Response> {
     const url = new URL(request.url);
     try {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -23,7 +24,7 @@ export default {
       if (request.method === "POST" && url.pathname === "/api/app/crashes") return await recordCrash(request, env);
       if (url.pathname.startsWith("/api/user/avatar/")) return await serveAvatar(request, env, url);
       if (url.pathname.startsWith("/api/user/") || url.pathname.startsWith("/api/admin/")) {
-        requireDb(env);
+        requireDbEnv(env);
         if (url.pathname.startsWith("/api/admin/")) return await admin(request, env, url, ctx);
         // A distinct path prevents old Workers silently accepting only the body of a new post.
         if (url.pathname === '/api/user/community/posts' || url.pathname === '/api/user/community/replies') {

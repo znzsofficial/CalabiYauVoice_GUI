@@ -1,6 +1,9 @@
 {
   "compilerOptions": {
     "esModuleInterop": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2022", "ES2024.Promise", "DOM", "DOM.Iterable"],
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "moduleResolution": "bundler",
@@ -19,5 +22,6 @@
     "vite.config.ts",
     "svelte.config.js"
   ],
+  "exclude": ["src/api"],
   "references": []
 }

@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
-const bundle = await build({ entryPoints:['src/api/_worker.js'], bundle:true, format:'esm', write:false, platform:'browser' });
+const bundle = await build({ entryPoints:['src/api/_worker.ts'], bundle:true, format:'esm', write:false, platform:'browser' });
 const worker = new Miniflare({
   host: '127.0.0.1', port: 0, modules: true, script: bundle.outputFiles[0].text,
   compatibilityDate: '2026-05-25', d1Databases: ['DB'],

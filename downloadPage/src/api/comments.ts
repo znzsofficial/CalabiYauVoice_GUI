@@ -1,20 +1,28 @@
-import { HttpError, json, text, integer, readJson } from "./http.js";
-import { wikiUser, guestIdentity, sha256 } from "./auth.js";
-import { writeGate, gateCondition, requireClaim } from "./writes.js";
-import { auditStatement, reportReview, requireFreshReview } from "./moderation.js";
-import { replyNotificationStatement } from "./notifications.js";
-import { storedProfileBid } from "./identity.js";
-import { replayComment } from "./commentQueries.js";
-import { checkActor, postFields, requireCommunity } from "./community.js";
+import { HttpError, json, text, integer, isPositiveId, readJson } from "./http.ts";
+import { wikiUser, guestIdentity, sha256 } from "./auth.ts";
+import { writeGate, gateCondition, requireClaim } from "./writes.ts";
+import { auditStatement, reportReview, requireFreshReview } from "./moderation.ts";
+import { replyNotificationStatement } from "./notifications.ts";
+import { storedProfileBid } from "./identity.ts";
+import { replayComment } from "./commentQueries.ts";
+import { checkActor, postFields, requireCommunity } from "./community.ts";
+import type { DbEnv } from "./types.ts";
 
-async function resolveTargetBid(db, bid) {
+interface ReplyTarget {
+  target_bid: string;
+  rootId: number | null;
+  deleted: number;
+  hidden: number;
+}
+
+async function resolveTargetBid(db: D1Database, bid: string) {
   if (bid === "__public__") return bid;
   const stored = await storedProfileBid(db, bid);
   if (!stored) throw new HttpError(404, "目标用户不存在");
   return stored;
 }
 
-export async function postComment(request, env, url, reply = false) {
+export async function postComment(request: Request, env: DbEnv, url: URL, reply = false) {
   const user = await wikiUser(request, false, env.DB);
   const body = await readJson(request);
   const requestedTarget = text(body.targetBid, "targetBid", 128, true);
@@ -28,19 +36,19 @@ export async function postComment(request, env, url, reply = false) {
   if (community) requireCommunity(env);
   const content = text(body.content, "content", 200, true);
   const name = user ? null : text(body.authorName, "authorName", 20) || "访客";
-  let replyToId = null;
+  let replyToId: number | null = null;
   if (reply) {
-    if (!Number.isSafeInteger(body.replyToId) || body.replyToId < 1) throw new HttpError(400, "缺少有效的回复目标");
+    if (!isPositiveId(body.replyToId)) throw new HttpError(400, "缺少有效的回复目标");
     replyToId = body.replyToId;
   } else if (body.replyToId != null || body.rootId != null) {
     throw new HttpError(400, "请使用回复接口");
   }
-  const guest = user ? null : await guestIdentity(request, env);
-  const actor = user ? `wiki:${user.wikiUserId}` : guest.actor;
+  const identity = user ? { actor: `wiki:${user.wikiUserId}`, tag: null, throttleKey: null } : await guestIdentity(request, env);
+  const { actor, tag, throttleKey } = identity;
   const requestKey = request.headers.get("Idempotency-Key") || crypto.randomUUID();
   if (!/^[a-zA-Z0-9_-]{8,128}$/.test(requestKey)) throw new HttpError(400, "请求编号无效");
   // Preserve the exact pre-community fingerprint for outstanding drafts and reply retries.
-  const fields = [requestedTarget, content, name];
+  const fields: (string | number | null)[] = [requestedTarget, content, name];
   if (reply) fields.push(replyToId);
   if (title) fields.push(topic, title);
   const fingerprint = await sha256(JSON.stringify(fields));
@@ -48,21 +56,21 @@ export async function postComment(request, env, url, reply = false) {
   const previous = await replay();
   if (previous) return previous;
   const target = await resolveTargetBid(env.DB, requestedTarget);
-  let rootId = null;
+  let rootId: number | null = null;
   if (reply) {
     const parent = await env.DB.prepare(`SELECT parent.target_bid,root.id AS rootId,
         parent.deleted_at IS NOT NULL OR root.deleted_at IS NOT NULL AS deleted,
         parent.hidden_at IS NOT NULL OR root.hidden_at IS NOT NULL AS hidden
       FROM profile_comments parent LEFT JOIN profile_comments root
         ON root.id=COALESCE(parent.root_id,parent.id) AND root.root_id IS NULL AND root.target_bid=parent.target_bid
-      WHERE parent.id=?`).bind(replyToId).first();
+      WHERE parent.id=?`).bind(replyToId).first<ReplyTarget>();
     if (!parent || parent.target_bid !== target) throw new HttpError(404, "回复目标不存在于该留言板", {}, "REPLY_TARGET_UNAVAILABLE");
     rootId = parent.rootId;
     if (rootId == null) throw new HttpError(404, "讨论不存在", {}, "DISCUSSION_UNAVAILABLE");
     if (parent.deleted) throw new HttpError(409, "留言已删除，不能继续回复", {}, "REPLY_TARGET_UNAVAILABLE");
     if (parent.hidden) throw new HttpError(404, "留言不可用", {}, "REPLY_TARGET_UNAVAILABLE");
   }
-  const gate = writeGate(env.DB, user ? `wiki:${user.wikiUserId}` : guest.throttleKey, user ? 10 : 30);
+  const gate = writeGate(env.DB, throttleKey ?? actor, user ? 10 : 30);
   const results = await env.DB.batch([
     gate.claim,
     env.DB.prepare(`INSERT INTO profile_comments(target_bid,author_bid,author_wiki_user_id,author_name,author_tag,author_ip_hash,content,created_at,root_id,reply_to_id,topic,title)
@@ -73,7 +81,7 @@ export async function postComment(request, env, url, reply = false) {
         WHERE parent.id=? AND parent.target_bid=? AND root.target_bid=parent.target_bid
         AND root.root_id IS NULL AND COALESCE(parent.root_id,parent.id)=root.id
         AND parent.deleted_at IS NULL AND root.deleted_at IS NULL AND parent.hidden_at IS NULL AND root.hidden_at IS NULL)` : ""}`)
-      .bind(target, user?.bid || "anon", user?.wikiUserId || null, name, guest?.tag || null, guest?.throttleKey || null, content, gate.now, rootId, replyToId,
+      .bind(target, user?.bid || "anon", user?.wikiUserId || null, name, tag, throttleKey, content, gate.now, rootId, replyToId,
         topic, title, gate.key, gate.token, actor, requestKey, target, target, ...(reply ? [rootId, replyToId, target] : [])),
     env.DB.prepare(`INSERT INTO write_requests(actor,request_key,fingerprint,comment_id,created_at)
       SELECT ?,?,?,last_insert_rowid(),? WHERE changes()=1`).bind(actor, requestKey, fingerprint, gate.now),
@@ -88,25 +96,26 @@ export async function postComment(request, env, url, reply = false) {
   throw new HttpError(409, "留言目标已变化，请刷新后重试", {}, "REPLY_TARGET_UNAVAILABLE");
 }
 
-export async function deleteComment(request, env, url, admin = false) {
+export async function deleteComment(request: Request, env: DbEnv, url: URL, admin = false) {
   const user = admin ? null : await wikiUser(request, true, env.DB);
-  const id = integer(url.searchParams.get("id"));
+  const ownerBindings = user ? [user.wikiUserId, user.bid] : [];
+  const id = integer(url.searchParams.get("id"), null);
   if (!id) throw new HttpError(400, "缺少留言 id");
   const owner = admin ? "" : "AND (author_wiki_user_id=? OR (author_wiki_user_id IS NULL AND author_bid<>'anon' AND author_bid=?))";
   const review = reportReview(admin ? url.searchParams.get("throughId") : null);
   const statement = env.DB.prepare(`UPDATE profile_comments SET content='',title=NULL,pinned_at=NULL,deleted_at=COALESCE(deleted_at,unixepoch())
     WHERE id=? AND deleted_at IS NULL ${owner}${review.condition}`)
-    .bind(...(admin ? [id, ...review.bindings] : [id, user.wikiUserId, user.bid]));
+    .bind(id, ...ownerBindings, ...review.bindings);
   const statements = [statement];
   if (admin) statements.push(auditStatement(env.DB, "delete_comment", id));
   statements.push(env.DB.prepare('DELETE FROM community_reports WHERE comment_id=? AND changes()>0').bind(id));
   statements.push(env.DB.prepare(`DELETE FROM comment_interactions WHERE comment_id=? AND EXISTS(
     SELECT 1 FROM profile_comments WHERE id=? AND deleted_at IS NOT NULL ${owner})`)
-    .bind(...(admin ? [id, id] : [id, id, user.wikiUserId, user.bid])));
+    .bind(id, id, ...ownerBindings));
   statements.push(env.DB.prepare(`SELECT deleted_at FROM profile_comments WHERE id=? ${owner}`)
-    .bind(...(admin ? [id] : [id, user.wikiUserId, user.bid])));
-  const results = await env.DB.batch(statements);
-  const row = results.at(-1).results[0];
+    .bind(id, ...ownerBindings));
+  const results = await env.DB.batch<{ deleted_at: number | null }>(statements);
+  const row = results.at(-1)?.results[0];
   if (!row) throw new HttpError(404, "留言不存在或无权删除");
   requireFreshReview(review, results[0]);
   return json({ success: true, deleted: row.deleted_at != null, changed: results[0].meta.changes > 0 });

@@ -1,15 +1,16 @@
-import { HttpError, json, text, integer, absoluteProfile } from "./http.js";
-import { requireAdmin } from "./auth.js";
-import { PROFILE_COLUMNS, patchProfile, getProfile } from "./profiles.js";
-import { storedProfileBid } from "./identity.js";
-import { deleteComment } from "./comments.js";
-import { AUTHOR_JOIN } from "./commentQueries.js";
-import { retireAvatar, cleanupAvatars } from "./avatars.js";
-import { moderate, auditList, auditStatement } from "./moderation.js";
-import { usageSummary, archiveUsage } from "./usage.js";
-import { listCrashes, pruneCrashes } from "./crashes.js";
+import type { DbEnv, WorkerContext } from "./types.ts";
+import { HttpError, json, text, integer, absoluteProfile } from "./http.ts";
+import { requireAdmin } from "./auth.ts";
+import { PROFILE_COLUMNS, patchProfile, getProfile, type ProfileRow } from "./profiles.ts";
+import { storedProfileBid } from "./identity.ts";
+import { deleteComment } from "./comments.ts";
+import { AUTHOR_JOIN } from "./commentQueries.ts";
+import { retireAvatar, cleanupAvatars } from "./avatars.ts";
+import { moderate, auditList, auditStatement } from "./moderation.ts";
+import { usageSummary, archiveUsage } from "./usage.ts";
+import { listCrashes, pruneCrashes } from "./crashes.ts";
 
-export async function admin(request, env, url, ctx) {
+export async function admin(request: Request, env: DbEnv, url: URL, ctx: WorkerContext) {
   await requireAdmin(request, env);
   switch (`${request.method} ${url.pathname}`) {
     case "GET /api/admin/usage": return usageSummary(env.DB);
@@ -27,19 +28,21 @@ export async function admin(request, env, url, ctx) {
   }
 }
 
-async function maintenance(env, origin) {
+type StepResult = { success: true } | { success: false; error: string };
+
+async function maintenance(env: DbEnv, origin: string) {
   const [avatars, database] = await Promise.allSettled([
     cleanupAvatars(env, origin),
     cleanupDatabase(env.DB),
   ]);
-  const steps = {};
+  const steps: Record<string, StepResult> = {};
   let status = 200;
-  for (const [step, result] of [["avatars", avatars], ["database", database]]) {
+  for (const [step, result] of [["avatars", avatars], ["database", database]] as const) {
     if (result.status === "fulfilled") {
       steps[step] = { success: true };
       continue;
     }
-    const error = result.reason;
+    const error: unknown = result.reason;
     const knownError = error instanceof HttpError;
     console.error(JSON.stringify({ event: "maintenance_failed", step, error: String(error) }));
     steps[step] = { success: false, error: knownError ? error.message : "该维护步骤暂未完成" };
@@ -49,7 +52,7 @@ async function maintenance(env, origin) {
   return json({ success: false, error: "维护未全部完成，请稍后重试", steps }, status);
 }
 
-async function cleanupDatabase(db) {
+async function cleanupDatabase(db: D1Database) {
   await db.batch([
     db.prepare(`DELETE FROM write_throttle WHERE key IN (
       SELECT key FROM write_throttle WHERE last_at < unixepoch()-86400 LIMIT 1000)`),
@@ -62,11 +65,11 @@ async function cleanupDatabase(db) {
   ]);
 }
 
-async function deleteProfile(env, url, ctx) {
+async function deleteProfile(env: DbEnv, url: URL, ctx: WorkerContext) {
   const db = env.DB;
   const requestedBid = text(url.searchParams.get("bid"), "bid", 128, true);
   const bid = await storedProfileBid(db, requestedBid) ?? requestedBid;
-  const [previous, deleted] = await db.batch([
+  const [previous, deleted] = await db.batch<{ avatar_url: string | null }>([
     db.prepare("SELECT avatar_url FROM user_profiles WHERE bid=?").bind(bid),
     db.prepare("DELETE FROM user_profiles WHERE bid=?").bind(bid),
     auditStatement(db, "delete_profile", bid),
@@ -96,7 +99,7 @@ const COMMENT_SEARCH = `WHERE instr(lower(c.content),lower(?1))>0
   OR instr(lower(c.author_name),lower(?1))>0 OR instr(lower(p.custom_name),lower(?1))>0
   OR instr(lower(c.author_tag),lower(?1))>0`;
 
-async function listRecords(db, url, collection) {
+async function listRecords(db: D1Database, url: URL, collection: "profiles" | "comments") {
   const profiles = collection === "profiles";
   const q = text(url.searchParams.get("q"), "q", 200);
   const page = integer(url.searchParams.get("page"), 1, 100000);
@@ -109,7 +112,7 @@ async function listRecords(db, url, collection) {
       SUM(reason='other') AS other FROM community_reports GROUP BY comment_id) r ON r.comment_id=c.id` : '');
   const order = profiles ? "updated_at DESC,bid" : reports ? 'r.throughId DESC' : "c.created_at DESC,c.id DESC";
   const search = q ? (profiles ? PROFILE_SEARCH : COMMENT_SEARCH) : "";
-  const bindings = q ? [q] : [];
+  const bindings: (string | number | null)[] = q ? [q] : [];
   if (q && profiles) {
     const wikiId = /^\d+$/.test(q) ? Number(q) : NaN;
     bindings.push(Number.isSafeInteger(wikiId) ? wikiId : null);
@@ -123,7 +126,7 @@ async function listRecords(db, url, collection) {
     db.prepare(countQuery).bind(...bindings),
     db.prepare(`SELECT ${columns} ${from} ${search} ORDER BY ${order} LIMIT ? OFFSET ?`)
       .bind(...bindings, size, (page - 1) * size),
-  ]);
-  const data = profiles ? rows.results.map(row => absoluteProfile(row, url.origin)) : rows.results;
+  ]) as [D1Result<{ count: number }>, D1Result];
+  const data = profiles ? (rows.results as ProfileRow[]).map(row => absoluteProfile(row, url.origin)) : rows.results;
   return json({ total: count.results[0].count, page, size, [collection]: data });
 }

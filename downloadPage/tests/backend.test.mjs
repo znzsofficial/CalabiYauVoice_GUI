@@ -4,16 +4,16 @@ import { readFile, readdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { guestIdentity, hmac, sha256 } from "../src/api/auth.js";
-import { cleanupAvatars, retireAvatar } from "../src/api/avatars.js";
-import { deleteComment } from "../src/api/comments.js";
-import { listComments } from "../src/api/commentQueries.js";
-import { recordWikiIdentity } from "../src/api/identity.js";
-import worker from "../src/api/_worker.js";
-import { likes } from "../src/api/likes.js";
-import { notifications } from "../src/api/notifications.js";
-import { patchProfile } from "../src/api/profiles.js";
-import { recordUsage, usageSummary } from "../src/api/usage.js";
+import { guestIdentity, hmac, sha256 } from "../src/api/auth.ts";
+import { cleanupAvatars, retireAvatar } from "../src/api/avatars.ts";
+import { deleteComment } from "../src/api/comments.ts";
+import { listComments } from "../src/api/commentQueries.ts";
+import { recordWikiIdentity } from "../src/api/identity.ts";
+import worker from "../src/api/_worker.ts";
+import { likes } from "../src/api/likes.ts";
+import { notifications } from "../src/api/notifications.ts";
+import { patchProfile } from "../src/api/profiles.ts";
+import { recordUsage, usageSummary } from "../src/api/usage.ts";
 
 let mf, db, assets, releases;
 const base = "https://example.test";
@@ -70,7 +70,7 @@ function mockWikiUser(t, id, name) {
 }
 
 before(async () => {
-  const bundle = await build({ entryPoints: ["src/api/_worker.js"], bundle: true, format: "esm", write: false, platform: "browser" });
+  const bundle = await build({ entryPoints: ["src/api/_worker.ts"], bundle: true, format: "esm", write: false, platform: "browser" });
   mf = new Miniflare({
     modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-05-25",
     d1Databases: ["DB", "MIGRATION_DB", "LEGACY_NOTIFICATION_DB", "INDEX_DB"], r2Buckets: ["USER_ASSETS", "RELEASES"],

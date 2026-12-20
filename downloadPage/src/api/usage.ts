@@ -1,9 +1,16 @@
-import { hmac } from "./auth.js";
-import { HttpError, json, readJson, requireDb } from "./http.js";
-import { gateCondition, writeGate, requireClaim } from "./writes.js";
+import { hmac } from "./auth.ts";
+import { HttpError, json, readJson, requireDb } from "./http.ts";
+import type { Env } from "./types.ts";
+import { gateCondition, writeGate, requireClaim } from "./writes.ts";
+
+type Counters = Record<string, number>;
+type DailyRow = { day: number; dau: number; starts: number; installs: number; d1: number | null; d7: number | null };
+type HistoryRow = { since: number | null; starts: number; newInstalls: number };
+type VersionRow = { version: string; installs: number };
+type WikiRow = { span: number; version: string; responding: number; affected: number };
 
 const outcomes = ["ok", "network", "data", "other"];
-const outcomeMetrics = feature => outcomes.map(outcome => `${feature}_${outcome}`);
+const outcomeMetrics = (feature: string) => outcomes.map(outcome => `${feature}_${outcome}`);
 const voteReasons = ["verify", "not_sent", "changed", "unconfirmed", "unchanged", "partial", "participation"];
 const voteDetails = voteReasons.map(reason => `vote_reason_${reason}`);
 const featureInstallMetrics = {
@@ -18,15 +25,16 @@ const metrics = [
   "balance_trend_ok", "balance_trend_empty", "balance_trend_error",
 ];
 const today = () => Math.floor((Date.now() + 8 * 3600000) / 86400000);
-const firstRetainedDay = now => now - 44;
-const validInt = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
-const object = v => v != null && typeof v === "object" && !Array.isArray(v);
-const only = (v, keys) => object(v) && Object.keys(v).every(k => keys.includes(k));
+const firstRetainedDay = (now: number) => now - 44;
+const validInt = (v: unknown, lo: number, hi: number): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= lo && v <= hi;
+const object = (v: unknown): v is Record<string, unknown> => v != null && typeof v === "object" && !Array.isArray(v);
+const only = (v: unknown, keys: string[]): v is Record<string, unknown> => object(v) && Object.keys(v).every(k => keys.includes(k));
 
 const wikiMetrics = ["start", "other", "http567", "blocked", "memory", "joined", "probe", "recovered", "fresh", "fallback", "failed"];
 
 // Preserve the event version through a same-day upgrade, independently of the latest active version.
-function snapshotCounts(entries) {
+function snapshotCounts(entries: [string, number][]) {
   const counts = Object.fromEntries(entries.filter(([key]) => metrics.includes(key)));
   // Reasons subdivide failed batches. Inconsistent detail must not distort the primary counters.
   const details = entries.filter(([key]) => voteDetails.includes(key));
@@ -34,22 +42,23 @@ function snapshotCounts(entries) {
   if (details.reduce((sum, [, value]) => sum + value, 0) <= failed) {
     Object.assign(counts, Object.fromEntries(details));
   }
-  const wiki = new Map();
+  const wiki = new Map<string, Counters>();
   for (const [key, value] of entries) {
     const match = /^wiki_(\d{1,3}\.\d{1,3}\.\d{1,3})_([a-z0-9]+)$/.exec(key);
     if (!value || !match || !wikiMetrics.includes(match[2])) continue;
     const [, version, metric] = match;
-    if (!wiki.has(version)) {
+    let counters = wiki.get(version);
+    if (!counters) {
       if (wiki.size >= 3) continue;
-      wiki.set(version, {});
+      counters = {};
+      wiki.set(version, counters);
     }
-    wiki.get(version)[metric] = value;
+    counters[metric] = value;
   }
-  if (wiki.size) counts.wiki = Object.fromEntries(wiki);
-  return JSON.stringify(counts);
+  return JSON.stringify(wiki.size ? { ...counts, wiki: Object.fromEntries(wiki) } : counts);
 }
 
-function wikiSummary(db, end) {
+function wikiSummary(db: D1Database, end: number) {
   // Count installations across the whole window. Local cooldowns alone have no HTTP denominator.
   const sums = wikiMetrics.map(key => `COALESCE(SUM(json_extract(v.value,'$.${key}')),0) AS "${key}"`);
   return db.prepare(`WITH windows(span) AS (VALUES(7),(14),(30))
@@ -66,7 +75,7 @@ function wikiSummary(db, end) {
 
 // Both statements must run in the same D1 batch. No uploads can modify these days (7-day backfill).
 // A partial day may span several batches. Select the same primary keys in deterministic order.
-export function archiveUsage(db, now = today(), limit = 500) {
+export function archiveUsage(db: D1Database, now = today(), limit = 500) {
   const oldest = `FROM app_usage_daily WHERE day < ? ORDER BY day,install_key LIMIT ?`;
   return [
     db.prepare(`INSERT INTO app_usage_history(day,starts,new_installs)
@@ -79,7 +88,7 @@ export function archiveUsage(db, now = today(), limit = 500) {
   ];
 }
 
-export async function recordUsage(request, env) {
+export async function recordUsage(request: Request, env: Env) {
   const db = requireDb(env);
   const body = await readJson(request);
   const now = today();
@@ -88,17 +97,19 @@ export async function recordUsage(request, env) {
       !validInt(body.cohort, 1, now) || !Array.isArray(body.days) || !body.days.length || body.days.length > 8) {
     throw new HttpError(400, "统计格式无效");
   }
-  const seen = new Set();
-  const days = body.days.map(r => {
-    if (!only(r, ["day", "version", "seq", "active", "starts", "counts"]) || !validInt(r.day, Math.max(body.cohort, now - 7), now) ||
+  const seen = new Set<number>();
+  const { cohort } = body;
+  const days = body.days.map((r: unknown) => {
+    if (!only(r, ["day", "version", "seq", "active", "starts", "counts"]) || !validInt(r.day, Math.max(cohort, now - 7), now) ||
         seen.has(r.day) || typeof r.version !== "string" || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(r.version) ||
         !validInt(r.seq, 1, 1000000) || !validInt(r.active, 0, 1) || !validInt(r.starts, 0, 10000) || (r.starts && !r.active) ||
         !object(r.counts)) throw new HttpError(400, "统计字段无效");
     const entries = Object.entries(r.counts);
-    if (entries.some(([, value]) => !validInt(value, 0, 100000))) throw new HttpError(400, "统计字段无效");
+    if (!entries.every((pair): pair is [string, number] => validInt(pair[1], 0, 100000))) throw new HttpError(400, "统计字段无效");
     // Retired or not-yet-supported counters must not block the rest of a daily snapshot.
     seen.add(r.day);
-    return { ...r, counts: snapshotCounts(entries) };
+    const { day, version, seq, active, starts } = r;
+    return { day, version, seq, active, starts, counts: snapshotCounts(entries) };
   });
   if (!env.GUEST_SECRET || env.GUEST_SECRET.length < 32) throw new HttpError(503, "统计暂不可用");
   const ip = request.headers.get("CF-Connecting-IP");
@@ -108,7 +119,7 @@ export async function recordUsage(request, env) {
   const gate = writeGate(db, `usage:${bucket}`, 2);
   // At most eight snapshots (66 parameters including the gate). Only the winning claim can write.
   const values = days.map(() => "(?,?,?,?,?,?,?,?)").join(",");
-  const params = days.flatMap(r => [r.day, key.slice(0,32), body.cohort, r.version, r.seq, r.active, r.starts, r.counts]);
+  const params = days.flatMap(r => [r.day, key.slice(0,32), cohort, r.version, r.seq, r.active, r.starts, r.counts]);
   const sql = `WITH snapshots(day,install_key,cohort,version,seq,active,starts,counts) AS (VALUES ${values})
     INSERT INTO app_usage_daily(day,install_key,cohort,version,seq,active,starts,counts)
     SELECT * FROM snapshots WHERE ${gateCondition}
@@ -117,7 +128,7 @@ export async function recordUsage(request, env) {
     WHERE excluded.seq>seq AND excluded.cohort=cohort`;
   // Probe both indexes in the upload round trip. Never carry keys across transactions:
   // another upload or admin maintenance may already have compacted the oldest rows.
-  const [claim, , pending] = await db.batch([
+  const [claim, , pending] = await db.batch<{ archive: number; prune: number }>([
     gate.claim,
     db.prepare(sql).bind(...params, gate.key, gate.token),
     db.prepare(`SELECT EXISTS(SELECT 1 FROM app_usage_daily WHERE day < ?) AS archive,
@@ -136,16 +147,16 @@ export async function recordUsage(request, env) {
   return json({ accepted: true });
 }
 
-export async function usageSummary(db) {
+export async function usageSummary(db: D1Database) {
   const end = today(), start = end - 29;
-  const metricValue = key => `json_extract(counts,'$.${key}')`;
+  const metricValue = (key: string) => `json_extract(counts,'$.${key}')`;
   const sums = [...metrics, ...voteDetails].map(key => `COALESCE(SUM(${metricValue(key)}),0) AS ${key}`);
   const distinctInstalls = Object.entries(featureInstallMetrics).map(([feature, keys]) => {
     const positive = keys.map(key => `${metricValue(key)} > 0`).join(" OR ");
     return `COUNT(DISTINCT install_key) FILTER (WHERE ${positive}) AS ${feature}`;
   });
   // Only probe the composite key for new installs whose observation day has ended.
-  const retention = offset => `SUM(CASE WHEN c.day=c.cohort AND c.active=1 AND c.day+${offset} < ? THEN
+  const retention = (offset: number) => `SUM(CASE WHEN c.day=c.cohort AND c.active=1 AND c.day+${offset} < ? THEN
     COALESCE((SELECT r.active FROM app_usage_daily r WHERE r.day=c.day+${offset} AND r.install_key=c.install_key),0)
     END) AS d${offset}`;
   const [daily, versions, older, featureStats, wiki] = await db.batch([
@@ -161,7 +172,7 @@ export async function usageSummary(db) {
     db.prepare(`SELECT ${[...sums, ...distinctInstalls].join(",\n      ")}
       FROM app_usage_daily WHERE day BETWEEN ? AND ?`).bind(start,end),
     wikiSummary(db, end),
-  ]);
+  ]) as [D1Result<DailyRow>, D1Result<VersionRow>, D1Result<HistoryRow>, D1Result<Counters>, D1Result<WikiRow>];
   const dailyByDay=new Map(daily.results.map(r=>[r.day,r]));
   const [featureRow] = featureStats.results;
   const totals = Object.fromEntries(metrics.map(key => [key, featureRow[key]]));

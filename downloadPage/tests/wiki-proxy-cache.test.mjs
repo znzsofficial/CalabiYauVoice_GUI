@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { proxyApi } from '../src/api/proxy.js';
+import { proxyApi } from '../src/api/proxy.ts';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 
@@ -107,7 +107,7 @@ test('explicit revalidation bypasses reads and sends cache directives while keep
 test('the Workers runtime shares a successful voice lookup with cache-only reads', async () => {
   const worker = await build({
     stdin: { contents: `
-      import { proxyApi } from './src/api/proxy.js';
+      import { proxyApi } from './src/api/proxy.ts';
       export default { async fetch(request, env) {
         return proxyApi(request, env, new URL(request.url));
       } };

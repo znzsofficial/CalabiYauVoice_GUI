@@ -1,9 +1,22 @@
-import { HttpError, json, text, readJson, integer, absoluteProfile } from "./http.js";
-import { wikiUser } from "./auth.js";
-import { avatarPath, avatarKey, validateAvatar, retireAvatar } from "./avatars.js";
-import { writeGate, gateCondition, requireClaim } from "./writes.js";
-import { auditStatement } from "./moderation.js";
-import { storedProfileBid } from "./identity.js";
+import type { DbEnv, WorkerContext } from "./types.ts";
+import { HttpError, json, text, readJson, integer, absoluteProfile } from "./http.ts";
+import { wikiUser } from "./auth.ts";
+import { avatarPath, avatarKey, validateAvatar, retireAvatar } from "./avatars.ts";
+import { writeGate, gateCondition, requireClaim } from "./writes.ts";
+import { auditStatement } from "./moderation.ts";
+import { storedProfileBid } from "./identity.ts";
+
+export interface ProfileRow {
+  bid: string;
+  wikiUserId: number | null;
+  customName: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  badge: string | null;
+  updatedAt: number;
+}
+
+type PreviousAvatar = D1Result<{ avatar_url: string | null }>;
 
 export const PROFILE_COLUMNS = `COALESCE((SELECT current_bid FROM wiki_user_names n
   WHERE n.wiki_user_id=user_profiles.wiki_user_id),bid) AS bid,
@@ -13,28 +26,31 @@ const PROFILE_FIELDS = [
   ["customName", "custom_name", 30],
   ["bio", "bio", 200],
   ["badge", "badge", 20],
-];
+] as const;
 
-function activeAvatar(ownerId, ownerBid) {
+function activeAvatar(ownerId: string, ownerBid: string) {
   return `EXISTS(SELECT 1 FROM avatar_assets WHERE object_key=? AND state='active'
     AND (owner_wiki_user_id=${ownerId} OR (owner_wiki_user_id IS NULL AND owner_bid=${ownerBid})))`;
 }
 
-export async function getSession(request, env) {
+export async function getSession(request: Request, env: DbEnv) {
   const user = await wikiUser(request, true, env.DB);
   return json({ user: { bid: user.bid, wikiUserId: user.wikiUserId } });
 }
 
-export async function getProfile(request, env, url) {
+export async function getProfile(request: Request, env: DbEnv, url: URL) {
   const bid = text(url.searchParams.get("bid"), "bid", 128);
   const id = url.searchParams.get("wiki_id");
-  if (!bid && !id) throw new HttpError(400, "缺少 bid 或 wiki_id");
+  let lookup: string | number;
+  if (id) lookup = integer(id);
+  else if (bid) lookup = await storedProfileBid(env.DB, bid) ?? bid;
+  else throw new HttpError(400, "缺少 bid 或 wiki_id");
   const profile = await env.DB.prepare(`SELECT ${PROFILE_COLUMNS} FROM user_profiles WHERE ${id ? "wiki_user_id" : "bid"}=?`)
-    .bind(id ? integer(id) : (await storedProfileBid(env.DB, bid) ?? bid)).first();
+    .bind(lookup).first<ProfileRow>();
   return json({ profile: absoluteProfile(profile, url.origin) });
 }
 
-export async function saveProfile(request, env, url, ctx) {
+export async function saveProfile(request: Request, env: DbEnv, url: URL, ctx?: WorkerContext) {
   const db = env.DB;
   const user = await wikiUser(request, true, db);
   const body = await readJson(request);
@@ -63,13 +79,13 @@ export async function saveProfile(request, env, url, ctx) {
       .bind(bid, wikiUserId, ...fields, avatar, gate.now, gate.key, gate.token, ...assetBindings),
     db.prepare("DELETE FROM write_throttle WHERE key=? AND token=? AND changes()=0").bind(gate.key, gate.token),
     db.prepare(`SELECT ${PROFILE_COLUMNS} FROM user_profiles WHERE bid=?`).bind(bid),
-  ]);
+  ]) as [D1Result, PreviousAvatar, D1Result, D1Result, D1Result<ProfileRow>];
   requireClaim(claim, gate.seconds);
   if (!updated.meta.changes) throw new HttpError(409, "头像已过期，请重新上传");
   return profileSaved(env, url.origin, ctx, bid, previous.results[0]?.avatar_url, saved.results[0]);
 }
 
-export async function patchProfile(request, env, url, ctx) {
+export async function patchProfile(request: Request, env: DbEnv, url: URL, ctx?: WorkerContext) {
   const db = env.DB;
   const body = await readJson(request);
   const requestedBid = text(body.bid, "bid", 128, true);
@@ -92,7 +108,7 @@ export async function patchProfile(request, env, url, ctx) {
     key = avatarKey(avatar);
     if (key) {
       const findOwner = db.prepare("SELECT wiki_user_id FROM user_profiles WHERE bid=?").bind(bid);
-      const owner = await findOwner.first();
+      const owner = await findOwner.first<{ wiki_user_id: number | null }>();
       if (!owner) throw new HttpError(404, "档案不存在");
       try {
         await validateAvatar(env, avatar, bid, owner.wiki_user_id);
@@ -112,14 +128,17 @@ export async function patchProfile(request, env, url, ctx) {
       .bind(...values, bid, ...assetBindings),
     auditStatement(db, "edit_profile", bid),
     db.prepare(`SELECT ${PROFILE_COLUMNS} FROM user_profiles WHERE bid=?`).bind(bid),
-  ]);
+  ]) as [PreviousAvatar, D1Result, D1Result, D1Result<ProfileRow>];
   const profile = saved.results[0];
   if (!profile) throw new HttpError(404, "档案不存在");
   if (!updated.meta.changes) throw new HttpError(409, "头像已过期，请重新上传");
   return profileSaved(env, url.origin, ctx, bid, previous.results[0]?.avatar_url, profile);
 }
 
-async function profileSaved(env, origin, ctx, bid, oldAvatar, profile) {
+async function profileSaved(
+  env: DbEnv, origin: string, ctx: WorkerContext | undefined, bid: string,
+  oldAvatar: string | null | undefined, profile: ProfileRow,
+) {
   if (oldAvatar && oldAvatar !== profile.avatarUrl) {
     const cleanup = retireAvatar(env, oldAvatar, bid, origin)
       .catch(error => console.error(JSON.stringify({ event: "avatar_cleanup_failed", error: String(error) })));

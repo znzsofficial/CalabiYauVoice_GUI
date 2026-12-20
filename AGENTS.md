@@ -23,6 +23,7 @@ Gradle 命令在仓库根目录运行；下表使用 Windows 写法，macOS/Linu
 | 启动 Windows 客户端 | `.\gradlew.bat run` |
 | 启动网页开发服务 / 类型检查 | `pnpm dev` / `pnpm check` |
 | 本地 Worker 集成测试 | `pnpm test:worker` |
+| 对照 2.6.0 与当前 Worker 的旧版接口 | [`pnpm test:compat`](scripts/community/README.md) |
 
 优先用实际输入做一次能确认问题的定向验证，复用未受影响的通过结果。只有失败未解释、改动范围扩大或用户要求时再扩测。待真机确认的视觉、手势和系统行为记入[设备验收清单](docs/device-acceptance.md)；纯文档修改只检查内容、链接和 diff。
 

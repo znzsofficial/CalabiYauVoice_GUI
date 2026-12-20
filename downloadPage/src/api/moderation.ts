@@ -1,15 +1,44 @@
-import { HttpError, json, readJson, integer, text } from "./http.js";
+import type { DbEnv } from "./types.ts";
+import { HttpError, json, readJson, integer, isPositiveId, text } from "./http.ts";
+
+const updates = {
+  hide: "hidden_at=unixepoch(),pinned_at=NULL",
+  restore: "hidden_at=NULL,pinned_at=NULL",
+  pin: "pinned_at=unixepoch()",
+  unpin: "pinned_at=NULL",
+};
+type CommentAction = keyof typeof updates;
+type AuditAction = CommentAction | "dismiss_reports" | "delete_comment" | "edit_profile" | "delete_profile";
+type ModerationRow = {
+  id: number;
+  root_id: number | null;
+  hidden_at: number | null;
+  pinned_at: number | null;
+  deleted_at: number | null;
+};
+type AuditRow = {
+  id: number;
+  actor: string;
+  action: string;
+  target: string;
+  reason: string;
+  created_at: number;
+};
+
+function isCommentAction(action: unknown): action is CommentAction {
+  return typeof action === "string" && Object.hasOwn(updates, action);
+}
 
 // Shared-password authentication identifies a credential role, not an individual person.
 // Record only action metadata: never original content, cookies or credential values.
-export function auditStatement(db, action, target, reason = "") {
+export function auditStatement(db: D1Database, action: AuditAction, target: string | number, reason = "") {
   return db.prepare(`INSERT INTO admin_audit(actor,action,target,reason)
     SELECT 'admin',?,?,? WHERE changes()>0`).bind(action, String(target), reason);
 }
 
 // Only queue actions carry a snapshot. Ordinary board moderation is independent of reports.
 // Guard the mutation itself, so a competing review cannot invalidate a preflight check.
-export function reportReview(throughId) {
+export function reportReview(throughId: unknown) {
   const through = integer(throughId, null);
   if (through == null) return { condition: "", bindings: [] };
   return {
@@ -18,33 +47,27 @@ export function reportReview(throughId) {
   };
 }
 
-export function requireFreshReview(review, mutation) {
+export function requireFreshReview(review: ReturnType<typeof reportReview>, mutation: D1Result) {
   if (review.bindings.length && !mutation.meta.changes) {
     throw new HttpError(409, "举报已变化或已被处理，请重新核对。", {}, "STALE_REVIEW");
   }
 }
 
-export async function moderate(request, env) {
+export async function moderate(request: Request, env: DbEnv) {
   const body = await readJson(request);
   const id = integer(String(body.id));
   const action = body.action;
   const reason = text(body.reason, "reason", 200) || "";
   if (action === 'dismiss_reports') {
     const through = body.throughId;
-    if (!Number.isSafeInteger(through) || through < 1) throw new HttpError(400,'缺少举报边界');
+    if (!isPositiveId(through)) throw new HttpError(400,'缺少举报边界');
     const [removed] = await env.DB.batch([
       env.DB.prepare('DELETE FROM community_reports WHERE comment_id=? AND id<=?').bind(id, through),
       auditStatement(env.DB,action,id,reason),
     ]);
     return json({success:true,changed:removed.meta.changes > 0});
   }
-  const updates = {
-    hide: "hidden_at=unixepoch(),pinned_at=NULL",
-    restore: "hidden_at=NULL,pinned_at=NULL",
-    pin: "pinned_at=unixepoch()",
-    unpin: "pinned_at=NULL",
-  };
-  if (!Object.hasOwn(updates, action)) throw new HttpError(400, "管理动作无效");
+  if (!isCommentAction(action)) throw new HttpError(400, "管理动作无效");
   const conditions = {
     hide: "hidden_at IS NULL",
     restore: "hidden_at IS NOT NULL",
@@ -57,7 +80,7 @@ export async function moderate(request, env) {
   // Restore changes visibility ONLY; it never restores deleted content.
   const visibilityAction = action === "hide" || action === "restore";
   const review = reportReview(body.throughId);
-  const results = await env.DB.batch([
+  const results = await env.DB.batch<ModerationRow>([
     env.DB.prepare(`UPDATE profile_comments SET ${updates[action]} WHERE id=?
       AND (deleted_at IS NULL ${visibilityAction ? "OR root_id IS NULL" : ""}) AND ${conditions[action]}${review.condition}`)
       .bind(id, ...review.bindings),
@@ -65,7 +88,7 @@ export async function moderate(request, env) {
     ...(action === 'hide' ? [env.DB.prepare("DELETE FROM community_reports WHERE comment_id=? AND changes()>0").bind(id)] : []),
     env.DB.prepare("SELECT id,root_id,hidden_at,pinned_at,deleted_at FROM profile_comments WHERE id=?").bind(id),
   ]);
-  const row = results.at(-1).results[0];
+  const row = results.at(-1)?.results[0];
   if (!row) throw new HttpError(404, "留言不存在");
   requireFreshReview(review, results[0]);
   if (row.deleted_at != null && !(visibilityAction && row.root_id == null)) throw new HttpError(409, "已删除内容不能恢复或置顶");
@@ -77,15 +100,15 @@ export async function moderate(request, env) {
   return json({ success: true, changed: results[0].meta.changes > 0 });
 }
 
-export async function auditList(env, url) {
+export async function auditList(env: DbEnv, url: URL) {
   const before = integer(url.searchParams.get("before"), null);
   const size = 20;
   const [count, rows] = await env.DB.batch([
     env.DB.prepare("SELECT COUNT(*) AS count FROM admin_audit"),
     env.DB.prepare(`SELECT * FROM admin_audit ${before ? "WHERE id<?" : ""} ORDER BY id DESC LIMIT ?`)
       .bind(...(before ? [before] : []), size + 1),
-  ]);
+  ]) as [D1Result<{ count: number }>, D1Result<AuditRow>];
   const records = rows.results.slice(0, size);
   return json({ total: count.results[0].count, size, records,
-    nextCursor: rows.results.length > size ? String(records.at(-1).id) : null });
+    nextCursor: rows.results.length > size ? String(records[size - 1].id) : null });
 }

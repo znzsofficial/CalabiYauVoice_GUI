@@ -48,8 +48,9 @@
 
 ### 日常维护
 
-- 测试：downloadPage 目录 `pnpm test:worker`（Miniflare/workerd + 本地 D1/R2），`pnpm check`、`pnpm build`。
-- `node -c` 只能验证语法，不能替代并发、鉴权、事务和 Range 回归测试。
+- 在 `downloadPage/` 执行 `pnpm check`。它先用 [Worker 配置](../downloadPage/tsconfig.worker.json)检查严格 TypeScript 和 Cloudflare 绑定，再检查网页。单查后端可用 `pnpm check:worker`。构建命令 `pnpm build` 将 TS 入口打包为 `dist/_worker.js`，不执行部署。
+- `pnpm test:worker` 用 Miniflare 和本地 D1/R2 验证鉴权、并发、事务、代理和下载。测试直接导入可擦除类型的 TS 源码，本次使用 Node 26.13.1。变更旧接口时增加 [`pnpm test:compat`](../scripts/community/README.md)，需本地 Git 含 `22e5d05`。
+- TS 迁移本身没有新增 SQL 或调整社区开关。当前后端仍需 0015 至 0017，回退时遵循上面的数据保护顺序。
 - 维护调用不会自动调度；部署后定期使用管理凭据调用 `/api/admin/maintenance`。
   每次批量扫描最多 100 个 R2 对象、回收最多 100 个失去引用的过期对象；旧对象的登记与扫描游标同批提交。对象标记为 `deleting` 后才删除 R2，失败可继续清理。
   仍被引用的头像一律保留，包括保存在旧档案中的编码路径或不同站点域名下的完整链接。新保存的头像继续使用本站相对路径。
@@ -58,9 +59,9 @@
 
 ## 公开代理与下载
 
-Wiki API、平衡数据和文件下载在 Vite 与 Pages 中共用 `downloadPage/src/api/proxy.js` 的上游规则；Vite 只负责把本地 HTTP 请求与流转换成 Web `Request`／`Response`。Vite 不模拟用户 API、D1 或 R2 APK；发布时的 Worker 打包与静态文件复制见[站点构建](release-version-checklist.md#site-build)。
+Wiki API、平衡数据和文件下载在 Vite 与 Pages 中共用 `downloadPage/src/api/proxy.ts` 的上游规则；Vite 只负责把本地 HTTP 请求与流转换成 Web `Request`／`Response`。Vite 不模拟用户 API、D1 或 R2 APK；发布时的 Worker 打包与静态文件复制见[站点构建](release-version-checklist.md#site-build)。
 
 - APK 接口支持 GET/HEAD、单范围与 suffix Range、If-Range、ETag/304 和 416；HEAD 返回完整大小。
-- [匿名 Wiki 元数据与媒体代理](../downloadPage/src/api/wikiUpstreamGate.js)共享 D1 `maintenance_state` 中的 `wiki_upstream:<host>` 状态，无需新迁移。BWiki 与媒体 CDN 分别冷却；上游 `403`、`429`、`503`、`567` 或 Wiki 接口限流会暂停回源，优先遵守上游 `Retry-After`。缺省为 5 分钟（访问拦截）、1 分钟（限频）或 30 秒（服务不可用）。冷却到期仅一条请求可作为恢复探测；并发请求返回 `wiki_upstream_busy`，失败的探测延后再试，晚到的成功不能清除新的冷却。健康时仍由浏览器调度器控制搜索请求节奏。
+- [匿名 Wiki 元数据与媒体代理](../downloadPage/src/api/wikiUpstreamGate.ts)共享 D1 `maintenance_state` 中的 `wiki_upstream:<host>` 状态，无需新迁移。BWiki 与媒体 CDN 分别冷却；上游 `403`、`429`、`503`、`567` 或 Wiki 接口限流会暂停回源，优先遵守上游 `Retry-After`。缺省为 5 分钟（访问拦截）、1 分钟（限频）或 30 秒（服务不可用）。冷却到期仅一条请求可作为恢复探测；并发请求返回 `wiki_upstream_busy`，失败的探测延后再试，晚到的成功不能清除新的冷却。健康时仍由浏览器调度器控制搜索请求节奏。
 - 媒体探测返回 `404`、`410` 时结束主机冷却，并保持该文件的原状态码。使用 `enable_request_signal` 将客户端取消传至 Worker；探测收到取消信号时释放槽位，不延长冷却。共享状态读取失败时，已有的公开缓存仍可读；未命中返回带 `Retry-After` 的明确 `503`，不在状态未知时回源。
 - 公开缓存只收录白名单内校验通过、无需继续翻页的资料。普通读取回退时以 `X-Wiki-Cache: stale` 标明，旧内容不续期。显式刷新跳过边缘读取；允许回源时把 `Cache-Control: no-cache` 传给上游，冷却期间仍遵守共享限制。台词缓存接口只读取已通过校验的已有章节，未命中不回源。

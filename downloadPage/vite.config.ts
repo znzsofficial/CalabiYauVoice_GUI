@@ -3,7 +3,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { resolve } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PassThrough, Writable } from 'node:stream';
-import { proxyApi, publicProxyMethod } from './src/api/proxy.js';
+import { proxyApi, publicProxyMethod } from './src/api/proxy.ts';
 
 function publicApiProxy(): Plugin {
   return {
