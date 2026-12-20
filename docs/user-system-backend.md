@@ -139,7 +139,11 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 
 `CommunityApi` 使用专用 `GET/POST /api/user/community/posts` 和 `/api/user/community/replies`，旧 Worker 不识别路径时不能把只有正文的留言当成新帖发出。GET 自动限定公共入口并启用社区字段；POST 使用 `targetBid: "__public__"`，主帖必填标题，实名发帖和回复必传 `expectedWikiUserId`。下列原路径表示服务端兼容接口，新客户端不回退写入。
 
-`MessageBoardState` 复用按讨论分页、草稿及返回位置管理。社区草稿按 `community:` 前缀与原留言板隔离，待确认载荷包含板块、标题、回复目标和请求编号。`CommunityState` 只在当前会话内保存互动与收藏，翻页补查新增 ID；写入结果不确定时只回读，不自动重发。社区列表不读取或覆盖原留言板的 `public_list`，离开讨论不保留引用摘要页。
+`MessageBoardState` 协调发言、删除、草稿和页面导航。`BoardIdentity` 验证 Cookie、会话和档案，代际变化后丢弃迟到结果。`BoardPages` 管理能力发现、公共列表和讨论分页、回复定位、缓存发布与撤回。社区草稿按 `community:` 前缀与原留言板隔离，待确认载荷包含板块、标题、回复目标和请求编号。社区响应不写入旧留言板的 `public_list`，离开讨论不保留引用摘要页。
+
+`CommunityState` 在当前会话内管理互动与个人列表，翻页补查新增 ID，写入结果不确定时只回读。`CommunityHistory` 分别保存发言、收藏和收到的赞的游标、条目 ID、相对位置与偏移。离开列表清除正文，返回时从锚点附近重读至多三页。原记录消失则定位到附近记录。窗口未覆盖第一页时可从列表顶部回到最新记录。会话重置清除全部定位信息。
+
+`MessageBoardScreen` 负责入口、生命周期和页面组合。发言编辑、评论卡片、消息和资料弹层分别由 `BoardComposer`、`BoardComment`、`BoardInbox` 和 `BoardProfileSheet` 维护。用[隔离工具](../scripts/community/README.md)从主界面验收时，在仓库外的副本构建，不向正式包注入账号或地址。
 
 `CommunityBoardPreview.kt` 用本地夹具渲染实际界面，`CommunityPreviews.kt` 保留六页设计原型。`CommunityApiTest` 在安装 `downloadPage` 依赖后启动仅监听回环地址的临时 Worker，用模拟 Wiki 身份与本地 D1 验证请求；未安装依赖时跳过。Android 构建开关不替换站点地址，联调测试不向生产提交内容。
 
@@ -174,7 +178,7 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 - 重复删除同一作者的留言仍成功；已删除留言的幂等重放返回 410，不能借重试复活内容。
 - 管理删除接口采用相同规则，管理列表标记主留言/所属讨论和删除状态。
 - Android 在同一页面进入讨论详情，支持回复目标取消、分页重试、分别保存主列表及讨论草稿。
-  请求和状态由 `MessageBoardState.kt` 管理，离开页面取消请求，切换讨论丢弃旧请求结果。
+  离开页面取消请求，切换讨论后由 `BoardPages` 丢弃旧请求结果。
 - 草稿与未确认发送的原始内容、回复目标、身份标识、幂等 key 按讨论一起保存在本地，不存 Cookie。
   切换讨论、页面重建后重试同一内容继续使用原 key；确认成功才清除。超过服务端 7 天去重窗口的
   未确认请求不会自动作为新请求重发，需先核对发送结果或明确修改内容。

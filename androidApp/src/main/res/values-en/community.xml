@@ -50,4 +50,5 @@
     <string name="community_subject">Title</string>
     <string name="community_closed">Community is unavailable</string>
     <string name="community_changed">Account changed. Action incomplete.</string>
+    <string name="community_show_latest">Back to latest</string>
 </resources>

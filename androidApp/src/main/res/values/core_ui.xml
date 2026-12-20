@@ -26,11 +26,8 @@
     <string name="core_ui_cancel">取消</string>
     <string name="core_ui_edit_name">修改昵称</string>
     <string name="core_ui_use_account">切实名</string>
-    <string name="core_ui_signed_in">实名</string>
     <string name="core_ui_use_guest">切匿名</string>
-    <string name="core_ui_recent">正在刷新，上次更新于 %1$s</string>
     <string name="core_ui_checking">识别身份中…</string>
-    <string name="core_ui_anonymous">匿名发言</string>
     <string name="core_ui_reply_to">回复 @%1$s</string>
     <string name="core_ui_reply_root">回复主留言</string>
     <string name="core_ui_change_target">改为回复主留言</string>
@@ -68,10 +65,6 @@
     <string name="core_ui_yesterday">昨天 %1$s</string>
     <string name="core_ui_delete_post_question">删除留言？</string>
     <string name="core_ui_delete_reply_question">删除回复？</string>
-    <string name="core_ui_anonymous_label">匿名（%1$s）</string>
-    <string name="core_ui_anonymous_label_hint">设置访客昵称</string>
-    <string name="core_ui_guest_label">访客（%1$s）</string>
-    <string name="core_ui_guest_label_hint">设置昵称（可选）</string>
     <string name="core_ui_signin">登录 Wiki 后可查看回复通知</string>
     <string name="core_ui_changed">登录身份已变化</string>
     <string name="core_ui_notification_error">通知暂时无法刷新</string>

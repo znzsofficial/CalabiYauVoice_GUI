@@ -57,30 +57,6 @@ internal val CommunityTopic.label get() = when (this) {
 }
 
 @Composable
-internal fun RowScope.CommunityIdentity(state: MessageBoardState, busy: Boolean, editName: () -> Unit) {
-    val user = state.userInfo
-    val guest = state.postingAsGuest || (user == null && state.identityLoaded)
-    if (guest) {
-        TextButton(editName, enabled = !busy, modifier = Modifier.weight(1f), shape = AppShapes.capsule,
-            contentPadding = PaddingValues(horizontal = 4.dp)) {
-            Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(16.dp))
-            Text(state.nickname.ifBlank { stringResource(R.string.community_guest) },
-                Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), maxLines = 1,
-                style = MaterialTheme.typography.labelMedium, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Outlined.Edit, stringResource(R.string.core_ui_edit_name), Modifier.size(16.dp))
-        }
-    } else {
-        Text(user?.let { state.profile?.displayName(it.name) ?: it.name } ?: stringResource(R.string.core_ui_checking),
-            Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.labelLarge, overflow = TextOverflow.Ellipsis)
-    }
-    if (state.postingAsGuest || user != null || !state.identityLoaded) {
-        IconButton(state::togglePostingAsGuest, enabled = !busy) {
-            Icon(Icons.Outlined.SwapHoriz, stringResource(if (guest) R.string.core_ui_use_account else R.string.core_ui_use_guest))
-        }
-    }
-}
-
-@Composable
 internal fun CommunityTopics(selected: CommunityTopic?, enabled: Boolean, choose: (CommunityTopic) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         CommunityTopic.entries.forEach { topic ->

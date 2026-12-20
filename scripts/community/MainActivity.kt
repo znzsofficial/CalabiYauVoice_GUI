@@ -3,7 +3,6 @@ package com.nekolaska.calabiyau
 
 import android.content.Intent
 import android.os.Bundle
-import android.webkit.CookieManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -34,7 +33,7 @@ class MainActivity : AppCompatActivity() {
             AppPrefs.themeMode = if (it == "light") AppPrefs.THEME_LIGHT else AppPrefs.THEME_DARK
             AppPrefs.amoledDark = it == "amoled"
         }
-        if (savedInstanceState == null) selectAccount(intent)
+        if (savedInstanceState == null) selectFixtureAccount(intent)
         setContent {
             AppTheme {
                 val host = remember { SnackbarHostState() }
@@ -50,19 +49,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        selectAccount(intent)
-    }
-
-    private fun selectAccount(intent: Intent) {
-        val actor = intent.getStringExtra("actor") ?: return
-        val cookie = when (actor) {
-            "Alice", "Bob" -> "fixture=$actor"
-            "guest" -> "fixture=; Max-Age=0"
-            else -> error("Unknown fixture")
-        }
-        CookieManager.getInstance().apply {
-            setCookie("http://127.0.0.1:18796", "$cookie; Path=/")
-            flush()
-        }
+        selectFixtureAccount(intent)
     }
 }

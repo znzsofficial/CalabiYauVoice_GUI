@@ -31,11 +31,13 @@ def copy_working_tree(dest):
         shutil.copy2(source, target)
 
 
-def prepare(dest, legacy):
+def prepare(dest, legacy, full):
     if dest == ROOT or ROOT in dest.parents or dest in ROOT.parents:
         raise SystemExit("Use a separate directory outside the repository")
     marker = dest / ".community-loopback"
     identity = f"{ROOT}\n22e5d05" if legacy else str(ROOT)
+    if full:
+        identity += "\nfull"
     if dest.exists() and not (marker.is_file() and marker.read_text(encoding="utf8") == identity):
         raise SystemExit("Provide a new, dedicated directory")
     dest.mkdir(parents=True, exist_ok=True)
@@ -63,13 +65,26 @@ def prepare(dest, legacy):
     app = Path("androidApp/src/main/kotlin/com/nekolaska/calabiyau")
     replace(app / "core/wiki/WikiAuthHelper.kt", 'WIKI_ROOT_URL = "https://wiki.biligame.com"',
             f'WIKI_ROOT_URL = "{LOOPBACK}"')
-    shutil.copyfile(Path(__file__).with_name("MainActivity.kt"), dest / app / "MainActivity.kt")
+    shutil.copyfile(Path(__file__).with_name("FixtureAccount.kt"), dest / app / "FixtureAccount.kt")
+    if full:
+        replace(app / "core/wiki/WikiUserApi.kt", '"https://wiki.biligame.com/klbq/api.php"',
+                f'"{LOOPBACK}/klbq/api.php"')
+        replace(app / "MainActivity.kt", "AppPrefs.init(this)", """AppPrefs.init(this)
+        selectFixtureAccount(intent)
+        AppPrefs.usageStatsEnabled = false
+        AppPrefs.lastUpdateCheck = System.currentTimeMillis()""")
+        replace(app / "MainActivity.kt", "super.onNewIntent(intent)",
+                "super.onNewIntent(intent)\n        selectFixtureAccount(intent)")
+    else:
+        shutil.copyfile(Path(__file__).with_name("MainActivity.kt"), dest / app / "MainActivity.kt")
     print("Prepared isolated community client in", dest)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--legacy", action="store_true", help="use the released 2.6.0 board sources")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--legacy", action="store_true", help="use the released 2.6.0 board sources")
+    mode.add_argument("--full", action="store_true", help="keep the application home screen and drawer")
     args = parser.parse_args()
-    prepare(args.destination.resolve(), args.legacy)
+    prepare(args.destination.resolve(), args.legacy, args.full)

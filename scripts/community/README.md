@@ -1,6 +1,6 @@
 # 社区本地联合验收
 
-这套工具只在本机使用。Android 仍从留言板首屏发现能力。测试入口只负责启动真实的 `MessageBoardScreen`、在回环域设置模拟 Cookie 和选择主题，跳过主应用的统计与更新检查。Worker 的身份解析、写入验证、通知和后台权限检查照常执行，只有 Wiki 用户信息上游由本地夹具提供。
+这套工具只在本机使用。默认直接启动 `MessageBoardScreen`，也可用 `--full` 从完整主页和抽屉进入。两种模式都从留言板首屏发现能力。回环地址上的模拟 Cookie 只用于本地 Wiki 用户信息，Worker 的身份解析、写入验证、通知和后台权限检查照常执行。
 
 ## 服务端
 
@@ -16,6 +16,8 @@ node tests/community-acceptance.mjs
 ```
 
 需要翻页时可给启动命令加 `--pages`，在当前版本的本地库预置 23 条时间相同的示例主帖，便于核对跨页顺序。切号、发言和互动仍通过正常接口。
+
+用 `--deep` 代替 `--pages` 可预置 Alice 的 90 条发言、收藏和 Bob 送出的赞。三类记录每页 20 条，第四页为 Track 030 至 Track 011。打开深页讨论后返回，检查同一条记录的位置。取消收藏再返回时，已移除的记录应消失，保留附近位置。首屏和历史恢复分别核对，避免把第一屏缓存当作返回结果。
 
 演练在临时目录创建三份独立数据，分别为 0014 快照、应用 0015 至 0017 的副本、从原快照恢复的副本。默认服务独立使用本机 Miniflare，不读取生产数据库或 Wrangler 凭据。当前和旧版 Worker 各有自己的测试库。旧版源码从本地 Git 提交 `22e5d05` 读取。
 
@@ -36,12 +38,15 @@ Invoke-RestMethod $control -Method Post -ContentType application/json -Body '{"d
 在仓库根目录运行，使用新的仓库外目录，环境变量 `ANDROID_HOME` 指向已有 SDK。工具复制构建所需的工作树文件，不带入根目录的签名配置。仅副本使用独立包名和固定回环地址，不能用作发布工程。源码删除或切换分支时使用新目录，以免旧文件残留。
 
 ```powershell
-$out = 'D:\CalabiYauVoice-verify-1212\community-local\current'
-python scripts/community/prepare.py $out
+$out = 'D:\CalabiYauVoice-verify-1212\community-local\full'
+python scripts/community/prepare.py --full $out
 Push-Location $out
 .\gradlew.bat :androidApp:assembleDebug
 Pop-Location
 $serial = 'emulator-5580'  # 先用 adb devices 核对只读测试实例
+adb -s $serial shell cmd connectivity airplane-mode enable
+adb -s $serial shell svc wifi disable
+adb -s $serial shell svc data disable
 adb -s $serial reverse tcp:18796 tcp:18796
 adb -s $serial install -r "$out\androidApp\build\outputs\apk\debug\androidApp-debug.apk"
 $app = 'com.nekolaska.calabiyau.acceptance'
@@ -51,6 +56,6 @@ adb -s $serial shell am start -n $activity --es actor Bob
 adb -s $serial shell am start -n $activity --es actor guest
 ```
 
-同一 Activity 收到新 Intent 时只切换模拟账号；冷启动时支持 `light`、`dark`、`amoled`。调整设备语言或字体仅在隔离模拟器进行。用 `python scripts/community/prepare.py --legacy <另一个新目录>` 可构建 2.6.0 留言板。两个测试客户端共用验收包名，适合旧版草稿升级；正式应用不受影响。
+仅在断开外网的只读模拟器测试，全程保持飞行模式并关闭 Wi-Fi，使用 adb reverse 访问本地服务。完整入口保留主应用导航，在副本中关闭匿名统计、跳过本次自动检查更新，并将账号验证指向本机；无网络时首页资源可能无法加载。省略 `--full` 可直接进入留言板，直达模式支持冷启动参数 `light`、`dark`、`amoled`。用 `python scripts/community/prepare.py --legacy <另一个新目录>` 可构建 2.6.0 留言板。两份副本使用同一个验收包名和本地调试签名，可以用 `install -r` 检查旧稿保留。正式签名升级仍需单独验证。
 
 结束时移除该设备的反向转发并关掉自己启动的只读模拟器。模拟器镜像、本地快照和正式包均无需删除。

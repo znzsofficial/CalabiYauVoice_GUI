@@ -29,7 +29,6 @@ import data.*
         val prefs = object : BoardPreferences {
             override var nickname: String? = null
             override var postAsGuest = true
-            override var lastIdentity: String? = null
             override var guestId: String? = null
             override var draftsJson: String? = null
             override fun flushDrafts() = true

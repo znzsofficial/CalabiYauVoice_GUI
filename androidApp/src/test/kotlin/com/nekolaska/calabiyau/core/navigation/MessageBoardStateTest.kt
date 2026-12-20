@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.core.navigation
 
 import data.ApiResult
+import data.CustomUserProfile
 import data.ErrorKind
 import data.ProfileComment
 import data.ProfileCommentsResponse
@@ -9,26 +10,148 @@ import data.UserSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
 internal class TestBoardPreferences : BoardPreferences {
     override var nickname: String? = null
     override var postAsGuest = true
-    override var lastIdentity: String? = null
     override var guestId: String? = "00000000-0000-4000-8000-000000000001"
     override var draftsJson: String? = null
     override fun flushDrafts() = true
 }
 
 class MessageBoardStateTest {
+    @Test fun lateProfileCannotReplaceTheNewOwnerEvenWhenNetworkIgnoresCancellation() = runBlocking {
+        val reply = CompletableDeferred<Unit>()
+        var cookie = "A"
+        val board = MessageBoardState(this, preferences = TestBoardPreferences(), cookies = { cookie },
+            source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) }),
+            fetchSession = { ApiResult.Success(UserSession(it, if (it == "A") 1 else 2)) },
+            fetchProfile = { owner ->
+                if (owner == 1L) withContext(NonCancellable) { reply.await() }
+                ApiResult.Success(CustomUserProfile("user-$owner", owner))
+            })
+        yield()
+        cookie = "B"
+        board.syncIdentity()
+        assertTrue(board.viewerPending)
+        yield()
+        reply.complete(Unit)
+        yield()
+        assertEquals(2L, board.userInfo?.id)
+        assertEquals(2L, board.profile?.wikiUserId)
+    }
+
+    @Test fun deletingFromDiscussionRefreshesContentWithoutDiscardingTheHistorySession() = runBlocking {
+        val row = ProfileComment(7, "Alice", content = "text", authorWikiUserId = 1)
+        var reads = 0
+        var deleted = false
+        val board = MessageBoardState(this, preferences = TestBoardPreferences().apply { postAsGuest = false },
+            cookies = { "A" }, fetchSession = { ApiResult.Success(UserSession("Alice", 1)) },
+            fetchProfile = { ApiResult.Success(null) }, invalidateListCache = {},
+            deleteRemote = { _, _ -> deleted = true; ApiResult.Success(Unit) },
+            source = CommunitySource(page = { _, thread, _, _ ->
+                reads++
+                ApiResult.Success(ProfileCommentsResponse(root = thread?.let { row.copy(deleted = deleted) }))
+            }))
+        yield()
+        val session = assertNotNull(board.community?.sessionKey)
+        board.openThread(row)
+        yield()
+        board.delete(row)
+        yield()
+        yield()
+        assertEquals(3, reads)
+        assertTrue(board.root?.deleted == true)
+        assertSame(session, board.community?.sessionKey)
+    }
+
+    @Test fun resumeDuringDeletionRechecksSameCookieAfterTheMutationFinishes() = runBlocking {
+        val receipt = CompletableDeferred<ApiResult<Unit>>()
+        var verifications = 0
+        val row = ProfileComment(7, "Alice", content = "text")
+        val board = MessageBoardState(this, preferences = TestBoardPreferences().apply { postAsGuest = false },
+            cookies = { "A" }, fetchSession = {
+                if (++verifications == 1) ApiResult.Success(UserSession("Alice", 1))
+                else ApiResult.Error("expired", httpStatus = 401)
+            }, fetchProfile = { ApiResult.Success(null) }, deleteRemote = { _, _ -> receipt.await() },
+            source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse(comments = listOf(row))) }))
+        yield()
+        board.delete(row)
+        yield()
+        board.resumeBoard()
+        assertEquals(1, verifications)
+        receipt.complete(ApiResult.Error("offline"))
+        yield()
+        board.syncIdentity()
+        yield()
+        assertEquals(2, verifications)
+        assertTrue(board.canContinueAsGuest)
+        assertFalse(board.identityLoaded)
+        assertEquals("expired", board.error)
+    }
+
+    @Test fun latePageDoesNotReplaceDiscussionAndHiddenRootIsEvictedFromLegacyList() = runBlocking {
+        val page = CompletableDeferred<Unit>()
+        val row = ProfileComment(7, "Alice", content = "text")
+        val board = MessageBoardState(this, { null }, { {} }, TestBoardPreferences(), { null },
+            fetchPage = { cursor, thread, _ ->
+                when {
+                    cursor != null -> {
+                        withContext(NonCancellable) { page.await() }
+                        ApiResult.Success(ProfileCommentsResponse(comments = listOf(row.copy(id = 9))))
+                    }
+                    thread != null -> ApiResult.Error("hidden", apiCode = "DISCUSSION_UNAVAILABLE")
+                    else -> ApiResult.Success(ProfileCommentsResponse(comments = listOf(row), pinnedComments = listOf(row),
+                        total = 1, nextCursor = "cursor"))
+                }
+            })
+        yield()
+        board.loadMore()
+        yield()
+        board.openThread(row)
+        yield()
+        page.complete(Unit)
+        yield()
+        assertEquals("hidden", board.error)
+        assertTrue(board.comments.isEmpty())
+        board.closeThread()
+        assertTrue(board.comments.isEmpty())
+        assertTrue(board.pinned.isEmpty())
+        assertEquals(0, board.total)
+    }
+
+    @Test fun resumePreservesNotificationFocusWithoutReplayingTheScroll() = runBlocking {
+        val focusRequests = mutableListOf<Long?>()
+        val root = ProfileComment(12, "Bob", content = "post")
+        val board = MessageBoardState(this, preferences = TestBoardPreferences(), cookies = { null },
+            source = CommunitySource(page = { _, thread, _, focus ->
+                if (thread != null) focusRequests.add(focus)
+                ApiResult.Success(ProfileCommentsResponse(root = root.takeIf { thread != null }))
+            }))
+        yield()
+        board.openNotification(12, 24)
+        yield()
+        board.finishFocusScroll()
+        board.resumeBoard()
+        yield()
+        assertEquals(listOf<Long?>(24, 24), focusRequests)
+        assertEquals(24L, board.focusedReplyId)
+        assertFalse(board.focusScrollPending)
+    }
+
     @Test fun restoredGuestReplyRetainsTargetDespiteFailedSessionAndOffPageReply() = runBlocking {
         val prefs = TestBoardPreferences()
         val topic = ProfileComment(10, "owner", content = "question")

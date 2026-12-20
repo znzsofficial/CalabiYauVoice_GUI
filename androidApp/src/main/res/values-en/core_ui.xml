@@ -26,11 +26,8 @@
     <string name="core_ui_cancel">Cancel</string>
     <string name="core_ui_edit_name">Edit nickname</string>
     <string name="core_ui_use_account">Use account</string>
-    <string name="core_ui_signed_in">Signed in</string>
     <string name="core_ui_use_guest">Go anonymous</string>
-    <string name="core_ui_recent">Refreshing (last used: %1$s)</string>
     <string name="core_ui_checking">Checking identity…</string>
-    <string name="core_ui_anonymous">Post anonymously</string>
     <string name="core_ui_reply_to">Reply to @%1$s</string>
     <string name="core_ui_reply_root">Reply to original comment</string>
     <string name="core_ui_change_target">Reply to original instead</string>
@@ -68,10 +65,6 @@
     <string name="core_ui_yesterday">Yesterday %1$s</string>
     <string name="core_ui_delete_post_question">Delete comment?</string>
     <string name="core_ui_delete_reply_question">Delete reply?</string>
-    <string name="core_ui_anonymous_label">Anonymous: %1$s</string>
-    <string name="core_ui_anonymous_label_hint">Set nickname</string>
-    <string name="core_ui_guest_label">Guest: %1$s</string>
-    <string name="core_ui_guest_label_hint">Nickname (optional)</string>
     <string name="core_ui_signin">Sign in to the Wiki to view replies</string>
     <string name="core_ui_changed">Your account has changed</string>
     <string name="core_ui_notification_error">Could not refresh notifications</string>

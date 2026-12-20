@@ -1,4 +1,6 @@
-// From downloadPage: node tests/community-acceptance.mjs [--rehearse]
+// From downloadPage: node tests/community-acceptance.mjs [--rehearse | --compat | --pages | --deep]
+// --pages tests timestamp ties. --deep gives Alice five pages of posts, received
+// likes and bookmarks, with Track 030 through Track 011 on page four (size 20).
 // Reverse tcp:18796 only. The host control port (18797) never receives device traffic.
 // Use synthetic cookies only: fixture=Alice (101), fixture=Bob (102), or none.
 // /admin uses the existing test-admin password. Always use 127.0.0.1 as the host.
@@ -214,7 +216,25 @@ function configure(update) {
   Object.assign(settings, next);
 }
 
+async function seedDeepPages(db) {
+  // A fresh database with one deterministic timestamp per post. Insert interactions
+  // by ascending comment ID so the three independent cursors have the same order.
+  await db.batch([
+    db.prepare(`WITH RECURSIVE tracks(n) AS (
+      SELECT 1 UNION ALL SELECT n+1 FROM tracks WHERE n<90
+    )
+    INSERT INTO profile_comments(id,target_bid,author_bid,author_wiki_user_id,topic,title,content,created_at)
+    SELECT n,'__public__','Alice',101,'general',printf('Track %03d',n),printf('Note %03d',n),1735689600+n
+    FROM tracks ORDER BY n`),
+    db.prepare(`INSERT INTO comment_interactions(comment_id,kind,wiki_user_id)
+      SELECT id,'like',102 FROM profile_comments ORDER BY id`),
+    db.prepare(`INSERT INTO comment_interactions(comment_id,kind,wiki_user_id)
+      SELECT id,'bookmark',101 FROM profile_comments ORDER BY id`),
+  ]);
+}
+
 async function serve() {
+  assert.ok(!(process.argv.includes('--pages') && process.argv.includes('--deep')), 'Choose --pages or --deep');
   const workers = [];
   const servers = [];
   async function listen(port, handle) {
@@ -244,6 +264,7 @@ async function serve() {
       workers.push(worker);
       const db = await worker.getD1Database('DB');
       await migrate(db, 1, legacy ? 14 : 17);
+      if (!legacy && process.argv.includes('--deep')) await seedDeepPages(db);
       if (!legacy && process.argv.includes('--pages')) {
         // Static public rows only. Exercise a timestamp tie across the real cursor boundary.
         const sample = db.prepare(`INSERT INTO profile_comments

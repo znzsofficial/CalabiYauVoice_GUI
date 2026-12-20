@@ -136,7 +136,18 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
         }
         return
     }
-    LazyColumn(state = position, contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val showRules = profile && !social.rules.isNullOrEmpty()
+    val headers = 1 + listOf(profile, showRules, social.hasNewerActivity).count { it }
+    val historyPosition = remember(social, kind, social.sessionKey, social.rules, social.hasNewerActivity) {
+        val (index, offset) = social.activityPosition(headers)
+        LazyListState(index, offset)
+    }
+    LaunchedEffect(historyPosition, headers) {
+        snapshotFlow {
+            historyPosition.firstVisibleItemIndex to historyPosition.firstVisibleItemScrollOffset
+        }.collect { (index, offset) -> social.rememberActivityPosition(index - headers, offset) }
+    }
+    LazyColumn(state = historyPosition, contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (profile) item {
             Surface(shape = AppShapes.card,color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column {
@@ -154,7 +165,10 @@ internal fun CommunitySection(tab: CommunityTab, board: MessageBoardState, notif
             }
         }
         item { filters() }
-        if (profile && !social.rules.isNullOrEmpty()) item { CommunityRuleList(social) }
+        if (showRules) item { CommunityRuleList(social) }
+        if (social.hasNewerActivity) item {
+            TextButton({ social.openActivity(kind, newest = true) }) { Text(stringResource(R.string.community_show_latest)) }
+        }
         items(social.activityItems,key = { it.id }) { post ->
             if (social.blocked(post.authorWikiUserId)) {
                 BlockedComment(social,checkNotNull(post.authorWikiUserId))

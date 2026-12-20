@@ -218,6 +218,47 @@ class CommunityStateTest {
         assertEquals(8, calls)
     }
 
+    @Test fun deepBookmarksRecoverByIdAndKeepDeletedRowsOutOfTheWindow() = runBlocking {
+        val calls = mutableListOf<String?>()
+        val ids = (90L downTo 1L).toMutableList()
+        val state = CommunityState(this, { "A" }, { error("unexpected failure") }, saved = { _, cursor ->
+            calls += cursor
+            val page = ids.filter { it < (cursor?.toLong() ?: Long.MAX_VALUE) }.take(20)
+            ApiResult.Success(ProfileCommentsResponse(
+                comments = page.map { ProfileComment(it, "Bob", content = "post $it") },
+                nextCursor = page.lastOrNull()?.takeIf { it > 1 }?.toString()
+            ))
+        })
+        state.bind(101, "A")
+        state.openActivity(null)
+        yield()
+        repeat(4) { state.loadActivity(); yield() }
+        state.rememberActivityPosition(64, 17)
+        state.clearActivity()
+        ids.remove(44L)
+        calls.clear()
+        state.openActivity(null)
+        yield()
+        assertEquals(listOf<String?>("51", "30", "10"), calls)
+        assertTrue(state.hasNewerActivity)
+        val (index, offset) = state.activityPosition(3)
+        assertEquals(26L, state.activityItems[index - 3].id)
+        assertEquals(17, offset)
+        assertFalse(state.activityItems.any { it.id == 44L })
+        state.rememberActivityPosition(index - 3, offset)
+        ids.remove(26L)
+        state.openActivity(null)
+        yield()
+        val fallback = state.activityPosition(3)
+        assertEquals(25L, state.activityItems[fallback.first - 3].id)
+        assertEquals(0, fallback.second)
+        state.openActivity(null, newest = true)
+        yield()
+        assertFalse(state.hasNewerActivity)
+        assertEquals(90L, state.activityItems.first().id)
+        assertEquals(0 to 0, state.activityPosition(2))
+    }
+
     @Test fun paginationRequestsOnlyNewIdsAndRefreshRemovesMissingRows() = runBlocking {
         val batches = mutableListOf<Set<Long>>()
         val state = CommunityState(this, { "A" }, { error("unexpected failure") }, read = { _, ids ->

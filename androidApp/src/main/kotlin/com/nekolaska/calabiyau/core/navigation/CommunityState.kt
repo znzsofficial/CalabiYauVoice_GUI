@@ -126,9 +126,9 @@ internal class CommunityState(
     private var activityRead: Job? = null
     private var generation = 0L
     private var activityGeneration = 0L
-    // Keep only a per-tab page count across navigation. Rows and cursors are always
-    // re-read, so moderation changes are reflected before the list returns on screen.
-    private val activityDepth = mutableMapOf<CommunityActivity?, Int>()
+    private val history = CommunityHistory()
+    var hasNewerActivity by mutableStateOf(false)
+        private set
     private var currentKind by mutableStateOf<CommunityActivity?>(null)
     private var firstBatchReady by mutableStateOf(false)
     var busy by mutableStateOf(false)
@@ -148,7 +148,7 @@ internal class CommunityState(
         generation++
         writing?.cancel()
         states.clear(); busy = false
-        activityDepth.clear()
+        history.reset()
         clearActivity()
     }
 
@@ -219,10 +219,20 @@ internal class CommunityState(
 
     fun activityReady(kind: CommunityActivity?) = firstBatchReady && currentKind == kind
 
-    fun openActivity(kind: CommunityActivity?) {
+    fun rememberActivityPosition(index: Int, offset: Int) {
+        if (firstBatchReady && activityItems.isNotEmpty()) {
+            history.rememberPosition(activityItems.getOrNull(index), index, offset)
+        }
+    }
+
+    fun activityPosition(headers: Int) = history.restore(activityItems, headers)
+
+    fun openActivity(kind: CommunityActivity?, newest: Boolean = false) {
         clearActivity()
-        // Limit automatic work on deep histories; subsequent pages require a user action.
-        fetchActivity(kind, (activityDepth[kind] ?: 1).coerceIn(1, 3))
+        val window = history.begin(kind, newest)
+        next = window.before
+        hasNewerActivity = window.before != null
+        fetchActivity(kind, window.pages)
     }
 
     fun loadActivity(kind: CommunityActivity? = null) {
@@ -239,8 +249,7 @@ internal class CommunityState(
         activityRead = scope.launch {
             try {
                 var cursor = next
-                var depth = if (cursor == null) 0 else activityDepth[kind] ?: 0
-                val batch = mutableListOf<ProfileComment>()
+                val rows = activityItems.associateByTo(linkedMapOf()) { it.id }
                 for (page in 1..pages) {
                     if (!owns(s) || token != activityGeneration) return@launch
                     val result = if (kind == null) saved(s.cookie, cursor) else activity(s.cookie, kind, cursor)
@@ -262,13 +271,12 @@ internal class CommunityState(
                         onError(error)
                         return@launch
                     }
-                    batch += response.comments
-                    depth++
+                    history.recordPage(cursor, rows.size)
+                    for (comment in response.comments) rows[comment.id] = comment
                     cursor = response.nextCursor
                     if (cursor == null) break
                 }
-                if (depth > 0) activityDepth[kind] = depth
-                activityItems = (activityItems + batch).distinctBy { it.id }
+                activityItems = rows.values.toList()
                 next = cursor
             } finally {
                 if (token == activityGeneration && owns(s)) {
