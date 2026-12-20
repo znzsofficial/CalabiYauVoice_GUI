@@ -51,6 +51,8 @@
 - 在 `downloadPage/` 执行 `pnpm check`。它先用 [Worker 配置](../downloadPage/tsconfig.worker.json)检查严格 TypeScript 和 Cloudflare 绑定，再检查网页。单查后端可用 `pnpm check:worker`。构建命令 `pnpm build` 将 TS 入口打包为 `dist/_worker.js`，不执行部署。
 - `pnpm test:worker` 用 Miniflare 和本地 D1/R2 验证鉴权、并发、事务、代理和下载。测试直接导入可擦除类型的 TS 源码，本次使用 Node 26.13.1。变更旧接口时增加 [`pnpm test:compat`](../scripts/community/README.md)，需本地 Git 含 `22e5d05`。
 - TS 迁移本身没有新增 SQL 或调整社区开关。当前后端仍需 0015 至 0017，回退时遵循上面的数据保护顺序。
+- Worker 额外检查数组和字典索引、可选字段及未使用的声明。维护时保留这些检查，按查询语义区分空结果与异常。
+- Wiki 冷却记录损坏时先保留可读的期限并至少冷却 30 秒，按读取时的原值有条件地修复，避免覆盖并发写入。到期后仍只允许一次恢复探测。单条崩溃堆栈损坏时后台返回该条的空帧列表，保留其他报告和总数。
 - 维护调用不会自动调度；部署后定期使用管理凭据调用 `/api/admin/maintenance`。
   每次批量扫描最多 100 个 R2 对象、回收最多 100 个失去引用的过期对象；旧对象的登记与扫描游标同批提交。对象标记为 `deleting` 后才删除 R2，失败可继续清理。
   仍被引用的头像一律保留，包括保存在旧档案中的编码路径或不同站点域名下的完整链接。新保存的头像继续使用本站相对路径。

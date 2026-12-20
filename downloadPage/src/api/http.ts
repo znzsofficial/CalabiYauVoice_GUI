@@ -37,13 +37,16 @@ export async function readLimited(source: Request | Response, limit: number) {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return bytes;
 }
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
   const bytes = await readLimited(request, 16 * 1024);
   let body: unknown;
   try { body = JSON.parse(new TextDecoder().decode(bytes)); }
   catch { throw new HttpError(400, "JSON 格式无效"); }
-  if (!body || Array.isArray(body) || typeof body !== "object") throw new HttpError(400, "请求体必须为对象");
-  return body as Record<string, unknown>;
+  if (!isRecord(body)) throw new HttpError(400, "请求体必须为对象");
+  return body;
 }
 export function text(value: unknown, name: string, max: number, required: true): string;
 export function text(value: unknown, name: string, max: number, required?: boolean): string | null;
@@ -55,17 +58,22 @@ export function text(value: unknown, name: string, max: number, required = false
   return result || null;
 }
 export function integer(value: string): number;
-export function integer(value: unknown): number | undefined;
-export function integer<T extends number | null>(value: unknown, fallback: T, max?: number): number | T;
-export function integer(value: unknown, fallback?: number | null, max = Number.MAX_SAFE_INTEGER) {
+export function integer<T extends number | null>(value: string | null, fallback: T, max?: number): number | T;
+export function integer(value: string | null, fallback?: number | null, max = Number.MAX_SAFE_INTEGER) {
   if (value == null) return fallback;
-  if (!/^\d+$/.test(String(value))) throw new HttpError(400, "整数参数无效");
+  if (typeof value !== "string" || !/^\d+$/.test(value)) throw new HttpError(400, "整数参数无效");
   const result = Number(value);
   if (!Number.isSafeInteger(result) || result < 1 || result > max) throw new HttpError(400, "整数参数超出范围");
   return result;
 }
 export function isPositiveId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+// Only legacy management endpoints accept both JSON numbers and decimal strings.
+export function legacyId(value: unknown): number {
+  if (isPositiveId(value)) return value;
+  if (typeof value === "string") return integer(value);
+  throw new HttpError(400, "整数参数无效");
 }
 export function requireDbEnv(env: Env): asserts env is DbEnv {
   requireDb(env);

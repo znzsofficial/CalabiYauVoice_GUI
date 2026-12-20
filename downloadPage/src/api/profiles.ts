@@ -1,4 +1,5 @@
 import type { DbEnv, WorkerContext } from "./types.ts";
+import { batch, query, one } from "./db.ts";
 import { HttpError, json, text, readJson, integer, absoluteProfile } from "./http.ts";
 import { wikiUser } from "./auth.ts";
 import { avatarPath, avatarKey, validateAvatar, retireAvatar } from "./avatars.ts";
@@ -16,17 +17,23 @@ export interface ProfileRow {
   updatedAt: number;
 }
 
-type PreviousAvatar = D1Result<{ avatar_url: string | null }>;
-
 export const PROFILE_COLUMNS = `COALESCE((SELECT current_bid FROM wiki_user_names n
   WHERE n.wiki_user_id=user_profiles.wiki_user_id),bid) AS bid,
   wiki_user_id AS wikiUserId,custom_name AS customName,avatar_url AS avatarUrl,bio,badge,updated_at AS updatedAt`;
 
-const PROFILE_FIELDS = [
+export function previousAvatar(db: D1Database, bid: string) {
+  return query<{ avatar_url: string | null }>(db.prepare("SELECT avatar_url FROM user_profiles WHERE bid=?").bind(bid));
+}
+
+function savedProfile(db: D1Database, bid: string) {
+  return query<ProfileRow>(db.prepare(`SELECT ${PROFILE_COLUMNS} FROM user_profiles WHERE bid=?`).bind(bid));
+}
+
+const PROFILE_FIELDS: readonly [string, string, number][] = [
   ["customName", "custom_name", 30],
   ["bio", "bio", 200],
   ["badge", "badge", 20],
-] as const;
+];
 
 function activeAvatar(ownerId: string, ownerBid: string) {
   return `EXISTS(SELECT 1 FROM avatar_assets WHERE object_key=? AND state='active'
@@ -38,7 +45,7 @@ export async function getSession(request: Request, env: DbEnv) {
   return json({ user: { bid: user.bid, wikiUserId: user.wikiUserId } });
 }
 
-export async function getProfile(request: Request, env: DbEnv, url: URL) {
+export async function getProfile(_request: Request, env: DbEnv, url: URL) {
   const bid = text(url.searchParams.get("bid"), "bid", 128);
   const id = url.searchParams.get("wiki_id");
   let lookup: string | number;
@@ -68,9 +75,9 @@ export async function saveProfile(request: Request, env: DbEnv, url: URL, ctx?: 
   const gate = writeGate(db, `uprof:wiki:${wikiUserId}`, 10);
   const assetCheck = key ? `AND ${activeAvatar("?", "?")}` : "";
   const assetBindings = key ? [key, wikiUserId, bid] : [];
-  const [claim, previous, updated, , saved] = await db.batch([
+  const [claim, previous, updated, , saved] = await batch(db, [
     gate.claim,
-    db.prepare("SELECT avatar_url FROM user_profiles WHERE bid=?").bind(bid),
+    previousAvatar(db, bid),
     db.prepare(`INSERT INTO user_profiles(bid,wiki_user_id,custom_name,bio,badge,avatar_url,updated_at)
       SELECT ?,?,?,?,?,?,? WHERE ${gateCondition} ${assetCheck}
       ON CONFLICT(bid) DO UPDATE SET wiki_user_id=excluded.wiki_user_id,custom_name=excluded.custom_name,
@@ -78,11 +85,11 @@ export async function saveProfile(request: Request, env: DbEnv, url: URL, ctx?: 
       WHERE user_profiles.wiki_user_id IS NULL OR user_profiles.wiki_user_id=excluded.wiki_user_id`)
       .bind(bid, wikiUserId, ...fields, avatar, gate.now, gate.key, gate.token, ...assetBindings),
     db.prepare("DELETE FROM write_throttle WHERE key=? AND token=? AND changes()=0").bind(gate.key, gate.token),
-    db.prepare(`SELECT ${PROFILE_COLUMNS} FROM user_profiles WHERE bid=?`).bind(bid),
-  ]) as [D1Result, PreviousAvatar, D1Result, D1Result, D1Result<ProfileRow>];
+    savedProfile(db, bid),
+  ]);
   requireClaim(claim, gate.seconds);
   if (!updated.meta.changes) throw new HttpError(409, "头像已过期，请重新上传");
-  return profileSaved(env, url.origin, ctx, bid, previous.results[0]?.avatar_url, saved.results[0]);
+  return profileSaved(env, url.origin, ctx, bid, previous.results[0]?.avatar_url, one(saved));
 }
 
 export async function patchProfile(request: Request, env: DbEnv, url: URL, ctx?: WorkerContext) {
@@ -122,13 +129,13 @@ export async function patchProfile(request: Request, env: DbEnv, url: URL, ctx?:
 
   const assetCheck = key ? `AND ${activeAvatar("user_profiles.wiki_user_id", "user_profiles.bid")}` : "";
   const assetBindings = key ? [key] : [];
-  const [previous, updated, , saved] = await db.batch([
-    db.prepare("SELECT avatar_url FROM user_profiles WHERE bid=?").bind(bid),
+  const [previous, updated, , saved] = await batch(db, [
+    previousAvatar(db, bid),
     db.prepare(`UPDATE user_profiles SET ${updates.join(",")} WHERE bid=? ${assetCheck}`)
       .bind(...values, bid, ...assetBindings),
     auditStatement(db, "edit_profile", bid),
-    db.prepare(`SELECT ${PROFILE_COLUMNS} FROM user_profiles WHERE bid=?`).bind(bid),
-  ]) as [PreviousAvatar, D1Result, D1Result, D1Result<ProfileRow>];
+    savedProfile(db, bid),
+  ]);
   const profile = saved.results[0];
   if (!profile) throw new HttpError(404, "档案不存在");
   if (!updated.meta.changes) throw new HttpError(409, "头像已过期，请重新上传");

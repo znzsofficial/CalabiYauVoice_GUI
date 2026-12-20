@@ -27,6 +27,20 @@ function setup(t, reply) {
   return { fetch, request };
 }
 
+test('GitHub stars cache only real nonnegative integer counts, including zero', async t => {
+  let body;
+  const { request } = setup(t, async () => new Response(body));
+  for (body of ['{', 'null', '{}', ...['1', null, -1, 0.5, 2 ** 53].map(stargazers_count => JSON.stringify({ stargazers_count }))]) {
+    await assert.rejects(request('/api/github-stars'), { status: 502 });
+  }
+  for (const stars of [0, 123]) {
+    body = JSON.stringify({ stargazers_count: stars });
+    const response = await request('/api/github-stars');
+    assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300');
+    assert.deepEqual(await response.json(), { stars });
+  }
+});
+
 test('site cache batch returns only validated voice hits and never contacts Wiki', async t => {
   const { fetch, request } = setup(t, async () => Response.json({ parse: { parsetree: { '*': tree } } }));
   assert.equal((await request(pageQuery)).status, 200);

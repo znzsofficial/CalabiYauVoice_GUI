@@ -7,6 +7,7 @@ import { Miniflare } from "miniflare";
 import { guestIdentity, hmac, sha256 } from "../src/api/auth.ts";
 import { cleanupAvatars, retireAvatar } from "../src/api/avatars.ts";
 import { deleteComment } from "../src/api/comments.ts";
+import { batch, one, query, readAfter } from "../src/api/db.ts";
 import { listComments } from "../src/api/commentQueries.ts";
 import { recordWikiIdentity } from "../src/api/identity.ts";
 import worker from "../src/api/_worker.ts";
@@ -25,6 +26,17 @@ const guest = (ip, id) => ({ "CF-Connecting-IP": ip, ...(id ? { "X-Guest-Id": id
 const wikiIds = new Map();
 // Fixed IDs keep throttle-key fixtures (wiki:<id>) stable regardless of test order.
 const fixedWikiIds = { Alice: 101, Bob: 102, Carol: 103, Reviewer: 104 };
+
+test("D1 boundaries distinguish absent rows from missing batch results", async () => {
+  const statement = db.prepare("SELECT 1 AS id WHERE 0");
+  const [optional] = await batch(db, [query(statement)]);
+  assert.equal(optional.results[0], undefined);
+  assert.throws(() => one(optional), /Expected one D1 row/);
+  assert.throws(() => one({ results: [{ id: 1 }, { id: 2 }] }), /Expected one D1 row/);
+  const incomplete = { batch: async () => [] };
+  await assert.rejects(batch(incomplete, [query(statement)]), /Incomplete D1 batch/);
+  await assert.rejects(readAfter(incomplete, [], query(statement)), /Incomplete D1 readback/);
+});
 let nextWikiId = 1;
 
 async function call(path, method = "GET", body, headers = {}) {
@@ -214,6 +226,9 @@ test("Wiki metrics keep event versions and distinct response denominators across
   assert.deepEqual(summary.wiki.filter(r=>r.version==="2.5.1").map(r=>
     [r.span,r.responding,r.affected,r.http567,r.other,r.blocked]), [[7,2,1,3,9,7],[14,3,2,4,9,7],[30,5,4,6,9,7]]);
   const upgraded = summary.wiki.find(r=>r.version==="2.5.2");
+  for (const key of ["start","other","http567","blocked","memory","joined","probe","recovered","fresh","fallback","failed"]) {
+    assert.equal(upgraded[key], ({ other: 3, fallback: 1, failed: 2 })[key] ?? 0, key);
+  }
   assert.deepEqual([upgraded.responding,upgraded.affected,upgraded.fallback,upgraded.failed],[1,0,1,2]);
   assert.ok(!JSON.stringify(summary).includes(saved.install_key));
   assert.ok(!JSON.stringify(summary).includes(install));
@@ -332,6 +347,22 @@ const crashAdmin = { "X-Admin-Password": "test-admin" };
 const postCrash = (report, id = crypto.randomUUID(), ip = "192.0.2.70") =>
   call("/api/app/crashes", "POST", report, { "Idempotency-Key": id, "CF-Connecting-IP": ip });
 const listCrashes = (query = "") => call(`/api/admin/crashes${query}`, "GET", null, crashAdmin);
+
+test("invalid stored crash stacks do not hide other reports or expose unchecked frames", async () => {
+  await reset();
+  assert.equal((await postCrash(crashReport)).status, 200);
+  for (const [key, value] of [["truncated", "["], ["invalid", JSON.stringify([{ ...crashFrame, line: -1 }])]]) {
+    await db.prepare(`INSERT INTO app_crash_reports
+      (signature,version_name,version_code,android_api,exception,frames,report_count,first_seen,last_seen)
+      VALUES (?,'2.6.0',79,34,?,?,1,unixepoch(),unixepoch())`).bind(key, key, value).run();
+  }
+  const { total, reports } = await (await listCrashes()).json();
+  assert.equal(total, 3);
+  assert.equal(reports.length, 3);
+  for (const row of reports) {
+    assert.deepEqual(row.frames, row.exception === crashReport.exception ? crashReport.frames : []);
+  }
+});
 
 test("crash reports require an exact bounded payload and admin authentication to read", async () => {
   await reset();
@@ -664,6 +695,22 @@ test('community discussions cannot open a personal board through a public root l
   }
 });
 
+test('management IDs accept legacy decimal strings but never coerce arrays or objects', async () => {
+  await reset();
+  const admin = { 'X-Admin-Password': 'test-admin' };
+  const { comment } = await (await call('/api/user/comments', 'POST',
+    { targetBid: '__public__', content: 'review' }, user('Alice'))).json();
+  const id = comment.id;
+  const hide = body => call('/api/admin/comment', 'PUT', { action: 'hide', id, ...body }, admin);
+  for (const value of [[id], { toString: 1 }, true, 0, -1, 1.2, '2e3', '']) {
+    assert.equal((await hide({ id: value })).status, 400);
+    assert.equal((await hide({ throughId: value })).status, 400);
+  }
+  assert.equal(await db.prepare('SELECT COUNT(*) FROM admin_audit').first('COUNT(*)'), 0);
+  assert.equal((await hide({ id: String(id) })).status, 200);
+  assert.equal((await call('/api/admin/comment', 'PUT', { id, action: 'restore' }, admin)).status, 200);
+});
+
 test('blocking a root author protects saved items, quoted activity, retry receipts and nested reply notifications', async () => {
   await reset();
   const targetBid = '__public__';
@@ -675,6 +722,7 @@ test('blocking a root author protects saved items, quoted activity, retry receip
     {targetBid,content:'Alice reply',expectedWikiUserId:101,replyToId:root},headers)).json()).comment;
   const mine = await reply();
   assert.equal(mine.replyPreview,'Bob quote');
+  assert.equal(mine.replyToWikiId,102);
   const react = (commentId,kind,actor) => call('/api/user/interactions','PUT',
     {commentId,kind,expectedWikiUserId:fixedWikiIds[actor]},user(actor));
   await react(root,'bookmark','Alice');
@@ -688,6 +736,8 @@ test('blocking a root author protects saved items, quoted activity, retry receip
     assert.equal(item.content,'Alice reply');
     assert.equal(item.replyPreview,null);
     assert.equal(item.replyToName,null);
+    assert.equal(item.replyToTag,null);
+    assert.equal(item.replyToWikiId,null);
   }
   const nested = async () => {
     await db.prepare("DELETE FROM write_throttle WHERE key='wiki:103'").run();
@@ -699,6 +749,7 @@ test('blocking a root author protects saved items, quoted activity, retry receip
   assert.equal((await block('DELETE')).status,200);
   assert.equal((await get('bookmarks')).comments[0].id,root);
   assert.equal((await reply()).replyPreview,'Bob quote');
+  assert.equal((await reply()).replyToWikiId,102);
   await nested();
   assert.equal((await get('notifications')).unreadCount,1);
 });

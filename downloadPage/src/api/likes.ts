@@ -1,3 +1,4 @@
+import { one, query, readAfter } from "./db.ts";
 import { HttpError, json, text, readJson } from "./http.ts";
 import { wikiUser } from "./auth.ts";
 import { storedProfileBid } from "./identity.ts";
@@ -33,12 +34,12 @@ export async function likes(request: Request, env: DbEnv, url: URL) {
     statements.push(db.prepare(`DELETE FROM profile_likes
       WHERE target_bid=?1 AND ${LIKE_OWNER} AND ${TARGET_EXISTS} ${toggleCheck}`).bind(bid, wikiUserId));
   }
-  statements.push(db.prepare(`SELECT COUNT(DISTINCT COALESCE(CAST(author_wiki_user_id AS TEXT),
+  const summary = query<LikeSummary>(db.prepare(`SELECT COUNT(DISTINCT COALESCE(CAST(author_wiki_user_id AS TEXT),
     'bid:' || author_bid)) AS count,
     EXISTS(SELECT 1 FROM profile_likes WHERE target_bid=?1 AND ${LIKE_OWNER}) AS liked,
     ${TARGET_EXISTS} AS targetExists FROM profile_likes WHERE target_bid=?1`).bind(bid, wikiUserId));
-  const results = await db.batch<LikeSummary>(statements);
-  const row = results[results.length - 1].results[0];
+  const { result } = await readAfter(db, statements, summary);
+  const row = one(result);
   if (!read && !row.targetExists) throw new HttpError(404, "目标用户不存在");
   return json(read ? { count: row.count, likedByMe: !!row.liked } : { success: true, count: row.count, liked: !!row.liked });
 }

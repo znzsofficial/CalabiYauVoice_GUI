@@ -30,6 +30,10 @@ Worker 按职责拆分：[`_worker.ts`](../downloadPage/src/api/_worker.ts) 只�
 
 [`types.ts`](../downloadPage/src/api/types.ts) 定义运行环境、后台任务上下文和已验证身份。用户与管理路由先检查 D1 绑定，再把 `DbEnv` 传给业务层。请求体字段从 `unknown` 开始校验，查询行类型靠近各自的 SQL 定义。数据库行、旧客户端 JSON 和社区扩展字段各自独立，避免把内部列直接暴露到旧接口。
 
+[`db.ts`](../downloadPage/src/api/db.ts) 中的 `query<Row>` 将结果类型与对应语句绑定，`batch` 按语句顺序推导结果，`readAfter` 用于可变数量的写入和末尾回读。每组操作保留在同一次 D1 批处理中。聚合查询用 `one` 验证恰好一行，可选记录由业务层判断缺失。行类型仍需要与实际 SQL 列和空值约束核对，修改投影时应同步检查本地 D1 的响应。
+
+URL 数字参数只解析十进制文本。旧管理接口的留言编号与审核截止编号兼容正整数和数字字符串，数组与对象返回 400。社区个人记录和发帖回执中的屏蔽引用会一并移除昵称、访客标记、Wiki ID 和摘要。旧留言板响应继续省略社区专属字段。
+
 `community.ts` 集中处理开关、板块和发帖身份校验，`interactions.ts` 负责社区点赞和收藏，`communityModeration.ts` 负责举报和个人规则。旧档案点赞仍由 `likes.ts` 处理。代理与身份校验共用 `wikiOrigin.ts` 的上游地址和公开请求头，Wiki 登录凭据只在身份校验时附加。
 
 ## 稳定身份与归属

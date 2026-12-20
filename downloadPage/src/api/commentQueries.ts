@@ -2,8 +2,9 @@ import { HttpError, json, text, integer } from "./http.ts";
 import { storedProfileBid } from "./identity.ts";
 import { communityTopic, requireCommunity } from "./community.ts";
 import type { DbEnv } from "./types.ts";
+import { batch, query, one } from "./db.ts";
 
-type CountResult = D1Result<{ count: number }>;
+type CountRow = { count: number };
 interface CommentRow {
   id: number;
   targetBid: string;
@@ -68,11 +69,16 @@ function columns(community: boolean, ownComment = false) {
 }
 function absoluteComment(row: CommentRow, origin: string) {
   const { deletedAt, hiddenAt, blockedQuote, ...comment } = row;
-  if (deletedAt != null) return { ...comment, ...('title' in comment ? {title:null, replyPreview:null, replyToWikiId:null, likeCount:0} : {}),
+  // Clear quote metadata together without adding community fields to legacy responses.
+  if (deletedAt != null || blockedQuote) {
+    comment.replyToName = null;
+    comment.replyToTag = null;
+    if ("replyPreview" in comment) comment.replyPreview = null;
+    if ("replyToWikiId" in comment) comment.replyToWikiId = null;
+  }
+  if (deletedAt != null) return { ...comment, ...("title" in comment ? { title: null, likeCount: 0 } : {}),
     deleted: true, authorBid: "", authorWikiUserId: null, authorName: "已删除留言", authorTag: null,
-    authorAvatarUrl: null, content: "该留言已删除", replyToName: null, replyToTag: null };
-  // A user still owns their reply. Do not return a blocked author's name or excerpt in it.
-  if (blockedQuote) Object.assign(comment, { replyToName:null, replyToTag:null, replyPreview:null });
+    authorAvatarUrl: null, content: "该留言已删除" };
   return { ...comment, deleted: false, authorAvatarUrl: row.authorAvatarUrl?.startsWith("/") ? origin + row.authorAvatarUrl : row.authorAvatarUrl };
 }
 const VISIBLE_ROOT = `c.root_id IS NULL AND c.hidden_at IS NULL AND (c.deleted_at IS NULL OR EXISTS(
@@ -81,7 +87,7 @@ const VISIBLE_ROOT = `c.root_id IS NULL AND c.hidden_at IS NULL AND (c.deleted_a
 function olderThan(cursor: string | null, bindings: (string | number)[]) {
   if (!cursor) return "";
   const parts = /^(\d+):(\d+)$/.exec(cursor);
-  if (!parts) throw new HttpError(400, "分页游标无效");
+  if (!parts?.[1] || !parts[2]) throw new HttpError(400, "分页游标无效");
   bindings.push(integer(parts[1]), integer(parts[2]));
   return "AND (c.created_at,c.id) < (?,?)";
 }
@@ -108,17 +114,19 @@ export async function listComments(_request: Request, env: DbEnv, url: URL) {
   }
   const bindings: (string | number)[] = [...filters];
   const condition = olderThan(cursor, bindings);
-  const [count, rows, pins] = await env.DB.batch([
-    env.DB.prepare(`SELECT COUNT(*) AS count FROM profile_comments c WHERE ${where}`).bind(...filters),
-    env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where} ${condition}
-      ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...bindings, size + 1, cursor ? 0 : (page - 1) * size),
-    env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where}
-       AND c.deleted_at IS NULL AND c.pinned_at IS NOT NULL ORDER BY c.pinned_at DESC,c.id DESC LIMIT 3`).bind(...filters),
-  ]) as [CountResult, D1Result<CommentRow>, D1Result<CommentRow>];
+  const [count, rows, pins] = await batch(env.DB, [
+    query<CountRow>(env.DB.prepare(`SELECT COUNT(*) AS count FROM profile_comments c WHERE ${where}`).bind(...filters)),
+    query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where} ${condition}
+      ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...bindings, size + 1, cursor ? 0 : (page - 1) * size)),
+    query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where}
+       AND c.deleted_at IS NULL AND c.pinned_at IS NOT NULL ORDER BY c.pinned_at DESC,c.id DESC LIMIT 3`).bind(...filters)),
+  ]);
   const hasMore = rows.results.length > size;
   const comments = rows.results.slice(0, size).map(row => absoluteComment(row, url.origin));
   const last = comments.at(-1);
-  return json({ ...(discover ? {communityEnabled:true} : {}), total: count.results[0].count, page, size, comments, pinnedComments: pins.results.map(row => absoluteComment(row, url.origin)), hasMore, nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
+  return json({ ...(discover ? {communityEnabled:true} : {}), total: one(count).count, page, size, comments,
+    pinnedComments: pins.results.map(row => absoluteComment(row, url.origin)), hasMore,
+    nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
 }
 
 export async function listReplies(_request: Request, env: DbEnv, url: URL) {
@@ -140,19 +148,19 @@ export async function listReplies(_request: Request, env: DbEnv, url: URL) {
     condition = "AND (c.created_at,c.id) <= (?,?)";
     bindings.push(focus.created_at, focus.id);
   }
-  const [roots, count, rows] = await env.DB.batch([
-    env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.id=? AND c.root_id IS NULL AND c.hidden_at IS NULL`).bind(rootId),
-    env.DB.prepare("SELECT COUNT(*) AS count FROM profile_comments WHERE root_id=? AND hidden_at IS NULL").bind(rootId),
-    env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.root_id=? AND c.hidden_at IS NULL ${condition}
-      ORDER BY c.created_at DESC,c.id DESC LIMIT ?`).bind(...bindings, size + 1),
-  ]) as [D1Result<CommentRow>, CountResult, D1Result<CommentRow>];
+  const [roots, count, rows] = await batch(env.DB, [
+    query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.id=? AND c.root_id IS NULL AND c.hidden_at IS NULL`).bind(rootId)),
+    query<CountRow>(env.DB.prepare("SELECT COUNT(*) AS count FROM profile_comments WHERE root_id=? AND hidden_at IS NULL").bind(rootId)),
+    query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.root_id=? AND c.hidden_at IS NULL ${condition}
+      ORDER BY c.created_at DESC,c.id DESC LIMIT ?`).bind(...bindings, size + 1)),
+  ]);
   const root = roots.results[0];
   if (!root || (community && root.targetBid !== '__public__')) throw new HttpError(404, "讨论不存在", {}, "DISCUSSION_UNAVAILABLE");
   const hasMore = rows.results.length > size;
   const comments = rows.results.slice(0, size).map(row => absoluteComment(row, url.origin));
   if (focusId && comments[0]?.id !== focusId) throw new HttpError(404, "回复已不可用", {}, "FOCUS_UNAVAILABLE");
   const last = comments.at(-1);
-  return json({ root: absoluteComment(root, url.origin), total: count.results[0].count, size, comments, hasMore,
+  return json({ root: absoluteComment(root, url.origin), total: one(count).count, size, comments, hasMore,
     nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
 }
 
@@ -175,7 +183,7 @@ export async function listActivity(db: D1Database, userId: number, url: URL) {
     ORDER BY ${order} DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all<ActivityRow>();
   const comments = results.slice(0, size).map(({latestLike, ...row}) => absoluteComment(row, url.origin));
   const last = results[size - 1];
-  return json({ comments, nextCursor: results.length > size ? String(last.latestLike ?? last.id) : null });
+  return json({ comments, nextCursor: results.length > size && last ? String(last.latestLike ?? last.id) : null });
 }
 
 export async function listBookmarks(db: D1Database, userId: number, url: URL) {
@@ -189,7 +197,8 @@ export async function listBookmarks(db: D1Database, userId: number, url: URL) {
         AND pref.kind='block' AND pref.target=c.author_wiki_user_id)
     ORDER BY b.id DESC LIMIT ?`).bind(userId, ...(before ? [before] : []), size + 1).all<BookmarkRow>();
   const comments = results.slice(0, size).map(({ bookmarkId, ...row }) => absoluteComment(row, url.origin));
-  return json({ comments, nextCursor: results.length > size ? String(results[size - 1].bookmarkId) : null });
+  const last = results[size - 1];
+  return json({ comments, nextCursor: results.length > size && last ? String(last.bookmarkId) : null });
 }
 
 export async function replayComment(db: D1Database, actor: string, key: string, fingerprint: string, origin: string, community = false) {

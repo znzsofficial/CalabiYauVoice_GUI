@@ -20,7 +20,7 @@ function parseRange(value: string, size: number) {
 
 export async function serveRelease(request: Request, env: Env, url: URL) {
   const match = /^\/downloads\/(CalabiYauVoice-(?:latest|\d+\.\d+\.\d+)\.apk)$/.exec(url.pathname);
-  if (!match) return null;
+  if (!match?.[1]) return null;
   if (!["GET", "HEAD"].includes(request.method)) throw new HttpError(405, "Method Not Allowed", { Allow: "GET, HEAD" });
   if (!env.RELEASES) throw new HttpError(503, "发布存储未配置");
   const key = `android/${match[1]}`;

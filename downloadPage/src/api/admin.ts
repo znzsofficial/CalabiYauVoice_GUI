@@ -1,7 +1,8 @@
 import type { DbEnv, WorkerContext } from "./types.ts";
+import { batch, query, one } from "./db.ts";
 import { HttpError, json, text, integer, absoluteProfile } from "./http.ts";
 import { requireAdmin } from "./auth.ts";
-import { PROFILE_COLUMNS, patchProfile, getProfile, type ProfileRow } from "./profiles.ts";
+import { PROFILE_COLUMNS, patchProfile, getProfile, previousAvatar, type ProfileRow } from "./profiles.ts";
 import { storedProfileBid } from "./identity.ts";
 import { deleteComment } from "./comments.ts";
 import { AUTHOR_JOIN } from "./commentQueries.ts";
@@ -22,8 +23,9 @@ export async function admin(request: Request, env: DbEnv, url: URL, ctx: WorkerC
     case "DELETE /api/admin/comment": return deleteComment(request, env, url, true);
     case "POST /api/admin/maintenance": return maintenance(env, url.origin);
     case "DELETE /api/admin/profile": return deleteProfile(env, url, ctx);
-    case "GET /api/admin/profiles": return listRecords(env.DB, url, "profiles");
-    case "GET /api/admin/comments": return listRecords(env.DB, url, "comments");
+    case "GET /api/admin/profiles": return listProfiles(env.DB, url);
+    case "GET /api/admin/comments": return url.searchParams.get("reports") === "1"
+      ? listReports(env.DB, url) : listComments(env.DB, url);
     default: throw new HttpError(404, "管理接口不存在");
   }
 }
@@ -37,7 +39,7 @@ async function maintenance(env: DbEnv, origin: string) {
   ]);
   const steps: Record<string, StepResult> = {};
   let status = 200;
-  for (const [step, result] of [["avatars", avatars], ["database", database]] as const) {
+  for (const [step, result] of Object.entries({ avatars, database })) {
     if (result.status === "fulfilled") {
       steps[step] = { success: true };
       continue;
@@ -69,8 +71,8 @@ async function deleteProfile(env: DbEnv, url: URL, ctx: WorkerContext) {
   const db = env.DB;
   const requestedBid = text(url.searchParams.get("bid"), "bid", 128, true);
   const bid = await storedProfileBid(db, requestedBid) ?? requestedBid;
-  const [previous, deleted] = await db.batch<{ avatar_url: string | null }>([
-    db.prepare("SELECT avatar_url FROM user_profiles WHERE bid=?").bind(bid),
+  const [previous, deleted] = await batch(db, [
+    previousAvatar(db, bid),
     db.prepare("DELETE FROM user_profiles WHERE bid=?").bind(bid),
     auditStatement(db, "delete_profile", bid),
     db.prepare("DELETE FROM profile_comments WHERE target_bid=?").bind(bid),
@@ -99,34 +101,88 @@ const COMMENT_SEARCH = `WHERE instr(lower(c.content),lower(?1))>0
   OR instr(lower(c.author_name),lower(?1))>0 OR instr(lower(p.custom_name),lower(?1))>0
   OR instr(lower(c.author_tag),lower(?1))>0`;
 
-async function listRecords(db: D1Database, url: URL, collection: "profiles" | "comments") {
-  const profiles = collection === "profiles";
+interface AdminComment {
+  id: number;
+  targetBid: string;
+  authorBid: string | null;
+  authorName: string | null;
+  authorTag: string | null;
+  content: string;
+  rootId: number | null;
+  replyToId: number | null;
+  deletedAt: number | null;
+  hiddenAt: number | null;
+  pinnedAt: number | null;
+  createdAt: number;
+}
+
+interface ReportedComment extends AdminComment {
+  spam: number;
+  abuse: number;
+  other: number;
+  throughId: number;
+}
+
+interface PageQuery {
+  columns: string;
+  from: string;
+  countFrom?: string;
+  search: string;
+  order: string;
+  searchBindings?: (q: string) => (string | number | null)[];
+}
+
+async function loadPage<Row>(db: D1Database, url: URL, source: PageQuery) {
   const q = text(url.searchParams.get("q"), "q", 200);
   const page = integer(url.searchParams.get("page"), 1, 100000);
   const size = integer(url.searchParams.get("size"), 20, 50);
-  const reports = !profiles && url.searchParams.get('reports') === '1';
-  const columns = profiles ? PROFILE_COLUMNS : ADMIN_COMMENT_COLUMNS + (reports
-    ? ',r.spam,r.abuse,r.other,r.throughId' : '');
-  const from = profiles ? "FROM user_profiles" : ADMIN_COMMENT_FROM + (reports ? ` JOIN (
-    SELECT comment_id,MAX(id) AS throughId,SUM(reason='spam') AS spam,SUM(reason='abuse') AS abuse,
-      SUM(reason='other') AS other FROM community_reports GROUP BY comment_id) r ON r.comment_id=c.id` : '');
-  const order = profiles ? "updated_at DESC,bid" : reports ? 'r.throughId DESC' : "c.created_at DESC,c.id DESC";
-  const search = q ? (profiles ? PROFILE_SEARCH : COMMENT_SEARCH) : "";
-  const bindings: (string | number | null)[] = q ? [q] : [];
-  if (q && profiles) {
-    const wikiId = /^\d+$/.test(q) ? Number(q) : NaN;
-    bindings.push(Number.isSafeInteger(wikiId) ? wikiId : null);
-  }
+  const bindings = q ? source.searchBindings?.(q) ?? [q] : [];
+  const from = q ? `${source.from} ${source.search}` : source.from;
   // One profile per stable author. Without a search there is no need to join author
   // details or aggregate report reasons on the count path.
-  const countQuery = q ? `SELECT COUNT(*) AS count ${from} ${search}`
-    : reports ? "SELECT COUNT(*) AS count FROM (SELECT DISTINCT comment_id FROM community_reports)"
-    : `SELECT COUNT(*) AS count FROM ${profiles ? "user_profiles" : "profile_comments"}`;
-  const [count, rows] = await db.batch([
-    db.prepare(countQuery).bind(...bindings),
-    db.prepare(`SELECT ${columns} ${from} ${search} ORDER BY ${order} LIMIT ? OFFSET ?`)
-      .bind(...bindings, size, (page - 1) * size),
-  ]) as [D1Result<{ count: number }>, D1Result];
-  const data = profiles ? (rows.results as ProfileRow[]).map(row => absoluteProfile(row, url.origin)) : rows.results;
-  return json({ total: count.results[0].count, page, size, [collection]: data });
+  const countFrom = q ? from : source.countFrom ?? from;
+  const [count, rows] = await batch(db, [
+    query<{ count: number }>(db.prepare(`SELECT COUNT(*) AS count ${countFrom}`).bind(...bindings)),
+    query<Row>(db.prepare(`SELECT ${source.columns} ${from} ORDER BY ${source.order} LIMIT ? OFFSET ?`)
+      .bind(...bindings, size, (page - 1) * size)),
+  ]);
+  return { total: one(count).count, page, size, rows: rows.results };
+}
+
+async function listProfiles(db: D1Database, url: URL) {
+  const { rows, ...pagination } = await loadPage<ProfileRow>(db, url, {
+    columns: PROFILE_COLUMNS,
+    from: "FROM user_profiles",
+    search: PROFILE_SEARCH,
+    order: "updated_at DESC,bid",
+    searchBindings(q) {
+      const wikiId = /^\d+$/.test(q) ? Number(q) : NaN;
+      return [q, Number.isSafeInteger(wikiId) ? wikiId : null];
+    },
+  });
+  return json({ ...pagination, profiles: rows.map(row => absoluteProfile(row, url.origin)) });
+}
+
+async function listComments(db: D1Database, url: URL) {
+  const { rows, ...pagination } = await loadPage<AdminComment>(db, url, {
+    columns: ADMIN_COMMENT_COLUMNS,
+    from: ADMIN_COMMENT_FROM,
+    countFrom: "FROM profile_comments",
+    search: COMMENT_SEARCH,
+    order: "c.created_at DESC,c.id DESC",
+  });
+  return json({ ...pagination, comments: rows });
+}
+
+async function listReports(db: D1Database, url: URL) {
+  const { rows, ...pagination } = await loadPage<ReportedComment>(db, url, {
+    columns: ADMIN_COMMENT_COLUMNS + ",r.spam,r.abuse,r.other,r.throughId",
+    from: `${ADMIN_COMMENT_FROM} JOIN (
+      SELECT comment_id,MAX(id) AS throughId,SUM(reason='spam') AS spam,SUM(reason='abuse') AS abuse,
+        SUM(reason='other') AS other FROM community_reports GROUP BY comment_id) r ON r.comment_id=c.id`,
+    countFrom: "FROM (SELECT DISTINCT comment_id FROM community_reports)",
+    search: COMMENT_SEARCH,
+    order: "r.throughId DESC",
+  });
+  return json({ ...pagination, comments: rows });
 }

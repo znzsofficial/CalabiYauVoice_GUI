@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { json } from './http.ts';
+import { isRecord, json } from './http.ts';
 
 interface GateState {
   status: number;
@@ -51,9 +51,37 @@ function retryDelay(retryAfter: string | null | undefined, now: number, fallback
   return fallback;
 }
 
+function isDeadline(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function decodeGate(raw: string | null): { state: GateState; repair: boolean } {
+  let value: unknown;
+  try { value = raw === null ? null : JSON.parse(raw); }
+  catch { value = null; }
+  const { status, until, probe, probeUntil } = isRecord(value) ? value : {};
+  if (typeof status === 'number' && isWikiPolicyStatus(status) && isDeadline(until)) {
+    if (probe === undefined && probeUntil === undefined) return { state: { status, until }, repair: false };
+    if (typeof probe === 'string' && probe.trim() && isDeadline(probeUntil)) {
+      return { state: { status, until, probeUntil }, repair: false };
+    }
+  }
+  // Never interpret a corrupt row as a healthy upstream or shorten a readable deadline.
+  const deadline = Math.max(Date.now() + PROBE_RETRY_MS, isDeadline(until) ? until : 0, isDeadline(probeUntil) ? probeUntil : 0);
+  return { state: { status: 503, until: deadline }, repair: true };
+}
+
 async function readGate(db: D1Database, key: string): Promise<GateState | null> {
-  const row = await db.prepare('SELECT value FROM maintenance_state WHERE key=?').bind(key).first<{ value: string }>();
-  return row ? JSON.parse(row.value) : null;
+  const row = await db.prepare('SELECT value FROM maintenance_state WHERE key=?').bind(key).first<{ value: string | null }>();
+  if (!row) return null;
+  const { state, repair } = decodeGate(row.value);
+  if (repair) {
+    // Only replace the observed bytes. A concurrent refusal or probe takes precedence.
+    const result = await db.prepare('UPDATE maintenance_state SET value=? WHERE key=? AND value IS ?')
+      .bind(JSON.stringify(state), key, row.value).run();
+    if (!result.meta.changes) throw new Error('Gate changed during recovery');
+  }
+  return state;
 }
 
 /** A healthy origin has no coordination write. After a block, only one request can probe recovery. */
@@ -99,14 +127,24 @@ export async function recordWikiBlock(db: D1Database | undefined, host: string, 
   if (db) {
     try {
       // A new explicit refusal invalidates any probe token. A late success cannot clear it.
-      const row = await db.prepare(`INSERT INTO maintenance_state(key,value) VALUES (?,json_object('status',?,'until',?))
-      ON CONFLICT(key) DO UPDATE SET value=json_object(
-        'status', CASE WHEN json_extract(maintenance_state.value,'$.until')>json_extract(excluded.value,'$.until')
-          THEN json_extract(maintenance_state.value,'$.status') ELSE json_extract(excluded.value,'$.status') END,
-        'until', MAX(json_extract(maintenance_state.value,'$.until'),json_extract(excluded.value,'$.until')))
+      // D1 can serialize bound JS numbers as REAL. Keep integral deadlines from
+      // older rows as well as the canonical integer representation written here.
+      const row = await db.prepare(`INSERT INTO maintenance_state(key,value)
+      VALUES (?,json_object('status',CAST(? AS INTEGER),'until',CAST(? AS INTEGER)))
+      ON CONFLICT(key) DO UPDATE SET value=CASE
+        WHEN NOT json_valid(maintenance_state.value) THEN excluded.value
+        WHEN json_type(maintenance_state.value,'$.until') IN ('integer','real')
+          AND json_extract(maintenance_state.value,'$.until') = CAST(json_extract(maintenance_state.value,'$.until') AS INTEGER)
+          AND json_extract(maintenance_state.value,'$.until') > json_extract(excluded.value,'$.until')
+          AND json_extract(maintenance_state.value,'$.until') <= 9007199254740991
+        THEN json_object('status', CASE WHEN json_extract(maintenance_state.value,'$.status') IN (403,429,503,567)
+          THEN json_extract(maintenance_state.value,'$.status') ELSE 503 END,
+          'until',json_extract(maintenance_state.value,'$.until'))
+        ELSE excluded.value END
       RETURNING value`).bind(gateKey(host), status, until).first<{ value: string }>();
       if (!row) throw new Error("Missing gate write result");
-      const saved: GateState = JSON.parse(row.value);
+      const { state: saved, repair } = decodeGate(row.value);
+      if (repair) throw new Error('Invalid gate write result');
       return blockedResponse(saved.status, saved.until, Date.now());
     } catch (error) {
       gateStoreError('record', host, error);

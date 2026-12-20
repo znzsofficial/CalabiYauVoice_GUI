@@ -1,5 +1,6 @@
 import { hmac, sha256 } from "./auth.ts";
-import { HttpError, integer, json, readJson, requireDb } from "./http.ts";
+import { batch, one, query } from "./db.ts";
+import { HttpError, integer, isRecord, json, readJson, requireDb } from "./http.ts";
 import type { Env } from "./types.ts";
 import { gateCondition, requireClaim, writeGate } from "./writes.ts";
 
@@ -24,18 +25,16 @@ const inRange = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 
 function hasExactFields(value: unknown, fields: string[]): value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!isRecord(value)) return false;
   const keys = Object.keys(value);
   return keys.length === fields.length && keys.every(key => fields.includes(key));
 }
 
-function checkedReport(body: Record<string, unknown>) {
-  if (!hasExactFields(body, REPORT_FIELDS) || body.schema !== 1 || !matches(body.versionName, VERSION_NAME) ||
-      !inRange(body.versionCode, 1, 2147483647) || !inRange(body.androidApi, 1, 1000) ||
-      !matches(body.exception, CLASS_NAME) || !Array.isArray(body.frames) || body.frames.length > 12) {
+function checkedFrames(value: unknown) {
+  if (!Array.isArray(value) || value.length > 12) {
     throw new HttpError(400, "崩溃报告格式无效");
   }
-  const frames = body.frames.map((frame: unknown) => {
+  return value.map((frame: unknown) => {
     if (!hasExactFields(frame, FRAME_FIELDS)) throw new HttpError(400, "崩溃报告堆栈帧无效");
     const { className, methodName, line } = frame;
     if (!matches(className, CLASS_NAME) || !matches(methodName, METHOD_NAME) || !inRange(line, 0, 1000000)) {
@@ -44,6 +43,26 @@ function checkedReport(body: Record<string, unknown>) {
     // Rebuild in fixed key order so property order does not affect either hash.
     return { className, methodName, line };
   });
+}
+
+function storedFrames(raw: string) {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return checkedFrames(value);
+  } catch (error) {
+    // Keep a corrupt stack from suppressing other reports on this page.
+    if (error instanceof SyntaxError || error instanceof HttpError) return [];
+    throw error;
+  }
+}
+
+function checkedReport(body: Record<string, unknown>) {
+  if (!hasExactFields(body, REPORT_FIELDS) || body.schema !== 1 || !matches(body.versionName, VERSION_NAME) ||
+      !inRange(body.versionCode, 1, 2147483647) || !inRange(body.androidApi, 1, 1000) ||
+      !matches(body.exception, CLASS_NAME)) {
+    throw new HttpError(400, "崩溃报告格式无效");
+  }
+  const frames = checkedFrames(body.frames);
   const { schema, versionName, versionCode, androidApi, exception } = body;
   return { schema, versionName, versionCode, androidApi, exception, frames };
 }
@@ -93,9 +112,9 @@ export async function recordCrash(request: Request, env: Env) {
 
   // Recheck the receipt in the transaction; a concurrent send can win after the lookup above.
   // changes() gates each dependent write on the immediately preceding write in this transaction.
-  const [claim, receipts] = await db.batch<Receipt>([
+  const [claim, receipts] = await batch(db, [
     gate.claim,
-    lookupReceipt.bind(reportIdHash, receiptCutoff),
+    query<Receipt>(lookupReceipt.bind(reportIdHash, receiptCutoff)),
     db.prepare(`INSERT INTO app_crash_receipts(report_id_hash,fingerprint,received_at)
       SELECT ?,?,? WHERE ${gateCondition}
       ON CONFLICT(report_id_hash) DO UPDATE SET fingerprint=excluded.fingerprint,received_at=excluded.received_at
@@ -123,13 +142,13 @@ export async function listCrashes(db: D1Database, url: URL) {
   const page = integer(url.searchParams.get("page"), 1, 100000);
   const size = integer(url.searchParams.get("size"), 20, 50);
   const cutoff = nowSeconds() - REPORT_TTL;
-  const [count, rows] = await db.batch([
-    db.prepare("SELECT COUNT(*) AS count FROM app_crash_reports WHERE last_seen>?").bind(cutoff),
-    db.prepare(`SELECT version_name AS versionName,version_code AS versionCode,android_api AS androidApi,
+  const [count, rows] = await batch(db, [
+    query<{ count: number }>(db.prepare("SELECT COUNT(*) AS count FROM app_crash_reports WHERE last_seen>?").bind(cutoff)),
+    query<ReportRow>(db.prepare(`SELECT version_name AS versionName,version_code AS versionCode,android_api AS androidApi,
       exception,frames,report_count AS reportCount,first_seen AS firstSeen,last_seen AS lastSeen
       FROM app_crash_reports WHERE last_seen>? ORDER BY last_seen DESC,signature DESC LIMIT ? OFFSET ?`)
-      .bind(cutoff, size, (page - 1) * size),
-  ]) as [D1Result<{ count: number }>, D1Result<ReportRow>];
-  const reports = rows.results.map(row => ({ ...row, frames: JSON.parse(row.frames) as ReturnType<typeof checkedReport>["frames"] }));
-  return json({ reports, total: count.results[0].count, page, size });
+      .bind(cutoff, size, (page - 1) * size)),
+  ]);
+  const reports = rows.results.map(row => ({ ...row, frames: storedFrames(row.frames) }));
+  return json({ reports, total: one(count).count, page, size });
 }

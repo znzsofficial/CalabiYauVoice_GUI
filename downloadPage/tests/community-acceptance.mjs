@@ -95,23 +95,29 @@ async function legacyContract(legacy, enabled) {
       if (actor) headers['X-Wiki-Cookie'] = actor;
       if (key) headers['Idempotency-Key'] = key;
       if (body) headers['Content-Type'] = 'application/json';
-      const response = await worker.dispatchFetch('http://localhost/api/user/' + path, {
+      const endpoint = path.startsWith('app/') ? path : 'user/' + path;
+      const response = await worker.dispatchFetch('http://localhost/api/' + endpoint, {
         method, headers, body: JSON.stringify(body),
       });
       const result = await response.json();
       assert.equal(response.status, status, method + ' ' + path + ' ' + JSON.stringify(result));
-      transcript.push([path, method, response.status, result]);
+      transcript.push([endpoint, method, response.status, response.headers.get('Content-Type'),
+        response.headers.get('Cache-Control'), result]);
       return result;
     }
     await call('session', null, 'GET', undefined, undefined, 401);
+    await call('session', 'expired', 'GET', undefined, undefined, 401);
     await call('session', 'Alice');
     await call('profile', 'Alice', 'PUT', { customName: '旧版玩家', bio: '2.6.0' });
     await call('profile?bid=Alice');
+    await call('profile?wiki_id=101');
+    await call('profile?bid=Bob');
     const targetBid = '__public__';
     const post = { targetBid, content: 'legacy root' };
     const { comment } = await call('comments', 'Alice', 'POST', post, 'legacy-root');
     const retry = await call('comments', 'Alice', 'POST', post, 'legacy-root');
     assert.equal(retry.comment.id, comment.id);
+    await call('comments', 'Alice', 'POST', { ...post, content: 'changed' }, 'legacy-root', 409);
     const reply = { targetBid, content: 'legacy reply', replyToId: comment.id };
     await call('replies', 'Bob', 'POST', reply, 'legacy-reply');
     await call('comments?bid=__public__');
@@ -119,12 +125,30 @@ async function legacyContract(legacy, enabled) {
     const inbox = await call('notifications', 'Alice');
     assert.equal(inbox.unreadCount, 1);
     await call('notifications', 'Alice', 'PUT', { throughId: inbox.notifications[0].id });
+    await call('notifications', 'Alice', 'PUT', { id: inbox.notifications[0].id });
+    await call('notifications', 'Alice');
     await call('likes', 'Bob', 'POST', { targetBid });
     await call('likes?bid=__public__', 'Bob');
     await call('likes', 'Bob', 'POST', { targetBid });
     await call('comments', null, 'POST', { targetBid, authorName: 'Guest', content: 'guest' }, 'legacy-guest');
+    for (const method of ['PUT', 'PUT', 'DELETE', 'DELETE']) {
+      await call('likes', 'Bob', method, { targetBid: 'Alice' });
+    }
+    await call('comments?bid=Alice');
+    await call('comments?bid=__public__&page=0', null, 'GET', undefined, undefined, 400);
+    await call('comments?id=' + comment.id, 'Bob', 'DELETE', undefined, undefined, 404);
     await call('comments?id=' + comment.id, 'Alice', 'DELETE');
     await call('replies?rootId=' + comment.id);
+    const day = Math.floor((Date.now() + 28800000) / 86400000);
+    await call('app/usage', null, 'POST', {
+      schema: 1, install: crypto.randomUUID(), cohort: day,
+      days: [{ day, version: '2.6.0', seq: 1, active: 1, starts: 1, counts: { 'wiki_2.6.0_start': 1, cards_ok: 1 } }],
+    });
+    const crash = { schema: 1, versionName: '2.6.0', versionCode: 79, androidApi: 34,
+      exception: 'java.lang.IllegalStateException', frames: [{ className: 'local.Fixture', methodName: 'test', line: 10 }] };
+    const reportKey = crypto.randomUUID();
+    await call('app/crashes', null, 'POST', crash, reportKey);
+    await call('app/crashes', null, 'POST', crash, reportKey);
     return JSON.parse(JSON.stringify(transcript, (name, value) => {
       if (name !== 'createdAt' && name !== 'updatedAt') return value;
       assert.ok(Number.isSafeInteger(value) && value > 0);

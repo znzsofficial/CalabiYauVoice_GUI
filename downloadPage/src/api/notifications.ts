@@ -1,6 +1,7 @@
 import { HttpError, integer, isPositiveId, json, readJson } from "./http.ts";
 import { wikiUser } from "./auth.ts";
 import type { DbEnv } from "./types.ts";
+import { batch, query, one } from "./db.ts";
 
 interface NotificationRow {
   id: number;
@@ -53,23 +54,23 @@ export async function notifications(request: Request, env: DbEnv, url: URL) {
     if ((id == null) === (through == null)) throw new HttpError(400, "请提供 id 或 throughId");
     const value = id ?? through;
     if (!isPositiveId(value)) throw new HttpError(400, "通知编号无效");
-    const [changed, count] = await env.DB.batch<{ count: number }>([
+    const [changed, count] = await batch(env.DB, [
       env.DB.prepare(`UPDATE reply_notifications SET read_at=unixepoch()
         WHERE (recipient_wiki_user_id=? OR (recipient_wiki_user_id IS NULL AND recipient_bid=?))
         AND read_at IS NULL AND id ${id != null ? "=" : "<="} ?`).bind(user.wikiUserId, user.bid, value),
-      env.DB.prepare(`SELECT ${UNREAD} AS count`).bind(user.wikiUserId, user.bid),
+      query<{ count: number }>(env.DB.prepare(`SELECT ${UNREAD} AS count`).bind(user.wikiUserId, user.bid)),
     ]);
     // A foreign/nonexistent ID is an idempotent no-op: no existence information leaks.
-    return json({ success: true, changed: changed.meta.changes, unreadCount: count.results[0].count });
+    return json({ success: true, changed: changed.meta.changes, unreadCount: one(count).count });
   }
   const size = integer(url.searchParams.get("size"), 20, 50);
   const before = integer(url.searchParams.get("before"), null);
   const older = before ? 'AND id<?3' : '';
-  const [summary, rows] = await env.DB.batch([
-    env.DB.prepare(`SELECT ${UNREAD} AS unreadCount, MAX(lastId) AS latestId FROM (
+  const [summary, rows] = await batch(env.DB, [
+    query<NotificationSummary>(env.DB.prepare(`SELECT ${UNREAD} AS unreadCount, MAX(lastId) AS latestId FROM (
       SELECT MAX(id) AS lastId FROM reply_notifications WHERE ${CURRENT}
-      UNION ALL SELECT MAX(id) FROM reply_notifications WHERE ${LEGACY})`).bind(user.wikiUserId, user.bid),
-    env.DB.prepare(`WITH page AS (
+      UNION ALL SELECT MAX(id) FROM reply_notifications WHERE ${LEGACY})`).bind(user.wikiUserId, user.bid)),
+    query<NotificationRow>(env.DB.prepare(`WITH page AS (
       SELECT id FROM reply_notifications WHERE ${CURRENT} ${older}
       UNION ALL SELECT id FROM reply_notifications WHERE ${LEGACY} ${older}
       ORDER BY id DESC LIMIT ?)
@@ -87,8 +88,8 @@ export async function notifications(request: Request, env: DbEnv, url: URL) {
       LEFT JOIN profile_comments root ON root.id=n.root_id
       LEFT JOIN profile_comments parent ON parent.id=c.reply_to_id
       ORDER BY n.id DESC`)
-      .bind(user.wikiUserId, user.bid, ...(before ? [before] : []), size + 1),
-  ]) as [D1Result<NotificationSummary>, D1Result<NotificationRow>];
+      .bind(user.wikiUserId, user.bid, ...(before ? [before] : []), size + 1)),
+  ]);
   const hasMore = rows.results.length > size;
   const items = rows.results.slice(0, size).map(row => {
     const available = row.status === "available";
@@ -101,5 +102,5 @@ export async function notifications(request: Request, env: DbEnv, url: URL) {
       authorAvatarUrl: available ? (row.authorAvatarUrl?.startsWith("/") ? url.origin + row.authorAvatarUrl : row.authorAvatarUrl) : null };
   });
   const last = items.at(-1);
-  return json({ ...summary.results[0], notifications: items, nextCursor: hasMore && last ? String(last.id) : null });
+  return json({ ...one(summary), notifications: items, nextCursor: hasMore && last ? String(last.id) : null });
 }

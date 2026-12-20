@@ -1,3 +1,4 @@
+import { batch, query } from "./db.ts";
 import { wikiUser } from './auth.ts';
 import { checkActor, requireCommunity } from './community.ts';
 import { HttpError, isPositiveId, json, readJson } from './http.ts';
@@ -24,7 +25,7 @@ export async function communityModeration(request: Request, env: DbEnv, url: URL
   if (url.pathname.endsWith('/reports')) {
     if (reason !== 'spam' && reason !== 'abuse' && reason !== 'other') throw new HttpError(400, '举报类型无效');
     const gate = writeGate(db, `report:${owner}`, 30);
-    const [claim, , , receipt] = await db.batch([
+    const [claim, , , receipt] = await batch(db, [
       gate.claim,
       db.prepare(`INSERT INTO community_reports(comment_id,reporter,reason)
         SELECT c.id,?,? ${visible} AND c.author_wiki_user_id IS NOT ? AND ${gateCondition}
@@ -43,7 +44,7 @@ export async function communityModeration(request: Request, env: DbEnv, url: URL
     : db.prepare(`INSERT INTO community_preferences(owner,kind,target) SELECT ?,?,? ${visible}
         AND ${kind === 'block' ? 'c.author_wiki_user_id=? AND c.author_wiki_user_id IS NOT ?' : 'root.id=? AND root.deleted_at IS NULL'}
         ON CONFLICT DO NOTHING`).bind(owner,kind,target,commentId,target,...(kind === 'block' ? [owner] : []));
-  const [, rows] = await db.batch<Preference>([mutation,preferences]);
+  const [, rows] = await batch(db, [mutation, query<Preference>(preferences)]);
   if (!remove && !rows.results.some(r => r.kind === kind && r.target === target)) throw new HttpError(404,'目标不可用');
   return json({owner,rules:rows.results});
 }

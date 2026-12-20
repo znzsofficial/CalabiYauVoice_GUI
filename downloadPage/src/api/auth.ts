@@ -1,5 +1,5 @@
 import type { Env, WikiUser } from "./types.ts";
-import { HttpError, readLimited } from "./http.ts";
+import { HttpError, isRecord, readLimited } from "./http.ts";
 import { recordWikiIdentity } from "./identity.ts";
 import { WIKI_API, WIKI_HEADERS } from "./wikiOrigin.ts";
 
@@ -19,10 +19,10 @@ export async function wikiUser(request: Request, required = false, db?: D1Databa
       headers: { ...WIKI_HEADERS, Cookie: cookie }, redirect: "manual", signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) throw new Error(`upstream ${response.status}`);
-    const data: { query?: { userinfo?: typeof user } } = JSON.parse(new TextDecoder().decode(await readLimited(response, 64 * 1024)));
-    const info = data?.query?.userinfo;
-    if (!info || typeof info.id !== "number" || !Number.isSafeInteger(info.id)) throw new Error("invalid userinfo");
-    user = info;
+    const data: unknown = JSON.parse(new TextDecoder().decode(await readLimited(response, 64 * 1024)));
+    const info = isRecord(data) && isRecord(data.query) ? data.query.userinfo : null;
+    if (!isRecord(info) || typeof info.id !== "number" || !Number.isSafeInteger(info.id)) throw new Error("invalid userinfo");
+    user = { id: info.id, name: info.name, anon: info.anon };
   } catch { throw new HttpError(503, "Wiki 身份验证暂不可用，请稍后重试"); }
   if (user.id === 0 || user.anon !== undefined) throw new HttpError(401, "Wiki 登录已失效");
   if (user.id < 1 || typeof user.name !== "string" || !user.name.trim()) throw new HttpError(503, "Wiki 身份数据无效");
@@ -54,6 +54,7 @@ export async function requireAdmin(request: Request, env: Env) {
   const provided = request.headers.get("X-Admin-Password");
   if (!expected || !provided) throw new HttpError(401, "管理密码错误或未配置");
   const encoder = new TextEncoder();
-  const [a, b] = await Promise.all([expected, provided].map(v => crypto.subtle.digest("SHA-256", encoder.encode(v))));
+  const digest = (value: string) => crypto.subtle.digest("SHA-256", encoder.encode(value));
+  const [a, b] = await Promise.all([digest(expected), digest(provided)]);
   if (!crypto.subtle.timingSafeEqual(a, b)) throw new HttpError(401, "管理密码错误或未配置");
 }

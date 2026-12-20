@@ -1,3 +1,4 @@
+import { batch, query } from "./db.ts";
 import { HttpError, integer, isPositiveId, json, readJson } from './http.ts';
 import { wikiUser } from './auth.ts';
 import { checkActor, requireCommunity } from './community.ts';
@@ -58,8 +59,8 @@ export async function interactions(request: Request, env: DbEnv, url: URL) {
           AND (?2='like' OR c.root_id IS NULL)
         ON CONFLICT(comment_id,kind,wiki_user_id) DO NOTHING`)
     : db.prepare('DELETE FROM comment_interactions WHERE comment_id=? AND kind=? AND wiki_user_id=?');
-  const [, current] = await db.batch<InteractionRow>([
-    mutation.bind(commentId, kind, wikiUserId), stateQuery(db, wikiUserId, [commentId]),
+  const [, current] = await batch(db, [
+    mutation.bind(commentId, kind, wikiUserId), query<InteractionRow>(stateQuery(db, wikiUserId, [commentId])),
   ]);
   const row = current.results[0];
   if (!row) {

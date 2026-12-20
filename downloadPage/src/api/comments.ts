@@ -1,3 +1,4 @@
+import { batch, query, readAfter } from "./db.ts";
 import { HttpError, json, text, integer, isPositiveId, readJson } from "./http.ts";
 import { wikiUser, guestIdentity, sha256 } from "./auth.ts";
 import { writeGate, gateCondition, requireClaim } from "./writes.ts";
@@ -71,7 +72,7 @@ export async function postComment(request: Request, env: DbEnv, url: URL, reply 
     if (parent.hidden) throw new HttpError(404, "留言不可用", {}, "REPLY_TARGET_UNAVAILABLE");
   }
   const gate = writeGate(env.DB, throttleKey ?? actor, user ? 10 : 30);
-  const results = await env.DB.batch([
+  const [claim] = await batch(env.DB, [
     gate.claim,
     env.DB.prepare(`INSERT INTO profile_comments(target_bid,author_bid,author_wiki_user_id,author_name,author_tag,author_ip_hash,content,created_at,root_id,reply_to_id,topic,title)
       SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ${gateCondition}
@@ -92,7 +93,7 @@ export async function postComment(request: Request, env: DbEnv, url: URL, reply 
   // A concurrent retry may have won: return its stored result before reporting 429.
   const response = await replay();
   if (response) return response;
-  requireClaim(results[0], gate.seconds);
+  requireClaim(claim, gate.seconds);
   throw new HttpError(409, "留言目标已变化，请刷新后重试", {}, "REPLY_TARGET_UNAVAILABLE");
 }
 
@@ -112,11 +113,11 @@ export async function deleteComment(request: Request, env: DbEnv, url: URL, admi
   statements.push(env.DB.prepare(`DELETE FROM comment_interactions WHERE comment_id=? AND EXISTS(
     SELECT 1 FROM profile_comments WHERE id=? AND deleted_at IS NOT NULL ${owner})`)
     .bind(id, id, ...ownerBindings));
-  statements.push(env.DB.prepare(`SELECT deleted_at FROM profile_comments WHERE id=? ${owner}`)
+  const lookup = query<{ deleted_at: number | null }>(env.DB.prepare(`SELECT deleted_at FROM profile_comments WHERE id=? ${owner}`)
     .bind(id, ...ownerBindings));
-  const results = await env.DB.batch<{ deleted_at: number | null }>(statements);
-  const row = results.at(-1)?.results[0];
+  const { first, result } = await readAfter(env.DB, statements, lookup);
+  const row = result.results[0];
   if (!row) throw new HttpError(404, "留言不存在或无权删除");
-  requireFreshReview(review, results[0]);
-  return json({ success: true, deleted: row.deleted_at != null, changed: results[0].meta.changes > 0 });
+  requireFreshReview(review, first);
+  return json({ success: true, deleted: row.deleted_at != null, changed: first.meta.changes > 0 });
 }

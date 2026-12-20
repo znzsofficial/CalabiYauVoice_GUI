@@ -54,6 +54,8 @@ async function setup(t, outboundService) {
   return {
     request: (path, options) => worker.dispatchFetch(origin + path, options),
     failStore: () => db.prepare('DROP TABLE maintenance_state').run(),
+    seedGate: value => db.prepare('INSERT OR REPLACE INTO maintenance_state(key,value) VALUES (?,?)')
+      .bind(`wiki_upstream:${wikiHost}`, value).run(),
     expire: host => db.prepare("UPDATE maintenance_state SET value=json_set(value,'$.until',0) WHERE key=?").bind(`wiki_upstream:${host}`).run(),
     state: async host => {
       const row = await db.prepare('SELECT value FROM maintenance_state WHERE key=?').bind(`wiki_upstream:${host}`).first();
@@ -61,6 +63,38 @@ async function setup(t, outboundService) {
     },
   };
 }
+
+test('corrupt gates recover through cooldown and a probe without allowing a burst or losing a newer refusal', async t => {
+  let calls = 0;
+  const { request, state, seedGate, expire } = await setup(t, async () => {
+    calls++;
+    return Response.json({ query: { search: [] } });
+  });
+  for (const raw of [null, '{', 'null', '[]', '{"status":200,"until":0}', '{"status":567,"until":"0"}',
+    '{"status":429,"until":-1}', '{"status":503,"until":0,"probe":"orphan"}']) {
+    await seedGate(raw);
+    const response = await request(generic);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).errorCode, 'wiki_upstream_cooldown');
+    assert.ok((await state(wikiHost)).until > Date.now());
+  }
+  const deadline = Date.now() + 120_000;
+  await seedGate(`{"status":567.0,"until":${deadline}.0}`);
+  const shorter = await request('/fixture/report-block?status=429&retry=60');
+  assert.equal(shorter.status, 503);
+  assert.deepEqual(await state(wikiHost), { status: 567, until: deadline });
+  await seedGate(JSON.stringify({ status: 567, until: deadline, probeUntil: 'oops' }));
+  await Promise.all([request(generic), request(generic), request(generic)]);
+  assert.equal((await state(wikiHost)).until, deadline);
+  await seedGate('{');
+  await Promise.all([request(generic), request('/fixture/report-block?status=567&retry=400')]);
+  assert.equal((await state(wikiHost)).status, 567);
+  assert.equal(calls, 0);
+  await expire(wikiHost);
+  assert.equal((await request(generic)).status, 200);
+  assert.equal(calls, 1);
+  assert.equal(await state(wikiHost), null);
+});
 
 test('567 is shared by requests from independent clients; cache and the healthy CDN stay usable', async t => {
   const calls = [];

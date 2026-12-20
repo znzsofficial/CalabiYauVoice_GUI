@@ -1,5 +1,6 @@
+import { batch, one, query, readAfter } from "./db.ts";
 import type { DbEnv } from "./types.ts";
-import { HttpError, json, readJson, integer, isPositiveId, text } from "./http.ts";
+import { HttpError, json, readJson, integer, legacyId, isPositiveId, text } from "./http.ts";
 
 const updates = {
   hide: "hidden_at=unixepoch(),pinned_at=NULL",
@@ -39,8 +40,8 @@ export function auditStatement(db: D1Database, action: AuditAction, target: stri
 // Only queue actions carry a snapshot. Ordinary board moderation is independent of reports.
 // Guard the mutation itself, so a competing review cannot invalidate a preflight check.
 export function reportReview(throughId: unknown) {
-  const through = integer(throughId, null);
-  if (through == null) return { condition: "", bindings: [] };
+  if (throughId == null) return { condition: "", bindings: [] };
+  const through = legacyId(throughId);
   return {
     condition: " AND (SELECT MAX(r.id) FROM community_reports r WHERE r.comment_id=profile_comments.id)=?",
     bindings: [through],
@@ -55,13 +56,13 @@ export function requireFreshReview(review: ReturnType<typeof reportReview>, muta
 
 export async function moderate(request: Request, env: DbEnv) {
   const body = await readJson(request);
-  const id = integer(String(body.id));
+  const id = legacyId(body.id);
   const action = body.action;
   const reason = text(body.reason, "reason", 200) || "";
   if (action === 'dismiss_reports') {
     const through = body.throughId;
     if (!isPositiveId(through)) throw new HttpError(400,'缺少举报边界');
-    const [removed] = await env.DB.batch([
+    const [removed] = await batch(env.DB, [
       env.DB.prepare('DELETE FROM community_reports WHERE comment_id=? AND id<=?').bind(id, through),
       auditStatement(env.DB,action,id,reason),
     ]);
@@ -80,35 +81,35 @@ export async function moderate(request: Request, env: DbEnv) {
   // Restore changes visibility ONLY; it never restores deleted content.
   const visibilityAction = action === "hide" || action === "restore";
   const review = reportReview(body.throughId);
-  const results = await env.DB.batch<ModerationRow>([
+  const { first, result } = await readAfter(env.DB, [
     env.DB.prepare(`UPDATE profile_comments SET ${updates[action]} WHERE id=?
       AND (deleted_at IS NULL ${visibilityAction ? "OR root_id IS NULL" : ""}) AND ${conditions[action]}${review.condition}`)
       .bind(id, ...review.bindings),
     auditStatement(env.DB, action, id, reason),
     ...(action === 'hide' ? [env.DB.prepare("DELETE FROM community_reports WHERE comment_id=? AND changes()>0").bind(id)] : []),
-    env.DB.prepare("SELECT id,root_id,hidden_at,pinned_at,deleted_at FROM profile_comments WHERE id=?").bind(id),
-  ]);
-  const row = results.at(-1)?.results[0];
+  ], query<ModerationRow>(env.DB.prepare("SELECT id,root_id,hidden_at,pinned_at,deleted_at FROM profile_comments WHERE id=?").bind(id)));
+  const row = result.results[0];
   if (!row) throw new HttpError(404, "留言不存在");
-  requireFreshReview(review, results[0]);
+  requireFreshReview(review, first);
   if (row.deleted_at != null && !(visibilityAction && row.root_id == null)) throw new HttpError(409, "已删除内容不能恢复或置顶");
   if (["pin", "unpin"].includes(action) && row.root_id != null) throw new HttpError(400, "回复没有置顶状态");
   if (action === "pin" && row.pinned_at == null) {
     const message = row.hidden_at != null ? "隐藏的留言无法置顶" : "该留言板已有 3 条置顶";
     throw new HttpError(409, message);
   }
-  return json({ success: true, changed: results[0].meta.changes > 0 });
+  return json({ success: true, changed: first.meta.changes > 0 });
 }
 
 export async function auditList(env: DbEnv, url: URL) {
   const before = integer(url.searchParams.get("before"), null);
   const size = 20;
-  const [count, rows] = await env.DB.batch([
-    env.DB.prepare("SELECT COUNT(*) AS count FROM admin_audit"),
-    env.DB.prepare(`SELECT * FROM admin_audit ${before ? "WHERE id<?" : ""} ORDER BY id DESC LIMIT ?`)
-      .bind(...(before ? [before] : []), size + 1),
-  ]) as [D1Result<{ count: number }>, D1Result<AuditRow>];
+  const [count, rows] = await batch(env.DB, [
+    query<{ count: number }>(env.DB.prepare("SELECT COUNT(*) AS count FROM admin_audit")),
+    query<AuditRow>(env.DB.prepare(`SELECT id,actor,action,target,reason,created_at FROM admin_audit ${before ? "WHERE id<?" : ""} ORDER BY id DESC LIMIT ?`)
+      .bind(...(before ? [before] : []), size + 1)),
+  ]);
   const records = rows.results.slice(0, size);
-  return json({ total: count.results[0].count, size, records,
-    nextCursor: rows.results.length > size ? String(records[size - 1].id) : null });
+  const last = records.at(-1);
+  return json({ total: one(count).count, size, records,
+    nextCursor: rows.results.length > size && last ? String(last.id) : null });
 }

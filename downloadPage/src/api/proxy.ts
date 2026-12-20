@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { CORS, HttpError, json, readLimited } from "./http.ts";
+import { CORS, HttpError, isRecord, json, readLimited } from "./http.ts";
 import { WIKI_API, WIKI_HEADERS } from "./wikiOrigin.ts";
 import { beginWikiUpstream, finishWikiProbe, isWikiPolicyStatus, recordWikiBlock, type ProbeOutcome } from "./wikiUpstreamGate.ts";
 import type { Env, WorkerContext } from "./types.ts";
@@ -16,7 +16,7 @@ type WikiRecord = Record<string, unknown>;
 interface WikiCachePolicy {
   seconds: number;
   maxBytes?: number;
-  valid(data: WikiRecord): boolean | string | undefined;
+  valid(data: WikiRecord): boolean;
   complete?(data: WikiRecord): boolean;
 }
 
@@ -171,10 +171,6 @@ function wikiFailure(response: Response) {
   return json({ error: message, upstreamStatus }, 502, retryAfter ? { "Retry-After": retryAfter } : {});
 }
 
-function isRecord(value: unknown): value is WikiRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function nonblank(value: unknown): value is string {
   return typeof value === "string" && !!value.trim();
 }
@@ -227,7 +223,7 @@ function publicWikiCachePolicy(params: URLSearchParams): WikiCachePolicy | null 
   if (params.get("format") !== "json" || params.size !== new Set(params.keys()).size) return null;
   if (params.size === 4 && params.get("action") === "parse" && params.get("prop") === "parsetree" &&
     VOICE_PAGE.test(params.get("page") || "")) {
-    return { seconds: 3600, maxBytes: MAX_CACHED_VOICE_PAGE, valid: voiceTree };
+    return { seconds: 3600, maxBytes: MAX_CACHED_VOICE_PAGE, valid: data => voiceTree(data) !== undefined };
   }
   if (params.get("action") !== "query") return null;
   if (params.size === 4 && params.get("meta") === "allmessages" && params.get("ammessages") === "sidebar") {
@@ -260,7 +256,7 @@ function isWikiMetadataSuccess(data: unknown, params: URLSearchParams, policy: W
   const action = params.get("action");
   const result = data[String(action)];
   if (!isRecord(result) || Object.keys(result).length === 0) return false;
-  if (policy) return !!policy.valid(data);
+  if (policy) return policy.valid(data);
   const list = params.get("list");
   if (list && ["search", "prefixsearch", "categorymembers"].includes(list)) {
     return Array.isArray(result[list]) && result[list].every(row => nonblank(row?.title));
@@ -402,7 +398,7 @@ async function proxyWiki(request: Request, url: URL, ctx: WorkerContext | undefi
 
 async function fetchWikiMetadata(target: URL, signal: AbortSignal, directive: ReturnType<typeof cacheDirective>) {
   const headers = directive ? { ...WIKI_HEADERS, "Cache-Control": directive } : WIKI_HEADERS;
-  const response = await fetchUpstream(target, { headers, signal, cache: directive ? "no-store" : undefined });
+  const response = await fetchUpstream(target, { headers, signal, ...(directive && { cache: "no-store" }) });
   const contentType = response.headers.get("Content-Type") || "application/json";
   const retryAfter = response.headers.get("Retry-After");
   if (isWikiPolicyStatus(response.status)) {
@@ -448,7 +444,8 @@ async function proxyBalance(request: Request, path: string) {
   const directive = cacheDirective(request);
   if (directive) headers.set("Cache-Control", directive);
   const response = await fetchUpstream(BALANCE_ORIGIN + path, {
-    method: request.method, headers, body, signal: proxySignal(request, 15000), cache: directive ? "no-store" : undefined,
+    method: request.method, headers, signal: proxySignal(request, 15000),
+    ...(body && { body }), ...(directive && { cache: "no-store" }),
   });
   if (REDIRECTS.has(response.status)) {
     await discardBody(response);
@@ -465,8 +462,12 @@ export async function proxyApi(request: Request, env: Env | undefined, url: URL,
     if (env?.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
     const response = await fetch("https://api.github.com/repos/znzsofficial/CalabiYauVoice_GUI", { headers, signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new HttpError(502, "GitHub 暂不可用");
-    const data: { stargazers_count?: number } = JSON.parse(new TextDecoder().decode(await readLimited(response, 256 * 1024)));
-    return json({ stars: data.stargazers_count ?? 0 }, 200, { "Cache-Control": "public, max-age=300" });
+    let data: unknown;
+    try { data = JSON.parse(new TextDecoder().decode(await readLimited(response, 256 * 1024))); }
+    catch { throw new HttpError(502, "GitHub 响应无效"); }
+    const stars = isRecord(data) ? data.stargazers_count : undefined;
+    if (typeof stars !== "number" || !Number.isSafeInteger(stars) || stars < 0) throw new HttpError(502, "GitHub 响应无效");
+    return json({ stars }, 200, { "Cache-Control": "public, max-age=300" });
   }
   if (request.method !== publicProxyMethod(url.pathname)) return null;
   try {

@@ -1,4 +1,5 @@
 import type { DbEnv, Env } from "./types.ts";
+import { batch, query } from "./db.ts";
 import { HttpError, CORS, json, readLimited } from "./http.ts";
 import { wikiUser } from "./auth.ts";
 import { writeGate, requireClaim, releaseGate } from "./writes.ts";
@@ -86,13 +87,13 @@ export function avatarKey(path: string | null) { return path ? decodeURIComponen
 export async function cleanupAvatars(env: DbEnv, origin: string) {
   if (!env.USER_ASSETS) throw new HttpError(503, "头像存储未配置");
   const db = env.DB;
-  const [savedCursor, legacyReferences] = await db.batch([
-    db.prepare("SELECT value FROM maintenance_state WHERE key='avatar_scan'"),
-    db.prepare(LEGACY_AVATAR_REFERENCES).bind(PREFIX),
-  ]) as [D1Result<{ value: string | null }>, D1Result<LegacyReference>];
+  const [savedCursor, legacyReferences] = await batch(db, [
+    query<{ value: string | null }>(db.prepare("SELECT value FROM maintenance_state WHERE key='avatar_scan'")),
+    query<LegacyReference>(db.prepare(LEGACY_AVATAR_REFERENCES).bind(PREFIX)),
+  ]);
   const cursor = savedCursor.results[0]?.value ?? null;
   const page = await env.USER_ASSETS.list({
-    prefix: "avatars/", limit: MAINTENANCE_BATCH_SIZE, cursor: cursor ?? undefined,
+    prefix: "avatars/", limit: MAINTENANCE_BATCH_SIZE, ...(cursor == null ? {} : { cursor }),
   });
   const discovery = [];
   for (const object of page.objects) {
@@ -167,7 +168,7 @@ export async function uploadAvatar(request: Request, env: DbEnv) {
   const type = request.headers.get("Content-Type") || "";
   const raw = await readLimited(request, MAX_IMAGE + 64 * 1024);
   let bytes = raw;
-  let mime = type.split(";")[0].trim().toLowerCase();
+  let mime = (type.split(";", 1)[0] ?? "").trim().toLowerCase();
   if (mime === "multipart/form-data") {
     let form;
     try { form = await new Response(raw, { headers: { "Content-Type": type } }).formData(); }
