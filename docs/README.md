@@ -3,7 +3,7 @@
 ## 从这里开始
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 从源码运行。
-- **接续开发**：[协作指南与命令](../AGENTS.md) · [社区联合验收](handoffs/2.6.0-opencode.md#community-acceptance) · [上线观察](handoffs/2.6.0-opencode.md#release-review)
+- **接续开发**：[2.8.0 本地进度与验收范围](handoffs/2.8.0.md) · [社区隔离验收](../scripts/community/README.md) · [协作指南与命令](../AGENTS.md)
 - **核查 Wiki**：[先回放本地样本](live-wiki-tests.md#本地完整快照入口) · [联网测试与 CI](live-wiki-tests.md#怎样判断每日-ci-是否真的联网) · [站长巡检进度与断点](wiki-inspection.md)
 - **验证与发版**：[设备反馈及按条件补验](device-acceptance.md) · [版本发布清单](release-version-checklist.md) · [当前版本](#发布记录)
 
@@ -43,13 +43,14 @@
 
 ## 发布记录
 
-当前 Android 版本为 [2.7.1（81）](releases/2.7.1.md)，发布于 2026-12-20。APK 指纹、部署和验证结果见[历版发布记录](releases/README.md)，下载地址及归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+已发布的 Android 正式版为 [2.7.1（81）](releases/2.7.1.md)，发布于 2026-12-20。APK 指纹、部署和验证结果见[历版发布记录](releases/README.md)，下载地址及归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
 ## 历史审查与交接
 
 <details>
 <summary>查看旧方案、交接与回归证据</summary>
 
+- [2.6.0 后的开发交接](handoffs/2.6.0-opencode.md) · [社区首次联合验收](handoffs/2.6.0-opencode.md#community-acceptance) · [社区上线观察](handoffs/2.6.0-opencode.md#release-review)
 - [两轮架构审查](archive/android-architecture-reviews.md) · [导航覆盖审计](archive/wiki-navigation-coverage.md) · [2.2 系列 UI 实施记录](archive/android-ui-2.2.md) · [工具视觉回退](tools-mesh-tab-surfaces.md)
 - [原生请求与搜索夹具](handoffs/2026-12-05-native-request-search.md) · [网页搜索复审](handoffs/2026-12-05-web-search.md) · [按日期查交接](handoffs/)
 - [2.1 系列原始会话快照](https://github.com/znzsofficial/CalabiYauVoice_GUI/blob/22e5d056371615d0a60eab4619528df904df9c8c/docs/session-handoff.md)与[整理前的专题文档](https://github.com/znzsofficial/CalabiYauVoice_GUI/tree/22e5d056371615d0a60eab4619528df904df9c8c/docs)可从 2.6.0 发布提交 `22e5d05` 追溯。
