@@ -1,8 +1,8 @@
 {
     "versionName": "2.8.0",
     "versionCode": 82,
-    "apkUrl": "/downloads/CalabiYauVoice-2.8.0.apk",
-    "apkSize": 0,
+    "apkUrl": "/downloads/CalabiYauVoice-2.8.0.apk?build=5acf06dc0d69ca3d",
+    "apkSize": 5546891,
     "releaseUrl": "/",
     "changelog": [
         "从后台回到社区时，同一账号可以接着上次的位置浏览收藏。网络恢复后，广场会在身份核验成功时补载中断的首屏。",
@@ -13,6 +13,13 @@
     ],
     "publishedAt": "2026-12-21",
     "releases": [
+        {
+            "versionName": "2.8.0",
+            "versionCode": 82,
+            "apkUrl": "/downloads/CalabiYauVoice-2.8.0.apk?build=5acf06dc0d69ca3d",
+            "apkSize": 5546891,
+            "publishedAt": "2026-12-21"
+        },
         {
             "versionName": "2.7.1",
             "versionCode": 81,
