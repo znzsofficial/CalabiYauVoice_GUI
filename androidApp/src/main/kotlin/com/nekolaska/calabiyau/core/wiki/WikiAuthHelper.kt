@@ -1,6 +1,8 @@
 package com.nekolaska.calabiyau.core.wiki
 
 import android.webkit.CookieManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.nekolaska.calabiyau.core.util.bestEffort
 import data.SharedJson
 import kotlinx.serialization.json.jsonObject
@@ -23,7 +25,10 @@ internal object WikiAuthHelper {
     val session = WikiCookieSession()
     private val sessionGuard = session.guard
     private val voteGuard = CookieSessionGuard()
-    private var clearingCookies = false
+    enum class Logout { IDLE, CLEARING, FAILED }
+    private val logout = MutableStateFlow(Logout.IDLE)
+    val logoutState = logout.asStateFlow()
+    private val clearingCookies get() = logout.value == Logout.CLEARING
 
     fun getWikiCookies(): String? = synchronized(cookieLock) {
         if (clearingCookies) return@synchronized null
@@ -76,25 +81,33 @@ internal object WikiAuthHelper {
         !clearingCookies && sessionGuard.isCurrent(ticket, readWikiCookies())
     }
 
-    fun clearLoginCookies() = synchronized(cookieLock) {
-        sessionGuard.invalidate()
-        voteGuard.invalidate()
-        csrfCache.clear(); cookieMemo = null; clearingCookies = true
-        try {
-            CookieManager.getInstance().removeAllCookies {
-                synchronized(cookieLock) {
-                    cookieMemo = null
-                    sessionGuard.invalidate()
-                    clearingCookies = false
-                    CookieManager.getInstance().flush()
-                    readWikiCookies()
-                }
-            }
-        } catch (e: Exception) {
-            clearingCookies = false
-            readWikiCookies()
-            throw e
+    fun clearLoginCookies() {
+        synchronized(cookieLock) {
+            if (clearingCookies) return
+            logout.value = Logout.CLEARING
+            sessionGuard.invalidate()
+            voteGuard.invalidate()
+            csrfCache.clear()
+            cookieMemo = null
         }
+        try {
+            val manager = CookieManager.getInstance()
+            manager.removeAllCookies {
+                // The callback reports whether anything was removed, not whether the store is empty.
+                val empty = try {
+                    manager.flush()
+                    !manager.hasCookies()
+                } catch (_: RuntimeException) { false }
+                finishLogout(empty)
+            }
+        } catch (_: RuntimeException) {
+            finishLogout(false)
+        }
+    }
+
+    private fun finishLogout(empty: Boolean) = synchronized(cookieLock) {
+        val remaining = readWikiCookies()
+        logout.value = if (empty && remaining == null) Logout.IDLE else Logout.FAILED
     }
 
     // CSRF token 会话级有效，按「API 地址 + Cookie 摘要」缓存 30 分钟，避免每次投票/分享都现取。

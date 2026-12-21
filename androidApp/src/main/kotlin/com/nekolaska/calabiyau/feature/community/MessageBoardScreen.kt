@@ -40,6 +40,7 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.OnReadReconnect
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -53,6 +54,7 @@ internal fun MessageBoardScreen(onBack: () -> Unit, onLogin: () -> Unit = onBack
     val currentExpired by rememberUpdatedState(onSessionExpired)
     val state = remember(scope) { MessageBoardState(scope, onSessionExpired = { currentExpired(it) }) }
     val notifications = remember(scope) { BoardNotificationsState(scope, state::handleSessionError) }
+    if (state.waitingForNetwork) OnReadReconnect(state) { state.reconnect() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state, notifications, lifecycle) {
         var returning = false

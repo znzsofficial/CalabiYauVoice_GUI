@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nekolaska.calabiyau.core.wiki.WikiUserApi
 import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
+import com.nekolaska.calabiyau.core.wiki.IdentityRetry
 import data.ApiResult
 import data.CustomUserProfile
 import data.UserSession
@@ -27,8 +28,9 @@ internal class BoardIdentity(
     private val onChanged: () -> Unit
 ) {
     private var job: Job? = null
-    var retryAt by mutableStateOf(Long.MAX_VALUE)
-        private set
+    private val retry = IdentityRetry(now)
+    val retryAt get() = retry.at
+    val waitingForNetwork get() = retry.reconnectable
     private var observedCookie by mutableStateOf<String?>(null)
     var version = -1L
         private set
@@ -59,7 +61,7 @@ internal class BoardIdentity(
     private fun clear(rejection: ApiResult.Error?) {
         generation++
         job?.cancel()
-        retryAt = Long.MAX_VALUE
+        retry.disarm()
         user = null
         profile = null
         loaded = false
@@ -74,6 +76,8 @@ internal class BoardIdentity(
 
     fun refresh() {
         val cookie = cookies()
+        if (cookie != observedCookie || version != session.version) retry.clear()
+        else if (retry.coolingDown()) return
         observedCookie = cookie
         version = session.version
         clear(null)
@@ -88,12 +92,13 @@ internal class BoardIdentity(
                         is ApiResult.Success -> user = WikiUserApi.UserInfo(result.value.wikiUserId, result.value.bid)
                         is ApiResult.Error -> {
                             failure = result
-                            if (!result.sessionRejected()) retryAt = now() + 20_000
+                            retry.failed(result)
                             onChanged()
                             return@launch
                         }
                     }
                 }
+                retry.clear()
                 loaded = true
                 verifying = false
                 onChanged()
@@ -109,7 +114,6 @@ internal class BoardIdentity(
                     if (!current()) {
                         clear(null)
                         verifying = false
-                        retryAt = now()
                     }
                 }
             }

@@ -163,7 +163,7 @@ internal fun CustomProfileEditDialog(
             try {
                 // The editor label is not authority. Verify its immutable owner before writing.
                 if (!canContinue()) return@launch
-                val session = CustomUserApi.fetchSession(cookies, forceRefresh = true)
+                val session = CustomUserApi.fetchSession(cookies)
                 if (!canContinue()) return@launch
                 when (session) {
                     is ApiResult.Success -> if (session.value.wikiUserId != wikiUserId) {

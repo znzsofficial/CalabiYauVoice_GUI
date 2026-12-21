@@ -97,6 +97,8 @@ private fun WikiAccountSettings() {
     val strings = LocalResources.current
     val desktopMode by AppPrefs.wikiDesktopModeState.collectAsState()
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
+    val logout by WikiAuthHelper.logoutState.collectAsState()
+    val clearing = logout == WikiAuthHelper.Logout.CLEARING
     SettingsGroupHeader(strings.getString(R.string.ui_browsing_and_account), topPadding = AppSpacing.small)
     SettingsCard {
         SettingsToggleItem(
@@ -110,15 +112,19 @@ private fun WikiAccountSettings() {
         SettingsItem(
             icon = Icons.Outlined.DeleteSweep,
             title = strings.getString(R.string.ui_sign_out),
-            subtitle = strings.getString(R.string.ui_clear_wiki_credentials),
+            subtitle = strings.getString(when (logout) {
+                WikiAuthHelper.Logout.IDLE -> R.string.ui_clear_wiki_credentials
+                WikiAuthHelper.Logout.CLEARING -> R.string.account_signing_out
+                WikiAuthHelper.Logout.FAILED -> R.string.account_logout_failed
+            }),
             iconTint = MaterialTheme.colorScheme.error
-        ) { confirmLogout = true }
+        ) { if (!clearing) confirmLogout = true }
     }
     if (confirmLogout) {
         SettingsDialog(
             onDismissRequest = { confirmLogout = false },
             title = { Text(strings.getString(R.string.ui_sign_out)) },
-            text = { Text(strings.getString(R.string.ui_your_wiki_session_will_be_cleared_sign)) },
+            text = { Text(strings.getString(R.string.account_logout_scope)) },
             confirmButton = {
                 FilledTonalButton(
                     onClick = {

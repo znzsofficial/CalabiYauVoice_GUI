@@ -2,6 +2,7 @@ package com.nekolaska.calabiyau.core.wiki
 
 import data.ApiResult
 import data.ErrorKind
+import data.retryAfterMillis
 import data.toErrorKind
 import data.SharedJson
 import kotlinx.coroutines.Dispatchers
@@ -223,7 +224,8 @@ object WikiUserApi {
                 val body = resp.body.string()
                 when {
                     !resp.isSuccessful ->
-                        ApiResult.Error("请求失败：HTTP ${resp.code}", httpStatus = resp.code)
+                        ApiResult.Error("请求失败：HTTP ${resp.code}", httpStatus = resp.code,
+                            retryAfterMillis = resp.headers.retryAfterMillis())
                     body.isBlank() ->
                         ApiResult.Error("响应为空", ErrorKind.PARSE)
                     body.trimStart().startsWith("<") ->

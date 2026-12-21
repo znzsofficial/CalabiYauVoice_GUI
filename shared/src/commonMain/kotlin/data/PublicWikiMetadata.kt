@@ -445,16 +445,8 @@ class PublicWikiMetadata(
         else -> root.isCompletedWikiBatch()
     }
 
-    private fun retryDelay(response: HttpTextResponse, fallbackMillis: Long): Long {
-        val value = response.headers["Retry-After"]?.trim().orEmpty()
-        if (value.isEmpty()) return fallbackMillis
-        if (value.all { it in '0'..'9' }) {
-            val seconds = value.toLongOrNull() ?: return Long.MAX_VALUE
-            return if (seconds > Long.MAX_VALUE / 1_000) Long.MAX_VALUE else seconds * 1_000
-        }
-        return response.headers.getDate("Retry-After")?.let { (it.time - wallClockMillis()).coerceAtLeast(0) }
-            ?: fallbackMillis
-    }
+    private fun retryDelay(response: HttpTextResponse, fallbackMillis: Long): Long =
+        response.headers.retryAfterMillis(wallClockMillis) ?: fallbackMillis
 
     private fun parseObject(body: String): JsonObject? = try {
         SharedJson.parseToJsonElement(body) as? JsonObject

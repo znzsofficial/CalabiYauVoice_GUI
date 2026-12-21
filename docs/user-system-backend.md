@@ -311,8 +311,9 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
   WEBP 质量 85（API 30+ 用 `WEBP_LOSSY`）→ 上传。
 - 侧栏 `WikiAccountState` 按 Cookie 和代数隔离身份、档案响应；切换账号会关闭旧编辑窗口。
   资料加载失败时保留错误状态，载入成功后才可打开编辑，编辑时固定资料快照避免刷新清空输入。
-  保存成功会使在途旧档案读取失效，身份临时请求失败可在 20 秒退避后重试。
-- `CustomUserApi.updateProfile` 保存成功后清空 60 秒的 `profileCache` 并递增代数，旧读取不能回填。Android `WikiAuthHelper.syncResponseCookies` 处理响应 Cookie 后立即重读 CookieManager，更新 500 毫秒的 `cookieMemo`。会话变化时同步推进版本号，回写资格见 [Cookie 会话边界](android-webview-auth.md#cookie-会话边界)。
+  Android 社区与两端资料编辑调用 `CustomUserApi.fetchSession` 时都直接核验，接口层不另存 Cookie 和会话结果。
+- [ProfileReads](../shared/src/commonMain/kotlin/data/ProfileReads.kt) 按相同查询合并并发读取，仅缓存非空公开档案。有效期 60 秒，最多 64 条，读取时剔除过期项，超限时移除最久未使用的档案。资料写入结束后即使回执丢失也递增代数并失效缓存。新读取不等待写入前的请求，旧响应不能回填。
+- Android `WikiAuthHelper.syncResponseCookies` 处理响应 Cookie 后立即重读 CookieManager，更新 500 毫秒的 `cookieMemo`。会话变化时同步推进版本号，回写资格和重试策略见 [Cookie 会话边界](android-webview-auth.md#cookie-会话边界)。
 - 桌面端编辑窗口固定 Wiki ID；导入新账号时关闭旧窗口。上传/保存前重新验证身份，并向保存接口发送
   `expectedWikiUserId`；旧账号操作完成后不能把结果写入新账号 UI。
 

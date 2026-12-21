@@ -700,7 +700,7 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
         token == currentUserRequestToken && WikiCookieManager.currentCookieString == cookie && userInfo.value?.id?.toLong() == id
 
     private suspend fun validateProfileIdentity(cookie: String, id: Long, token: Long): Boolean {
-        val result = data.CustomUserApi.fetchSession(cookie, forceRefresh = true)
+        val result = data.CustomUserApi.fetchSession(cookie)
         if (!isProfileIdentityCurrent(cookie, id, token)) {
             if (token == currentUserRequestToken) _editError.value = "登录账号已变化，请重新打开资料编辑"
             return false

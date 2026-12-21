@@ -3,6 +3,7 @@ package com.nekolaska.calabiyau.core.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalContext
@@ -55,12 +56,21 @@ internal fun LoadState<*>.retryReadIfNeeded() {
 @Composable
 internal fun RetryWikiReadOnReconnect(state: LoadState<*>) {
     if (!LocalWikiReadActive.current) return
+    OnReadReconnect(state) {
+        snapshotFlow { state.isLoading || state.isShowingCachedPrefetch }.first { !it }
+        state.retryReadIfNeeded()
+    }
+}
+
+@Composable
+internal fun OnReadReconnect(owner: Any, retry: suspend () -> Unit) {
+    val currentRetry = rememberUpdatedState(retry)
     // The system shade pauses observation, but the same page still owns the offline read.
-    val gate = remember(state) { WikiReconnectGate() }
+    val gate = remember(owner) { WikiReconnectGate() }
     if (!LocalWindowInfo.current.isWindowFocused) return
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(state, context, lifecycle) {
+    LaunchedEffect(owner, context, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             NetworkMonitor.observeReadRoute(context).catch { failure ->
                 // Registration can fail if the system callback quota is exhausted. Manual retry still works.
@@ -70,10 +80,7 @@ internal fun RetryWikiReadOnReconnect(state: LoadState<*>) {
                 if (route == Route.NONE && runCatching { NetworkMonitor.defaultRoute(context) != Route.NONE }.getOrDefault(true)) {
                     return@collectLatest
                 }
-                gate.observe(route) {
-                    snapshotFlow { state.isLoading || state.isShowingCachedPrefetch }.first { !it }
-                    state.retryReadIfNeeded()
-                }
+                gate.observe(route) { currentRetry.value() }
             }
         }
     }

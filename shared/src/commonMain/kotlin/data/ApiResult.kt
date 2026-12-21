@@ -74,6 +74,7 @@ sealed interface ApiResult<out T> {
         /** Original HTTP status when a server response exists; null for transport errors. */
         val httpStatus: Int? = null,
         /** Stable machine-readable API error code; absent for gateways and legacy endpoints. */
-        val apiCode: String? = null
+        val apiCode: String? = null,
+        val retryAfterMillis: Long? = null
     ) : ApiResult<Nothing>
 }

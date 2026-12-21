@@ -22,7 +22,7 @@
 - `CachedWikiApi` 和 `KeyedCachedWikiApi` 使用 `VersionedMemoryCache`。只有最新请求可以发布完整在线结果；离线回退、部分资料和带磁盘年龄的命中不升级为常驻内存结果。各 API 首次使用时向 `MemoryCacheRegistry` 注册清理操作。
 - `OfflineCache` 对同键读取去重。强刷使用独立请求并更新写入版本，保留原文件。刷新失败可用旧副本，沿用原时间。显式 `invalidate`、`clear` 同时废止在途写入，排队的强刷不能跨清理接管。
 - 立绘、留言首屏等派生结果先 `captureWrite(type, key)` 再读依赖，完成后 `put(ticket, payload)`。锁外写暂存文件，锁内复核版本并原子替换。过期清理在同一把锁内复查修改时间。角色、地图、武器列表满 7 天后再保留 7 天作应急副本；手动清理和「永不过期」设置仍有效。
-- `ReadSingleFlight` 中发起者取消时，仍在等待的读者最多接管一次；当前读者取消直接退出。`LoadState` 只结束对应版本的加载，联网成功（包括有效空结果）优先于迟到的预读。Hub 跨页快照也检查清理代数和请求序号，只接收完整在线名单。
+- Android 离线缓存与共享档案读取共用 [ReadSingleFlight](../shared/src/commonMain/kotlin/util/ReadSingleFlight.kt)。发起者取消时，仍在等待的读者最多接管一次；当前读者取消直接退出。`LoadState` 只结束对应版本的加载，联网成功（包括有效空结果）优先于迟到的预读。Hub 跨页快照也检查清理代数和请求序号，只接收完整在线名单。
 
 ### 存储空间里的离线资料
 

@@ -42,7 +42,7 @@ class WikiAccountStateTest {
     }
 
     @Test
-    fun nullOrAnonymousIdentityCanRecoverWithTheSameCookiesAfterBackoff() {
+    fun anonymousIdentityWaitsForExplicitLoginOrCookieChange() {
         for (initial in listOf(null, WikiUserApi.UserInfo(id = 0, name = "anon"))) {
             val scope = CoroutineScope(Dispatchers.Unconfined + Job())
             try {
@@ -53,10 +53,42 @@ class WikiAccountStateTest {
                 }, { ApiResult.Success(null) }, { time })
                 state.syncAccount(); assertNull(state.userInfo)
                 time = 19_999; state.syncAccount(); assertEquals(1, calls)
-                time = 20_000; state.syncAccount(); assertEquals(2, calls)
+                time = 600_000; state.syncAccount(); state.reconnect()
+                assertEquals(1, calls)
+                assertEquals(Long.MAX_VALUE, state.nextRetryAt)
+                state.beginLogin()
+                assertEquals(2, calls)
                 assertEquals(1L, state.userInfo?.id)
             } finally { scope.cancel() }
         }
+    }
+
+    @Test
+    fun reconnectIsForNetworkFailuresOnlyAndCannotBypassRateLimits() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            var now = 0L
+            var calls = 0
+            val account = WikiAccountState(scope, { "A" }, {
+                when (++calls) {
+                    1 -> ApiResult.Error("offline", data.ErrorKind.NETWORK)
+                    2 -> ApiResult.Error("limited", httpStatus = 567, retryAfterMillis = 95_000)
+                    else -> ApiResult.Success(WikiUserApi.UserInfo(1, "A"))
+                }
+            }, { ApiResult.Success(null) }, { now })
+            account.syncAccount()
+            assertTrue(account.waitingForNetwork)
+            account.reconnect()
+            assertFalse(account.waitingForNetwork)
+            account.reconnect()
+            account.beginLogin()
+            now = 94_999
+            account.syncAccount()
+            assertEquals(2, calls)
+            now++
+            account.syncAccount()
+            assertEquals("A", account.userInfo?.name)
+        } finally { scope.cancel() }
     }
 
     @Test

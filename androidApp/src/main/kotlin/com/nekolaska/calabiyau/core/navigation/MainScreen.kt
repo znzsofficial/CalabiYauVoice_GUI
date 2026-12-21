@@ -61,6 +61,7 @@ import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
 import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.wiki.WikiAccountState
+import com.nekolaska.calabiyau.core.ui.OnReadReconnect
 import com.nekolaska.calabiyau.core.webkit.WebViewWarmup
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import kotlinx.coroutines.CancellationException
@@ -74,6 +75,7 @@ fun MainScreen(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val account = remember(coroutineScope) { WikiAccountState(coroutineScope) }
+    if (account.waitingForNetwork) OnReadReconnect(account) { account.reconnect() }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(account, lifecycleOwner) {
         WebViewWarmup.awaitStartup()

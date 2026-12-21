@@ -244,8 +244,10 @@
     <string name="ui_request_desktop_pages_by_default">默认请求桌面版页面</string>
     <string name="ui_request_mobile_pages_by_default">默认请求移动版页面</string>
     <string name="ui_sign_out">退出登录</string>
-    <string name="ui_clear_wiki_credentials">清除 Wiki 登录信息</string>
-    <string name="ui_your_wiki_session_will_be_cleared_sign">将清除 Wiki 登录信息。之后需要重新登录才能使用投票等功能。</string>
+    <string name="ui_clear_wiki_credentials">清除应用内浏览器的所有 Cookie</string>
+    <string name="account_logout_scope">将清除应用内浏览器的所有 Cookie。Wiki、哔哩哔哩和其他网站可能需要重新登录。社区草稿和已下载的文件会保留。</string>
+    <string name="account_signing_out">正在退出登录…</string>
+    <string name="account_logout_failed">未能确认 Cookie 已清除，点按重试</string>
     <string name="ui_confirm_logout">确定清除</string>
     <string name="ui_check_for_updates">检查更新</string>
     <string name="ui_checking_updates">正在检查…</string>

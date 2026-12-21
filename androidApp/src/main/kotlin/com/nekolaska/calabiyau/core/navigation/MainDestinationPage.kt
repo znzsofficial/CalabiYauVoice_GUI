@@ -49,6 +49,9 @@ internal fun MainDestinationPage(
         DrawerDestination.WIKI -> {
             val exitWiki = { nav.back(owner, MainBackTarget.ExitWikiToPrevious) }
             if (nav.signingIn) {
+                LaunchedEffect(owner) {
+                    if (nav.owns(destination, owner)) account.beginLogin()
+                }
                 LaunchedEffect(owner, account.userInfo) {
                     if (nav.owns(destination, owner) && nav.signingIn && account.userInfo != null) {
                         account.syncAccount()

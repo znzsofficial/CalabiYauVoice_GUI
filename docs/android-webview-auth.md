@@ -22,8 +22,9 @@
   不使用 500ms memo 作授权判断；切号或退出后的旧响应不得覆盖当前 Cookie。
 - `WikiAuthHelper` 的原生回写在同一锁内完成检查和发布；`httpGetWithCookies` 与投票回写都携带请求开始时的票据。
   不携带登录 Cookie 的公共 GET 不再把响应 Cookie 写进浏览器登录存储。
-- 设置页退出统一调用 `clearLoginCookies()`：立即废止票据、清空 Cookie memo 与 CSRF cache，
-  等 removeAllCookies 回调完成后才结束清理状态。在清理期间，旧 Cookie 请求失败关闭。
+- 设置页退出前会说明清除范围。确认后 `clearLoginCookies()` 废止请求票据，清空 Cookie 短时缓存和 CSRF 缓存，清理期间禁止旧身份写入或重复清除。等 [CookieManager.removeAllCookies](https://developer.android.com/reference/android/webkit/CookieManager) 回调后再刷新磁盘并复查 Cookie。若无法确认清空，在设置中提供重试。社区草稿和下载不受影响。
+- 退出影响应用内浏览器的所有站点。按 URL 读取的 Cookie 无法覆盖所有域与路径。[WebStorageCompat 按站点清理](https://developer.android.com/reference/androidx/webkit/WebStorageCompat) 依赖 WebView 功能支持，还会删除整个站点的脚本存储和网络缓存，超出了退出登录的范围。
+- 侧栏和社区各自使用 `IdentityRetry` 管理身份核验。匿名结果和明确拒绝不设定时重试。新的 Cookie 或主动登录可重新核验。临时失败从 20 秒起逐次翻倍，常规退避最多 320 秒。仅传输失败和超时可在重连时提前唤醒。限流尊重 `Retry-After`，无有效值时 429 默认等待 60 秒，403、567 或网关 HTML 默认等待 300 秒。
 - CSRF 缓存按 API 地址 + **完整 Cookie 的 SHA-256** 分区，不再使用 String.hashCode；
   获取令牌期间会话变化时不缓存或继续复用旧票据的结果，需要用户重新确认后重试。
 - UI 的 `hasWikiLoginCookie` 只是提示；服务端鉴权才是写入权限依据。

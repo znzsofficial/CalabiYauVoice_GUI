@@ -9,8 +9,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import util.SiteHttp
@@ -43,30 +41,20 @@ object CustomUserApi {
 
     val community by lazy { CommunityApi(client.newBuilder().followRedirects(false).build(), baseUrl()) }
 
-    // 仅同一 Cookie 的普通请求复用 60 秒内的验证结果，社区进入和主动刷新会强制复验。
-    private var sessionCache: Pair<String, Pair<TimeSource.Monotonic.ValueTimeMark, UserSession>>? = null
-
-    suspend fun fetchSession(wikiCookie: String, forceRefresh: Boolean = false): ApiResult<UserSession> = withContext(Dispatchers.IO) {
-        sessionCache?.takeUnless { forceRefresh }?.let { (ck, cached) ->
-            val (mark, session) = cached
-            if (ck == wikiCookie && mark.elapsedNow() < 60.seconds) {
-                return@withContext ApiResult.Success(session)
-            }
-        }
+    suspend fun fetchSession(wikiCookie: String): ApiResult<UserSession> = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder().url("${baseUrl()}/api/user/session")
                 .header("X-Wiki-Cookie", wikiCookie).get().build()
             client.newCall(request).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { response ->
                 val body = response.body
-                nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.NETWORK, response.code) }
                 if (!response.isSuccessful) return@withContext response.userFailure("身份验证失败")
+                    .copy(retryAfterMillis = response.headers.retryAfterMillis())
+                nonJsonApiMessage(body)?.let { return@withContext ApiResult.Error(it, ErrorKind.PARSE, response.code) }
                 val parsed = json.decodeFromString<UserSessionResponse>(body)
                 if (parsed.user == null) {
                     ApiResult.Error(parsed.error ?: "身份验证失败 (${response.code})", ErrorKind.NETWORK,
                         response.code, parsed.errorCode)
-                } else ApiResult.Success(parsed.user).also {
-                    sessionCache = wikiCookie to (TimeSource.Monotonic.markNow() to parsed.user)
-                }
+                } else ApiResult.Success(parsed.user)
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { ApiResult.Error("身份验证失败，请稍后重试", e.toErrorKind()) }
@@ -110,12 +98,7 @@ object CustomUserApi {
         catch (e: Exception) { ApiResult.Error("通知请求失败，请稍后重试", kind = e.toErrorKind()) }
     }
 
-    /**
-     * 查询单个用户的自定义资料。同一用户 60 秒内复用内存结果
-     * （资料弹窗/留言板头像高频重复打开）。
-     */
-    private val profileCache = java.util.concurrent.ConcurrentHashMap<String, Pair<TimeSource.Monotonic.ValueTimeMark, CustomUserProfile?>>()
-    private val profileCacheGeneration = java.util.concurrent.atomic.AtomicLong(0)
+    private val profiles = ProfileReads(read = ::readProfile)
 
     suspend fun fetchProfile(
         bid: String? = null,
@@ -123,37 +106,32 @@ object CustomUserApi {
     ): ApiResult<CustomUserProfile?> = withContext(Dispatchers.IO) {
         val queryParam = profileQuery(bid, wikiId)
             ?: return@withContext ApiResult.Error("缺少查询参数 bid 或 wiki_id", kind = ErrorKind.UNKNOWN)
-        val cacheKey = queryParam
-        val requestGeneration = profileCacheGeneration.get()
-        profileCache[cacheKey]?.let { (mark, profile) ->
-            if (mark.elapsedNow() < 60.seconds) return@withContext ApiResult.Success(profile)
+        try {
+            profiles.get(queryParam)
+        } catch (e: java.io.IOException) {
+            ApiResult.Error("读取用户档案中断", e.toErrorKind())
         }
+    }
+
+    private suspend fun readProfile(queryParam: String): ApiResult<CustomUserProfile?> {
         val url = "${baseUrl()}/api/user/profile?$queryParam"
 
-        try {
+        return try {
             val req = Request.Builder().url(url).get().build()
             client.newCall(req).awaitResponseText(maxBodyBytes = MAX_RESPONSE_BYTES).let { resp ->
                 val body = resp.body
                 nonJsonApiMessage(body)?.let { message ->
-                    return@withContext ApiResult.Error(message, ErrorKind.NETWORK, resp.code)
+                    return ApiResult.Error(message, ErrorKind.NETWORK, resp.code)
                 }
-                if (!resp.isSuccessful) return@withContext resp.userFailure("请求失败")
+                if (!resp.isSuccessful) return resp.userFailure("请求失败")
                 val parsed = json.decodeFromString<CustomUserProfileResponse>(body)
                 if (parsed.error != null) {
-                    return@withContext ApiResult.Error(parsed.error, ErrorKind.UNKNOWN, resp.code, parsed.errorCode)
+                    return ApiResult.Error(parsed.error, ErrorKind.UNKNOWN, resp.code, parsed.errorCode)
                 }
                 if (parsed.profile == null && "profile" !in json.parseToJsonElement(body).jsonObject) {
-                    return@withContext ApiResult.Error("响应缺少用户档案字段", ErrorKind.PARSE, resp.code)
+                    return ApiResult.Error("响应缺少用户档案字段", ErrorKind.PARSE, resp.code)
                 }
-                ApiResult.Success(parsed.profile).also {
-                    parsed.profile?.let { profile ->
-                        synchronized(profileCache) {
-                            if (requestGeneration == profileCacheGeneration.get()) {
-                                profileCache[cacheKey] = TimeSource.Monotonic.markNow() to profile
-                            }
-                        }
-                    }
-                }
+                ApiResult.Success(parsed.profile)
             }
         } catch (e: CancellationException) {
             throw e
@@ -273,10 +251,7 @@ object CustomUserApi {
             ApiResult.Error(e.message ?: "保存资料网络异常", kind = e.toErrorKind())
         } finally {
             // A write with a lost receipt may have committed. Don't serve or refill a pre-write profile cache.
-            synchronized(profileCache) {
-                profileCacheGeneration.incrementAndGet()
-                profileCache.clear()
-            }
+            profiles.invalidate()
         }
     }
 

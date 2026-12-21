@@ -29,9 +29,7 @@ internal class MessageBoardState(
     private val scope: CoroutineScope,
     private val preferences: BoardPreferences = AppBoardPreferences,
     private val cookies: () -> String? = WikiAuthHelper::getWikiCookies,
-    // An explicit board refresh/re-entry must not resurrect an account rejected by a
-    // private endpoint just because the exact same cookie was cached for 60 seconds.
-    fetchSession: suspend (String) -> ApiResult<UserSession> = { CustomUserApi.fetchSession(it, forceRefresh = true) },
+    fetchSession: suspend (String) -> ApiResult<UserSession> = CustomUserApi::fetchSession,
     fetchProfile: suspend (Long) -> ApiResult<CustomUserProfile?> = { CustomUserApi.fetchProfile(wikiId = it) },
     private val postLegacyDraft: suspend (String, PendingBoardPost, String?, String) -> ApiResult<ProfileComment> = { target, pending, cookie, guestId ->
         CustomUserApi.postComment(target, pending.content, cookie, pending.authorName, pending.requestId, guestId, pending.replyToId)
@@ -197,6 +195,11 @@ internal class MessageBoardState(
 
     private var resumePending by mutableStateOf(false)
     val nextIdentityCheck get() = if (resumePending && !mutating) 0L else identity.retryAt
+    val waitingForNetwork get() = identity.waitingForNetwork
+
+    fun reconnect() {
+        if (identity.waitingForNetwork) identity.refresh()
+    }
 
     init {
         refresh()

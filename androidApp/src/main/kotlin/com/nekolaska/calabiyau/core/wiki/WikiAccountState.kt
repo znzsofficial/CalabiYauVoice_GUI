@@ -34,13 +34,27 @@ internal class WikiAccountState(
     private var accountVersion = -1L
     private var job: Job? = null
     private var profileRevision = 0
-    var nextRetryAt by mutableStateOf(Long.MAX_VALUE)
-        private set
+    private val retry = IdentityRetry(now)
+    val nextRetryAt get() = retry.at
+    val waitingForNetwork get() = retry.reconnectable
+
+    fun reconnect() {
+        if (retry.reconnectable) verify(cookies())
+    }
+
+    fun beginLogin() {
+        val cookie = cookies()
+        if (!loading && userInfo == null && !cookie.isNullOrBlank() && !retry.coolingDown()) verify(cookie)
+    }
 
     fun syncAccount() {
         val cookie = cookies()
         if (accountVersion == session.version && cookie == accountCookie &&
             (cookie.isNullOrBlank() || userInfo != null || loading || now() < nextRetryAt)) return
+        verify(cookie)
+    }
+
+    private fun verify(cookie: String?) {
         reset(cookie)
         if (cookie.isNullOrBlank()) return
         val token = revision
@@ -51,10 +65,8 @@ internal class WikiAccountState(
                 val result = fetchUser(cookie)
                 if (!isCurrent(token, cookie)) return@launch
                 val user = (result as? ApiResult.Success)?.value?.takeIf { it.isLoggedIn }
-                if (user == null) {
-                    scheduleRetry()
-                    return@launch
-                }
+                if (result is ApiResult.Error) retry.failed(result) else retry.clear()
+                if (user == null) return@launch
                 userInfo = user
                 val custom = fetchProfile(user.id)
                 if (isCurrent(token, cookie) && profileToken == profileRevision && custom is ApiResult.Success) {
@@ -65,6 +77,7 @@ internal class WikiAccountState(
     }
 
     private fun reset(cookie: String?) {
+        if (accountCookie != cookie || accountVersion != session.version) retry.clear() else retry.disarm()
         accountCookie = cookie
         accountVersion = session.version
         revision++
@@ -74,18 +87,13 @@ internal class WikiAccountState(
         profile = null
         profileLoaded = false
         loading = false
-        nextRetryAt = Long.MAX_VALUE
     }
 
     fun sessionExpired(version: Long) {
         val cookie = cookies()
         if (version != session.version || cookie.isNullOrBlank()) return
         reset(cookie)
-        scheduleRetry()
-    }
-
-    private fun scheduleRetry() {
-        nextRetryAt = now() + 20_000
+        retry.clear()
     }
 
     fun refreshProfile() {

@@ -244,8 +244,10 @@
     <string name="ui_request_desktop_pages_by_default">Request desktop pages by default</string>
     <string name="ui_request_mobile_pages_by_default">Request mobile pages by default</string>
     <string name="ui_sign_out">Sign out</string>
-    <string name="ui_clear_wiki_credentials">Clear Wiki credentials</string>
-    <string name="ui_your_wiki_session_will_be_cleared_sign">Your Wiki session will be cleared. Sign in again to vote or use other account features.</string>
+    <string name="ui_clear_wiki_credentials">Clear all cookies in the in-app browser</string>
+    <string name="account_logout_scope">This clears all cookies in the in-app browser. You may need to sign in again on the Wiki, Bilibili, and other sites. Community drafts and downloads will be kept.</string>
+    <string name="account_signing_out">Signing out…</string>
+    <string name="account_logout_failed">Could not confirm that cookies were cleared. Tap to retry.</string>
     <string name="ui_confirm_logout">Sign out</string>
     <string name="ui_check_for_updates">Check for updates</string>
     <string name="ui_checking_updates">Checking…</string>

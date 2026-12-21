@@ -1,7 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.extraction.workshop
 
 import com.nekolaska.calabiyau.core.cache.OfflineCache
-import com.nekolaska.calabiyau.core.cache.ReadSingleFlight
+import util.ReadSingleFlight
 import com.nekolaska.calabiyau.core.wiki.WikiParseSource
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.api.WorkshopApi
 import com.nekolaska.calabiyau.feature.wiki.extraction.workshop.model.*
