@@ -3,7 +3,7 @@
 ## 从这里开始
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 从源码运行。
-- **接续开发**：[2.8.0 本地进度与验收范围](handoffs/2.8.0.md) · [社区隔离验收](../scripts/community/README.md) · [协作指南与命令](../AGENTS.md)
+- **接续开发**：[2.8.0 发布后交接](handoffs/2.8.0.md) · [OpenCode 接手提示词](handoffs/2.8.0.md#opencode-接手提示词) · [社区隔离验收](../scripts/community/README.md) · [协作指南与命令](../AGENTS.md)
 - **核查 Wiki**：[先回放本地样本](live-wiki-tests.md#本地完整快照入口) · [联网测试与 CI](live-wiki-tests.md#怎样判断每日-ci-是否真的联网) · [站长巡检进度与断点](wiki-inspection.md)
 - **验证与发版**：[设备反馈及按条件补验](device-acceptance.md) · [版本发布清单](release-version-checklist.md) · [当前版本](#发布记录)
 
@@ -43,7 +43,7 @@
 
 ## 发布记录
 
-已发布的 Android 正式版为 [2.7.1（81）](releases/2.7.1.md)，发布于 2026-12-20。APK 指纹、部署和验证结果见[历版发布记录](releases/README.md)，下载地址及归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+已发布的 Android 正式版为 [2.8.0（82）](releases/2.8.0.md)，发布于 2026-12-21。APK 指纹、部署和验证结果见[历版发布记录](releases/README.md)，下载地址及归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
 ## 历史审查与交接
 
