@@ -49,7 +49,6 @@ import com.nekolaska.calabiyau.core.ui.HorizontalFilterChips
 import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.submission.api.SubmissionApi
 import com.nekolaska.calabiyau.feature.wiki.submission.model.SUBMISSION_PAGE_URL
@@ -199,7 +198,7 @@ private fun SubmissionEntryCard(entry: SubmissionEntry, onOpenWikiUrl: (String) 
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                 Surface(
-                    shape = smoothCornerShape(16.dp),
+                    shape = AppShapes.compactCard,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 ) {

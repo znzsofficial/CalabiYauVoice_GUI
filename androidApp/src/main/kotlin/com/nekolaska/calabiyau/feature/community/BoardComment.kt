@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.community
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -21,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 import data.CustomUserProfile
@@ -36,7 +36,7 @@ internal fun ReplyPill(
     count: Int? = null
 ) {
     TextButton(
-        onClick = onClick, enabled = enabled, shape = smoothCornerShape(10.dp),
+        onClick = onClick, enabled = enabled, shape = AppShapes.compactCard,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
         modifier = Modifier.heightIn(min = 48.dp),
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -52,7 +52,7 @@ internal fun ReplyPill(
 internal fun CommentItemSkeleton() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.card,
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -143,10 +143,10 @@ internal fun CommentItem(
                 } else mod
             },
         shape = shape,
+        border = if (isPinned) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)) else null,
         color = when {
             focused -> MaterialTheme.colorScheme.secondaryContainer
-            isPinned -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
-            isRootThread -> MaterialTheme.colorScheme.surfaceContainer
+            isPinned || isRootThread -> MaterialTheme.colorScheme.surfaceContainer
             else -> MaterialTheme.colorScheme.surfaceContainerLow
         }
     ) {

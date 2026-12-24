@@ -66,12 +66,11 @@ import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.shimmerEffect
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.achievement.model.AchievementItem
 
 private val listMaxWidth = 720.dp
-private val cardRadius = 18.dp
+private val cardRadius = AppShapes.showcaseCardRadius
 private val medalSize = 64.dp
 
 private enum class MedalImageState { Loading, Ready, Failed }
@@ -145,7 +144,7 @@ internal fun AchievementItemCard(
     val accent = achievementLevelColor(level)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(cardRadius),
+        shape = AppShapes.showcaseCard,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {

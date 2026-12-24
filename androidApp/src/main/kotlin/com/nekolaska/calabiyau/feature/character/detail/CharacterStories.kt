@@ -23,11 +23,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.SectionTitle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
-private val CharacterMediaRadius = 18.dp
-
+private val CharacterMediaRadius = AppShapes.showcaseCardRadius
 internal fun LazyListScope.characterStories(
     detail: CharacterDetail,
     onNeedStories: () -> Unit,
@@ -151,7 +150,7 @@ private fun StoryCard(
 ) {
     Surface(
         onClick = onClick,
-        shape = smoothCornerShape(CharacterMediaRadius),
+        shape = AppShapes.showcaseCard,
         modifier = Modifier.width(200.dp),
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {

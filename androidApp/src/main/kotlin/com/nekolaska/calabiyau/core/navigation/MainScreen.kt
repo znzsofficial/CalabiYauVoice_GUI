@@ -59,13 +59,13 @@ import com.nekolaska.calabiyau.core.media.AudioPlayerManager
 import com.nekolaska.calabiyau.core.ui.LocalHighReadabilityDrawer
 import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
 import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.wiki.WikiAccountState
 import com.nekolaska.calabiyau.core.ui.OnReadReconnect
 import com.nekolaska.calabiyau.core.webkit.WebViewWarmup
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
@@ -292,7 +292,7 @@ fun MainScreen(
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
-                        shape = smoothCornerShape(16.dp),
+                        shape = AppShapes.compactCard,
                         containerColor = MaterialTheme.colorScheme.inverseSurface,
                         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                         actionColor = MaterialTheme.colorScheme.inversePrimary

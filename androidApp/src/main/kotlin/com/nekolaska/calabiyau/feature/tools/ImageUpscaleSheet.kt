@@ -18,11 +18,12 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,10 +43,6 @@ internal fun UpscaleBottomSheet(
 ) {
     val context = LocalContext.current
     val strings = LocalResources.current
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
     var currentIndex by remember(items) { mutableIntStateOf(0) }
     val currentItem = items.getOrNull(currentIndex)
     val previewResult by key(currentItem, factor, algorithm, hardEdgeMix, sharpenAmount) {
@@ -67,13 +64,10 @@ internal fun UpscaleBottomSheet(
     }
     val preview = previewResult.data
 
-    ModalBottomSheet(
-        sheetState = sheetState,
-        onDismissRequest = onDismiss,
+    WikiSheetFrame(
+        onDismiss = onDismiss,
         sheetGesturesEnabled = false,
-        dragHandle = null,
-        shape = smoothCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        showDragHandle = false
     ) {
         Column(
             modifier = Modifier
@@ -100,7 +94,7 @@ internal fun UpscaleBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
             Surface(
-                shape = smoothCornerShape(20.dp),
+                shape = AppShapes.mediaCard,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 modifier = Modifier.fillMaxWidth().height(320.dp)
             ) {
@@ -144,19 +138,19 @@ internal fun UpscaleBottomSheet(
                     OutlinedButton(
                         onClick = { currentIndex = (currentIndex - 1).coerceAtLeast(0) },
                         enabled = currentIndex > 0,
-                        shape = smoothCornerShape(20.dp)
+                        shape = AppShapes.mediaCard
                     ) { Text(strings.getString(R.string.media_previous)) }
                     Text("${currentIndex + 1} / ${items.size}", style = MaterialTheme.typography.bodyLarge.tacticalTabular())
                     OutlinedButton(
                         onClick = { currentIndex = (currentIndex + 1).coerceAtMost(items.lastIndex) },
                         enabled = currentIndex < items.lastIndex,
-                        shape = smoothCornerShape(20.dp)
+                        shape = AppShapes.mediaCard
                     ) { Text(strings.getString(R.string.media_next)) }
                 }
             }
 
             Surface(
-                shape = smoothCornerShape(22.dp),
+                shape = AppShapes.detailCard,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -229,7 +223,7 @@ internal fun UpscaleBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
                 TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
-                FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_save_locally))
                 }
             }

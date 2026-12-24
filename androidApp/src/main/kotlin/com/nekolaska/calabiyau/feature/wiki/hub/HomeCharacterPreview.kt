@@ -53,7 +53,6 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.character.list.CharacterListPortrait
 import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
@@ -203,7 +202,7 @@ private fun CharacterPortraitCard(
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val portrait = rememberCharacterPortrait(character.portraitUrl, character.imageUrl, refreshId)
-    val cardShape = smoothCornerShape(PreviewCardRadius)
+    val cardShape = AppShapes.showcaseCard
     val cardBgColor = MaterialTheme.colorScheme.surfaceContainerLow
     val captionGradient = remember(factionBaseColor) {
         val base = factionBaseColor ?: Color.Black

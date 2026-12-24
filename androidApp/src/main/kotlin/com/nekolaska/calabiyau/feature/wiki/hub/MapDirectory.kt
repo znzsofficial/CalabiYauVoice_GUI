@@ -173,7 +173,7 @@ private fun MapDirectorySkeleton() = ShimmerGroup {
     MapDirectoryGrid(userScrollEnabled = false) { useRows ->
         items(6) {
             if (useRows) {
-                Surface(shape = smoothCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Surface(shape = AppShapes.mediaCard, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -184,7 +184,7 @@ private fun MapDirectorySkeleton() = ShimmerGroup {
                     }
                 }
             } else {
-                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = smoothCornerShape(PreviewCardRadius))
+                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = AppShapes.showcaseCard)
             }
         }
     }
@@ -226,7 +226,7 @@ private fun MapDirectoryCard(
     val colors = MaterialTheme.colorScheme
     val hasWallpaper = LocalHasWallpaper.current
     val cardShape = smoothCornerShape(if (useRow) 20.dp else PreviewCardRadius)
-    val thumbShape = smoothCornerShape(12.dp)
+    val thumbShape = AppShapes.chip
     val containerColor = remember(colors.surfaceContainerLow, colors.onSurface, hasWallpaper) {
         if (hasWallpaper) hubReadableTint(colors.surfaceContainerLow, colors.onSurface, 0.86f)
         else colors.surfaceContainerLow

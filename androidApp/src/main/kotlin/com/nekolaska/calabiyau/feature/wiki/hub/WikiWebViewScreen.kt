@@ -58,13 +58,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 /** Wiki 主页地址 */
 const val WIKI_HOME_URL = "https://wiki.biligame.com/klbq/%E9%A6%96%E9%A1%B5"
@@ -282,7 +282,7 @@ internal fun WikiWebViewScreen(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(smoothCornerShape(16.dp))
+                                .clip(AppShapes.compactCard)
                                 .background(
                                     MaterialTheme.colorScheme.surfaceContainerHighest.copy(
                                         alpha = 0.5f
@@ -372,7 +372,7 @@ internal fun WikiWebViewScreen(
             ) { data ->
                 Snackbar(
                     snackbarData = data,
-                    shape = smoothCornerShape(16.dp),
+                    shape = AppShapes.compactCard,
                     containerColor = MaterialTheme.colorScheme.inverseSurface,
                     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                     actionColor = MaterialTheme.colorScheme.inversePrimary

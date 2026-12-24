@@ -68,7 +68,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.catalogQualityColor
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.weapon.components.WeaponSelector
 import com.nekolaska.calabiyau.feature.weapon.components.WeaponSelectorOption
@@ -257,7 +256,7 @@ private fun WeaponSkinGrid(
 @Composable
 private fun WeaponSkinFilterSkeleton(modifier: Modifier) = ShimmerGroup {
     val texts = LocalResources.current
-    val shape = smoothCornerShape(18.dp)
+    val shape = AppShapes.showcaseCard
     val density = LocalDensity.current
     val typography = MaterialTheme.typography
     val searchHeight = with(density) { typography.bodyLarge.lineHeight.toDp() } + 32.dp

@@ -30,8 +30,15 @@ object AppTextStyles {
         @Composable get() = MaterialTheme.typography.labelSmall
 
     val statValue: TextStyle
-        @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+        @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium).tacticalTabular()
 
+    val metricLabel: TextStyle
+        @Composable get() = MaterialTheme.typography.labelSmall
+
+    val metricValue: TextStyle
+        @Composable get() = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).tacticalTabular()
+
+    // 以下别名仅保留兼容既有调用点，颜色需配合 AppTextColors 或主题前景色使用
     val bodyMuted: TextStyle
         @Composable get() = MaterialTheme.typography.bodyMedium
 

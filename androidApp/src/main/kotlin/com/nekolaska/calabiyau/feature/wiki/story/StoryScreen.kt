@@ -49,7 +49,6 @@ import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.RetryWikiReadOnReconnect
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.WikiArticleImageCard
 import com.nekolaska.calabiyau.feature.wiki.hasWikiArticleImage
 import com.nekolaska.calabiyau.feature.wiki.story.api.StoryApi
@@ -191,7 +190,7 @@ private fun StoryIndexList(
                                 Surface(
                                     onClick = { onOpenWikiUrl(entry.url) },
                                     modifier = Modifier.weight(1f),
-                                    shape = smoothCornerShape(16.dp),
+                                    shape = AppShapes.compactCard,
                                     color = MaterialTheme.colorScheme.secondaryContainer
                                 ) {
                                     Text(entry.title, Modifier.padding(16.dp), style = MaterialTheme.typography.labelLarge)
@@ -229,7 +228,7 @@ internal fun StorySectionCard(section: StorySection?, history: Boolean) {
                     return@Row
                 }
                 Surface(
-                    shape = smoothCornerShape(16.dp),
+                    shape = AppShapes.compactCard,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {

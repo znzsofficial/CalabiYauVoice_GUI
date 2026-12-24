@@ -40,7 +40,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
+import com.nekolaska.calabiyau.core.ui.AppTabIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
@@ -87,8 +88,8 @@ import kotlinx.coroutines.launch
 import portrait.CharacterPortraitCatalog
 import portrait.PortraitCostume
 
-private val PortraitFrameRadius = 18.dp
-private val CostumeStageRadius = 22.dp
+private val PortraitFrameRadius = AppShapes.showcaseCardRadius
+private val CostumeStageRadius = AppShapes.detailCardRadius
 private const val PortraitArtworkScrimAlpha = 0.76f
 
 @Composable
@@ -152,7 +153,7 @@ private fun PortraitTile(
     onOpen: () -> Unit
 ) {
     val strings = LocalResources.current
-    val shape = smoothCornerShape(PortraitFrameRadius)
+    val shape = AppShapes.showcaseCard
     val titleStyle = MaterialTheme.typography.titleSmall
     Card(
         modifier = Modifier
@@ -290,7 +291,7 @@ fun PortraitDetailContent(
                 )
                 ShimmerBox(
                     Modifier.weight(1f).fillMaxWidth().padding(horizontal = AppSpacing.screen),
-                    shape = smoothCornerShape(CostumeStageRadius)
+                    shape = AppShapes.detailCard
                 )
                 PortraitDownloadAction(enabled = false, onClick = {})
             }
@@ -318,13 +319,13 @@ fun PortraitDetailContent(
             }
 
             val currentPage = pagerState.currentPage.coerceIn(costumes.indices)
-            SecondaryScrollableTabRow(
+            PrimaryScrollableTabRow(
                 selectedTabIndex = currentPage,
                 edgePadding = AppSpacing.screen,
                 divider = {},
                 containerColor = Color.Transparent,
                 indicator = {
-                    TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(currentPage), color = colors.primary)
+                    AppTabIndicator(selectedTabIndex = currentPage, color = colors.primary)
                 }
             ) {
                 costumes.forEachIndexed { index, costume ->
@@ -403,7 +404,7 @@ fun CostumeCard(costume: PortraitCostume) {
     }
 
     Surface(
-        shape = smoothCornerShape(CostumeStageRadius),
+        shape = AppShapes.detailCard,
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {

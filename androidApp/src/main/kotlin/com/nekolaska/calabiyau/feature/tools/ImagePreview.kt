@@ -40,7 +40,7 @@ import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
@@ -114,23 +114,16 @@ internal fun ImagePreviewBottomSheet(
     val strings = LocalResources.current
     val previewHeight = 320.dp
     var currentIndex by remember(state) { mutableIntStateOf(state.initialIndex.coerceIn(0, state.items.lastIndex)) }
-    val bottomSheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
     val currentItem = state.items.getOrNull(currentIndex)
     val confirmLabel = when (state.mode) {
         ImagePreviewMode.COMPRESS -> strings.getString(R.string.media_export_images)
         ImagePreviewMode.NINE_GRID -> strings.getString(R.string.media_split_and_save)
         ImagePreviewMode.CROP -> strings.getString(R.string.media_crop_and_save)
     }
-    ModalBottomSheet(
-        sheetState = bottomSheetState,
-        onDismissRequest = onDismiss,
-        shape = smoothCornerShape(28.dp),
+    WikiSheetFrame(
+        onDismiss = onDismiss,
         sheetGesturesEnabled = false,
-        dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        showDragHandle = false
     ) {
         Column(
             modifier = Modifier
@@ -160,7 +153,7 @@ internal fun ImagePreviewBottomSheet(
                     when (state.mode) {
                         ImagePreviewMode.COMPRESS -> {
                             Surface(
-                                shape = smoothCornerShape(20.dp),
+                                shape = AppShapes.mediaCard,
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -244,13 +237,13 @@ internal fun ImagePreviewBottomSheet(
                         OutlinedButton(
                             onClick = { currentIndex = (currentIndex - 1).coerceAtLeast(0) },
                             enabled = currentIndex > 0,
-                            shape = smoothCornerShape(20.dp)
+                            shape = AppShapes.mediaCard
                         ) { Text(strings.getString(R.string.media_previous)) }
                         Text("${currentIndex + 1} / ${state.items.size}", style = MaterialTheme.typography.bodyLarge.tacticalTabular())
                         OutlinedButton(
                             onClick = { currentIndex = (currentIndex + 1).coerceAtMost(state.items.lastIndex) },
                             enabled = currentIndex < state.items.lastIndex,
-                            shape = smoothCornerShape(20.dp)
+                            shape = AppShapes.mediaCard
                         ) { Text(strings.getString(R.string.media_next)) }
                     }
                 }
@@ -262,7 +255,7 @@ internal fun ImagePreviewBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
                 TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
-                FilledTonalButton(onClick = onConfirm, shape = smoothCornerShape(24.dp)) {
+                FilledTonalButton(onClick = onConfirm, shape = AppShapes.card) {
                     Text(confirmLabel)
                 }
             }
@@ -327,7 +320,7 @@ private fun CompressRealtimePreview(
     }
 
     Surface(
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.compactCard,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier
     ) {
@@ -381,7 +374,7 @@ private fun NineGridPreview(item: PickedInput, modifier: Modifier) {
         }
     }
     Surface(
-        shape = smoothCornerShape(20.dp),
+        shape = AppShapes.mediaCard,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier
     ) {
@@ -427,7 +420,7 @@ private fun InteractiveCropPreview(
     var viewportSize by remember(item, preset) { mutableStateOf(IntSize.Zero) }
 
     Surface(
-        shape = smoothCornerShape(20.dp),
+        shape = AppShapes.mediaCard,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier
     ) {

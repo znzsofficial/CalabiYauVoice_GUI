@@ -28,6 +28,7 @@
     <string name="community_posts">我的发言</string>
     <string name="community_likes">收到的赞</string>
     <string name="community_received">%1$d 人赞了这条发言</string>
+    <string name="community_profile_likes">个人资料获赞 %1$d</string>
     <string name="community_no_likes">暂时还没有收到赞</string>
     <string name="community_guest">访客</string>
     <string name="community_post_as">当前身份：%1$s</string>
@@ -36,9 +37,13 @@
     <string name="community_feed">广场</string>
     <string name="community_topics">板块</string>
     <string name="community_general">综合交流</string>
+    <string name="community_general_desc">日常闲聊与游戏动态</string>
     <string name="community_guides">攻略研究</string>
+    <string name="community_guides_desc">角色点位、武器与配卡</string>
     <string name="community_team">组队招募</string>
+    <string name="community_team_desc">排位匹配与休闲开黑</string>
     <string name="community_feedback">反馈建议</string>
+    <string name="community_feedback_desc">问题反馈与功能许愿</string>
     <string name="community_bookmarks">收藏</string>
     <string name="community_empty">还没有收藏的帖子</string>
     <string name="community_save">收藏帖子</string>

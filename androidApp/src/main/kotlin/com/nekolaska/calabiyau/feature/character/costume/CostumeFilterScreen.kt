@@ -68,7 +68,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.catalogQualityColor
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.components.CharacterSelector
 import com.nekolaska.calabiyau.feature.character.components.CharacterSelectorOption
@@ -245,7 +244,7 @@ private fun CostumeGrid(
 @Composable
 private fun CostumeFilterSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
     val texts = LocalResources.current
-    val shape = smoothCornerShape(18.dp)
+    val shape = AppShapes.showcaseCard
     val density = LocalDensity.current
     val typography = MaterialTheme.typography
     val searchHeight = with(density) { typography.bodyLarge.lineHeight.toDp() } + 32.dp

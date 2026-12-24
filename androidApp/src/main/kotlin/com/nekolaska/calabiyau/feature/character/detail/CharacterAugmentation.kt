@@ -21,7 +21,6 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.SectionTitle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 
 @Composable
@@ -77,7 +76,7 @@ private fun AugmentationGroup(
     onToggle: () -> Unit
 ) {
     Surface(
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.compactCard,
         color = if (expanded) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
         else MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth()
@@ -85,7 +84,7 @@ private fun AugmentationGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(smoothCornerShape(16.dp))
+                .clip(AppShapes.compactCard)
                 .clickable(onClick = onToggle)
                 .animateContentSize()
                 .padding(14.dp),

@@ -51,7 +51,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonChipRow
 import com.nekolaska.calabiyau.core.ui.SkeletonSectionTitle
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.WikiContentSheet
 import com.nekolaska.calabiyau.feature.wiki.game.fieldGuideContent
@@ -68,14 +67,13 @@ import util.wikiPathEncode
 
 private val HeaderCardPadding = 16.dp
 private val HeaderCardVerticalPadding = 10.dp
-private val MapCardRadius = 22.dp
-private val MapMediaRadius = 18.dp
+private val MapCardRadius = AppShapes.detailCardRadius
+private val MapMediaRadius = AppShapes.showcaseCardRadius
+@Composable
+private fun mapCardShape() = AppShapes.detailCard
 
 @Composable
-private fun mapCardShape() = smoothCornerShape(MapCardRadius)
-
-@Composable
-private fun mapMediaShape() = smoothCornerShape(MapMediaRadius)
+private fun mapMediaShape() = AppShapes.showcaseCard
 
 @Composable
 private fun mapCardColors() = CardDefaults.cardColors(
@@ -580,7 +578,7 @@ private fun MapDetailBodySkeleton(modifier: Modifier = Modifier) = ShimmerGroup 
         Card(shape = cardShape, modifier = Modifier.fillMaxWidth(), colors = cardColors) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ShimmerBox(Modifier.width(160.dp).height(34.dp))
-                ShimmerBox(Modifier.fillMaxWidth().height(48.dp), shape = smoothCornerShape(10.dp))
+                ShimmerBox(Modifier.fillMaxWidth().height(48.dp), shape = AppShapes.tile)
             }
         }
 

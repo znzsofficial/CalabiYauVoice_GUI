@@ -25,9 +25,9 @@ import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.announcement.api.AnnouncementApi
 import com.nekolaska.calabiyau.feature.wiki.announcement.model.Announcement
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 // ════════════════════════════════════════════════════════
 //  公告资讯页 —— 原生客户端版 (MD3 Expressive)
@@ -99,7 +99,7 @@ private fun AnnouncementCard(
 ) {
     Card(
         onClick = { onOpenWikiUrl(announcement.wikiUrl) },
-        shape = smoothCornerShape(22.dp),
+        shape = AppShapes.detailCard,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
@@ -107,7 +107,7 @@ private fun AnnouncementCard(
             // 标题
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    shape = smoothCornerShape(12.dp),
+                    shape = AppShapes.chip,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
@@ -130,7 +130,7 @@ private fun AnnouncementCard(
             // 日期
             if (announcement.date.isNotBlank()) {
                 Surface(
-                    shape = smoothCornerShape(10.dp),
+                    shape = AppShapes.tile,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Text(
@@ -149,7 +149,7 @@ private fun AnnouncementCard(
                         FilledTonalButton(
                             onClick = { onOpenExternalUrl(announcement.biliUrl) },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            shape = smoothCornerShape(14.dp),
+                            shape = AppShapes.sectionIcon,
                             modifier = Modifier.height(36.dp)
                         ) {
                             Icon(Icons.Outlined.PlayCircle, null, Modifier.size(18.dp))
@@ -161,7 +161,7 @@ private fun AnnouncementCard(
                         FilledTonalButton(
                             onClick = { onOpenExternalUrl(announcement.officialUrl) },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            shape = smoothCornerShape(14.dp),
+                            shape = AppShapes.sectionIcon,
                             modifier = Modifier.height(36.dp)
                         ) {
                             Icon(Icons.Outlined.Language, null, Modifier.size(18.dp))
@@ -185,19 +185,19 @@ private fun AnnouncementSkeleton(modifier: Modifier = Modifier) {
     ) {
         repeat(5) {
             Card(
-                shape = smoothCornerShape(22.dp),
+                shape = AppShapes.detailCard,
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ShimmerBox(Modifier.size(32.dp), shape = smoothCornerShape(12.dp))
+                        ShimmerBox(Modifier.size(32.dp), shape = AppShapes.chip)
                         ShimmerBox(Modifier.weight(1f).height(16.dp))
                     }
                     ShimmerBox(Modifier.width(80.dp).height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ShimmerBox(Modifier.width(70.dp).height(36.dp), shape = smoothCornerShape(14.dp))
-                        ShimmerBox(Modifier.width(70.dp).height(36.dp), shape = smoothCornerShape(14.dp))
+                        ShimmerBox(Modifier.width(70.dp).height(36.dp), shape = AppShapes.sectionIcon)
+                        ShimmerBox(Modifier.width(70.dp).height(36.dp), shape = AppShapes.sectionIcon)
                     }
                 }
             }

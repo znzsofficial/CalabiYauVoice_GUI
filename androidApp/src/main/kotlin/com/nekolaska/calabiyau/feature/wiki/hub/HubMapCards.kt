@@ -36,8 +36,8 @@ import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
 import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.AppSpacing
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.map.model.MapInfo
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 private val mapGradient = Brush.verticalGradient(
     colorStops = arrayOf(
@@ -54,7 +54,7 @@ internal fun MapCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val cardShape = smoothCornerShape(PreviewCardRadius)
+    val cardShape = AppShapes.showcaseCard
     Surface(
         onClick = onClick,
         shape = cardShape,

@@ -20,7 +20,6 @@ import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlin.math.roundToInt
 
@@ -117,7 +116,7 @@ internal fun ImageToolsPage(
                         )
                     },
                     enabled = !isBusy,
-                    shape = smoothCornerShape(24.dp)
+                    shape = AppShapes.card
                 ) { Text(strings.getString(R.string.media_select_images)) }
                 if (batchConvertSources.isNotEmpty()) {
                     Text(strings.getString(R.string.media_images_selected, batchConvertSources.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -127,7 +126,7 @@ internal fun ImageToolsPage(
                     FilledTonalButton(
                         onClick = { submit(ImageOperation.BatchConvert) },
                         enabled = !isBusy,
-                        shape = smoothCornerShape(24.dp)
+                        shape = AppShapes.card
                     ) {
                         Text(strings.getString(R.string.media_convert))
                     }
@@ -148,7 +147,7 @@ internal fun ImageToolsPage(
                         )
                     },
                     enabled = !isBusy,
-                    shape = smoothCornerShape(24.dp)
+                    shape = AppShapes.card
                 ) { Text(strings.getString(R.string.media_select_images)) }
                 if (compressSources.isNotEmpty()) {
                     Text(strings.getString(R.string.media_images_selected, compressSources.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -157,9 +156,7 @@ internal fun ImageToolsPage(
                     showPreview(ImagePreviewMode.COMPRESS, compressSources, index)
                 }
                 if (compressSources.isNotEmpty()) {
-                    FilledTonalButton(onClick = { showPreview(ImagePreviewMode.COMPRESS, compressSources) }, enabled = !isBusy, shape = smoothCornerShape(
-                        24.dp
-                    )
+                    FilledTonalButton(onClick = { showPreview(ImagePreviewMode.COMPRESS, compressSources) }, enabled = !isBusy, shape = AppShapes.card
                     ) {
                         Text(strings.getString(R.string.media_preview_and_export))
                     }
@@ -234,7 +231,7 @@ internal fun ImageToolsPage(
                         strings.getString(R.string.media_select_multiple_images),
                         onPickFilesFromFileManager
                     )
-                }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                }, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_select_images))
                 }
                 if (cropSources.isNotEmpty()) {
@@ -250,9 +247,7 @@ internal fun ImageToolsPage(
                     )
                 }
                 if (cropSources.isNotEmpty()) {
-                    FilledTonalButton(onClick = { submit(ImageOperation.Crop) }, enabled = !isBusy, shape = smoothCornerShape(
-                        24.dp
-                    )
+                    FilledTonalButton(onClick = { submit(ImageOperation.Crop) }, enabled = !isBusy, shape = AppShapes.card
                     ) {
                         Text(strings.getString(R.string.media_crop_and_export))
                     }
@@ -270,7 +265,7 @@ internal fun ImageToolsPage(
                         strings.getString(R.string.media_select_multiple_images),
                         onPickFilesFromFileManager
                     )
-                }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                }, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_select_images))
                 }
                 if (upscaleSources.isNotEmpty()) {
@@ -278,7 +273,7 @@ internal fun ImageToolsPage(
                 }
                 ImagePreviewStrip(items = upscaleSources, enabled = !isBusy) { showUpscaleSheet = true }
                 if (upscaleSources.isNotEmpty()) {
-                    FilledTonalButton(onClick = { showUpscaleSheet = true }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                    FilledTonalButton(onClick = { showUpscaleSheet = true }, enabled = !isBusy, shape = AppShapes.card) {
                         Text(strings.getString(R.string.media_preview_changes))
                     }
                 }
@@ -295,7 +290,7 @@ internal fun ImageToolsPage(
                         strings.getString(R.string.media_select_multiple_images),
                         onPickFilesFromFileManager
                     )
-                }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                }, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_select_images))
                 }
                 if (stitchSources.isNotEmpty()) {
@@ -310,7 +305,7 @@ internal fun ImageToolsPage(
                     FilledTonalButton(
                         onClick = { showStitchSheet = true },
                         enabled = !isBusy,
-                        shape = smoothCornerShape(24.dp)
+                        shape = AppShapes.card
                     ) {
                         Text(strings.getString(R.string.media_set_up_stitching))
                     }
@@ -328,7 +323,7 @@ internal fun ImageToolsPage(
                         strings.getString(R.string.media_select_multiple_images),
                         onPickFilesFromFileManager
                     )
-                }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                }, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_select_images))
                 }
                 if (nineGridSources.isNotEmpty()) {
@@ -338,9 +333,7 @@ internal fun ImageToolsPage(
                     showPreview(ImagePreviewMode.NINE_GRID, nineGridSources, index)
                 }
                 if (nineGridSources.isNotEmpty()) {
-                    FilledTonalButton(onClick = { submit(ImageOperation.NineGrid) }, enabled = !isBusy, shape = smoothCornerShape(
-                        24.dp
-                    )
+                    FilledTonalButton(onClick = { submit(ImageOperation.NineGrid) }, enabled = !isBusy, shape = AppShapes.card
                     ) {
                         Text(strings.getString(R.string.media_split_images))
                     }
@@ -358,7 +351,7 @@ internal fun ImageToolsPage(
                         strings.getString(R.string.media_select_multiple_images_in_the_file_manager),
                         onPickFilesFromFileManager
                     )
-                }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                }, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_select_images))
                 }
 
@@ -374,7 +367,7 @@ internal fun ImageToolsPage(
                     FilledTonalButton(
                         onClick = { showGifComposeSheet = true },
                         enabled = !isBusy,
-                        shape = smoothCornerShape(24.dp)
+                        shape = AppShapes.card
                     ) {
                         Text(strings.getString(R.string.media_set_up_gif))
                     }
@@ -392,7 +385,7 @@ internal fun ImageToolsPage(
                         strings.getString(R.string.media_select_multiple_gifs_in_the_file_manager),
                         onPickFilesFromFileManager
                     )
-                }, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                }, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_select_gifs))
                 }
                 if (gifDecomposeSources.isNotEmpty()) {
@@ -406,7 +399,7 @@ internal fun ImageToolsPage(
                     FilledTonalButton(
                         onClick = { submit(ImageOperation.GifDecompose) },
                         enabled = !isBusy,
-                        shape = smoothCornerShape(24.dp)
+                        shape = AppShapes.card
                     ) {
                         Text(strings.getString(R.string.media_extract_frames))
                     }
@@ -427,7 +420,7 @@ internal fun ImageToolsPage(
                         )
                     },
                     enabled = !isBusy,
-                    shape = smoothCornerShape(24.dp)
+                    shape = AppShapes.card
                 ) { Text(strings.getString(R.string.media_select_images)) }
                 if (exifCleanupSources.isNotEmpty()) {
                     Text(strings.getString(R.string.media_images_selected, exifCleanupSources.size), style = MaterialTheme.typography.bodySmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -437,7 +430,7 @@ internal fun ImageToolsPage(
                     FilledTonalButton(
                         onClick = { submit(ImageOperation.ExifCleanup) },
                         enabled = !isBusy,
-                        shape = smoothCornerShape(24.dp)
+                        shape = AppShapes.card
                     ) {
                         Text(strings.getString(R.string.media_remove_metadata))
                     }

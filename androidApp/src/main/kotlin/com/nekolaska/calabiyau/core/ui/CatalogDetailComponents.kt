@@ -60,10 +60,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
 
-private val CatalogGridCardRadius = 18.dp
-private val CatalogDetailStageRadius = 22.dp
-private val CatalogDetailBlockRadius = 20.dp
-
+private val CatalogGridCardRadius = AppShapes.showcaseCardRadius
+private val CatalogDetailStageRadius = AppShapes.detailCardRadius
+private val CatalogDetailBlockRadius = AppShapes.mediaCardRadius
 @Composable
 fun CatalogGridCard(
     name: String,
@@ -77,7 +76,7 @@ fun CatalogGridCard(
     imagePadding: Dp = 0.dp
 ) {
     val qualityColor = qualityLevel?.let { catalogQualityColor(it) }
-    val cardShape = smoothCornerShape(CatalogGridCardRadius)
+    val cardShape = AppShapes.showcaseCard
     val labelMinHeight = with(LocalDensity.current) {
         MaterialTheme.typography.labelMedium.lineHeight.toDp() * 2
     }
@@ -163,7 +162,7 @@ fun CatalogGridSkeleton(
     weaponSelector: Boolean = false,
     beforeSearch: @Composable () -> Unit = {}
 ) = ShimmerGroup {
-    val cardShape = smoothCornerShape(CatalogGridCardRadius)
+    val cardShape = AppShapes.showcaseCard
     val labelMinHeight = with(LocalDensity.current) {
         MaterialTheme.typography.labelMedium.lineHeight.toDp() * 2
     }
@@ -188,7 +187,7 @@ fun CatalogGridSkeleton(
                     Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = smoothCornerShape(AppShapes.sheetRadius)
+                    shape = AppShapes.sheet
                 )
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -204,7 +203,7 @@ fun CatalogGridSkeleton(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (!weaponSelector) {
-                            ShimmerBox(Modifier.size(40.dp), shape = smoothCornerShape(14.dp))
+                            ShimmerBox(Modifier.size(40.dp), shape = AppShapes.sectionIcon)
                             Spacer(Modifier.width(12.dp))
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -277,7 +276,7 @@ fun CatalogGridSkeleton(
 private fun CatalogSkeletonText(text: String, style: TextStyle) {
     Box {
         Text(text, style = style, color = Color.Transparent, maxLines = 1)
-        ShimmerBox(Modifier.matchParentSize(), shape = smoothCornerShape(6.dp))
+        ShimmerBox(Modifier.matchParentSize(), shape = AppShapes.pill)
     }
 }
 
@@ -307,7 +306,7 @@ fun CatalogDetailSheet(
     val selectedImage = remember(images) { mutableStateOf(images.firstOrNull()) }
     val qualityColor = qualityLevel?.let { catalogQualityColor(it) }
     val hasVisualStage = imageContent != null || images.isNotEmpty()
-    val stageShape = smoothCornerShape(CatalogDetailStageRadius)
+    val stageShape = AppShapes.detailCard
 
     WikiScrollableSheet(onDismiss = onDismiss) {
         Column(
@@ -468,7 +467,7 @@ fun CatalogDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                shape = smoothCornerShape(CatalogDetailBlockRadius),
+                shape = AppShapes.mediaCard,
                 color = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column(Modifier.padding(18.dp)) {
@@ -498,7 +497,7 @@ fun CatalogDetailRow(
     ) {
         Surface(
             modifier = Modifier.size(36.dp),
-            shape = smoothCornerShape(12.dp),
+            shape = AppShapes.chip,
             color = if (imageUrl != null) {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             } else {
@@ -586,7 +585,7 @@ fun ExpandableCatalogDescription(
     val scrollState = rememberScrollState()
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = smoothCornerShape(CatalogDetailBlockRadius),
+        shape = AppShapes.mediaCard,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(

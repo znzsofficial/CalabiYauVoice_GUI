@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
@@ -45,11 +46,18 @@ import com.nekolaska.calabiyau.core.ui.rememberPlainTextClipboardCopier
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.ProfileComment
+import data.CustomUserProfile
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import kotlinx.coroutines.flow.first
 
 @Composable
-internal fun MessageBoardScreen(onBack: () -> Unit, onLogin: () -> Unit = onBack, onSessionExpired: (Long) -> Unit = {}) {
+internal fun MessageBoardScreen(
+    onBack: () -> Unit,
+    onLogin: () -> Unit = onBack,
+    onSessionExpired: (Long) -> Unit = {},
+    active: Boolean = true,
+    onProfileSaved: (CustomUserProfile) -> Unit = {}
+) {
     val scope = rememberCoroutineScope()
     val currentExpired by rememberUpdatedState(onSessionExpired)
     val state = remember(scope) { MessageBoardState(scope, onSessionExpired = { currentExpired(it) }) }
@@ -72,13 +80,31 @@ internal fun MessageBoardScreen(onBack: () -> Unit, onLogin: () -> Unit = onBack
         notifications.reset()
         if (state.userInfo != null && !state.viewerPending) notifications.refresh()
     }
-    MessageBoardContent(state, notifications, onBack, onLogin = onLogin)
+    // Keep the editor outside the list: returning from the avatar picker revalidates the board.
+    var editor by remember(active, state.viewerId, state.sessionVersion) { mutableStateOf<BoardProfileEditor?>(null) }
+    val showSnack = rememberSnackbarLauncher()
+    val changed = stringResource(R.string.community_changed)
+    MessageBoardContent(state, notifications, onBack, onLogin = onLogin, onEditProfile = {
+        if (active && editor == null) {
+            editor = state.beginProfileEditor()
+            if (editor == null) {
+                state.syncIdentity()
+                showSnack(changed)
+            }
+        }
+    })
+    editor?.let { request ->
+        key(request) {
+            BoardProfileEditorDialog(request, state, { editor === request }, { editor = null }, onProfileSaved)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardNotificationsState, onBack: () -> Unit,
-                                 initialTab: CommunityTab = CommunityTab.FEED, onLogin: () -> Unit = {}) {
+                                 initialTab: CommunityTab = CommunityTab.FEED, onLogin: () -> Unit = {},
+                                 onEditProfile: (() -> Unit)? = null) {
     val strings = LocalResources.current
     val showSnack = rememberSnackbarLauncher()
     val haptics = LocalHapticFeedback.current
@@ -167,9 +193,12 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Horizontal + WindowInsetsSides.Top
         ),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     Text(
                         stringResource(if (thread) R.string.core_ui_discussion else R.string.community_title),
@@ -211,14 +240,33 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                 val ruleFailure = social.ruleError
                 val failure = ruleFailure?.let { strings.accountError(it) } ?: state.error?.let(strings::boardError)
                 if (state.verifyingIdentity || failure == null) CommunityLoading()
-                else Column(Modifier.padding(16.dp)) {
-                    Text(failure)
-                    if (state.canContinueAsGuest) {
-                        Button(onLogin) { Text(stringResource(R.string.drawer_login)) }
-                        TextButton(state::togglePostingAsGuest) { Text(stringResource(R.string.community_continue_guest)) }
-                    } else {
-                        TextButton({ if (ruleFailure != null) social.reloadRules() else state.refresh() }) {
-                            Text(stringResource(R.string.core_ui_retry))
+                else Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = AppShapes.card,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Column(
+                            Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(failure, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                            if (state.canContinueAsGuest) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onLogin, shape = AppShapes.capsule) { Text(stringResource(R.string.drawer_login)) }
+                                    OutlinedButton(state::togglePostingAsGuest, shape = AppShapes.capsule) {
+                                        Text(stringResource(R.string.community_continue_guest))
+                                    }
+                                }
+                            } else {
+                                FilledTonalButton(
+                                    { if (ruleFailure != null) social.reloadRules() else state.refresh() },
+                                    shape = AppShapes.capsule
+                                ) {
+                                    Text(stringResource(R.string.core_ui_retry))
+                                }
+                            }
                         }
                     }
                 }
@@ -226,7 +274,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
             }
             if (!thread && tab != CommunityTab.FEED) {
                 val position = sections.getOrPut(tab to secondary) { LazyListState() }
-                CommunitySection(tab, state, notifications, social, position, secondary, { secondaryTabs[tab] = it }, onLogin) { topic ->
+                CommunitySection(tab, state, notifications, social, position, secondary, { secondaryTabs[tab] = it }, onLogin, onEditProfile) { topic ->
                     state.changeFilter(CommunityFilter(topic))
                     tab = CommunityTab.FEED
                 }
@@ -427,13 +475,14 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                         item(key = "empty") {
                             val filtered = !thread &&
                                 (state.filter.query.isNotEmpty() || state.comments.isNotEmpty())
-                            BoardEmpty(
-                                stringResource(when {
+                            CommunityEmptyState(
+                                icon = Icons.Outlined.Forum,
+                                title = stringResource(when {
                                     thread -> R.string.core_ui_no_replies
                                     filtered -> R.string.core_ui_no_match
                                     else -> R.string.community_no_posts
                                 }),
-                                stringResource(when {
+                                subtitle = stringResource(when {
                                     thread -> R.string.core_ui_first_reply
                                     filtered -> R.string.community_empty_filtered
                                     else -> R.string.core_ui_first_post
@@ -518,6 +567,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
     deleteTarget?.let { comment ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
+            shape = AppShapes.dialog,
             icon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
             title = { Text(stringResource(if (comment.rootId == null) R.string.core_ui_delete_post_question else R.string.core_ui_delete_reply_question)) },
             text = { Text(if (comment.rootId == null) stringResource(R.string.core_ui_delete_post) else stringResource(R.string.core_ui_delete_reply)) },
@@ -535,28 +585,30 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
 }
 
 @Composable
-private fun BoardEmpty(title: String, subtitle: String) {
+internal fun CommunityEmptyState(icon: ImageVector, title: String, subtitle: String? = null) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 40.dp),
+            .padding(vertical = 40.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Icon(
-            Icons.Outlined.Forum,
+            icon,
             contentDescription = null,
             modifier = Modifier
                 .size(36.dp)
                 .alpha(0.5f),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
+        Text(title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }

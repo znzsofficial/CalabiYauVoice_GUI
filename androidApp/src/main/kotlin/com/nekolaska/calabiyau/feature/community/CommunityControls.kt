@@ -1,8 +1,14 @@
 package com.nekolaska.calabiyau.feature.community
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
@@ -18,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.AccentDot
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.CommunityTopic
@@ -147,27 +154,106 @@ internal fun CommunityFilters(
 }
 
 @Composable
+internal fun CommunityTopicPill(
+    topic: CommunityTopic,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = AppShapes.capsule,
+        color = colors.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            AccentDot(colors.primary)
+            Text(
+                stringResource(topic.label),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 internal fun CommunityActions(social: CommunityState, comment: ProfileComment, action: (@Composable () -> Unit)?) {
     val state = social.state(comment.id)
     val liked = state?.liked == true
     val saved = state?.bookmarked == true
     val colors = MaterialTheme.colorScheme
-    FlowRow(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        CommunityTopic.entries.find { it.wire == comment.topic }?.let {
-            Text(stringResource(it.label),Modifier.align(Alignment.CenterVertically),style = MaterialTheme.typography.labelMedium,color = colors.primary)
+    val haptics = LocalHapticFeedback.current
+    val topic = CommunityTopic.entries.find { it.wire == comment.topic }
+    val likeScale by animateFloatAsState(
+        targetValue = if (liked) 1.15f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "likeScale"
+    )
+    val saveScale by animateFloatAsState(
+        targetValue = if (saved) 1.15f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "saveScale"
+    )
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        if (topic != null) {
+            CommunityTopicPill(topic)
+        } else {
+            Spacer(Modifier.width(1.dp))
         }
-        action?.invoke()
-        TextButton({ social.toggle(comment.id, InteractionKind.LIKE) },enabled = state != null && !social.busy,
-            contentPadding = PaddingValues(6.dp),shape = AppShapes.capsule) {
-            Icon(if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                stringResource(if (liked) R.string.community_unlike else R.string.community_like),Modifier.size(18.dp),
-                tint = if (liked) colors.error else colors.onSurfaceVariant)
-            Text(" ${state?.likeCount ?: comment.likeCount}",style = MaterialTheme.typography.labelMedium.tacticalTabular(),color = colors.onSurfaceVariant)
-        }
-        if (comment.rootId == null && state != null) IconButton({ social.toggle(comment.id, InteractionKind.BOOKMARK) },enabled = !social.busy) {
-            Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                stringResource(if (saved) R.string.community_unsave else R.string.community_save),Modifier.size(20.dp),
-                tint = if (saved) colors.primary else colors.onSurfaceVariant)
+        FlowRow(
+            verticalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            action?.invoke()
+            TextButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    social.toggle(comment.id, InteractionKind.LIKE)
+                },
+                enabled = state != null && !social.busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                shape = AppShapes.compactCard
+            ) {
+                Icon(
+                    if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    stringResource(if (liked) R.string.community_unlike else R.string.community_like),
+                    Modifier.size(18.dp).graphicsLayer { scaleX = likeScale; scaleY = likeScale },
+                    tint = if (liked) colors.error else colors.onSurfaceVariant
+                )
+                Text(
+                    " ${state?.likeCount ?: comment.likeCount}",
+                    style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                    color = colors.onSurfaceVariant
+                )
+            }
+            if (comment.rootId == null && state != null) {
+                IconButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        social.toggle(comment.id, InteractionKind.BOOKMARK)
+                    },
+                    enabled = !social.busy
+                ) {
+                    Icon(
+                        if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        stringResource(if (saved) R.string.community_unsave else R.string.community_save),
+                        Modifier.size(20.dp).graphicsLayer { scaleX = saveScale; scaleY = saveScale },
+                        tint = if (saved) colors.primary else colors.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }

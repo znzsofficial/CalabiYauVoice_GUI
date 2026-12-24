@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import kotlinx.coroutines.Dispatchers
@@ -231,7 +230,7 @@ internal fun VideoToolsPage(
                         },
                         enabled = !isBusy && frameDurationMs > 0L
                     )
-                    Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                    Surface(shape = AppShapes.showcaseCard, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Box(modifier = Modifier.fillMaxWidth().height(220.dp)) {
                             val preview = framePreview
                             if (preview != null && !preview.isRecycled) {

@@ -61,7 +61,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.catalogQualityColor
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.interactionitem.api.InteractionItemApi
 import com.nekolaska.calabiyau.feature.wiki.interactionitem.model.INTERACTION_ITEM_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.interactionitem.model.InteractionItemInfo
@@ -186,7 +185,7 @@ private fun InteractionItemSkeleton(modifier: Modifier) = ShimmerGroup {
         }
         items(6) {
             InteractionItemFrame {
-                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(1.35f), smoothCornerShape(18.dp))
+                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(1.35f), AppShapes.showcaseCard)
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SkeletonTextLine(widthFraction = 0.6f, height = with(density) { typography.titleSmall.lineHeight.toDp() })
                     SkeletonTextLine(height = bodyHeight * 2)
@@ -201,7 +200,7 @@ private fun InteractionItemSkeleton(modifier: Modifier) = ShimmerGroup {
 private fun InteractionItemFrame(content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(18.dp),
+        shape = AppShapes.showcaseCard,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) { content() }
 }
@@ -217,7 +216,7 @@ private fun InteractionItemCard(item: InteractionItemInfo) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.35f)
-                    .clip(smoothCornerShape(18.dp))
+                    .clip(AppShapes.showcaseCard)
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .background(Brush.verticalGradient(listOf(tint, Color.Transparent))),
                 contentAlignment = Alignment.Center

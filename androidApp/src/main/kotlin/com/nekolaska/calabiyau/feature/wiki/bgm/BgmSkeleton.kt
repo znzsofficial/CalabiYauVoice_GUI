@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @Composable
 internal fun BgmSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
@@ -32,7 +33,7 @@ internal fun BgmSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
         items(8) {
             BgmTrackLayout(
                 compact = compact,
-                cover = { ShimmerBox(Modifier.size(bgmCoverSize(compact)), smoothCornerShape(18.dp)) },
+                cover = { ShimmerBox(Modifier.size(bgmCoverSize(compact)), AppShapes.showcaseCard) },
                 title = { SkeletonTextLine(widthFraction = 0.9f, height = titleMediumHeight) },
                 details = {
                     SkeletonTextLine(widthFraction = 0.75f, height = bodySmallHeight + 8.dp)

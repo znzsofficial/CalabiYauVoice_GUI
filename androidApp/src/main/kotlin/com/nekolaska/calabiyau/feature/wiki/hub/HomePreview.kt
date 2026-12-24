@@ -52,11 +52,9 @@ import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.WikiListIssue
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.wikiListIssue
 
-internal val PreviewCardRadius = 18.dp
-
+internal val PreviewCardRadius = AppShapes.showcaseCardRadius
 @Composable
 internal fun HomePreviewCard(
     showMaps: Boolean,
@@ -307,7 +305,7 @@ internal fun PreviewArtworkSkeleton(count: Int, width: Dp, ratio: Float) {
         contentPadding = PaddingValues(horizontal = 2.dp)
     ) {
         items(count) {
-            ShimmerBox(Modifier.width(width).aspectRatio(ratio), shape = smoothCornerShape(PreviewCardRadius))
+            ShimmerBox(Modifier.width(width).aspectRatio(ratio), shape = AppShapes.showcaseCard)
         }
     }
 }

@@ -56,7 +56,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.stringer.api.StringerTalentApi
 import com.nekolaska.calabiyau.feature.wiki.stringer.model.TalentItem
@@ -204,7 +203,7 @@ private fun TalentItemCard(item: TalentItem) {
     val strings = LocalResources.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(18.dp),
+        shape = AppShapes.showcaseCard,
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -350,7 +349,7 @@ private fun StringerTalentSkeleton(modifier: Modifier = Modifier) = ShimmerGroup
         items(4, key = { "loading-talent:$it" }) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(18.dp),
+                shape = AppShapes.showcaseCard,
                 color = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 Column(

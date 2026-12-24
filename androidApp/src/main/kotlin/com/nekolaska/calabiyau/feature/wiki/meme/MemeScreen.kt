@@ -49,7 +49,6 @@ import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.meme.api.MemeApi
 import com.nekolaska.calabiyau.feature.wiki.meme.model.MEME_PAGE_URL
@@ -179,7 +178,7 @@ private fun SectionHeader(title: String, count: Int, icon: androidx.compose.ui.g
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
     ) {
         Surface(
-            shape = smoothCornerShape(14.dp),
+            shape = AppShapes.sectionIcon,
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ) {
@@ -190,7 +189,7 @@ private fun SectionHeader(title: String, count: Int, icon: androidx.compose.ui.g
             )
         }
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(strings.getString(R.string.extras_items, count), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -238,7 +237,7 @@ private fun MemeEntryCard(entry: MemeEntry) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    shape = smoothCornerShape(12.dp),
+                    shape = AppShapes.chip,
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 ) {
@@ -253,7 +252,7 @@ private fun MemeEntryCard(entry: MemeEntry) {
             }
             
             Surface(
-                shape = smoothCornerShape(18.dp),
+                shape = AppShapes.showcaseCard,
                 color = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Text(

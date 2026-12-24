@@ -73,12 +73,12 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.SearchBar
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.hub.hubEnglishTitle
 import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryById
 import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryColumns
 import kotlinx.coroutines.launch
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 /** Hosts must disable their pop handler here and deactivate outgoing editor instances. */
 @Composable
@@ -257,7 +257,7 @@ internal fun QuickEntryEditorScreen(isActive: () -> Boolean, onBack: () -> Unit)
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = AppSpacing.medium),
-                        shape = smoothCornerShape(12.dp),
+                        shape = AppShapes.chip,
                         color = colors.surfaceContainerLow,
                         border = settingsCardBorder()
                     ) {
@@ -327,8 +327,8 @@ private fun QuickEntryPreview(draft: QuickEntryDraft, selected: Int, onSelect: (
     val strings = LocalResources.current
     val grid = draft.layout == AppPrefs.HOME_QUICK_LAYOUT_GRID
     val colors = MaterialTheme.colorScheme
-    val gridContainerShape = smoothCornerShape(12.dp)
-    val tileShape = smoothCornerShape(12.dp)
+    val gridContainerShape = AppShapes.chip
+    val tileShape = AppShapes.chip
     val gridCellShape = SettingsIconFrameShape
     val dividerColor = settingsDividerColor()
 
@@ -461,7 +461,7 @@ private fun SlotControls(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = smoothCornerShape(12.dp),
+            shape = AppShapes.chip,
             color = colors.surfaceContainerLow,
             border = settingsCardBorder(highlighted = slot >= 0)
         ) {
@@ -560,7 +560,7 @@ private fun CandidateRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = AppSpacing.xSmall),
-        shape = smoothCornerShape(12.dp),
+        shape = AppShapes.chip,
         color = colors.surfaceContainerLow,
         border = settingsCardBorder(highlighted = isCurrentSlot)
     ) {

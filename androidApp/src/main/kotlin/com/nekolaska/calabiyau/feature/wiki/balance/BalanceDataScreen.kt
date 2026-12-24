@@ -54,12 +54,11 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.PrimaryTabRow
+import com.nekolaska.calabiyau.core.ui.AppTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -430,22 +429,15 @@ internal fun BalanceDataTabs(showTrend: Boolean, onShowTrend: (Boolean) -> Unit)
     val strings = LocalResources.current
     val selectedIndex = if (showTrend) 1 else 0
     val colors = MaterialTheme.colorScheme
-    PrimaryTabRow(
+    AppTabRow(
         selectedTabIndex = selectedIndex,
         modifier = Modifier.padding(horizontal = BalancePageGutter),
         containerColor = colors.background,
-        indicator = {
-            TabRowDefaults.SecondaryIndicator(
-                Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = false),
-                height = TacticalStyle.accentBarHeight,
-                color = colors.primary
-            )
-        },
-        divider = { HorizontalDivider(color = TacticalStyle.dividerColor()) }
+        dividerColor = TacticalStyle.dividerColor()
     ) {
-        Tab(selected = !showTrend, onClick = { onShowTrend(false) }, text = { Text(strings.getString(R.string.page_ranking)) },
+        Tab(selected = !showTrend, onClick = { onShowTrend(false) }, text = { Text(strings.getString(R.string.page_ranking), fontWeight = if (!showTrend) FontWeight.Bold else FontWeight.Medium) },
             selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant)
-        Tab(selected = showTrend, onClick = { onShowTrend(true) }, text = { Text(strings.getString(R.string.page_trend)) },
+        Tab(selected = showTrend, onClick = { onShowTrend(true) }, text = { Text(strings.getString(R.string.page_trend), fontWeight = if (showTrend) FontWeight.Bold else FontWeight.Medium) },
             selectedContentColor = colors.primary, unselectedContentColor = colors.onSurfaceVariant)
     }
 }

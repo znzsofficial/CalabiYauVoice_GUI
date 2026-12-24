@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.oath.api.OathApi
 import com.nekolaska.calabiyau.feature.wiki.oath.model.*
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 private enum class OathTab(val label: Int) {
     OVERVIEW(R.string.extras_overview), LEVELS(R.string.extras_level), GIFTS(R.string.extras_gifts), BONDS(R.string.extras_bonds)
@@ -251,7 +252,7 @@ private fun OathSkeleton(modifier: Modifier) = ShimmerGroup {
             Surface(shape = AppShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        ShimmerBox(Modifier.size(60.dp), smoothCornerShape(18.dp))
+                        ShimmerBox(Modifier.size(60.dp), AppShapes.showcaseCard)
                         Column(Modifier.weight(1f)) {
                             SkeletonTextLine(widthFraction = .8f, height = titleHeight)
                             SkeletonTextLine(widthFraction = .45f, height = with(density) { typography.labelMedium.lineHeight.toDp() })
@@ -378,7 +379,7 @@ private fun BondSectionCard(section: OathBondSection, onPreviewImage: (String, S
 @Composable
 private fun BondItemView(item: OathBondItem, onPreviewImage: (String, String) -> Unit) {
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
-        Surface(shape = smoothCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Surface(shape = AppShapes.compactCard, color = MaterialTheme.colorScheme.surfaceContainer) {
             WikiIconBox(
                 imageUrl = item.imageUrl,
                 fallbackIcon = Icons.Outlined.Stars,
@@ -405,7 +406,7 @@ private fun InfoCard(
     Card(shape = AppShapes.card, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Surface(shape = AppShapes.showcaseCard, color = MaterialTheme.colorScheme.surfaceContainer) {
                     WikiIconBox(
                         imageUrl = imageUrl,
                         fallbackIcon = icon,
@@ -430,7 +431,7 @@ private fun SectionTitle(title: String, count: Int) {
     val strings = LocalResources.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
-            shape = smoothCornerShape(12.dp),
+            shape = AppShapes.chip,
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ) {
@@ -438,7 +439,7 @@ private fun SectionTitle(title: String, count: Int) {
         }
         Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Surface(shape = smoothCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(shape = AppShapes.tile, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(strings.getString(R.string.extras_items, count), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -477,7 +478,7 @@ private fun AssistPill(text: String, highlighted: Boolean = false) {
     val containerColor = if (highlighted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
     val contentColor = if (highlighted) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
     Surface(
-        shape = smoothCornerShape(12.dp),
+        shape = AppShapes.chip,
         color = containerColor,
         contentColor = contentColor
     ) {

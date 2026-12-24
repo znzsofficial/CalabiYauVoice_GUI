@@ -36,15 +36,14 @@ import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsBlock
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsSection
 
-internal val MechanicsExhibitRadius = 18.dp
-
+internal val MechanicsExhibitRadius = AppShapes.showcaseCardRadius
 @Composable
 internal fun MechanicsExhibitCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val shape = smoothCornerShape(MechanicsExhibitRadius)
+    val shape = AppShapes.showcaseCard
     val colors = MaterialTheme.colorScheme
     if (onClick == null) {
         Surface(modifier.fillMaxWidth(), shape = shape, color = colors.surfaceContainerLow, content = content)

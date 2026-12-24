@@ -37,7 +37,6 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 
 // ════════════════════════════════════════════════════════
@@ -153,7 +152,7 @@ private fun NavSectionCard(
     onOpenWikiUrl: (String) -> Unit
 ) {
     val strings = LocalResources.current
-    val sectionShape = smoothCornerShape(24.dp)
+    val sectionShape = AppShapes.card
     val icon = sectionIcon(section.title)
 
     Card(
@@ -175,7 +174,7 @@ private fun NavSectionCard(
             ) {
                 // 分区图标
                 Surface(
-                    shape = smoothCornerShape(14.dp),
+                    shape = AppShapes.sectionIcon,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.size(40.dp)
                 ) {

@@ -36,7 +36,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.game.api.MobileGameModesApi
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideChapter
@@ -214,7 +213,7 @@ private fun ModeDirectoryRow(
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = if (grouped) smoothCornerShape(6.dp) else AppShapes.card,
+        shape = if (grouped) AppShapes.pill else AppShapes.card,
         color = colors.surfaceContainerLow,
         contentColor = colors.onSurface
     ) {

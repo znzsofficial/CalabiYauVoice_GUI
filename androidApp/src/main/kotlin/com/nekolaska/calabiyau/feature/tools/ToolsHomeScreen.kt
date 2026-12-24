@@ -42,7 +42,6 @@ import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.SeekablePredictiveBackHandler
 import com.nekolaska.calabiyau.core.ui.rememberPredictiveBackTransition
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -450,7 +449,7 @@ private fun ToolsOutputDirectoryCard(
                     Box(modifier = Modifier.weight(1f)) {
                         OutlinedButton(
                             onClick = { pickMenuExpanded = true },
-                            shape = smoothCornerShape(20.dp),
+                            shape = AppShapes.mediaCard,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Outlined.Folder, contentDescription = null)
@@ -483,7 +482,7 @@ private fun ToolsOutputDirectoryCard(
                     Box(modifier = Modifier.weight(1f)) {
                         FilledTonalButton(
                             onClick = { openMenuExpanded = true },
-                            shape = smoothCornerShape(20.dp),
+                            shape = AppShapes.mediaCard,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Outlined.FolderOpen, contentDescription = null)
@@ -696,17 +695,17 @@ private fun ToolResultCard(
             Text(output.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(output.message, style = MaterialTheme.typography.bodyMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onOpenDirectory, shape = smoothCornerShape(24.dp)) {
+                FilledTonalButton(onClick = onOpenDirectory, shape = AppShapes.card) {
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
                     Spacer(Modifier.size(6.dp))
                     Text(strings.getString(R.string.media_open_output_folder))
                 }
-                FilledTonalButton(onClick = onOpenInFileManager, shape = smoothCornerShape(24.dp)) {
+                FilledTonalButton(onClick = onOpenInFileManager, shape = AppShapes.card) {
                     Icon(Icons.Outlined.FileOpen, contentDescription = null)
                     Spacer(Modifier.size(6.dp))
                     Text(strings.getString(R.string.media_show_in_file_manager))
                 }
-                FilledTonalButton(onClick = onShare, shape = smoothCornerShape(24.dp)) {
+                FilledTonalButton(onClick = onShare, shape = AppShapes.card) {
                     Icon(Icons.Outlined.Share, contentDescription = null)
                     Spacer(Modifier.size(6.dp))
                     Text(strings.getString(R.string.media_share_results))

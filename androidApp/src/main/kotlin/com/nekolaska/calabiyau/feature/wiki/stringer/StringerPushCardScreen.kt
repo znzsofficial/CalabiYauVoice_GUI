@@ -79,7 +79,6 @@ import com.nekolaska.calabiyau.core.ui.WikiScrollableSheet
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.usage.CardVisit
 import com.nekolaska.calabiyau.feature.character.components.CharacterSelector
@@ -382,7 +381,7 @@ private fun StringerPushCardSkeletonItem() {
             }
             ShimmerBox(Modifier.fillMaxWidth().height(14.dp))
             ShimmerBox(Modifier.fillMaxWidth(0.85f).height(14.dp))
-            ShimmerBox(Modifier.width(96.dp).height(24.dp), shape = smoothCornerShape(8.dp))
+            ShimmerBox(Modifier.width(96.dp).height(24.dp), shape = AppShapes.badge)
         }
     }
 }

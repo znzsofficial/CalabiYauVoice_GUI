@@ -68,12 +68,12 @@ import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.rememberSectionSelection
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.gallery.api.GalleryApi
 import com.nekolaska.calabiyau.feature.wiki.gallery.api.GalleryPage
 import com.nekolaska.calabiyau.feature.wiki.gallery.model.GalleryImage
 import com.nekolaska.calabiyau.feature.wiki.gallery.model.GallerySection
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 // ════════════════════════════════════════════════════════
 //  画廊页 —— 壁纸 / 表情包 / 四格漫画 通用
@@ -257,9 +257,9 @@ private fun GallerySectionSelector(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(smoothCornerShape(24.dp))
+            .clip(AppShapes.card)
             .clickable { showSheet = true },
-        shape = smoothCornerShape(24.dp),
+        shape = AppShapes.card,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(
@@ -268,7 +268,7 @@ private fun GallerySectionSelector(
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Surface(
-                shape = smoothCornerShape(14.dp),
+                shape = AppShapes.sectionIcon,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ) {
@@ -297,7 +297,7 @@ private fun GallerySectionSelector(
             }
 
             Surface(
-                shape = smoothCornerShape(12.dp),
+                shape = AppShapes.chip,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
             ) {
                 Icon(
@@ -318,7 +318,7 @@ private fun GallerySectionSelector(
                 SelectionOptionRow(label = stringResource(R.string.catalog_ui_section_images, section.title, section.images.size), selected = index == selectedIndex,
                     onClick = { onSelectedIndexChange(index); showSheet = false }) {
                     GallerySectionThumbnail(section.images.firstOrNull { it.imageUrl.isNotBlank() }?.imageUrl,
-                        retryKey, Icons.Outlined.Image, Modifier.size(42.dp).clip(smoothCornerShape(14.dp)))
+                        retryKey, Icons.Outlined.Image, Modifier.size(42.dp).clip(AppShapes.sectionIcon))
                 }
             }
         }
@@ -366,7 +366,7 @@ private fun GallerySkeleton(modifier: Modifier, gridMinSize: Dp, imageAspectRati
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            shape = smoothCornerShape(24.dp),
+            shape = AppShapes.card,
             color = MaterialTheme.colorScheme.surfaceContainer
         ) {
             Row(
@@ -376,7 +376,7 @@ private fun GallerySkeleton(modifier: Modifier, gridMinSize: Dp, imageAspectRati
             ) {
                 ShimmerBox(
                     modifier = Modifier.size(42.dp),
-                    shape = smoothCornerShape(14.dp)
+                    shape = AppShapes.sectionIcon
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ShimmerBox(Modifier.fillMaxWidth(0.46f).height(18.dp))
@@ -384,7 +384,7 @@ private fun GallerySkeleton(modifier: Modifier, gridMinSize: Dp, imageAspectRati
                 }
                 ShimmerBox(
                     modifier = Modifier.size(28.dp),
-                    shape = smoothCornerShape(12.dp)
+                    shape = AppShapes.chip
                 )
             }
         }
@@ -399,7 +399,7 @@ private fun GallerySkeleton(modifier: Modifier, gridMinSize: Dp, imageAspectRati
         ) {
             items(8) {
                 Card(
-                    shape = smoothCornerShape(18.dp),
+                    shape = AppShapes.showcaseCard,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     )
@@ -409,7 +409,7 @@ private fun GallerySkeleton(modifier: Modifier, gridMinSize: Dp, imageAspectRati
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(imageAspectRatio),
-                            shape = smoothCornerShape(18.dp)
+                            shape = AppShapes.showcaseCard
                         )
                         Spacer(Modifier.height(8.dp))
                         ShimmerBox(
@@ -439,7 +439,7 @@ private fun GalleryImageCard(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val cardShape = smoothCornerShape(18.dp)
+    val cardShape = AppShapes.showcaseCard
     var failed by remember(image.imageUrl, retryKey) { mutableStateOf(false) }
     var loaded by remember(image.imageUrl) { mutableStateOf(false) }
 

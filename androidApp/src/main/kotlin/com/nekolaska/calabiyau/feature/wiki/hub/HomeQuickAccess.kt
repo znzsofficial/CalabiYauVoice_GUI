@@ -47,8 +47,6 @@ import com.kyant.backdrop.Backdrop
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppShapes
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
-
 @Composable
 internal fun QuickAccessGrid(
     onNavigateTo: (WikiRoute) -> Unit,
@@ -97,7 +95,7 @@ private fun QuickAccessGridCard(
     val quickEntryRows = remember(quickEntries, columns) { quickEntries.chunked(columns) }
 
     val gridShape = AppShapes.card
-    val cellShape = smoothCornerShape(16.dp)
+    val cellShape = AppShapes.compactCard
     val contentColor = MaterialTheme.colorScheme.onSurface
     val material = rememberHubPanelMaterial(
         glassAlpha = 0.26f,
@@ -164,7 +162,7 @@ private fun QuickAccessButtonGrid(
     backdrop: Backdrop
 ) {
     val quickEntryRows = remember(quickEntries, columns) { quickEntries.chunked(columns) }
-    val entryShape = smoothCornerShape(20.dp)
+    val entryShape = AppShapes.mediaCard
     val contentColor = MaterialTheme.colorScheme.onSurface
     val material = rememberHubPanelMaterial(
         glassAlpha = 0.26f,

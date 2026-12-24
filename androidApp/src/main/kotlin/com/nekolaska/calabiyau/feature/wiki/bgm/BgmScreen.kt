@@ -78,7 +78,6 @@ import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.bgm.api.BgmApi
 import com.nekolaska.calabiyau.feature.wiki.bgm.model.BGM_PAGE_URL
@@ -459,7 +458,7 @@ private fun CoverImage(coverUrl: String?, title: String, compact: Boolean) {
     Box(
         modifier = Modifier
             .size(bgmCoverSize(compact))
-            .clip(smoothCornerShape(18.dp))
+            .clip(AppShapes.showcaseCard)
             .background(MaterialTheme.colorScheme.surfaceContainer),
         contentAlignment = Alignment.Center
     ) {
@@ -473,7 +472,7 @@ private fun CoverImage(coverUrl: String?, title: String, compact: Boolean) {
 
 @Composable
 private fun TrackMetaLine(track: BgmTrack) {
-    Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)) {
+    Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -2,7 +2,11 @@ package com.nekolaska.calabiyau.core.ui
 
 import androidx.compose.ui.res.stringResource
 import com.nekolaska.calabiyau.R
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.TabIndicatorScope
+import androidx.compose.material3.ripple
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -83,6 +94,7 @@ import coil3.compose.AsyncImage
 
 /**
  * Shared rounded back button used by Wiki/detail pages that own their own top-row navigation.
+ * Keeps a full 48dp touch target while clipping the visual pill and ripple to 40dp.
  */
 @Composable
 fun BackNavButton(
@@ -91,22 +103,112 @@ fun BackNavButton(
     contentDescription: String = stringResource(R.string.go_back),
     enabled: Boolean = true
 ) {
-    FilledTonalIconButton(
-        onClick = onClick,
-        enabled = enabled,
+    val interactionSource = remember { MutableInteractionSource() }
+    val colors = MaterialTheme.colorScheme
+    Box(
         modifier = modifier
-            .padding(start = AppSpacing.medium, end = AppSpacing.medium)
-            .size(AppSizes.iconButton),
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
+            .padding(start = AppSpacing.xSmall, end = AppSpacing.xSmall)
+            .size(AppSizes.touchTarget)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(AppSizes.iconMedium)
-        )
+        Surface(
+            modifier = Modifier
+                .size(AppSizes.iconButton)
+                .clip(CircleShape)
+                .indication(
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true)
+                ),
+            shape = CircleShape,
+            color = colors.surfaceContainerHigh,
+            contentColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(AppSizes.iconMedium)
+                )
+            }
+        }
     }
+}
+
+/**
+ * Unified decorative circular accent dot shared by both Register A and Register B.
+ */
+@Composable
+fun AccentDot(
+    color: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = AppSizes.accentDot
+) {
+    Box(modifier.size(size).background(color, CircleShape))
+}
+
+/**
+ * Unified rounded capsule indicator for PrimaryTabRow / PrimaryScrollableTabRow across the app.
+ */
+@Composable
+fun TabIndicatorScope.AppTabIndicator(
+    selectedTabIndex: Int,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    height: Dp = 3.dp,
+    matchContentSize: Boolean = true
+) {
+    Box(
+        modifier = modifier
+            .tabIndicatorOffset(selectedTabIndex, matchContentSize = matchContentSize)
+            .padding(horizontal = if (matchContentSize) 0.dp else 12.dp)
+            .height(height)
+            .background(color = color, shape = CircleShape)
+    )
+}
+
+/**
+ * Unified divider for tab bars across non-wallpaper and tactical pages.
+ */
+@Composable
+fun AppTabDivider(
+    color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+) {
+    HorizontalDivider(color = color)
+}
+
+/**
+ * Shared primary tab bar with rounded capsule indicator and consistent contrast colors.
+ */
+@Composable
+fun AppTabRow(
+    selectedTabIndex: Int,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    dividerColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f),
+    indicatorColor: Color = MaterialTheme.colorScheme.primary,
+    tabs: @Composable () -> Unit
+) {
+    PrimaryTabRow(
+        selectedTabIndex = selectedTabIndex,
+        modifier = modifier,
+        containerColor = containerColor,
+        indicator = {
+            AppTabIndicator(
+                selectedTabIndex = selectedTabIndex,
+                color = indicatorColor
+            )
+        },
+        divider = { AppTabDivider(dividerColor) },
+        tabs = tabs
+    )
 }
 
 /**
@@ -128,7 +230,7 @@ fun SearchBar(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = AppSizes.searchMinHeight),
-        shape = smoothCornerShape(AppShapes.sheetRadius),
+        shape = AppShapes.sheet,
         colors = TextFieldDefaults.colors(
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -196,7 +298,7 @@ fun SimpleDropdownSelector(
             modifier = Modifier
                 .fillMaxWidth()
                 .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true),
-            shape = smoothCornerShape(AppShapes.compactCardRadius),
+            shape = AppShapes.compactCard,
             singleLine = true
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -236,7 +338,7 @@ fun <T> HorizontalFilterChips(
             FilterChip(
                 selected = isSelected,
                 onClick = { onSelected(item) },
-                shape = smoothCornerShape(AppShapes.chipRadius),
+                shape = AppShapes.chip,
                 label = { Text(label(item), maxLines = 1) },
                 leadingIcon = if (showCheckIcon && isSelected) {
                     { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
@@ -267,14 +369,14 @@ fun QualityFilterChips(
         FilterChip(
             selected = selectedLevel == null,
             onClick = { onSelectedLevelChange(null) },
-            shape = smoothCornerShape(AppShapes.chipRadius),
+            shape = AppShapes.chip,
             label = { Text(allLabel, maxLines = 1) }
         )
         levels.forEach { [level, label] ->
             FilterChip(
                 selected = selectedLevel == level,
                 onClick = { onSelectedLevelChange(if (selectedLevel == level) null else level) },
-                shape = smoothCornerShape(AppShapes.chipRadius),
+                shape = AppShapes.chip,
                 label = { Text(label, maxLines = 1) },
                 colors = colorForLevel?.let { color ->
                     FilterChipDefaults.filterChipColors(selectedContainerColor = color(level).copy(alpha = 0.2f))
@@ -420,7 +522,7 @@ fun WikiIconBox(
     fallbackIcon: ImageVector,
     modifier: Modifier = Modifier,
     size: Dp = AppSizes.iconBox,
-    shape: Shape = smoothCornerShape(AppShapes.compactCardRadius),
+    shape: Shape = AppShapes.compactCard,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     iconTint: Color = MaterialTheme.colorScheme.primary,
     contentScale: ContentScale = ContentScale.Fit,

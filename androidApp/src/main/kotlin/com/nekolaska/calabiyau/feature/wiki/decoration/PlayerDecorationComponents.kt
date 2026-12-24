@@ -30,10 +30,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationItem
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
-private val DecorationCardRadius = 18.dp
-private val DecorationStageRadius = 22.dp
-
+private val DecorationCardRadius = AppShapes.showcaseCardRadius
+private val DecorationStageRadius = AppShapes.detailCardRadius
 @Composable
 private fun decorationQualityColor(quality: Int): Color {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -154,7 +154,7 @@ private fun BoxScope.FrostedZoomPill(
 internal fun DecorationCatalogCard(item: DecorationItem, modifier: Modifier = Modifier, retryKey: Any? = null,
     pendingImages: Boolean = false, onClick: () -> Unit) {
     val qualityAccent = if (item.quality >= 0) decorationQualityColor(item.quality) else null
-    val cardShape = smoothCornerShape(DecorationCardRadius)
+    val cardShape = AppShapes.showcaseCard
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -266,7 +266,7 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
         if (imageUrl.isNotBlank()) item(MAIN_ARTWORK) {
             Surface(
                 onClick = { onPreview(MAIN_ARTWORK) },
-                shape = smoothCornerShape(DecorationStageRadius),
+                shape = AppShapes.detailCard,
                 color = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Box(Modifier.fillMaxWidth().height(232.dp)) {
@@ -305,7 +305,7 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
             Surface(
                 onClick = { onPreview(previewKeys[index]) },
                 enabled = available,
-                shape = smoothCornerShape(DecorationCardRadius),
+                shape = AppShapes.showcaseCard,
                 color = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Column {
@@ -357,7 +357,7 @@ internal fun DecorationDetailSheet(item: DecorationItem, onDismiss: () -> Unit, 
 private fun DecorationDetailCardField(label: String, value: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(DecorationCardRadius),
+        shape = AppShapes.showcaseCard,
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         SelectionContainer {
@@ -378,7 +378,7 @@ internal fun DecorationCatalogSkeleton(modifier: Modifier = Modifier, withGroupH
     val titleHeight = with(density) { typography.bodyMedium.lineHeight.toDp() } * 2
     val sourceHeight = with(density) { typography.bodySmall.lineHeight.toDp() }
     val headingHeight = with(density) { typography.titleMedium.lineHeight.toDp() }
-    val cardShape = smoothCornerShape(DecorationCardRadius)
+    val cardShape = AppShapes.showcaseCard
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp * fontScale.coerceAtLeast(1f)),
         modifier = modifier.fillMaxSize(),

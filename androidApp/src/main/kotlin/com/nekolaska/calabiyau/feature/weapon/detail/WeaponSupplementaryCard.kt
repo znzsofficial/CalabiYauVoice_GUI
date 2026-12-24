@@ -47,7 +47,6 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.SectionTitle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.weapon.detail.model.WeaponDataSection
 
@@ -122,7 +121,7 @@ internal fun WeaponSupplementaryCard(
                 val sharedNotices = sections.mapNotNull { it.notice.takeIf(String::isNotBlank) }.distinct()
                 sharedNotices.forEach { notice ->
                     Surface(
-                        shape = smoothCornerShape(14.dp),
+                        shape = AppShapes.sectionIcon,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -156,7 +155,7 @@ internal fun WeaponSupplementaryCard(
                         if (isProseBlock) {
                             section.values.forEach { stat ->
                                 Surface(
-                                    shape = smoothCornerShape(14.dp),
+                                    shape = AppShapes.sectionIcon,
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {

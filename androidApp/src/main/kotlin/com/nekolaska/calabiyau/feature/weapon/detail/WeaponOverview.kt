@@ -46,7 +46,6 @@ import com.nekolaska.calabiyau.core.ui.AppTextColors
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.InfoChip
 import com.nekolaska.calabiyau.core.ui.SectionTitle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.weapon.detail.WeaponDetailApi.WeaponDetail
 
 internal fun LazyListScope.weaponOverviewItems(
@@ -179,7 +178,7 @@ private fun WeaponSubPagesCard(
                 }
                 Surface(
                     onClick = { onOpenWikiUrl(page.wikiUrl) },
-                    shape = smoothCornerShape(14.dp),
+                    shape = AppShapes.sectionIcon,
                     color = Color.Transparent
                 ) {
                     Row(
@@ -196,7 +195,7 @@ private fun WeaponSubPagesCard(
                         }
                         Surface(
                             modifier = Modifier.size(34.dp),
-                            shape = smoothCornerShape(10.dp),
+                            shape = AppShapes.tile,
                             color = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) {

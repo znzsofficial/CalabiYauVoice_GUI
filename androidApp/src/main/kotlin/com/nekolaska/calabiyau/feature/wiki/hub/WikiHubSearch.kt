@@ -54,9 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @Composable
 internal fun HubSearchPanel(
@@ -105,7 +105,7 @@ internal fun HubSearchPanel(
     )
     val localMatches = session.localMatches
 
-    val shape = smoothCornerShape(28.dp)
+    val shape = AppShapes.sheet
     val colors = MaterialTheme.colorScheme
     val material = rememberHubPanelMaterial(0.22f, tone = colors.surfaceContainerHigh, wallpaperAlpha = 0.86f)
 
@@ -328,7 +328,7 @@ private fun HubSearchResultRow(
     }
     Surface(
         onClick = onClick,
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.compactCard,
         color = rowContainerColor,
         contentColor = colors.onSurface,
         modifier = Modifier.fillMaxWidth()
@@ -340,7 +340,7 @@ private fun HubSearchResultRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = smoothCornerShape(12.dp),
+                shape = AppShapes.chip,
                 color = badgeContainer,
                 contentColor = badgeContent,
                 modifier = Modifier.size(36.dp)

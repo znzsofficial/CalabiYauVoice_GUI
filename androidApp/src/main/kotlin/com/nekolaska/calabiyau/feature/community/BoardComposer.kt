@@ -5,7 +5,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -13,12 +12,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -28,40 +29,167 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewPostSheet(state: MessageBoardState, busy: Boolean, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = AppShapes.sheet,
-        sheetGesturesEnabled = !busy,
-        sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Column(Modifier.padding(horizontal = 20.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(if (state.legacyDraft) R.string.community_legacy_draft else R.string.community_new),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+    var editingNickname by remember { mutableStateOf(false) }
+    val user = state.userInfo
+    val showGuestNickname = state.postingAsGuest || (state.identityLoaded && user == null)
+    val editable = !busy && (state.identityLoaded || state.postingAsGuest)
+    LaunchedEffect(showGuestNickname) {
+        if (!showGuestNickname) editingNickname = false
+    }
+
+    WikiSheetFrame(onDismiss = onDismiss, dismissEnabled = !busy) {
+        val scroll = rememberScrollState()
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(scroll)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                stringResource(if (state.legacyDraft) R.string.community_legacy_draft else R.string.community_new),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            if (!state.legacyDraft) {
+                CommunityTopics(state.postTopic, editable) { state.editPost(state.postTitle, it) }
+                OutlinedTextField(
+                    value = state.postTitle,
+                    onValueChange = { state.editPost(it, state.postTopic) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = editable,
+                    singleLine = true,
+                    shape = AppShapes.compactCard,
+                    label = { Text(stringResource(R.string.community_subject)) },
+                    supportingText = {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            Text(
+                                "${state.postTitle.length} / 60",
+                                style = MaterialTheme.typography.labelSmall.tacticalTabular()
+                            )
+                        }
+                    }
                 )
-                if (!state.legacyDraft) {
-                    val editable = !busy && (state.identityLoaded || state.postingAsGuest)
-                    CommunityTopics(state.postTopic, editable) { state.editPost(state.postTitle, it) }
-                    OutlinedTextField(
-                        state.postTitle, { state.editPost(it, state.postTopic) }, Modifier.fillMaxWidth(),
-                        enabled = editable, singleLine = true, shape = AppShapes.compactCard,
-                        label = { Text(stringResource(R.string.community_subject)) },
-                        supportingText = { Text("${state.postTitle.length} / 60") }
+            }
+            OutlinedTextField(
+                value = state.draft,
+                onValueChange = { state.draft = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = editable,
+                placeholder = {
+                    Text(
+                        stringResource(if (!state.legacyDraft) R.string.community_body_hint else R.string.core_ui_post_hint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                },
+                minLines = 3,
+                maxLines = 6,
+                shape = AppShapes.compactCard,
+                supportingText = {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        DraftLength(state.draft.length)
+                    }
                 }
-                state.error?.let {
-                    Text(LocalResources.current.boardError(it), color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
+            )
+            if (showGuestNickname && editingNickname) {
+                BoardNicknameField(state)
+            }
+            // Reveal newly inserted content once, without following keyboard or text size changes.
+            LaunchedEffect(editingNickname, state.error) {
+                if (editingNickname || state.error != null) {
+                    withFrameNanos { }
+                    scroll.scrollTo(scroll.maxValue)
                 }
             }
-            BoardComposerPanel(state, false, busy)
+            state.error?.let { err ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AppShapes.chip,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Outlined.ErrorOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(
+                            LocalResources.current.boardError(err),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f))
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val compact = maxWidth / LocalDensity.current.fontScale < 320.dp
+            val publish = stringResource(R.string.core_ui_send_post)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (showGuestNickname) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GuestIdentity(state, busy) { editingNickname = !editingNickname }
+                        }
+                    } else if (user != null) {
+                        val name = state.profile?.displayName(user.name) ?: user.name
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AccountIdentity(state, name, busy)
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (compact) {
+                    FilledIconButton(
+                        onClick = state::send,
+                        enabled = !busy && state.canSend,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        if (state.posting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = publish)
+                    }
+                } else Button(
+                    onClick = state::send,
+                    enabled = !busy && state.canSend,
+                    shape = AppShapes.capsule,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    if (state.posting) {
+                        CircularProgressIndicator(
+                            Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(publish)
+                    }
+                }
+            }
         }
     }
 }
@@ -80,9 +208,8 @@ internal fun BoardComposerPanel(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = smoothCornerShape(22.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = AppShapes.card,
         modifier = Modifier
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -160,7 +287,7 @@ internal fun BoardComposerPanel(
                     }), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 4,
                     enabled = !state.posting && (state.identityLoaded || state.postingAsGuest),
-                    shape = smoothCornerShape(14.dp),
+                    shape = AppShapes.compactCard,
                     colors = OutlinedTextFieldDefaults.colors(
                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                         focusedBorderColor = MaterialTheme.colorScheme.primary
@@ -231,13 +358,34 @@ private fun AccountIdentity(state: MessageBoardState, name: String, busy: Boolea
 
 @Composable
 private fun RowScope.GuestIdentity(state: MessageBoardState, busy: Boolean, editName: () -> Unit) {
-    TextButton(editName, enabled = !busy, modifier = Modifier.weight(1f), shape = AppShapes.capsule,
-        contentPadding = PaddingValues(horizontal = 4.dp)) {
-        Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(16.dp))
-        Text(state.nickname.ifBlank { stringResource(R.string.community_guest) },
-            Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), maxLines = 1,
-            style = MaterialTheme.typography.labelMedium, overflow = TextOverflow.Ellipsis)
-        Icon(Icons.Outlined.Edit, stringResource(R.string.core_ui_edit_name), Modifier.size(16.dp))
+    Surface(
+        onClick = editName,
+        enabled = !busy,
+        shape = AppShapes.capsule,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(
+                state.nickname.ifBlank { stringResource(R.string.community_guest) },
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                overflow = TextOverflow.Ellipsis
+            )
+            Icon(
+                Icons.Outlined.Edit,
+                stringResource(R.string.core_ui_edit_name),
+                Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
     if (state.postingAsGuest && (state.userInfo != null || !state.identityLoaded)) {
         IconButton(state::togglePostingAsGuest, enabled = !busy) {
@@ -255,7 +403,7 @@ private fun BoardNicknameField(state: MessageBoardState) {
         placeholder = { Text(stringResource(R.string.core_ui_guest_hint), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
         enabled = !state.posting,
-        shape = smoothCornerShape(14.dp),
+        shape = AppShapes.compactCard,
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
             focusedBorderColor = MaterialTheme.colorScheme.primary

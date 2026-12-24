@@ -29,6 +29,7 @@ import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationSection
 import com.nekolaska.calabiyau.feature.wiki.hub.initialHubSearchSelection
 import com.nekolaska.calabiyau.feature.wiki.hub.nativeWikiRoute
 import kotlinx.coroutines.launch
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 internal data class DecorationEntryUi(val key: String, val item: DecorationItem)
 internal data class DecorationGroupUi(val key: String, val title: String, val entries: List<DecorationEntryUi>)
@@ -119,7 +120,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                         onClick = { keyboard?.hide(); showCategories = true },
                         enabled = groups.size > 1,
                         modifier = Modifier.size(48.dp),
-                        shape = smoothCornerShape(16.dp),
+                        shape = AppShapes.compactCard,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = if (effectiveCategory != null)
                                 MaterialTheme.colorScheme.primaryContainer
@@ -166,7 +167,7 @@ private fun DecorationCatalogScreen(title: String, pageName: String, onBack: () 
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (notices.isNotEmpty()) item("notice", span = { GridItemSpan(maxLineSpan) }) {
                             Surface(
-                                shape = smoothCornerShape(16.dp),
+                                shape = AppShapes.compactCard,
                                 color = MaterialTheme.colorScheme.surfaceContainer
                             ) {
                                 Row(

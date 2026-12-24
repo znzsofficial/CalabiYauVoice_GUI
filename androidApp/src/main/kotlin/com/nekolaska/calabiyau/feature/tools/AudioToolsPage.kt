@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -135,7 +134,7 @@ internal fun AudioToolsPage(
                             onZoomViewport = preview::zoom
                         )
                         Surface(
-                            shape = smoothCornerShape(16.dp),
+                            shape = AppShapes.compactCard,
                             color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Column(
@@ -199,7 +198,7 @@ internal fun AudioToolsPage(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)) {
+                        Surface(shape = AppShapes.showcaseCard, color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)) {
                             Text(
                                 text = strings.getString(R.string.media_waveform_unavailable_showing_metadata_only),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -234,7 +233,7 @@ internal fun AudioToolsPage(
                         label = { Text(strings.getString(R.string.media_threshold)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                     OutlinedTextField(
                         value = options.minimumSilenceMs,
@@ -242,7 +241,7 @@ internal fun AudioToolsPage(
                         label = { Text(strings.getString(R.string.media_min_silence_ms)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                 }
                 ModeChips(WavTrimMode.entries, options.trimMode, { options.trimMode = it }, Icons.Outlined.SpaceBar) { strings.getString(it.label) }
@@ -266,7 +265,7 @@ internal fun AudioToolsPage(
                         label = { Text(strings.getString(R.string.media_gate)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                     OutlinedTextField(
                         value = options.gateReductionDb,
@@ -274,7 +273,7 @@ internal fun AudioToolsPage(
                         label = { Text(strings.getString(R.string.media_reduction_db)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                 }
                 AudioActionButton(strings.getString(R.string.media_apply_noise_gate), Icons.Outlined.Healing, !isBusy && audio?.wav != null) {
@@ -288,7 +287,7 @@ internal fun AudioToolsPage(
                         label = { Text(strings.getString(R.string.media_fade_in_ms)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                     OutlinedTextField(
                         value = options.fadeOutMs,
@@ -296,7 +295,7 @@ internal fun AudioToolsPage(
                         label = { Text(strings.getString(R.string.media_fade_out_ms)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                 }
                 AudioActionButton(strings.getString(R.string.media_apply_fades), Icons.Outlined.Tune, !isBusy && audio?.wav != null) {
@@ -327,7 +326,7 @@ internal fun AudioToolsPage(
                         label = { Text(strings.getString(R.string.media_volume_label)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                     OutlinedTextField(
                         value = options.targetPeakPercent,
@@ -335,7 +334,7 @@ internal fun AudioToolsPage(
                         label = { Text(strings.getString(R.string.media_peak)) },
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                 }
                 AudioActionButton(strings.getString(R.string.media_apply), Icons.Outlined.GraphicEq, !isBusy && audio?.wav != null) {
@@ -399,7 +398,7 @@ private fun AudioHistoryTimeline(
             FilledTonalButton(
                 onClick = onUndo,
                 enabled = !isBusy && currentIndex > 0,
-                shape = smoothCornerShape(20.dp)
+                shape = AppShapes.mediaCard
             ) {
                 Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null)
                 Spacer(Modifier.size(6.dp))
@@ -408,7 +407,7 @@ private fun AudioHistoryTimeline(
             FilledTonalButton(
                 onClick = onRedo,
                 enabled = !isBusy && currentIndex in 0 until steps.lastIndex,
-                shape = smoothCornerShape(20.dp)
+                shape = AppShapes.mediaCard
             ) {
                 Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = null)
                 Spacer(Modifier.size(6.dp))
@@ -443,7 +442,7 @@ private fun AudioHistoryTimeline(
 @Composable
 private fun AudioModuleHeader(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Surface(shape = smoothCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Surface(shape = AppShapes.tile, color = MaterialTheme.colorScheme.secondaryContainer) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(8.dp).size(18.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -523,7 +522,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
                     label = { Text(strings.getString(R.string.media_fft_window)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = smoothCornerShape(16.dp)
+                    shape = AppShapes.compactCard
                 )
                 OutlinedTextField(
                     value = spectrogramHopPercent,
@@ -531,7 +530,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
                     label = { Text(strings.getString(R.string.media_hop)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = smoothCornerShape(16.dp)
+                    shape = AppShapes.compactCard
                 )
             }
 
@@ -542,7 +541,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
                     label = { Text(strings.getString(R.string.media_time_bins)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = smoothCornerShape(16.dp)
+                    shape = AppShapes.compactCard
                 )
                 OutlinedTextField(
                     value = spectrogramFrequencyBins,
@@ -550,7 +549,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
                     label = { Text(strings.getString(R.string.media_frequency_bins)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = smoothCornerShape(16.dp)
+                    shape = AppShapes.compactCard
                 )
             }
 
@@ -561,7 +560,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
                 modifier = Modifier.fillMaxWidth(),
                 supportingText = { Text(strings.getString(R.string.media_0_auto_half_the_sample_rate)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                shape = smoothCornerShape(16.dp)
+                shape = AppShapes.compactCard
             )
 
             AudioFields {
@@ -571,7 +570,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
                     label = { Text(strings.getString(R.string.media_gain_db)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = smoothCornerShape(16.dp)
+                    shape = AppShapes.compactCard
                 )
                 OutlinedTextField(
                     value = spectrogramGamma,
@@ -579,7 +578,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
                     label = { Text(strings.getString(R.string.media_gamma)) },
                     modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = smoothCornerShape(16.dp)
+                    shape = AppShapes.compactCard
                 )
             }
             OutlinedTextField(
@@ -588,7 +587,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
                 label = { Text(strings.getString(R.string.media_noise_floor_db)) },
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = smoothCornerShape(16.dp)
+                shape = AppShapes.compactCard
             )
 
             Text(strings.getString(R.string.media_color_scheme), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -624,7 +623,7 @@ private fun SpectrogramSettingsPanel(settings: AudioSpectrogramSettings, preview
 private fun EmptyAudioPreview() {
     val strings = LocalResources.current
     Surface(
-        shape = smoothCornerShape(18.dp),
+        shape = AppShapes.showcaseCard,
         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -657,7 +656,7 @@ private fun EmptyAudioPreview() {
 @Composable
 private fun AudioSummary(audio: AudioPreviewState) {
     val strings = LocalResources.current
-    Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(shape = AppShapes.showcaseCard, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(audio.meta.name, fontWeight = FontWeight.SemiBold)
             val meta = audio.meta

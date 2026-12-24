@@ -32,7 +32,7 @@ internal class BoardIdentity(
     val retryAt get() = retry.at
     val waitingForNetwork get() = retry.reconnectable
     private var observedCookie by mutableStateOf<String?>(null)
-    var version = -1L
+    var version by mutableStateOf(-1L)
         private set
     var generation = 0L
         private set
@@ -40,6 +40,15 @@ internal class BoardIdentity(
         private set
     var profile by mutableStateOf<CustomUserProfile?>(null)
         private set
+    private var profileRevision = 0L
+
+    fun acceptProfile(owner: Long, sessionVersion: Long, value: CustomUserProfile?): Boolean {
+        if (!loaded || user?.id != owner || version != sessionVersion || !current()) return false
+        if (value != null && value.wikiUserId != owner) return false
+        profileRevision++
+        profile = value
+        return true
+    }
     var loaded by mutableStateOf(false)
         private set
     var verifying by mutableStateOf(false)
@@ -103,8 +112,9 @@ internal class BoardIdentity(
                 verifying = false
                 onChanged()
                 val owner = user?.id ?: return@launch
+                val readRevision = profileRevision
                 val result = fetchProfile(owner)
-                if (owns(token) && result is ApiResult.Success) {
+                if (owns(token) && readRevision == profileRevision && result is ApiResult.Success) {
                     profile = result.value?.takeIf { it.wikiUserId == null || it.wikiUserId == owner }
                 }
             } finally {

@@ -25,11 +25,12 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,17 +46,10 @@ internal fun StitchBottomSheet(
     isBusy: Boolean
 ) {
     val strings = LocalResources.current
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        sheetState = sheetState,
-        onDismissRequest = onDismiss,
+    WikiSheetFrame(
+        onDismiss = onDismiss,
         sheetGesturesEnabled = false,
-        dragHandle = null,
-        shape = smoothCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        showDragHandle = false
     ) {
         Column(
             modifier = Modifier
@@ -111,7 +105,7 @@ internal fun StitchBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
                 TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
-                FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_stitch))
                 }
             }
@@ -139,17 +133,10 @@ internal fun GifComposeBottomSheet(
     isBusy: Boolean
 ) {
     val strings = LocalResources.current
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    ModalBottomSheet(
-        sheetState = sheetState,
-        onDismissRequest = onDismiss,
+    WikiSheetFrame(
+        onDismiss = onDismiss,
         sheetGesturesEnabled = false,
-        dragHandle = null,
-        shape = smoothCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        showDragHandle = false
     ) {
         Column(
             modifier = Modifier
@@ -228,7 +215,7 @@ internal fun GifComposeBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
             ) {
                 TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
-                FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = smoothCornerShape(24.dp)) {
+                FilledTonalButton(onClick = onConfirm, enabled = !isBusy, shape = AppShapes.card) {
                     Text(strings.getString(R.string.media_combine))
                 }
             }
@@ -263,7 +250,7 @@ private fun GifComposeOrderEditor(
     )
 
     Surface(
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.compactCard,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = Modifier.nestedScroll(CropPreviewNestedScrollBlocker)
     ) {
@@ -282,7 +269,7 @@ private fun GifComposeOrderEditor(
             ) { index, item ->
                 val isDragging = draggingIndex == index
                 Surface(
-                    shape = smoothCornerShape(12.dp),
+                    shape = AppShapes.chip,
                     color = if (isDragging) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
                     tonalElevation = if (isDragging) 4.dp else 0.dp,
                     modifier = Modifier

@@ -266,7 +266,7 @@ fun TacticalBadge(
 
 @Composable
 internal fun TacticalDot(color: Color) {
-    Box(Modifier.size(6.dp).background(color, smoothCornerShape(2.dp)))
+    AccentDot(color)
 }
 
 @Composable

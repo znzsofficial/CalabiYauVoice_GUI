@@ -56,13 +56,13 @@ import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.activity.api.ActivityApi
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ACTIVITY_PAGE_URL
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityEntry
 import com.nekolaska.calabiyau.feature.wiki.hub.WikiRoute
 import com.nekolaska.calabiyau.feature.wiki.hub.initialHubSearchSelection
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 // Keep the small article header even if the activity rotates off the index while it is open.
 internal val selectedActivitySaver = listSaver<ActivityEntry?, String>(
@@ -157,7 +157,7 @@ private fun ActivityCard(
     onOpen: () -> Unit
 ) {
     Card(
-        shape = smoothCornerShape(24.dp),
+        shape = AppShapes.card,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -219,7 +219,7 @@ private fun ActivityCard(
                 Spacer(Modifier.height(16.dp))
                 FilledTonalButton(
                     onClick = onOpen,
-                    shape = smoothCornerShape(24.dp)
+                    shape = AppShapes.card
                 ) {
                     Icon(if (activity.detailPageTitle != null) Icons.AutoMirrored.Outlined.Article else Icons.Outlined.OpenInBrowser,
                         contentDescription = null, modifier = Modifier.size(18.dp))
@@ -284,7 +284,7 @@ private fun ActivitySkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
     ) {
         items(3) {
             Card(
-                shape = smoothCornerShape(24.dp),
+                shape = AppShapes.card,
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -312,7 +312,7 @@ private fun ActivitySkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
                             modifier = Modifier
                                 .fillMaxWidth(0.42f)
                                 .height(40.dp),
-                            shape = smoothCornerShape(24.dp)
+                            shape = AppShapes.card
                         )
                     }
                 }

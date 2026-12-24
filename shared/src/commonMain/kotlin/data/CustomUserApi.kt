@@ -100,6 +100,12 @@ object CustomUserApi {
 
     private val profiles = ProfileReads(read = ::readProfile)
 
+    /** PUT replaces the whole profile. Never seed an editor from a cached or in-flight public read. */
+    suspend fun fetchProfileForEdit(wikiId: Long): ApiResult<CustomUserProfile?> = withContext(Dispatchers.IO) {
+        val query = profileQuery(null, wikiId) ?: return@withContext ApiResult.Error("Invalid Wiki ID")
+        readProfile(query)
+    }
+
     suspend fun fetchProfile(
         bid: String? = null,
         wikiId: Long? = null

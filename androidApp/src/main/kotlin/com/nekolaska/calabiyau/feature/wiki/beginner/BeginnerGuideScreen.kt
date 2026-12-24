@@ -31,6 +31,7 @@ import com.nekolaska.calabiyau.feature.wiki.beginner.model.*
 import com.nekolaska.calabiyau.feature.wiki.hub.WikiReadingScaffold
 import com.nekolaska.calabiyau.feature.wiki.hub.wikiReadingTopBarColors
 import java.net.URI
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @Composable
 fun BeginnerGuideScreen(onBack: () -> Unit, onOpenWikiUrl: (String) -> Unit) {
@@ -178,7 +179,7 @@ private fun GuideRecordCard(block: GuideBlock.Record, onOpenLink: (String) -> Un
     val typography = MaterialTheme.typography
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(18.dp),
+        shape = AppShapes.showcaseCard,
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(AppSpacing.large)) {

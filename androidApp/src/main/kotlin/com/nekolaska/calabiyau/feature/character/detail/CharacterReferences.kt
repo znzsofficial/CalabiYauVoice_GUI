@@ -23,7 +23,6 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.SectionTitle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
 
@@ -84,7 +83,7 @@ private fun SubPagesCard(
                 }
                 Surface(
                     onClick = { onOpenWikiUrl(page.wikiUrl) },
-                    shape = smoothCornerShape(14.dp),
+                    shape = AppShapes.sectionIcon,
                     color = Color.Transparent
                 ) {
                     Row(
@@ -103,7 +102,7 @@ private fun SubPagesCard(
                         }
                         Surface(
                             modifier = Modifier.size(34.dp),
-                            shape = smoothCornerShape(10.dp),
+                            shape = AppShapes.tile,
                             color = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) {
@@ -149,7 +148,7 @@ internal fun BalanceTrendEntry(onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(36.dp).clip(smoothCornerShape(12.dp)).background(colors.primaryContainer),
+                modifier = Modifier.size(36.dp).clip(AppShapes.chip).background(colors.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

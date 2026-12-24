@@ -71,7 +71,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.WikiGroupedListContent
 import com.nekolaska.calabiyau.core.ui.WikiListGroupFeedback
 import com.nekolaska.calabiyau.core.ui.WikiListTabs
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
@@ -84,12 +83,13 @@ import com.nekolaska.calabiyau.feature.wiki.hub.HubPortraitPrefetch
 import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
 import com.nekolaska.calabiyau.feature.wiki.hub.hubReadableTint
 import java.util.Calendar
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 // ════════════════════════════════════════════════════════
 //  角色列表页 —— 按阵营 Tab 展示角色卡片网格 (MD3 Expressive)
 // ════════════════════════════════════════════════════════
 
-private val CharacterCardRadius = 18.dp
+private val CharacterCardRadius = AppShapes.showcaseCardRadius
 private val CharacterGridMaxWidth = 960.dp
 private const val CHARACTER_ARTWORK_RATIO = 5f / 8f
 
@@ -241,7 +241,7 @@ private fun BirthdayDialog(onDismiss: () -> Unit) {
 @Composable
 private fun BirthdayAlert(nearest: Pair<CharacterBirthday, Int>?) {
     val texts = LocalResources.current
-    Surface(shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+    Surface(shape = AppShapes.showcaseCard, color = MaterialTheme.colorScheme.primaryContainer) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -383,7 +383,7 @@ private fun CharacterCard(
     Card(
         onClick = { onClick(portrait.current) },
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(CharacterCardRadius),
+        shape = AppShapes.showcaseCard,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
@@ -395,7 +395,7 @@ private fun CharacterCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(CHARACTER_ARTWORK_RATIO)
-                    .clip(smoothCornerShape(CharacterCardRadius)),
+                    .clip(AppShapes.showcaseCard),
                 imageModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
                     with(sharedTransitionScope) {
                         Modifier.sharedElement(
@@ -483,7 +483,7 @@ private fun CharacterGridSkeleton() = ShimmerGroup {
     ) {
         items(9) {
             Card(
-                shape = smoothCornerShape(CharacterCardRadius),
+                shape = AppShapes.showcaseCard,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 )
@@ -493,7 +493,7 @@ private fun CharacterGridSkeleton() = ShimmerGroup {
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(CHARACTER_ARTWORK_RATIO),
-                        shape = smoothCornerShape(CharacterCardRadius)
+                        shape = AppShapes.showcaseCard
                     )
                     Spacer(Modifier.height(8.dp))
                     ShimmerBox(Modifier.fillMaxWidth(0.6f).height(labelHeight))

@@ -160,7 +160,7 @@ fun CharacterSelector(
         Surface(
             modifier = modifier.fillMaxWidth(),
             onClick = { showSheet = true },
-            shape = smoothCornerShape(20.dp),
+            shape = AppShapes.mediaCard,
             color = MaterialTheme.colorScheme.surfaceContainer,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
         ) {
@@ -265,7 +265,7 @@ private fun CharacterSelectorSheet(
                         leadingIcon = if (groupMode == mode) {
                             { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         } else null,
-                        shape = smoothCornerShape(12.dp),
+                        shape = AppShapes.chip,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -283,9 +283,9 @@ private fun CharacterSelectorSheet(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(smoothCornerShape(16.dp))
+                                .clip(AppShapes.compactCard)
                                 .clickable { onSelectedNameChange(null) },
-                            shape = smoothCornerShape(16.dp),
+                            shape = AppShapes.compactCard,
                             color = if (selectedName == null) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                             border = if (selectedName == null) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null
                         ) {
@@ -373,7 +373,7 @@ private fun CharacterOptionCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .widthIn(min = 76.dp)
-            .clip(smoothCornerShape(16.dp))
+            .clip(AppShapes.compactCard)
             .semantics { this.selected = selected }
             .clickable(onClick = onClick)
             .padding(4.dp)

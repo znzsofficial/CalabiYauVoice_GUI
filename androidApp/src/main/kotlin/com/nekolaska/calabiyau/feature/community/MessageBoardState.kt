@@ -51,6 +51,9 @@ internal class MessageBoardState(
 
     val userInfo get() = identity.user
     val profile get() = identity.profile
+    val sessionVersion get() = identity.version
+    fun acceptProfile(owner: Long, version: Long, profile: CustomUserProfile?) =
+        identity.acceptProfile(owner, version, profile)
     val identityLoaded get() = identity.loaded
     val verifyingIdentity get() = identity.verifying
     private val identityCookie get() = identity.verifiedCookie

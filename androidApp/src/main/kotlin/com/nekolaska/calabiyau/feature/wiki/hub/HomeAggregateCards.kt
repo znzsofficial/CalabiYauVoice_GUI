@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import util.wikiPathEncode
 
 // ────────────────────────────────────────────
@@ -74,7 +73,7 @@ internal fun ContentBlockCard(
     var expanded by rememberSaveable(title) { mutableStateOf(true) }
     val expandedDescription = stringResource(if (expanded) R.string.csv_expanded else R.string.csv_collapsed)
     val blockCardShape = AppShapes.card
-    val clickableShape = smoothCornerShape(14.dp)
+    val clickableShape = AppShapes.sectionIcon
     val colors = MaterialTheme.colorScheme
     val material = rememberHubPanelMaterial(0.30f)
     Surface(

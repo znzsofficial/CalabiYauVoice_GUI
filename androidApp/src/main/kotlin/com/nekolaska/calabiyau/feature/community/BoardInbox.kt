@@ -15,7 +15,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -25,15 +24,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.WikiErrorCard
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.ReplyNotification
 
 @Composable
 internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, onLogin: () -> Unit,
                         onOpen: (Long,Long) -> Unit, modifier: Modifier,
-                        position: LazyListState = remember { LazyListState() }) {
+                        position: LazyListState = remember { LazyListState() },
+                        filterContent: (@Composable () -> Unit)? = null) {
     val owner = state.listOwner
     val issue = state.issue
     val pageIssue = state.pageIssue
@@ -42,22 +42,27 @@ internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, o
                 .fillMaxWidth()
                 .navigationBarsPadding()
         ) {
-            Row(
+            FlowRow(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = { if (isOpen()) state.markRead(owner) },
-                    enabled = state.canMarkRead && state.unread > 0,
-                    shape = smoothCornerShape(10.dp)
-                ) { Text(stringResource(R.string.core_ui_mark_all)) }
-                IconButton(
-                    onClick = state::refresh,
-                    enabled = !state.loading
-                ) { Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.core_ui_refresh_notifications)) }
+                filterContent?.invoke() ?: Spacer(Modifier.width(1.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = { if (isOpen()) state.markRead(owner) },
+                        enabled = state.canMarkRead && state.unread > 0,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = AppShapes.compactCard
+                    ) { Text(stringResource(R.string.core_ui_mark_all)) }
+                    IconButton(
+                        onClick = state::refresh,
+                        enabled = !state.loading
+                    ) { Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.core_ui_refresh_notifications)) }
+                }
             }
             LazyColumn(
                 Modifier.weight(1f),
@@ -96,28 +101,11 @@ internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, o
                     ) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp) }
                 }
                 if (!state.loading && state.items.isEmpty() && issue == null) item {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.NotificationsOff,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .alpha(0.5f),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(stringResource(R.string.core_ui_no_notifications), style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            stringResource(R.string.core_ui_notification_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    CommunityEmptyState(
+                        icon = Icons.Outlined.NotificationsOff,
+                        title = stringResource(R.string.core_ui_no_notifications),
+                        subtitle = stringResource(R.string.core_ui_notification_hint)
+                    )
                 }
                 if (pageIssue != null) item(key = "notification-page-issue") {
                     NotificationIssueCard(
@@ -132,7 +120,7 @@ internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, o
                         onClick = { state.more(owner) },
                         enabled = !state.loading,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp)
+                        shape = AppShapes.chip
                     ) { Text(stringResource(R.string.core_ui_more)) }
                 }
             }
@@ -169,7 +157,7 @@ private fun NotificationItem(item: ReplyNotification, enabled: Boolean, onClick:
     val readStatus = stringResource(if (item.read) R.string.core_ui_read else R.string.core_ui_unread)
     Surface(
         color = if (item.read) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = smoothCornerShape(14.dp),
+        shape = AppShapes.compactCard,
         modifier = Modifier
             .fillMaxWidth()
             .semantics { stateDescription = readStatus }

@@ -204,9 +204,16 @@ internal fun WikiListTabs(
             }
         }
         if (scroll) {
-            PrimaryScrollableTabRow(selectedTabIndex = selected, containerColor = containerColor, edgePadding = 0.dp, tabs = tabs)
+            PrimaryScrollableTabRow(
+                selectedTabIndex = selected,
+                containerColor = containerColor,
+                edgePadding = 0.dp,
+                indicator = { AppTabIndicator(selectedTabIndex = selected) },
+                divider = { AppTabDivider() },
+                tabs = tabs
+            )
         } else {
-            PrimaryTabRow(selectedTabIndex = selected, containerColor = containerColor, tabs = tabs)
+            AppTabRow(selectedTabIndex = selected, containerColor = containerColor, tabs = tabs)
         }
     }
 }

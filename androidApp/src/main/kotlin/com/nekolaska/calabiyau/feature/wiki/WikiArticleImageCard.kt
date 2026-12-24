@@ -40,7 +40,6 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.core.wiki.WikiImageUrls
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -87,7 +86,7 @@ internal fun WikiArticleImageCard(
     val urls = remember(imageUrl) { wikiArticleImageUrls(imageUrl) }
     Card(
         onClick = onClick,
-        shape = smoothCornerShape(20.dp),
+        shape = AppShapes.mediaCard,
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
@@ -144,7 +143,7 @@ internal fun WikiArticleImageCard(
 
 @Composable
 internal fun WikiArticleImageSkeleton(horizontal: Boolean, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = smoothCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(modifier = modifier, shape = AppShapes.mediaCard, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         ArticleCardContent(horizontal, title = null) { ShimmerBox(Modifier.fillMaxSize(), AppShapes.chip) }
     }
 }

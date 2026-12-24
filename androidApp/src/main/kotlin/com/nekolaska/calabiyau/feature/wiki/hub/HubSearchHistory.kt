@@ -27,8 +27,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.nekolaska.calabiyau.R
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import data.SharedJson
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 private fun historyTerms(terms: List<String>) = terms.asSequence()
     .map(String::trim)
@@ -72,7 +72,7 @@ internal fun HubSearchHistoryRows(history: HubSearchHistory, onChoose: (String) 
     }
     history.terms.forEach { term ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = { onChoose(term) }, modifier = Modifier.weight(1f), shape = smoothCornerShape(16.dp),
+            Surface(onClick = { onChoose(term) }, modifier = Modifier.weight(1f), shape = AppShapes.compactCard,
                 color = colors.surfaceContainerHighest.copy(alpha = 0.55f)) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.History, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)

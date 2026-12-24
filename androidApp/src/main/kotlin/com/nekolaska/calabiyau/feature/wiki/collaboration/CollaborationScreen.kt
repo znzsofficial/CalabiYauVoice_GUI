@@ -18,6 +18,7 @@ import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.collaboration.api.CollaborationApi
 import com.nekolaska.calabiyau.feature.wiki.collaboration.model.*
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 private const val FILTER_ALL = "全部"
 private const val FILTER_TIMELINE = "时间轴"
@@ -148,14 +149,14 @@ private fun SectionTitle(title: String, count: Int, icon: androidx.compose.ui.gr
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
     ) {
         Surface(
-            shape = smoothCornerShape(14.dp),
+            shape = AppShapes.sectionIcon,
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.padding(8.dp).size(20.dp))
         }
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(stringResource(R.string.catalog_ui_items, count.toString()), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -167,7 +168,7 @@ private fun TimelineYearCard(year: CollaborationTimelineYear) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    shape = smoothCornerShape(14.dp),
+                    shape = AppShapes.sectionIcon,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
@@ -175,7 +176,7 @@ private fun TimelineYearCard(year: CollaborationTimelineYear) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(year.year, style = MaterialTheme.typography.titleMedium.tacticalTabular(), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Surface(shape = smoothCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Surface(shape = AppShapes.chip, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Text(stringResource(R.string.catalog_ui_items, year.items.size.toString()), modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -214,7 +215,7 @@ private fun CollaborationEventCard(event: CollaborationEvent, onPreviewImage: (S
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(
-                    shape = smoothCornerShape(14.dp),
+                    shape = AppShapes.sectionIcon,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
@@ -223,7 +224,7 @@ private fun CollaborationEventCard(event: CollaborationEvent, onPreviewImage: (S
                 Text(event.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             }
             event.sectionTitle?.takeIf { it.isNotBlank() }?.let { section ->
-                Surface(shape = smoothCornerShape(16.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Surface(shape = AppShapes.compactCard, color = MaterialTheme.colorScheme.tertiaryContainer) {
                     Text(
                         section,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -239,7 +240,7 @@ private fun CollaborationEventCard(event: CollaborationEvent, onPreviewImage: (S
             }
             if (event.content.isNotBlank()) {
                 Surface(
-                    shape = smoothCornerShape(20.dp),
+                    shape = AppShapes.mediaCard,
                     color = MaterialTheme.colorScheme.surfaceContainer
                 ) {
                     Text(
@@ -251,7 +252,7 @@ private fun CollaborationEventCard(event: CollaborationEvent, onPreviewImage: (S
                 }
             }
             event.publishInfo?.takeIf { it.isNotBlank() }?.let { publishInfo ->
-                Surface(shape = smoothCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Surface(shape = AppShapes.sectionIcon, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Text(
                         publishInfo,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -284,7 +285,7 @@ private fun InfoPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text
 
 @Composable
 private fun EventImage(imageUrl: String, onClick: () -> Unit) {
-    Card(onClick = onClick, shape = smoothCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+    Card(onClick = onClick, shape = AppShapes.detailCard, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Box(contentAlignment = Alignment.BottomEnd) {
             AsyncImage(
                 model = imageUrl,

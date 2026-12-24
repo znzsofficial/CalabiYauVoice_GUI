@@ -50,7 +50,6 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.WikiIconBox
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.imprint.api.ImprintApi
 import com.nekolaska.calabiyau.feature.wiki.imprint.model.ImprintItem
@@ -227,7 +226,7 @@ private fun ImprintItemSkeleton() {
     Surface(shape = AppShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                ShimmerBox(Modifier.size(62.dp), shape = smoothCornerShape(18.dp))
+                ShimmerBox(Modifier.size(62.dp), shape = AppShapes.showcaseCard)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ShimmerBox(Modifier.fillMaxWidth(0.7f).height(with(density) { typography.titleSmall.lineHeight.toDp() }))
                     ShimmerBox(Modifier.width(52.dp).height(with(density) { typography.labelMedium.lineHeight.toDp() } + 12.dp), shape = AppShapes.chip)
@@ -243,7 +242,7 @@ private fun ImprintItemSkeleton() {
 private fun ImprintSkeletonChipRow(widths: List<androidx.compose.ui.unit.Dp>) {
     Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         widths.forEach { width ->
-            ShimmerBox(Modifier.width(width).height(32.dp), shape = smoothCornerShape(16.dp))
+            ShimmerBox(Modifier.width(width).height(32.dp), shape = AppShapes.compactCard)
         }
     }
 }
@@ -270,7 +269,7 @@ private fun ImprintItemCard(item: ImprintItem, onPreviewImage: (String, String) 
                     imageUrl = item.imageUrl,
                     fallbackIcon = Icons.Outlined.MilitaryTech,
                     size = 62.dp,
-                    shape = smoothCornerShape(18.dp),
+                    shape = AppShapes.showcaseCard,
                     contentDescription = item.name,
                     modifier = item.imageUrl?.let { Modifier.clickable { onPreviewImage(it, item.name) } } ?: Modifier
                 )

@@ -153,7 +153,7 @@ fun LogsDialog(logs: List<String>, onDismiss: () -> Unit) {
                             val isError = log.startsWith("[错误]")
                             Surface(
                                 color = if (isError) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
-                                shape = smoothCornerShape(8.dp)
+                                shape = AppShapes.badge
                             ) {
                                 Text(
                                     text = log,

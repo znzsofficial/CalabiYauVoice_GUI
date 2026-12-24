@@ -23,6 +23,7 @@
 | 页面／功能区 | 主语域 | 局部借用 | 底面与壁纸策略 |
 | --- | :---: | --- | --- |
 | Wiki Hub 首页、二级聚合页 | **A** | 无 | Hub 壁纸 + `rememberHubPanelMaterial` / `hubPanelGlass` |
+| 社区（广场、板块、讨论详情、发帖、消息、我的、用户资料弹层）与账号资料编辑 | **A** | 计数、时间与字数开启 `tnum` | 非壁纸区，顶栏、Tab 与主体统一 `background` |
 | 角色／武器／地图一览、图鉴（道具、时装、武器外观、玩家装饰、活动）、成就 | **A** | 计数与等级开启 `tnum` | Hub 壁纸透明底或统一浅透底板（见 §2.3） |
 | 角色详情、武器详情（含弦溯页签）、地图详情、图鉴详情弹层、超弦体天赋 | **A** | 武器基础参数／伤害表／弦溯参数借用 `TacticalSpecTile` 与 `tnum` | 常规主题实底（顶图保留画册展台或满宽立绘） |
 | 原生阅读页（新人指南、玩法系统、弦化、超弦体定位、弦能增幅网络、玩家等级、游戏 Tips、喵言喵语、战斗模式／移动端战斗模式） | **A** | 弦能增幅网络能量表、玩家等级经验表借用 `TacticalSpecTile` 与 `tnum` | 统一 `WikiReadingScaffold` 通栏渐隐底（见 §2.3） |
@@ -39,6 +40,7 @@
 - **整页采用 B「战术情报」**：核心任务是查数值排名、比对参数档位、配卡算点、开关配置或高频检索下载，且页面不以大幅原画为主角时采用。
 - **整页保持 A「柔光画册」**：以壁纸、角色立绘、皮肤原画、地图插画、勋章展台或剧情长文为主角时采用，禁止整页套用 `1dp` 硬边框或 `2dp` 顶线破坏画册呼吸感。
 - **A 内局部借用 B 规格表**：图文混合详情页或资料页外层保持 A 语域柔光卡片，内部的纯数值矩阵或键值对网格（如武器伤害／参数、弦能增幅网络能量表、玩家等级经验表）直接复用 `TacticalSpecTile` 与 `tacticalTabular()`。
+- **A/B 共享交互壳层边界**：顶栏底色与高度、Tab 栏与指示器、搜索栏、底部弹层外壳（`WikiSheetFrame`）、加载骨架、错误卡与空态节奏在全站保持一致；A/B 语域差异只落在**内容卡片本体与局部数值组件**上，避免因弹层、控件和空态双轨并行而产生“两个 App 拼在一起”的割裂感。
 
 ---
 
@@ -46,9 +48,16 @@
 
 以下规则同时适用于语域 A 与语域 B，新增或重构任意页面均须遵守。
 
-### 2.1 形状、色阶与对比度
+### 2.1 形状、色阶、Token 速查与对比度
 
-- **统一 G2 连续圆角**：卡片、图槽、芯片、输入框、弹层与胶囊统一使用 `smoothCornerShape`、`AppShapes` 或 `TacticalStyle`，**禁止新增原生 `RoundedCornerShape`**（头像、下拉框、芯片均包含在内）。
+- **统一 G2 连续圆角**：卡片、图槽、芯片、输入框、弹层与胶囊统一使用 `smoothCornerShape`、`AppShapes` 或 `TacticalStyle`，**禁止新增原生 `RoundedCornerShape`**（头像、下拉框、芯片均包含在内）。`AppTheme.appShapes` 直接复用 `AppShapes.*Radius`，避免两处重复写数字。
+
+| 语义层 | 语域 A（`AppShapes`） | 语域 B（`TacticalStyle`） | 共用尺寸 / 锚点（`AppSizes` / `CommonComponents`） |
+| --- | --- | --- | --- |
+| 底部弹层 / 弹窗 | `sheet (28dp)` / `dialog (28dp)` | 复用 `WikiSheetFrame`（`28dp`） | 统一手柄与 `tonalElevation = 0.dp` |
+| 主卡片 | `card (24dp)`（详情主卡 `22dp`） | `card (14dp)` + `1dp` 细框 | `AccentDot` 统一 `6dp CircleShape` 普通圆点 |
+| 次级 / 内嵌卡 | `compactCard (16dp)` | `compactCard (12dp)` / `tile (10dp)` | `touchTarget = 48dp`、`iconFrame = 36dp` |
+| 芯片 / 徽标 | `chip (12dp)` / `capsule` | `badge (8dp)` / `pill (6dp)` | `AppTabRow` 圆角胶囊短指示器（`3dp` 高） |
 - **禁止破坏主题的硬编码色**：不得写死纯白／纯黑背景或固定浅色文字导致深色、AMOLED 或动态配色失真；确需覆盖亮／暗图的角标（如大图预览关闭钮、磨砂品质胶囊）统一使用公共暗色磨砂样式并保证可读性。
 - **成对使用容器色与前景色**：高亮胶囊、选中态标签或强调条使用 `primaryContainer` / `secondaryContainer` / `tertiaryContainer` 时，前景文字必须配对使用 `onPrimaryContainer` / `onSecondaryContainer` / `onTertiaryContainer`，**禁止用 `primary` 直接叠在半透明 `primaryContainer` 上**（动态种子色或 AMOLED 下对比度不足）。
 - **品质色独立且分深浅明度**：各模式品质体系不跨图鉴强行换算；在浅色／深色模式下为品质顶线、色点与标签提供经过明度校准的色值，避免浅色底上出现低对比刺眼高亮色。
@@ -68,17 +77,17 @@
 
 ### 2.3 顶栏、页签、底面与转场
 
-- **非壁纸页底色统一**：设置、资源下载、下载历史等非 Hub 壁纸页面，`Scaffold` 与 `TopAppBar` 统一使用 `MaterialTheme.colorScheme.background`，消除顶栏、底部操作条与正文间的生硬灰带。
+- **非壁纸页底色统一**：社区、设置、资源下载、下载历史等非 Hub 壁纸页面，`Scaffold`、`TopAppBar` 与页签容器统一使用 `MaterialTheme.colorScheme.background`，消除顶栏、页签、底部操作条与正文间的生硬灰带。
 - **阅读底面（`WikiReadingScaffold`）**：PC 游戏设置、玩家等级、新人指南、玩法系统、弦化／超弦体定位／弦能增幅网络、游戏 Tips、喵言喵语及战斗模式共用 `WikiReadingScaffold`：
   - 手机端阅读底必须**通栏**；有壁纸时壁纸在顶栏下整宽可见，从实测顶栏高度自然淡入正文，禁止在手机端套桌面式居中衬底挤出两侧狭长壁纸条。
   - 宽屏可收正文行宽（常规 `720dp`、参考数据页 `reference = true` 为 `780dp`），正文区不额外叠一层更窄的 `widthIn` 导致与顶栏左右错位。
   - 无壁纸走同一主题实底；有壁纸时按最不利壁纸亮度保护 4.5:1 对比，实底偏淡的主题强调色回退至可读正文色。
-- **跨页签（Tab）视觉一致**：同页多个 Tab 切换时，顶栏底色、Tab 容器底色、指示器样式与页面水平外边距必须保持一致，不得切 Tab 发生色带、边距或指示器跳变；未选中 Tab 文字使用 `onSurfaceVariant`，与选中态 `primary` 明确区分主次。
+- **跨页签（Tab）视觉一致**：同页多个 Tab 切换时，顶栏底色、Tab 容器底色、指示器样式与页面水平外边距必须保持一致，不得切 Tab 发生色带、边距或指示器跳变；未选中 Tab 文字使用 `onSurfaceVariant`，与选中态 `primary` 明确区分主次。主 Tab 栏统一复用 `AppTabRow`（`AppTabIndicator` 圆形胶囊短指示器、`AppTabDivider`），可滚动 Tab 统一使用 `PrimaryScrollableTabRow` + `AppTabIndicator`，不再混用默认 `SecondaryIndicator` 或 `SecondaryScrollableTabRow`。
 - **共享元素转场**：仅图像节点自身参与 `sharedElement` 转场，列表页与详情页必须挂载在同等语义的图像节点上（避免一端挂带背景圆角容器、另一端挂裸图片引起动画末尾跳闪）。
 
 ### 2.4 弹层、筛选、热区与虚拟化
 
-- **公共弹层外壳**：所有底部弹层优先复用 `core/ui/WikiSheetComponents.kt` 的 `WikiSheetFrame`、`WikiScrollableSheet`、`WikiContentSheet` 与 `WikiSelectionSheet`，不零散手写 `ModalBottomSheet` 导致圆角或 `tonalElevation` 不一。
+- **公共弹层外壳**：所有底部弹层统一复用 `core/ui/WikiSheetComponents.kt` 的 `WikiSheetFrame`、`WikiScrollableSheet`、`WikiContentSheet` 与 `WikiSelectionSheet`，不零散手写 `ModalBottomSheet` 导致圆角或 `tonalElevation` 不一。需要禁用下滑手势或隐藏手柄的图片编辑／裁剪类弹层，使用 `WikiSheetFrame(sheetGesturesEnabled = false, showDragHandle = false)`。
 - **弹层收口规范**：筛选或详情弹层底部使用固定分隔线 + 紧凑 `FilledTonalButton` 或双动作栏（「重置／完成」「Wiki 原文／关闭」等），**禁止突兀的全宽裸 `TextButton("关闭")`**，长筛选弹层的底部动作栏固定在滚动区外。
 - **触控热区与无障碍语义**：
   - 独立可点击图标按钮与操作胶囊保持至少 `48dp` 触控目标，禁止把收藏、关闭或操作按钮硬压至 `28dp–36dp`。视觉尺寸 `< 48dp` 的圆形／胶囊按钮，统一用外层 `IconButton` 或无波纹 `48dp` 容器承接点击，并通过共享 `MutableInteractionSource` 把水波纹收在内层图形内；**禁止**在 `Surface(onClick)` 上写 `.minimumInteractiveComponentSize().size(32.dp)`（实际可点区仍会被 `size` 压小）或让 `48dp` 波纹溢到 `34dp` 胶囊外。
@@ -163,12 +172,12 @@ B 语域公共样式与组件集中于 [`core/ui/TacticalStyle.kt`](../androidAp
 | `TextStyle.tacticalTabular()` | 为数值开启 `fontFeatureSettings = "tnum"` 等宽数字。 |
 | `TacticalCard` | 标准细框容器：支持 `compact`（`12dp`/`14dp`）、`highlighted` 描边、自动联动 `contentColorFor(containerColor)`、非空 `accentColor` 自动绘制顶部 `2dp` 强调线及 `onClick`。`SettingsCard` 直接委托此组件。 |
 | `TacticalFramedIcon` | `36dp`（可调）+ `10dp` 圆角 + `surfaceContainerHigh` + `1dp` 细框图标槽。`SettingsFramedIcon` 直接委托此组件。 |
-| `TacticalDot` | `6dp / 2dp` 圆角方点，供分区标题、徽标、筛选芯片、选项行与模块状态共用，取代 `CircleShape` 圆点。 |
+| `TacticalDot` | 委托公共 `AccentDot`（`6dp CircleShape` 普通圆点），供全站 A/B 语域分区标题、徽标、筛选芯片、板块胶囊与状态统一使用，避免几何基因分裂。 |
 | `TacticalBadge` | `8dp` 细框紧凑胶囊，支持前置 `TacticalDot`、`highlighted` 主色容器与 `tabular` 等宽数字。 |
 | `TacticalFilterChip` | `8dp` 细框筛选芯片（`>= 48dp` 触控区、可选前置 `TacticalDot`、`primaryContainer`/`onPrimaryContainer` 选中态、`tnum` 标签）。 |
 | `TacticalSelectionRow` | `12dp` 细框单选／多选弹层行（整行唯一 `selectable`/`toggleable`、成对 `onPrimaryContainer` 控件色、禁用态自动降对比度）。 |
 | `TacticalEmptyResults` | B 语域紧凑细框空态卡（自定义语义图标、`tnum` 文案与 `tileShape` 操作钮），不混用 A 语域胶囊空态。 |
-| `TacticalSectionHeader` | `TacticalDot` + 粗体标题 + `FlowRow` 右侧计数胶囊／动作，取代被禁止的左侧竖条。 |
+| `TacticalSectionHeader` | `TacticalDot`（`6dp` 圆点） + 粗体标题 + `FlowRow` 右侧计数胶囊／动作，取代被禁止的左侧竖条。 |
 | `TacticalSpecTile` | `10dp` 细框规格瓦片（`surfaceContainer` + `1dp` 细框），展示「标签 + `tnum` 数值 + 可选对比基线／涨跌差值」。 |
 | `WikiErrorCard(tactical = true)` | 位于 [`WikiListGroupError.kt`](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/ui/WikiListGroupError.kt)，为 B 语域局部失败卡提供 `12dp` 细框与 `tileShape` 动作钮。 |
 
@@ -219,7 +228,7 @@ B 语域公共样式与组件集中于 [`core/ui/TacticalStyle.kt`](../androidAp
 
 ### 设计红线（改 UI 前必查）
 
-1. **禁止粗左侧彩条装饰**（`border-left` / `4dp × 16dp` 左侧竖条）；需要强调时，B 语域用 `2dp` 顶线或 `6dp / 2dp` 圆角方点，A 语域用轻柔氛围底色或 `6dp` 色点。
+1. **禁止粗左侧彩条装饰**（`border-left` / `4dp × 16dp` 左侧竖条）；需要强调时，B 语域用 `2dp` 顶线或 `AccentDot`（`6dp` 圆点），A 语域用轻柔氛围底色或 `AccentDot`。
 2. **禁止套娃卡片、多层重 Chrome 与整组非虚拟化**：避免卡片套卡片再套边框，避免首屏筛选或预览头堆叠超过两行控件，禁止用 `forEach` 将整组长列表塞进单个 `LazyColumn` item。
 3. **禁止裸列表分割线与原生硬圆角**：图鉴、搜打撤（含骨架屏）、首页「更多资料」与资源下载列表不退化成 `Row + HorizontalDivider`；禁止新增原生 `RoundedCornerShape`。
 4. **禁止混拼 A/B 语域与割裂跨 Tab 样式**：不在同一页面或弹层内混排有框 B 语域卡与无框 A 语域选项行，不让同页不同 Tab 在底色、指示器与外边距上跳变。

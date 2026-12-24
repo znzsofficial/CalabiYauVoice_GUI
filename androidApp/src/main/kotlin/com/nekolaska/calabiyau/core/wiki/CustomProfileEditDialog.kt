@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -229,6 +228,7 @@ internal fun CustomProfileEditDialog(
     val editorUsable = issue?.failure?.reopenEditor != true
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
+        shape = AppShapes.dialog,
         title = { Text(strings.getString(R.string.ui_edit_custom_profile)) },
         text = {
             Column(
@@ -301,6 +301,7 @@ internal fun CustomProfileEditDialog(
                     supportingText = { Text("${customName.length}/30") },
                     singleLine = true,
                     enabled = !isBusy,
+                    shape = AppShapes.compactCard,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -311,6 +312,7 @@ internal fun CustomProfileEditDialog(
                     supportingText = { Text("${badge.length}/20") },
                     singleLine = true,
                     enabled = !isBusy,
+                    shape = AppShapes.compactCard,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -321,6 +323,7 @@ internal fun CustomProfileEditDialog(
                     supportingText = { Text("${bio.length}/200") },
                     enabled = !isBusy,
                     minLines = 2,
+                    shape = AppShapes.compactCard,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -410,7 +413,7 @@ fun CustomProfileAvatar(
                         .firstOrNull()?.uppercase() ?: "?",
                     style = textStyle,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
             }
         }

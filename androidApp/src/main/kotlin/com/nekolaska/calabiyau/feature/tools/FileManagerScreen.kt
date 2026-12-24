@@ -49,7 +49,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -81,9 +80,9 @@ import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.FullscreenImageDialog
 import com.nekolaska.calabiyau.core.ui.WikiErrorCard
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.ZoomableImage
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import java.io.File
 
 data class FileManagerDirectoryPickerConfig(
@@ -375,15 +374,11 @@ private fun FileManagerMenu(
     fun menuAction(action: () -> Unit): () -> Unit = {
         if (state.ready && state.menu == menu && state.confirmation == null) action()
     }
-    ModalBottomSheet(
-        onDismissRequest = { state.closeMenu() },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = AppShapes.sheet
-    ) {
+    WikiSheetFrame(onDismiss = { state.closeMenu() }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // ModalBottomSheet already consumes its default bottom safe inset.
+                // WikiSheetFrame already consumes its default bottom safe inset.
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.screen, vertical = AppSpacing.medium)
@@ -522,7 +517,7 @@ private fun FileManagerConfirmation(
                     isError = nameError != null,
                     supportingText = nameError?.let { message -> { Text(message) } },
                     enabled = !isMutating,
-                    shape = smoothCornerShape(16.dp)
+                    shape = AppShapes.compactCard
                 )
             },
             shape = AppShapes.dialog,

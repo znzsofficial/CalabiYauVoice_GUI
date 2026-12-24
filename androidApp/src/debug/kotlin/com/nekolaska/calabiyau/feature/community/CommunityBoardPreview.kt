@@ -14,6 +14,9 @@ import data.*
 @Preview(widthDp = 393, heightDp = 820, locale = "zh-rCN")
 @Composable internal fun CommunityThreadPreview() = BoardFixture(true)
 
+@Preview(widthDp = 320, heightDp = 720, locale = "en", fontScale = 1.5f, uiMode = 32)
+@Composable internal fun CommunityLongGuestPreview() = BoardFixture(true, guestName = "访客昵称".repeat(5))
+
 @Preview(widthDp = 393, heightDp = 820, locale = "zh-rCN")
 @Composable internal fun CommunityBoardsPreview() = BoardFixture(false, CommunityTab.BOARDS)
 
@@ -23,11 +26,11 @@ import data.*
 @Preview(widthDp = 393, heightDp = 820, locale = "zh-rCN")
 @Composable internal fun CommunityInboxPreview() = BoardFixture(false, CommunityTab.INBOX)
 
-@Composable private fun BoardFixture(thread: Boolean, tab: CommunityTab = CommunityTab.FEED) {
+@Composable private fun BoardFixture(thread: Boolean, tab: CommunityTab = CommunityTab.FEED, guestName: String? = null) {
     val scope = rememberCoroutineScope()
     val state = remember {
         val prefs = object : BoardPreferences {
-            override var nickname: String? = null
+            override var nickname: String? = guestName
             override var postAsGuest = true
             override var guestId: String? = null
             override var draftsJson: String? = null

@@ -22,21 +22,34 @@ import androidx.compose.ui.unit.dp
 /** One bounded scroll owner for both short and long detail/selection sheets. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WikiSheetFrame(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun WikiSheetFrame(
+    onDismiss: () -> Unit,
+    dismissEnabled: Boolean = true,
+    sheetGesturesEnabled: Boolean = dismissEnabled,
+    showDragHandle: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
     // Material3's default modalWindowInsets already pads AND consumes safeDrawing
     // (top/bottom, including IME). Child spacing is visual breathing room, not system insets.
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (dismissEnabled) onDismiss() },
+        sheetGesturesEnabled = sheetGesturesEnabled,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = dismissEnabled,
+            shouldDismissOnClickOutside = dismissEnabled
+        ),
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = AppShapes.sheet,
         tonalElevation = 0.dp,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
-            )
-        },
+        dragHandle = if (showDragHandle) {
+            {
+                BottomSheetDefaults.DragHandle(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
+                )
+            }
+        } else null,
         content = content
     )
 }
@@ -99,7 +112,7 @@ fun SelectionOptionRow(
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().semantics { this.selected = selected },
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.compactCard,
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
         } else {

@@ -43,7 +43,6 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.SectionTitle
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.feature.weapon.detail.model.WEAPON_ARTWORK_HEADING
 import com.nekolaska.calabiyau.feature.weapon.detail.model.WeaponArtwork
@@ -105,7 +104,7 @@ private fun WeaponArtworkSheet(artworks: List<WeaponArtwork>, onOpenOriginal: ()
 private fun WeaponArtworkCard(artwork: WeaponArtwork, onClick: () -> Unit) {
     val texts = LocalResources.current
     Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = smoothCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        shape = AppShapes.showcaseCard, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val previewUrl = artwork.previewUrl ?: artwork.originalUrl
             if (previewUrl != null) {

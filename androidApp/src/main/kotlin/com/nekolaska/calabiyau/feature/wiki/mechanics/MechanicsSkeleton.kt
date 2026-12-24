@@ -21,6 +21,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.*
 import com.nekolaska.calabiyau.feature.wiki.mechanics.model.MechanicsKind
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 // Used only to size the cold-load silhouettes before any source sections are available.
 private val roleChipLabels = listOf("概览", "突击", "决斗", "守护", "支援", "先锋", "控场", "更新改动历史")
@@ -186,7 +187,7 @@ private fun LazyGridScope.headingSkeleton() {
 private fun LazyGridScope.mediaSkeleton(illustration: Boolean) {
     item(span = { GridItemSpan(maxLineSpan) }) {
         MechanicsMediaLayout(
-            stage = if (!illustration) null else { modifier -> ShimmerBox(modifier, smoothCornerShape(14.dp)) },
+            stage = if (!illustration) null else { modifier -> ShimmerBox(modifier, AppShapes.sectionIcon) },
             leading = { ShimmerBox(Modifier.size(40.dp), AppShapes.sectionIcon) },
             trailing = { ShimmerBox(Modifier.size(AppSizes.iconSmall)) }
         ) {

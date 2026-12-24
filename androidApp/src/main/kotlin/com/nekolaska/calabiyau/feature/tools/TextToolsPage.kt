@@ -38,7 +38,6 @@ import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import java.io.BufferedReader
 import java.io.File
@@ -331,7 +330,7 @@ internal fun TextToolsPage(
                             selectedId = clip.id
                         },
                         enabled = !isBusy,
-                        shape = smoothCornerShape(20.dp)
+                        shape = AppShapes.mediaCard
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null)
                         Spacer(Modifier.size(6.dp))
@@ -341,7 +340,7 @@ internal fun TextToolsPage(
                     FilledTonalButton(
                         onClick = { normalizeSort() },
                         enabled = !isBusy,
-                        shape = smoothCornerShape(20.dp)
+                        shape = AppShapes.mediaCard
                     ) { Text(strings.getString(R.string.media_sort)) }
                 }
 
@@ -420,7 +419,7 @@ internal fun TextToolsPage(
                             selected = selected,
                             onClick = { snapMs = step },
                             label = { Text("$step", style = MaterialTheme.typography.labelLarge.tacticalTabular()) },
-                            shape = smoothCornerShape(16.dp),
+                            shape = AppShapes.compactCard,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -543,7 +542,7 @@ internal fun TextToolsPage(
                         },
                         label = { Text(strings.getString(R.string.media_subtitle_text)) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = smoothCornerShape(12.dp),
+                        shape = AppShapes.chip,
                         minLines = 2
                     )
                 }
@@ -562,7 +561,7 @@ internal fun TextToolsPage(
                         .fillMaxWidth()
                         .background(
                             if (clip.id == selectedId) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                            smoothCornerShape(10.dp)
+                            AppShapes.tile
                         )
                         .clickable { selectedId = clip.id }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -801,7 +800,7 @@ private fun ExportTimelineDialog(
                     label = { Text(strings.getString(R.string.media_time_offset_ms)) },
                     isError = shift == null,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = smoothCornerShape(12.dp),
+                    shape = AppShapes.chip,
                     singleLine = true
                 )
                 Text(
@@ -821,7 +820,7 @@ private fun ExportTimelineDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
         },
-        shape = smoothCornerShape(28.dp)
+        shape = AppShapes.sheet
     )
 }
 

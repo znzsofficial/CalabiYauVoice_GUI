@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
+import com.nekolaska.calabiyau.core.ui.AppTabRow
 import com.nekolaska.calabiyau.core.ui.WikiRichText
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.game.model.FieldGuideBlock.Kind
@@ -40,9 +41,10 @@ internal fun MobileRankedModeReader(ranked: MobileRankedSections, onOpenLink: (S
     val selectedColor = if (hasWallpaper) colors.onSurface else TabRowDefaults.primaryContentColor
     val unselectedColor = colors.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(
+        AppTabRow(
             selectedTabIndex = panel.ordinal,
-            containerColor = if (hasWallpaper) Color.Transparent else colors.surface
+            containerColor = if (hasWallpaper) Color.Transparent else colors.surface,
+            indicatorColor = selectedColor
         ) {
             RankPanel.entries.forEach { item ->
                 Tab(

@@ -20,7 +20,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import com.nekolaska.calabiyau.core.ui.AppTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -109,7 +109,7 @@ internal fun PcGameSettingsPageLayout(
                         OpenWikiActionButton(wikiUrl = PC_GAME_SETTINGS_PAGE_URL, onOpenWikiUrl = onOpenWikiUrl)
                     }
                 )
-                PrimaryTabRow(selectedTabIndex = view.ordinal, containerColor = Color.Transparent) {
+                AppTabRow(selectedTabIndex = view.ordinal, containerColor = Color.Transparent) {
                     PcSettingsView.entries.forEach { option ->
                         val selected = view == option
                         Tab(

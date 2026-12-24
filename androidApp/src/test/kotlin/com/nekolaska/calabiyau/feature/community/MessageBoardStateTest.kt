@@ -35,6 +35,30 @@ internal class TestBoardPreferences : BoardPreferences {
 }
 
 class MessageBoardStateTest {
+    @Test fun editorReceiptWinsOverLateProfileReadAndCannotCrossSessions() = runBlocking {
+        val session = WikiCookieSession()
+        session.guard.observe("A")
+        val delayed = CompletableDeferred<CustomUserProfile>()
+        val board = MessageBoardState(this, TestBoardPreferences(), { "A" }, session = session,
+            fetchSession = { ApiResult.Success(UserSession("Alice", 1)) },
+            fetchProfile = { ApiResult.Success(delayed.await()) },
+            source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) }))
+        yield()
+        val version = board.sessionVersion
+        val fresh = CustomUserProfile("Alice", 1, bio = "new bio")
+        val saved = fresh.copy(customName = "edited")
+        assertTrue(board.acceptProfile(1, version, fresh))
+        assertTrue(board.acceptProfile(1, version, saved))
+        delayed.complete(fresh.copy(bio = "old bio"))
+        yield()
+        assertSame(saved, board.profile)
+        assertFalse(board.acceptProfile(1, version, fresh.copy(wikiUserId = 2)))
+        session.guard.invalidate()
+        session.guard.observe("A")
+        assertFalse(board.acceptProfile(1, version, fresh))
+        assertSame(saved, board.profile)
+    }
+
     @Test fun recoveringSessionRetriesOnlyAnInterruptedFirstPage() = runBlocking {
         suspend fun checkFailure(error: ApiResult.Error, expectedReads: Int) {
             var time = 0L

@@ -82,7 +82,7 @@ fun Modifier.shimmerEffect(): Modifier {
 @Composable
 fun ShimmerBox(
     modifier: Modifier = Modifier,
-    shape: Shape = smoothCornerShape(8.dp)
+    shape: Shape = AppShapes.badge
 ) {
     Box(
         modifier = modifier

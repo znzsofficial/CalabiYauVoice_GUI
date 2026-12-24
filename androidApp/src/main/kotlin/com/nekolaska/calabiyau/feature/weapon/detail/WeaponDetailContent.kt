@@ -45,22 +45,21 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.SectionTitle
 import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.WikiListTabs
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.weapon.detail.WeaponDetailApi.WeaponDetail
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
-private val WeaponCardRadius = 22.dp
-private val WeaponMediaRadius = 18.dp
-
+private val WeaponCardRadius = AppShapes.detailCardRadius
+private val WeaponMediaRadius = AppShapes.showcaseCardRadius
 internal val WeaponHeaderInset = 20.dp
 internal val WeaponDetailSidePadding = 16.dp
 internal val WeaponDetailTopPadding = 14.dp
 
 @Composable
-internal fun weaponCardShape() = smoothCornerShape(WeaponCardRadius)
+internal fun weaponCardShape() = AppShapes.detailCard
 
 @Composable
-internal fun weaponMediaShape() = smoothCornerShape(WeaponMediaRadius)
+internal fun weaponMediaShape() = AppShapes.showcaseCard
 
 @Composable
 internal fun weaponCardColors() = CardDefaults.cardColors(

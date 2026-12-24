@@ -62,7 +62,6 @@ import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.LiquidGlassTuning
 import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
 import com.nekolaska.calabiyau.core.ui.liquidGlass
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.CookieSessionGuard
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
@@ -71,6 +70,7 @@ import com.nekolaska.calabiyau.core.wiki.WikiAccountState
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import com.nekolaska.calabiyau.core.wiki.WikiUserApi
 import data.CustomUserProfile
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 private class ProfileEditor(
     val user: WikiUserApi.UserInfo,
@@ -97,7 +97,7 @@ internal fun AppDrawerContent(
     val accountRevision = account.revision
     var activeSheet by remember(accountRevision) { mutableStateOf<Any?>(null) }
     var editor by remember(accountRevision) { mutableStateOf<ProfileEditor?>(null) }
-    val drawerContentShape = smoothCornerShape(28.dp)
+    val drawerContentShape = AppShapes.sheet
     val useHighReadability = liquidGlassEnabled && highReadabilityDrawer
     val drawerItemColors = if (useHighReadability) {
         NavigationDrawerItemDefaults.colors(
@@ -151,7 +151,7 @@ internal fun AppDrawerContent(
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Surface(
-                shape = smoothCornerShape(12.dp),
+                shape = AppShapes.chip,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.size(40.dp)
             ) {
@@ -228,7 +228,7 @@ internal fun AppDrawerContent(
                     if (wikiUserInfo != null) {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = smoothCornerShape(8.dp)
+                            shape = AppShapes.badge
                         ) {
                             Text(
                                 text = stringResource(R.string.drawer_signed_in),
@@ -361,7 +361,7 @@ private fun DrawerSection(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
-        shape = smoothCornerShape(24.dp),
+        shape = AppShapes.card,
         color = containerColor
     ) {
         Column(
@@ -388,7 +388,7 @@ private fun DrawerNavItem(
         selected = selected,
         onClick = onClick,
         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        shape = smoothCornerShape(22.dp),
+        shape = AppShapes.detailCard,
         colors = colors
     )
 }
@@ -402,7 +402,7 @@ private fun WikiLoginPromptCard(
 ) {
     Card(
         modifier = modifier,
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.compactCard,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
@@ -462,7 +462,7 @@ private fun WikiUserInfoCard(
     val strings = LocalResources.current
     Card(
         modifier = modifier,
-        shape = smoothCornerShape(16.dp),
+        shape = AppShapes.compactCard,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
@@ -511,7 +511,7 @@ private fun WikiUserInfoCard(
                     if (!cardBadge.isNullOrBlank()) {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = smoothCornerShape(6.dp)
+                            shape = AppShapes.pill
                         ) {
                             Text(
                                 text = cardBadge,

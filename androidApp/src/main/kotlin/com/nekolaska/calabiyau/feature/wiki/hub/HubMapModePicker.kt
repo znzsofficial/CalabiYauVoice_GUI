@@ -43,7 +43,6 @@ import com.nekolaska.calabiyau.core.ui.CatalogEmptyResults
 import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.map.model.GameModeData
 
 @Composable
@@ -72,7 +71,7 @@ internal fun MapModePicker(modes: List<GameModeData>, selected: Int, isActive: B
         modifier = Modifier
             .fillMaxWidth()
             .semantics { role = Role.Button; contentDescription = modeDescription },
-        shape = smoothCornerShape(24.dp),
+        shape = AppShapes.card,
         color = containerColor,
         contentColor = colors.onSurface
     ) {

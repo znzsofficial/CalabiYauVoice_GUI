@@ -59,7 +59,6 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextColors
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import java.io.File
 
 @Composable
@@ -94,7 +93,7 @@ internal fun DirectoryPickerBanner(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Surface(
-                shape = smoothCornerShape(14.dp),
+                shape = AppShapes.sectionIcon,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest
             ) {
                 Text(
@@ -327,7 +326,7 @@ internal fun FileIcon(file: File, size: Int, directory: Boolean) {
     if (directory) {
         Surface(
             modifier = Modifier.size(size.dp),
-            shape = smoothCornerShape(12.dp),
+            shape = AppShapes.chip,
             color = MaterialTheme.colorScheme.primaryContainer
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -344,13 +343,13 @@ internal fun FileIcon(file: File, size: Int, directory: Boolean) {
             contentDescription = null,
             modifier = Modifier
                 .size(size.dp)
-                .clip(smoothCornerShape(12.dp)),
+                .clip(AppShapes.chip),
             contentScale = ContentScale.Crop
         )
     } else if (file.isApkFile()) {
         Surface(
             modifier = Modifier.size(size.dp),
-            shape = smoothCornerShape(12.dp),
+            shape = AppShapes.chip,
             color = MaterialTheme.colorScheme.tertiaryContainer
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -364,7 +363,7 @@ internal fun FileIcon(file: File, size: Int, directory: Boolean) {
     } else {
         Surface(
             modifier = Modifier.size(size.dp),
-            shape = smoothCornerShape(12.dp),
+            shape = AppShapes.chip,
             color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -388,7 +387,7 @@ internal fun FileActionItem(
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(12.dp),
+        shape = AppShapes.chip,
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Row(

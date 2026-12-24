@@ -78,7 +78,6 @@ import com.nekolaska.calabiyau.core.ui.WikiSelectionSheet
 import com.nekolaska.calabiyau.core.ui.catalogKeys
 import com.nekolaska.calabiyau.core.ui.catalogQualityColor
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.wiki.item.api.ItemCatalogApi
 import com.nekolaska.calabiyau.feature.wiki.item.model.ItemCatalogPlatform
 import com.nekolaska.calabiyau.feature.wiki.item.model.ItemInfo
@@ -182,7 +181,7 @@ private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit
                                 onClick = { showCategorySheet = true },
                                 enabled = categories.isNotEmpty(),
                                 modifier = Modifier.size(48.dp),
-                                shape = smoothCornerShape(16.dp),
+                                shape = AppShapes.compactCard,
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                                     containerColor = if (selectedCategory != null) {
                                         MaterialTheme.colorScheme.primaryContainer
@@ -266,7 +265,7 @@ private fun ItemCatalogContent(platform: ItemCatalogPlatform, onBack: () -> Unit
 
 @Composable
 private fun ItemCatalogSkeleton(platform: ItemCatalogPlatform, modifier: Modifier = Modifier) = ShimmerGroup {
-    val cardShape = smoothCornerShape(18.dp)
+    val cardShape = AppShapes.showcaseCard
     val labelMinHeight = with(LocalDensity.current) {
         MaterialTheme.typography.labelMedium.lineHeight.toDp() * 2
     }
@@ -293,11 +292,11 @@ private fun ItemCatalogSkeleton(platform: ItemCatalogPlatform, modifier: Modifie
                         Modifier
                             .weight(1f)
                             .height(56.dp),
-                        shape = smoothCornerShape(AppShapes.sheetRadius)
+                        shape = AppShapes.sheet
                     )
                     ShimmerBox(
                         Modifier.size(48.dp),
-                        shape = smoothCornerShape(16.dp)
+                        shape = AppShapes.compactCard
                     )
                 }
                 Row(
@@ -357,7 +356,7 @@ private fun ItemCatalogNotice(platform: ItemCatalogPlatform) {
     if (platform == ItemCatalogPlatform.MOBILE) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = smoothCornerShape(14.dp),
+            shape = AppShapes.sectionIcon,
             color = MaterialTheme.colorScheme.surfaceContainer
         ) {
             Row(

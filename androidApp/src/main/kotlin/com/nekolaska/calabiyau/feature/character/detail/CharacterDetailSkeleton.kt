@@ -18,7 +18,7 @@ import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonChipRow
 import com.nekolaska.calabiyau.core.ui.SkeletonSectionTitle
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @Composable
 internal fun CharacterDetailSkeleton(
@@ -66,7 +66,7 @@ internal fun CharacterDetailSkeleton(
                     Row(Modifier.padding(20.dp)) {
                         ShimmerBox(
                             Modifier.size(28.dp),
-                            shape = smoothCornerShape(6.dp)
+                            shape = AppShapes.pill
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
@@ -86,7 +86,7 @@ internal fun CharacterDetailSkeleton(
                 Card(shape = cardShape, colors = cardColors, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            ShimmerBox(Modifier.size(44.dp), shape = smoothCornerShape(12.dp))
+                            ShimmerBox(Modifier.size(44.dp), shape = AppShapes.chip)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 SkeletonTextLine(widthFraction = 0.2f)

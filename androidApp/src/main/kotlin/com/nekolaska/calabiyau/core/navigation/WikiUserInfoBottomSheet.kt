@@ -25,22 +25,16 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,8 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppTabRow
+import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
@@ -69,7 +65,6 @@ import data.CustomUserProfile
 import kotlinx.coroutines.launch
 
 // ─────────────────────── Wiki 用户信息底部弹窗 ───────────────────────
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiUserInfoBottomSheet(
     userInfo: WikiUserApi.UserInfo,
@@ -81,10 +76,6 @@ internal fun WikiUserInfoBottomSheet(
     onEditProfile: () -> Unit = {}
 ) {
     val strings = LocalResources.current
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf(strings.getString(R.string.ui_profile), strings.getString(R.string.ui_my_edits), strings.getString(R.string.ui_watchlist))
 
@@ -189,13 +180,7 @@ internal fun WikiUserInfoBottomSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = smoothCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = { BottomSheetDefaults.DragHandle() }
-    ) {
+    WikiSheetFrame(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -229,7 +214,7 @@ internal fun WikiUserInfoBottomSheet(
                             Spacer(Modifier.width(6.dp))
                             Surface(
                                 color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = smoothCornerShape(6.dp)
+                                shape = AppShapes.pill
                             ) {
                                 Text(
                                     text = sheetBadge,
@@ -288,17 +273,17 @@ internal fun WikiUserInfoBottomSheet(
             Spacer(Modifier.height(12.dp))
 
             // Tab 栏
-            PrimaryTabRow(
+            AppTabRow(
                 selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.primary,
-                divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)) }
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 tabs.forEachIndexed { index, title ->
                     Tab(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
-                        text = { Text(title, maxLines = 1) }
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = { Text(title, maxLines = 1, fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium) }
                     )
                 }
             }
@@ -535,7 +520,7 @@ private fun ActivityItemCard(item: ActivityItem) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(smoothCornerShape(12.dp))
+            .clip(AppShapes.chip)
             .background(bgColor)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

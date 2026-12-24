@@ -14,8 +14,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.util.enqueueDownload
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @Composable
 internal fun WikiWebImageDialog(
@@ -40,7 +40,7 @@ internal fun WikiWebImageDialog(
                 overflow = TextOverflow.Ellipsis
             )
         },
-        shape = smoothCornerShape(28.dp),
+        shape = AppShapes.sheet,
         confirmButton = {
             FilledTonalButton(onClick = {
                 onDismiss()

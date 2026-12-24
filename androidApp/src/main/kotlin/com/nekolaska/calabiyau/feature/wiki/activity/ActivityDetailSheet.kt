@@ -30,7 +30,6 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.LoadState
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.activity.api.ActivityDetailApi
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityDetailBlock
@@ -232,7 +231,7 @@ private fun ActivityTableRow(row: TableRow, labels: List<String>, stacked: Boole
         text = AnnotatedString(spoken)
         if (row.isHeader) heading()
     }) {
-        val base = if (row.isHeader) Modifier.background(colors.surfaceContainerHigh, smoothCornerShape(12.dp)) else Modifier
+        val base = if (row.isHeader) Modifier.background(colors.surfaceContainerHigh, AppShapes.chip) else Modifier
         val inset = base.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
         if (stacked && row.isHeader) {
             Text(row.cells.joinToString(" / "), inset, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)

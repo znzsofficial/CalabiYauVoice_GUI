@@ -26,9 +26,9 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.SectionTitle
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 internal fun LazyListScope.characterProfile(
     detail: CharacterDetail,
@@ -246,7 +246,7 @@ private fun CharacterAttributeRows(fields: List<AttributeField>, onOpenWikiUrl: 
                             Column(
                                 Modifier
                                     .weight(1f)
-                                    .clip(smoothCornerShape(10.dp))
+                                    .clip(AppShapes.tile)
                                     .clickable(
                                         role = Role.Button,
                                         onClickLabel = strings.getString(R.string.page_open_article, value)
@@ -327,7 +327,7 @@ private fun CrystalStatsCard(values: List<CharacterDetailApi.InfoPair>) {
             }
             rules.forEach { rule ->
                 Surface(
-                    shape = smoothCornerShape(14.dp),
+                    shape = AppShapes.sectionIcon,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {

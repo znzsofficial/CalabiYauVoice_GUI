@@ -43,13 +43,13 @@ import com.nekolaska.calabiyau.core.ui.WikiListTabs
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
 import com.nekolaska.calabiyau.core.ui.rememberGroupedWikiListState
 import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.feature.weapon.detail.weaponSharedImage
 import com.nekolaska.calabiyau.feature.wiki.hub.LocalHasWallpaper
 import com.nekolaska.calabiyau.feature.wiki.hub.hubReadableTint
 import data.ApiResult
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 // ════════════════════════════════════════════════════════
 //  武器列表页 —— 按分类展示武器卡片网格 (MD3 Expressive)
@@ -62,7 +62,7 @@ internal val WeaponListApi.WeaponCategory.labelRes: Int
         WeaponListApi.WeaponCategory.MELEE -> R.string.combat_melee
         WeaponListApi.WeaponCategory.TACTICAL -> R.string.combat_tactical
     }
-private val WeaponCardRadius = 18.dp
+private val WeaponCardRadius = AppShapes.showcaseCardRadius
 private const val WEAPON_ARTWORK_RATIO = 16f / 10f
 
 @Composable
@@ -238,7 +238,7 @@ private fun WeaponCard(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(WeaponCardRadius),
+        shape = AppShapes.showcaseCard,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
@@ -249,7 +249,7 @@ private fun WeaponCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(WEAPON_ARTWORK_RATIO)
-                    .clip(smoothCornerShape(WeaponCardRadius))
+                    .clip(AppShapes.showcaseCard)
                     .background(MaterialTheme.colorScheme.surfaceContainer),
                 contentAlignment = Alignment.Center
             ) {
@@ -357,12 +357,12 @@ private fun WeaponGridSkeleton(category: WeaponListApi.WeaponCategory) = Shimmer
         items(6) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(WeaponCardRadius),
+                shape = AppShapes.showcaseCard,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 )
             ) {
-                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(WEAPON_ARTWORK_RATIO), shape = smoothCornerShape(WeaponCardRadius))
+                ShimmerBox(Modifier.fillMaxWidth().aspectRatio(WEAPON_ARTWORK_RATIO), shape = AppShapes.showcaseCard)
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     ShimmerBox(Modifier.fillMaxWidth(0.68f).height(titleHeight))
                     Spacer(Modifier.height(2.dp))

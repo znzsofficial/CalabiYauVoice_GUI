@@ -33,7 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 internal val WikiWebPageAction.labelRes: Int
     get() = when (this) {
@@ -164,7 +164,7 @@ internal fun WikiOverflowMenu(
     DropdownMenu(
         expanded = showMenu,
         onDismissRequest = onDismiss,
-        shape = smoothCornerShape(16.dp)
+        shape = AppShapes.compactCard
     ) {
         // 额外导航项
         if (onGoBack != null) {

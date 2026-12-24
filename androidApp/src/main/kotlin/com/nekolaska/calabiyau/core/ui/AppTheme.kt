@@ -24,7 +24,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.materialkolor.Contrast
 import com.materialkolor.DynamicMaterialExpressiveTheme
 import com.materialkolor.PaletteStyle
@@ -115,20 +115,41 @@ fun AppTheme(content: @Composable () -> Unit) {
     ) {
         val appShapes = remember {
             Shapes(
-                extraSmall = ContinuousRoundedRectangle(12.dp),
-                small = ContinuousRoundedRectangle(12.dp),
-                medium = ContinuousRoundedRectangle(16.dp),
-                large = ContinuousRoundedRectangle(24.dp),
-                extraLarge = ContinuousRoundedRectangle(28.dp)
+                extraSmall = ContinuousRoundedRectangle(AppShapes.chipRadius),
+                small = ContinuousRoundedRectangle(AppShapes.chipRadius),
+                medium = ContinuousRoundedRectangle(AppShapes.compactCardRadius),
+                large = ContinuousRoundedRectangle(AppShapes.cardRadius),
+                extraLarge = ContinuousRoundedRectangle(AppShapes.sheetRadius)
             )
         }
         val appTypography = remember {
             val base = Typography()
             Typography(
-                titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold),
-                titleMedium = base.titleMedium.copy(fontWeight = FontWeight.Bold),
+                headlineSmall = base.headlineSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.25).sp
+                ),
+                titleLarge = base.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp
+                ),
+                titleMedium = base.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.1).sp
+                ),
+                titleSmall = base.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.sp
+                ),
                 bodyLarge = base.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                labelMedium = base.labelMedium.copy(fontWeight = FontWeight.Medium)
+                labelLarge = base.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.1.sp
+                ),
+                labelMedium = base.labelMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.1.sp
+                )
             )
         }
         DynamicMaterialExpressiveTheme(

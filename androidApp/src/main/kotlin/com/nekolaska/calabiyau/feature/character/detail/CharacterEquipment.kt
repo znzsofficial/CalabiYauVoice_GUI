@@ -23,8 +23,8 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.PreviewImage
 import com.nekolaska.calabiyau.core.ui.SectionTitle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 internal fun LazyListScope.characterEquipment(
     detail: CharacterDetail,
@@ -64,7 +64,7 @@ internal fun LazyListScope.characterEquipment(
                     FilledTonalButton(
                         onClick = { onOpenCostumes?.invoke(detail.name) },
                         modifier = buttonModifier.heightIn(min = 50.dp),
-                        shape = smoothCornerShape(18.dp),
+                        shape = AppShapes.showcaseCard,
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f),
@@ -80,7 +80,7 @@ internal fun LazyListScope.characterEquipment(
                     FilledTonalButton(
                         onClick = { onOpenWeaponSkins?.invoke(detail.weaponName) },
                         modifier = buttonModifier.heightIn(min = 50.dp),
-                        shape = smoothCornerShape(18.dp),
+                        shape = AppShapes.showcaseCard,
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
@@ -155,7 +155,7 @@ private fun WeaponInfoCard(
                 Box(
                     Modifier
                         .size(64.dp)
-                        .clip(smoothCornerShape(14.dp))
+                        .clip(AppShapes.sectionIcon)
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .let { mod ->
                             if (thumbUrl != null && onPreviewImage != null) {
@@ -195,7 +195,7 @@ private fun WeaponInfoCard(
                         }
                     } else {
                         Surface(
-                            shape = smoothCornerShape(12.dp),
+                            shape = AppShapes.chip,
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                             modifier = Modifier.size(44.dp)
                         ) {

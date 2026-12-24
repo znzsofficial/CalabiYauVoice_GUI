@@ -26,7 +26,6 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.SectionTitle
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.SkillInfo
 
@@ -91,7 +90,7 @@ private fun SkillItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clip(smoothCornerShape(12.dp))
+                .clip(AppShapes.chip)
                 .semantics { stateDescription = if (expanded) strings.getString(R.string.page_expanded) else strings.getString(R.string.page_collapsed) }
                 .clickable(onClick = onToggle)
                 .padding(vertical = 4.dp),
@@ -104,12 +103,12 @@ private fun SkillItem(
                     contentDescription = null,
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(smoothCornerShape(12.dp)),
+                        .clip(AppShapes.chip),
                     contentScale = ContentScale.Crop
                 )
             } else {
                 Surface(
-                    shape = smoothCornerShape(12.dp),
+                    shape = AppShapes.chip,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.size(44.dp)
                 ) {
@@ -173,7 +172,7 @@ private fun SkillItem(
                             runCatching { uriHandler.openUri(skill.videoUrl) }
                                 .onFailure { onOpenVideoError() }
                         },
-                        shape = smoothCornerShape(14.dp)
+                        shape = AppShapes.sectionIcon
                     ) {
                         Icon(Icons.Outlined.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -227,7 +226,7 @@ private fun SkillValuesSection(groups: List<CharacterDetailApi.SkillValueGroup>)
         )
         groups.forEach { group ->
             Surface(
-                shape = smoothCornerShape(16.dp),
+                shape = AppShapes.compactCard,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {

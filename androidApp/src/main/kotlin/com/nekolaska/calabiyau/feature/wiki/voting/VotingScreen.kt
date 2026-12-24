@@ -32,11 +32,11 @@ import com.nekolaska.calabiyau.core.ui.RefreshActionButton
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
-import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.wiki.voting.model.PollConfig
 import com.nekolaska.calabiyau.feature.wiki.voting.model.VoteState
 import kotlinx.coroutines.launch
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @Composable
 fun VotingScreen(onBack: () -> Unit, embedded: Boolean = false) {
@@ -90,7 +90,7 @@ fun VotingScreen(onBack: () -> Unit, embedded: Boolean = false) {
             SnackbarHost(snackbarHostState) { data ->
                 Snackbar(
                     snackbarData = data,
-                    shape = smoothCornerShape(12.dp),
+                    shape = AppShapes.chip,
                     containerColor = MaterialTheme.colorScheme.inverseSurface,
                     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                     actionColor = MaterialTheme.colorScheme.inversePrimary
@@ -189,7 +189,7 @@ private fun VotingContent(
             ) {
                 // 投票标题
                 Surface(
-                    shape = smoothCornerShape(16.dp),
+                    shape = AppShapes.compactCard,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
@@ -206,7 +206,7 @@ private fun VotingContent(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
                     ),
-                    shape = smoothCornerShape(18.dp)
+                    shape = AppShapes.showcaseCard
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -222,7 +222,7 @@ private fun VotingContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Surface(
-                                    shape = smoothCornerShape(8.dp),
+                                    shape = AppShapes.badge,
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                 ) {
@@ -248,7 +248,7 @@ private fun VotingContent(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer
                         ),
-                        shape = smoothCornerShape(18.dp)
+                        shape = AppShapes.showcaseCard
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -256,7 +256,7 @@ private fun VotingContent(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
-                                shape = smoothCornerShape(10.dp),
+                                shape = AppShapes.tile,
                                 color = MaterialTheme.colorScheme.error,
                                 contentColor = MaterialTheme.colorScheme.onError
                             ) {
@@ -278,7 +278,7 @@ private fun VotingContent(
                 // 投票统计
                 if (voteState != null) {
                     Surface(
-                        shape = smoothCornerShape(18.dp),
+                        shape = AppShapes.showcaseCard,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Row(
@@ -287,7 +287,7 @@ private fun VotingContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                shape = smoothCornerShape(10.dp),
+                                shape = AppShapes.tile,
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ) {
@@ -384,7 +384,7 @@ private fun CandidateCard(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
-        shape = smoothCornerShape(18.dp),
+        shape = AppShapes.showcaseCard,
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -400,7 +400,7 @@ private fun CandidateCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(3f / 4f)
-                    .clip(smoothCornerShape(18.dp))
+                    .clip(AppShapes.showcaseCard)
             ) {
                 AsyncImage(
                     model = imageUrl,
@@ -416,7 +416,7 @@ private fun CandidateCard(
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
                             .size(28.dp),
-                        shape = smoothCornerShape(10.dp),
+                        shape = AppShapes.tile,
                         color = MaterialTheme.colorScheme.primary
                     ) {
                         Icon(
@@ -526,7 +526,7 @@ private fun VotingBottomBar(
         ) {
             // 选中数量提示
             Surface(
-                shape = smoothCornerShape(12.dp),
+                shape = AppShapes.chip,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ) {
@@ -548,7 +548,7 @@ private fun VotingBottomBar(
             FilledTonalButton(
                 onClick = onSubmit,
                 enabled = hasChanges && !isSubmitting,
-                shape = smoothCornerShape(16.dp)
+                shape = AppShapes.compactCard
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(
@@ -598,29 +598,29 @@ private fun VotingSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
             ) {
                 ShimmerBox(
                     modifier = Modifier.fillMaxWidth(0.68f).height(46.dp),
-                    shape = smoothCornerShape(16.dp)
+                    shape = AppShapes.compactCard
                 )
                 ShimmerBox(
                     modifier = Modifier.fillMaxWidth().height(92.dp),
-                    shape = smoothCornerShape(18.dp)
+                    shape = AppShapes.showcaseCard
                 )
                 ShimmerBox(
                     modifier = Modifier.fillMaxWidth(0.55f).height(44.dp),
-                    shape = smoothCornerShape(18.dp)
+                    shape = AppShapes.showcaseCard
                 )
             }
         }
         items(6) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = smoothCornerShape(18.dp),
+                shape = AppShapes.showcaseCard,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column {
                     ShimmerBox(
                         modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
-                        shape = smoothCornerShape(18.dp)
+                        shape = AppShapes.showcaseCard
                     )
                     Column(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
