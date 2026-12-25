@@ -43,7 +43,7 @@
 
 ## 发布记录
 
-已发布的 Android 正式版为 [2.8.0（82）](releases/2.8.0.md)，发布于 2026-12-21。APK 指纹、部署和验证结果见[历版发布记录](releases/README.md)，下载地址及归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
+已发布的 Android 正式版为 [2.9.0（83）](releases/2.9.0.md)，发布于 2026-12-25。APK 指纹、部署和验证结果见[历版发布记录](releases/README.md)，下载地址及归档以 [`latest.json`](../downloadPage/downloads/latest.json) 为准。
 
 ## 历史审查与交接
 
