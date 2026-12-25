@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,7 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextColors
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import java.io.File
 
 @Composable
@@ -198,7 +201,7 @@ internal fun LocalAudioMiniBar() {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(localFile.name, style = AppTextStyles.listItemTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(localFile.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             TextButton(onClick = { AudioPlayerManager.stop() }) {
                 Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
@@ -210,9 +213,10 @@ internal fun LocalAudioMiniBar() {
 }
 
 @Composable
-internal fun FileListSkeleton() {
+internal fun FileListSkeleton() = ShimmerGroup {
+    val loading = LocalResources.current.getString(R.string.core_ui_loading)
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().semantics { contentDescription = loading },
         userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = AppSpacing.medium, vertical = AppSpacing.xSmall),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
@@ -295,14 +299,14 @@ internal fun FileListItem(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = file.name,
-                    style = AppTextStyles.listItemTitle,
+                    style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontWeight = if (directory) FontWeight.Medium else FontWeight.Normal
                 )
                 Text(
                     text = metadata,
-                    style = AppTextStyles.listItemMeta,
+                    style = MaterialTheme.typography.bodySmall,
                     color = AppTextColors.muted,
                     maxLines = 1
                 )

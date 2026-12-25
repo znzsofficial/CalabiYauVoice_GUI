@@ -20,42 +20,20 @@ object AppTextStyles {
     val topBarTitle: TextStyle
         @Composable get() = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
 
-    val topBarSubtitle: TextStyle
-        @Composable get() = MaterialTheme.typography.bodySmall
-
     val chipLabel: TextStyle
         @Composable get() = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
 
-    val statLabel: TextStyle
-        @Composable get() = MaterialTheme.typography.labelSmall
-
     val statValue: TextStyle
-        @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium).tacticalTabular()
+        @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium).tacticalNumeric()
 
     val metricLabel: TextStyle
         @Composable get() = MaterialTheme.typography.labelSmall
 
     val metricValue: TextStyle
-        @Composable get() = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).tacticalTabular()
-
-    // 以下别名仅保留兼容既有调用点，颜色需配合 AppTextColors 或主题前景色使用
-    val bodyMuted: TextStyle
-        @Composable get() = MaterialTheme.typography.bodyMedium
-
-    val captionMuted: TextStyle
-        @Composable get() = MaterialTheme.typography.bodySmall
-
-    val listItemTitle: TextStyle
-        @Composable get() = MaterialTheme.typography.bodyLarge
-
-    val listItemMeta: TextStyle
-        @Composable get() = MaterialTheme.typography.bodySmall
+        @Composable get() = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).tacticalNumeric()
 
     val settingsItemTitle: TextStyle
         @Composable get() = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-
-    val settingsItemSubtitle: TextStyle
-        @Composable get() = MaterialTheme.typography.bodyMedium
 
     val codeBlock: TextStyle
         @Composable get() = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)

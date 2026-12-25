@@ -78,6 +78,7 @@ import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.EmptyState
 import com.nekolaska.calabiyau.core.ui.FullscreenImageDialog
 import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
@@ -241,7 +242,7 @@ fun FileManagerScreen(
                                 }) + if (!isAtRoot) ", ${
                                     currentDir.relativePathWithin(rootDir).orEmpty()
                                 }" else "",
-                                style = AppTextStyles.topBarSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -295,29 +296,10 @@ fun FileManagerScreen(
                         )
                     }
                     entries.isEmpty() -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Surface(
-                                    modifier = Modifier.size(80.dp),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Outlined.FolderOpen, null,
-                                            modifier = Modifier.size(36.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(AppSpacing.sectionGap))
-                                Text(
-                                    strings.getString(R.string.ui_empty_folder),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                            }
-                        }
+                        EmptyState(
+                            icon = Icons.Outlined.FolderOpen,
+                            message = strings.getString(R.string.ui_empty_folder)
+                        )
                     }
                     else -> {
                         LazyColumn(

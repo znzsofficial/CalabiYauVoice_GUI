@@ -5,9 +5,6 @@ import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -17,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.PermanentNavigationDrawer
@@ -67,7 +65,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.nekolaska.calabiyau.core.ui.AppShapes
 
-@OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
+@OptIn(ExperimentalMaterial3WindowSizeClassApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MainScreen(
     shortcutTarget: String? = null,
@@ -183,12 +181,13 @@ fun MainScreen(
                 clip = p > 0.02f
             }
         }
+        val motion = MaterialTheme.motionScheme
         AnimatedContent(
             modifier = Modifier.fillMaxSize().then(predictiveBackModifier),
             targetState = nav.destination,
             transitionSpec = {
-                fadeIn(tween(200, easing = FastOutSlowInEasing))
-                    .togetherWith(fadeOut(tween(100, easing = FastOutLinearInEasing)))
+                fadeIn(motion.defaultEffectsSpec())
+                    .togetherWith(fadeOut(motion.fastEffectsSpec()))
             },
             label = "MainPageTransition"
         ) { destination ->

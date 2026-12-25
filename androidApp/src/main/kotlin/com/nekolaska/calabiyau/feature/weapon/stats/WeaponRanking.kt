@@ -148,7 +148,7 @@ private fun DistancePill(meters: Int, selected: Boolean, onClick: () -> Unit) {
             ) {
                 Text(
                     "${meters}m",
-                    style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                    style = MaterialTheme.typography.labelMedium.tacticalNumeric(),
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 )
             }
@@ -188,7 +188,7 @@ internal fun WeaponBaselineStrip(row: WeaponStat, metric: WeaponMetric, distance
                 Text(
                     if (current == null) stringResource(R.string.weapon_compare_leader, distance)
                     else stringResource(R.string.range_meters, distance) + "  " + metric.reading(current.value(metric)),
-                    style = type.labelMedium.tacticalTabular(),
+                    style = type.labelMedium.tacticalNumeric(),
                     color = if (current == null) colors.onSurfaceVariant else colors.primary,
                     fontWeight = if (current == null) FontWeight.Normal else FontWeight.SemiBold
                 )
@@ -265,7 +265,7 @@ internal fun WeaponRankingCard(
             }
             val specs: @Composable () -> Unit = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val style = type.labelSmall.tacticalTabular()
+                    val style = type.labelSmall.tacticalNumeric()
                     Text(damageText, style = style, color = colors.onSurfaceVariant)
                     Text(rpmText, style = style, color = colors.onSurfaceVariant)
                     Text(ammoText, style = style, color = colors.onSurfaceVariant)
@@ -274,7 +274,7 @@ internal fun WeaponRankingCard(
             val reading: @Composable () -> Unit = {
                 Text(
                     "$value\u00a0${metric.unit}",
-                    style = type.titleMedium.tacticalTabular(),
+                    style = type.titleMedium.tacticalNumeric(),
                     fontWeight = FontWeight.Bold,
                     color = if (rank == 1 || isBaseline) colors.primary else colors.onSurface
                 )
@@ -282,7 +282,7 @@ internal fun WeaponRankingCard(
             val gap: @Composable () -> Unit = {
                 Text(
                     difference,
-                    style = type.labelMedium.tacticalTabular(),
+                    style = type.labelMedium.tacticalNumeric(),
                     fontWeight = if (better || isBaseline) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
                         better -> colors.tertiary

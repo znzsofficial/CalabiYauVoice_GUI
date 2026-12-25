@@ -55,9 +55,11 @@
 | 语义层 | 语域 A（`AppShapes`） | 语域 B（`TacticalStyle`） | 共用尺寸 / 锚点（`AppSizes` / `CommonComponents`） |
 | --- | --- | --- | --- |
 | 底部弹层 / 弹窗 | `sheet (28dp)` / `dialog (28dp)` | 复用 `WikiSheetFrame`（`28dp`） | 统一手柄与 `tonalElevation = 0.dp` |
-| 主卡片 | `card (24dp)`（详情主卡 `22dp`） | `card (14dp)` + `1dp` 细框 | `AccentDot` 统一 `6dp CircleShape` 普通圆点 |
-| 次级 / 内嵌卡 | `compactCard (16dp)` | `compactCard (12dp)` / `tile (10dp)` | `touchTarget = 48dp`、`iconFrame = 36dp` |
-| 芯片 / 徽标 | `chip (12dp)` / `capsule` | `badge (8dp)` / `pill (6dp)` | `AppTabRow` 圆角胶囊短指示器（`3dp` 高） |
+| 主卡片 / 展台 | `card (24dp)` / `detailCard (22dp)` / `mediaCard (20dp)` / `showcaseCard (18dp)` | `card (14dp)` + `1dp` 细框 | `AccentDot` 统一 `6dp CircleShape` 普通圆点 |
+| 次级 / 内嵌卡 | `compactCard (16dp)` / `sectionIcon (14dp)` | `compactCard (12dp)` / `tile (10dp)` | `touchTarget = 48dp`、`iconFrame = 36dp` |
+| 菜单 / 芯片 / 徽标 | `chip (12dp)` / `badge (8dp)` / `pill (6dp)` / `capsule` | `badge (8dp)` / `pill (6dp)` | `AppTabRow` 短胶囊指示器（`3dp` 高）、`AppDropdownMenu` 统一 `compactCard` |
+
+> `TacticalStyle` 的圆角常量均直接委托 `AppShapes.*Radius`，`AppTheme.appShapes` 亦直接引用 `AppShapes.*Radius`，保持单一事实源。
 - **禁止破坏主题的硬编码色**：不得写死纯白／纯黑背景或固定浅色文字导致深色、AMOLED 或动态配色失真；确需覆盖亮／暗图的角标（如大图预览关闭钮、磨砂品质胶囊）统一使用公共暗色磨砂样式并保证可读性。
 - **成对使用容器色与前景色**：高亮胶囊、选中态标签或强调条使用 `primaryContainer` / `secondaryContainer` / `tertiaryContainer` 时，前景文字必须配对使用 `onPrimaryContainer` / `onSecondaryContainer` / `onTertiaryContainer`，**禁止用 `primary` 直接叠在半透明 `primaryContainer` 上**（动态种子色或 AMOLED 下对比度不足）。
 - **品质色独立且分深浅明度**：各模式品质体系不跨图鉴强行换算；在浅色／深色模式下为品质顶线、色点与标签提供经过明度校准的色值，避免浅色底上出现低对比刺眼高亮色。

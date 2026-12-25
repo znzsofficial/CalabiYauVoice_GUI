@@ -517,7 +517,7 @@ private fun TopicDirectoryRow(link: TopicLink, open: () -> Unit) {
                     Text(
                         stringResource(link.labelRes),
                         Modifier.align(Alignment.CenterVertically).padding(end = AppSpacing.medium),
-                        style = AppTextStyles.listItemTitle,
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium
                     )
                     Surface(
@@ -551,7 +551,7 @@ private fun TopicDirectoryRow(link: TopicLink, open: () -> Unit) {
             Text(
                 stringResource(link.labelRes),
                 Modifier.weight(1f),
-                style = AppTextStyles.listItemTitle,
+                style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium
             )
             Icon(

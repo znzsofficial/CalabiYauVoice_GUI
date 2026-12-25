@@ -20,8 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
+import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -167,7 +168,12 @@ private fun DropDifficultyScreen(
                     IconButton(onClick = { moreActions = true }, enabled = pageActive && !location.hasDetail) {
                         Icon(Icons.Outlined.MoreVert, texts.getString(R.string.ui_more_actions))
                     }
-                    DropdownMenu(expanded = moreActions && pageActive, onDismissRequest = { moreActions = false }) {
+                    AppDropdownMenu(
+                        expanded = moreActions && pageActive,
+                        onDismissRequest = { moreActions = false },
+                        shape = TacticalStyle.tileShape,
+                        border = TacticalStyle.tileBorder()
+                    ) {
                         if (location.reference == null) DropdownMenuItem(
                             text = { Text(texts.getString(R.string.combat_drop_pools_and_boss_stages)) },
                             leadingIcon = { Icon(Icons.Outlined.Info, null) },

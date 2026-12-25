@@ -26,9 +26,9 @@ import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.InfoChip
+import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.PreviewImage
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
 import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
 import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
@@ -114,7 +114,7 @@ internal fun CharacterPortraitStage(
             )
             if (canPreview) {
                 Surface(
-                    shape = smoothCapsuleShape(),
+                    shape = AppShapes.capsule,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

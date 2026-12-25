@@ -42,7 +42,6 @@ import com.nekolaska.calabiyau.core.ui.WikiListIssue
 import com.nekolaska.calabiyau.core.ui.WikiListTabs
 import com.nekolaska.calabiyau.core.ui.isWikiListPending
 import com.nekolaska.calabiyau.core.ui.rememberGroupedWikiListState
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.feature.weapon.detail.weaponSharedImage
@@ -311,7 +310,7 @@ private fun WeaponCard(
                 if (weapon.type.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Surface(
-                        shape = smoothCapsuleShape(),
+                        shape = AppShapes.capsule,
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
@@ -371,7 +370,7 @@ private fun WeaponGridSkeleton(category: WeaponListApi.WeaponCategory) = Shimmer
                         Spacer(Modifier.height(2.dp))
                         ShimmerBox(
                             Modifier.width(56.dp * density.fontScale.coerceAtLeast(1f)).height(badgeHeight),
-                            shape = smoothCapsuleShape()
+                            shape = AppShapes.capsule
                         )
                     } else {
                         ShimmerBox(Modifier.fillMaxWidth(0.92f).height(bodyHeight * 2))

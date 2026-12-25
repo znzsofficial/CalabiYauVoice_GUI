@@ -42,6 +42,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,33 +56,33 @@ import androidx.compose.ui.unit.dp
  * 开关控制、规格速查为核心任务的页面，也可作为图文详情页内部的数值规格表原语。
  */
 object TacticalStyle {
-    val cardRadius = 14.dp
-    val compactCardRadius = 12.dp
-    val tileRadius = 10.dp
-    val iconFrameRadius = 10.dp
-    val badgeRadius = 8.dp
-    val pillRadius = 6.dp
+    val cardRadius = AppShapes.sectionIconRadius
+    val compactCardRadius = AppShapes.chipRadius
+    val tileRadius = AppShapes.tileRadius
+    val iconFrameRadius = AppShapes.tileRadius
+    val badgeRadius = AppShapes.badgeRadius
+    val pillRadius = AppShapes.pillRadius
     val accentBarHeight = 2.dp
-    val iconFrameSize = 36.dp
+    val iconFrameSize = AppSizes.iconFrame
     val compactIconFrameSize = 32.dp
 
     val cardShape: Shape
-        @Composable get() = smoothCornerShape(cardRadius)
+        @Composable get() = AppShapes.sectionIcon
 
     val compactCardShape: Shape
-        @Composable get() = smoothCornerShape(compactCardRadius)
+        @Composable get() = AppShapes.chip
 
     val tileShape: Shape
-        @Composable get() = smoothCornerShape(tileRadius)
+        @Composable get() = AppShapes.tile
 
     val iconFrameShape: Shape
-        @Composable get() = smoothCornerShape(iconFrameRadius)
+        @Composable get() = AppShapes.tile
 
     val badgeShape: Shape
-        @Composable get() = smoothCornerShape(badgeRadius)
+        @Composable get() = AppShapes.badge
 
     val pillShape: Shape
-        @Composable get() = smoothCornerShape(pillRadius)
+        @Composable get() = AppShapes.pill
 
     @Composable
     fun cardBorder(
@@ -112,8 +114,25 @@ object TacticalStyle {
     fun dividerColor(): Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
 }
 
+/**
+ * 轻量化几何精工数字字体（Space Grotesk 静态字重，内置 `tnum`），仅覆盖拉丁与数字，
+ * 中文字符自动回退系统字体，兼顾 B 语域精工读数辨识度与全版本兼容性。
+ */
+val TacticalNumericFontFamily: FontFamily = FontFamily(
+    Font(R.font.space_grotesk_regular, FontWeight.Normal),
+    Font(R.font.space_grotesk_medium, FontWeight.Medium),
+    Font(R.font.space_grotesk_medium, FontWeight.SemiBold),
+    Font(R.font.space_grotesk_bold, FontWeight.Bold)
+)
+
 /** 为数值文本启用等宽数字（`tnum`），保证列表与规格表纵向对齐。 */
 fun TextStyle.tacticalTabular(): TextStyle = copy(fontFeatureSettings = "tnum")
+
+/** 为核心指标读数、排行徽标与数值卡片启用几何精工数字字体与等宽数字（`tnum`）。 */
+fun TextStyle.tacticalNumeric(): TextStyle = copy(
+    fontFamily = TacticalNumericFontFamily,
+    fontFeatureSettings = "tnum"
+)
 
 /**
  * 战术情报卡片：支持 `12dp/14dp` 连续圆角、`1dp` 克制细框与可选 `2dp` 顶部强调色线。
@@ -255,7 +274,7 @@ fun TacticalBadge(
             if (dotColor != null) TacticalDot(dotColor)
             Text(
                 text = text,
-                style = if (tabular) labelStyle.tacticalTabular() else labelStyle,
+                style = if (tabular) labelStyle.tacticalNumeric() else labelStyle,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -468,10 +487,10 @@ fun TacticalSpecTile(
     val colors = MaterialTheme.colorScheme
     val labelColor = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant
     val valueStyle = MaterialTheme.typography.titleSmall.let {
-        if (tabular) it.tacticalTabular() else it
+        if (tabular) it.tacticalNumeric() else it
     }
     val subStyle = MaterialTheme.typography.labelSmall.let {
-        if (tabular) it.tacticalTabular() else it
+        if (tabular) it.tacticalNumeric() else it
     }
     TacticalSpecTileFrame(modifier, highlighted) {
         Text(

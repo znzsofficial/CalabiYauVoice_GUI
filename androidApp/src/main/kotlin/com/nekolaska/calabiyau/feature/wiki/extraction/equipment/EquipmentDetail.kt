@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.ImagePreviewDialog
 import com.nekolaska.calabiyau.core.ui.TacticalBadge
 import com.nekolaska.calabiyau.core.ui.TacticalSectionHeader
@@ -206,10 +207,12 @@ private fun VariantMenu(
                 Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp))
             }
         }
-        DropdownMenu(
+        AppDropdownMenu(
             expanded = open && isActive(),
             onDismissRequest = { open = false },
-            modifier = Modifier.widthIn(min = 184.dp, max = 280.dp).heightIn(max = 320.dp)
+            modifier = Modifier.widthIn(min = 184.dp, max = 280.dp).heightIn(max = 320.dp),
+            shape = TacticalStyle.tileShape,
+            border = TacticalStyle.tileBorder()
         ) {
             Column(Modifier.selectableGroup().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 variants.forEach { variant ->

@@ -19,7 +19,6 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlin.math.roundToInt
 
@@ -88,7 +87,7 @@ internal fun ImageToolsPage(
                     ExportFormat.entries.forEach { format ->
                         AssistChip(
                             onClick = { batchConvertFormat = format },
-                            shape = smoothCapsuleShape(),
+                            shape = AppShapes.capsule,
                             label = { Text(format.label) },
                             colors = AssistChipDefaults.assistChipColors(
                                 containerColor = if (batchConvertFormat == format) MaterialTheme.colorScheme.secondaryContainer
@@ -217,7 +216,7 @@ internal fun ImageToolsPage(
                             onClick = {
                                 setCropRatio(ratio.first, ratio.second)
                             },
-                            shape = smoothCapsuleShape(),
+                            shape = AppShapes.capsule,
                             label = { Text(label, style = MaterialTheme.typography.labelLarge.tacticalTabular()) },
                             colors = AssistChipDefaults.assistChipColors(
                                 containerColor = if (cropPreset == label) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest

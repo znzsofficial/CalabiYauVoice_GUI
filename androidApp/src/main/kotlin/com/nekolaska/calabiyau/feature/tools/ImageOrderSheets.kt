@@ -24,7 +24,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlin.math.max
@@ -79,7 +78,7 @@ internal fun StitchBottomSheet(
                 StitchDirection.entries.forEach { mode ->
                     AssistChip(
                         onClick = { onDirectionChange(mode) },
-                        shape = smoothCapsuleShape(),
+                        shape = AppShapes.capsule,
                         label = { Text(strings.getString(mode.label)) },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = if (direction == mode) MaterialTheme.colorScheme.secondaryContainer
@@ -196,7 +195,7 @@ internal fun GifComposeBottomSheet(
                 GifComposeScaleMode.entries.forEach { mode ->
                     AssistChip(
                         onClick = { onScaleModeChange(mode) },
-                        shape = smoothCapsuleShape(),
+                        shape = AppShapes.capsule,
                         label = { Text(strings.getString(mode.label)) },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = if (scaleMode == mode) MaterialTheme.colorScheme.secondaryContainer

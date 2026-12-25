@@ -5,10 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
 import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.core.wiki.SharedArtwork
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -17,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -150,6 +148,7 @@ private fun WikiHubWallpaperBackground(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WikiHubScreen(
     onOpenDrawer: () -> Unit,
@@ -205,28 +204,29 @@ fun WikiHubScreen(
             LocalLiquidGlassEnabled provides effectiveGlass
         ) {
             SharedTransitionLayout {
+                val motion = MaterialTheme.motionScheme
                 val transition = rememberTransition(transitionState.state, label = "WikiHubPageTransition")
                 transition.AnimatedContent(
                     modifier = Modifier.fillMaxSize(),
                     contentKey = { it.id },
                     transitionSpec = {
                         val isDetailTransition = targetState.route.isDetailRoute || initialState.route.isDetailRoute
-                        val duration = if (isDetailTransition) 400 else 220
                         if (isDetailTransition) {
-                            fadeIn(tween(duration)) togetherWith fadeOut(tween(duration / 2))
+                            fadeIn(motion.slowEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
                         } else if (targetState.isPopFrom(initialState)) {
-                            (slideInHorizontally(tween(duration, easing = LinearOutSlowInEasing)) { -it / 8 } +
-                                    fadeIn(tween(duration, easing = LinearOutSlowInEasing)))
+                            // Seekable predictive back scrubs pop transitions linearly; keep slide & fade monotonically aligned.
+                            (slideInHorizontally(motion.defaultEffectsSpec()) { -it / 8 } +
+                                    fadeIn(motion.defaultEffectsSpec()))
                                 .togetherWith(
-                                    slideOutHorizontally(tween(duration / 2, easing = FastOutLinearInEasing)) { it / 8 } +
-                                            fadeOut(tween(duration / 2, easing = FastOutLinearInEasing))
+                                    slideOutHorizontally(motion.defaultEffectsSpec()) { it / 8 } +
+                                            fadeOut(motion.defaultEffectsSpec())
                                 )
                         } else {
-                            (slideInHorizontally(tween(duration, easing = LinearOutSlowInEasing)) { it / 8 } +
-                                    fadeIn(tween(duration, easing = LinearOutSlowInEasing)))
+                            (slideInHorizontally(motion.defaultSpatialSpec()) { it / 8 } +
+                                    fadeIn(motion.fastEffectsSpec()))
                                 .togetherWith(
-                                    slideOutHorizontally(tween(duration / 2, easing = FastOutLinearInEasing)) { -it / 8 } +
-                                            fadeOut(tween(duration / 2, easing = FastOutLinearInEasing))
+                                    slideOutHorizontally(motion.fastSpatialSpec()) { -it / 8 } +
+                                            fadeOut(motion.fastEffectsSpec())
                                 )
                         }
                     }

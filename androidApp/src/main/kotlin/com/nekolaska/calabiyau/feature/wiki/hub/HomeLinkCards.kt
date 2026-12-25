@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,15 +47,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.AccentDot
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
+import com.nekolaska.calabiyau.core.ui.expressivePressScale
 import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 
 // ────────────────────────────────────────────
 //  柔光画册基础原子与视觉层级
 // ────────────────────────────────────────────
 
-private enum class HubBadgeTone { Primary, Secondary, Tertiary }
+private enum class HubBadgeTone { Primary, Secondary, Tertiary, Neutral }
 
 @Composable
 private fun HubBadgeTone.resolveColors(alpha: Float = 0.74f): Pair<Color, Color> {
@@ -63,6 +66,7 @@ private fun HubBadgeTone.resolveColors(alpha: Float = 0.74f): Pair<Color, Color>
         HubBadgeTone.Primary -> scheme.primaryContainer.copy(alpha = alpha) to scheme.onPrimaryContainer
         HubBadgeTone.Secondary -> scheme.secondaryContainer.copy(alpha = alpha) to scheme.onSecondaryContainer
         HubBadgeTone.Tertiary -> scheme.tertiaryContainer.copy(alpha = alpha) to scheme.onTertiaryContainer
+        HubBadgeTone.Neutral -> scheme.surfaceContainerHigh.copy(alpha = alpha) to scheme.onSurface
     }
 }
 
@@ -114,7 +118,14 @@ internal fun HomeFloatingSectionTitle(title: String, modifier: Modifier = Modifi
     } else {
         modifier.padding(horizontal = 4.dp)
     }
-    HomeSectionTitle(title, pillModifier)
+    Row(
+        modifier = pillModifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        AccentDot(MaterialTheme.colorScheme.primary)
+        HomeSectionTitle(title)
+    }
 }
 
 // ────────────────────────────────────────────
@@ -141,14 +152,17 @@ internal fun ExtractionSpotlightCard(
     } else {
         colors.onPrimaryContainer.copy(alpha = 0.82f)
     }
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = shape,
         color = material.containerColor,
         contentColor = colors.onPrimaryContainer,
         modifier = Modifier
             .fillMaxWidth()
             .hubPanelGlass(backdrop, shape, material)
+            .expressivePressScale(interactionSource)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(AppSpacing.screen),
@@ -205,9 +219,9 @@ private val categoryLinks = listOf(
 )
 private val directLinks = listOf(
     HomeLink(R.string.home_cards, R.string.home_cards_hint, Icons.Outlined.Style, WikiRoute.BioCards, HubBadgeTone.Primary),
-    HomeLink(R.string.home_events, R.string.home_events_hint, Icons.Outlined.Event, WikiRoute.Activities, HubBadgeTone.Primary),
-    HomeLink(R.string.home_news, R.string.home_news_hint, Icons.Outlined.Campaign, WikiRoute.Announcements, HubBadgeTone.Primary),
-    HomeLink(R.string.home_directory, R.string.home_directory_hint, Icons.Outlined.AccountTree, WikiRoute.Navigation, HubBadgeTone.Primary)
+    HomeLink(R.string.home_events, R.string.home_events_hint, Icons.Outlined.Event, WikiRoute.Activities, HubBadgeTone.Secondary),
+    HomeLink(R.string.home_news, R.string.home_news_hint, Icons.Outlined.Campaign, WikiRoute.Announcements, HubBadgeTone.Tertiary),
+    HomeLink(R.string.home_directory, R.string.home_directory_hint, Icons.Outlined.AccountTree, WikiRoute.Navigation, HubBadgeTone.Neutral)
 )
 
 @Composable
@@ -215,8 +229,117 @@ internal fun HomeDataLinks(onNavigateTo: (WikiRoute) -> Unit, backdrop: Backdrop
     HomeLinkGrid(dataLinks, onNavigateTo, backdrop, columns)
 
 @Composable
-internal fun HomeDirectLinks(onNavigateTo: (WikiRoute) -> Unit, backdrop: Backdrop, columns: Int) =
-    HomeLinkGrid(directLinks, onNavigateTo, backdrop, columns)
+internal fun HomeDirectLinks(onNavigateTo: (WikiRoute) -> Unit, backdrop: Backdrop, columns: Int) {
+    val shape = AppShapes.card
+    val colors = MaterialTheme.colorScheme
+    val hasWallpaper = LocalHasWallpaper.current
+    val material = rememberHubPanelMaterial(glassAlpha = 0.28f)
+    val tileSurfaceColor = if (hasWallpaper) {
+        colors.surface.copy(alpha = 0.24f)
+    } else {
+        colors.surfaceContainer
+    }
+    Surface(
+        shape = shape,
+        color = material.containerColor,
+        contentColor = colors.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .hubPanelGlass(backdrop, shape, material)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (columns == 1) {
+                directLinks.forEach { link ->
+                    CompactDirectLinkTile(link, tileSurfaceColor, { onNavigateTo(link.route) }, Modifier.fillMaxWidth())
+                }
+            } else {
+                remember(columns) { directLinks.chunked(columns) }.forEach { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        row.forEach { link ->
+                            CompactDirectLinkTile(
+                                link = link,
+                                containerColor = tileSurfaceColor,
+                                onClick = { onNavigateTo(link.route) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactDirectLinkTile(
+    link: HomeLink,
+    containerColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val [badgeBg, badgeFg] = link.tone.resolveColors(alpha = 0.80f)
+    val interactionSource = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = AppShapes.compactCard,
+        color = containerColor,
+        contentColor = colors.onSurface,
+        modifier = modifier.expressivePressScale(interactionSource)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            HubIconBadge(
+                icon = link.icon,
+                size = 34.dp,
+                cornerRadius = 11.dp,
+                iconSize = 18.dp,
+                containerColor = badgeBg,
+                contentColor = badgeFg
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    stringResource(link.title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    stringResource(link.subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun HomeLinkGrid(
@@ -275,14 +398,17 @@ private fun HomeCategoryBentoCard(
     val colors = MaterialTheme.colorScheme
     val material = rememberHubPanelMaterial(glassAlpha = 0.28f)
     val [badgeBg, badgeFg] = link.tone.resolveColors(alpha = 0.78f)
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = shape,
         color = material.containerColor,
         contentColor = colors.onSurface,
         modifier = modifier
             .fillMaxWidth()
             .hubPanelGlass(backdrop, shape, material)
+            .expressivePressScale(interactionSource)
     ) {
         if (useHorizontalRow) {
             Row(
@@ -387,14 +513,17 @@ private fun DirectEntryTile(
     val tileShape = AppShapes.card
     val colors = MaterialTheme.colorScheme
     val material = rememberHubPanelMaterial(glassAlpha = 0.26f)
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = tileShape,
         color = material.containerColor,
         contentColor = colors.onSurface,
         modifier = modifier
             .fillMaxWidth()
             .hubPanelGlass(backdrop, tileShape, material)
+            .expressivePressScale(interactionSource)
     ) {
         if (compactHorizontal) {
             Row(

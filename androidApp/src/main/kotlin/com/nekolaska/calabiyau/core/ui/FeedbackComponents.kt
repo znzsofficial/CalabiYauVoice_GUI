@@ -144,7 +144,7 @@ fun LogsDialog(logs: List<String>, onDismiss: () -> Unit) {
 
                 if (logs.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.core_ui_no_logs), color = AppTextColors.muted, style = AppTextStyles.bodyMuted)
+                        Text(stringResource(R.string.core_ui_no_logs), color = AppTextColors.muted, style = MaterialTheme.typography.bodyMedium)
                     }
                 } else {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {

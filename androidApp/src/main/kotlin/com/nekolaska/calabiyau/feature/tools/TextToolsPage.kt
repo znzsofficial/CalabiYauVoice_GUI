@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
@@ -359,7 +360,7 @@ internal fun TextToolsPage(
                             ) {
                                 Icon(Icons.Default.ArrowDropDown, contentDescription = strings.getString(R.string.media_select_export_format))
                             }
-                            DropdownMenu(expanded = exportFormatExpanded, onDismissRequest = { exportFormatExpanded = false }) {
+                            AppDropdownMenu(expanded = exportFormatExpanded, onDismissRequest = { exportFormatExpanded = false }) {
                                 TimelineExportFormat.entries.forEachIndexed { index, format ->
                                     SelectableDropdownMenuItem(
                                         selected = exportFormat == format,
@@ -813,14 +814,18 @@ private fun ExportTimelineDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { shift?.let(onConfirm) }, enabled = shift != null) {
+            FilledTonalButton(
+                onClick = { shift?.let(onConfirm) },
+                enabled = shift != null,
+                shape = AppShapes.capsule
+            ) {
                 Text(strings.getString(R.string.media_export_label))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(strings.getString(R.string.media_cancel)) }
         },
-        shape = AppShapes.sheet
+        shape = AppShapes.dialog
     )
 }
 

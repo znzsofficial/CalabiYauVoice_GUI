@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.res.stringResource
@@ -53,6 +54,7 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.expressivePressScale
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.character.list.CharacterListPortrait
 import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
@@ -204,22 +206,27 @@ private fun CharacterPortraitCard(
     val portrait = rememberCharacterPortrait(character.portraitUrl, character.imageUrl, refreshId)
     val cardShape = AppShapes.showcaseCard
     val cardBgColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val interactionSource = remember { MutableInteractionSource() }
     val captionGradient = remember(factionBaseColor) {
         val base = factionBaseColor ?: Color.Black
+        val deep = lerp(base, Color.Black, 0.45f)
         Brush.verticalGradient(
             colorStops = arrayOf(
                 0f to Color.Transparent,
-                0.45f to base.copy(alpha = 0.42f),
-                1f to base.copy(alpha = 0.82f)
+                0.42f to base.copy(alpha = 0.24f),
+                1f to deep.copy(alpha = 0.88f)
             )
         )
     }
 
     Surface(
         onClick = { onClick(portrait.current) },
+        interactionSource = interactionSource,
         shape = cardShape,
         color = cardBgColor,
-        modifier = Modifier.width(94.dp)
+        modifier = Modifier
+            .width(94.dp)
+            .expressivePressScale(interactionSource)
     ) {
         Box {
             // 立绘图片：使用原始比例 (280x680 ≈ 5:12)

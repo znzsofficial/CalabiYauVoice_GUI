@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -211,8 +212,9 @@ private fun BirthdayDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = AppShapes.dialog,
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(texts.getString(R.string.core_ui_close)) }
+            OutlinedButton(onClick = onDismiss, shape = AppShapes.capsule) { Text(texts.getString(R.string.core_ui_close)) }
         },
         icon = { Icon(Icons.Outlined.Cake, contentDescription = null) },
         title = { Text(texts.getString(R.string.combat_birthdays_in_month, today.month)) },

@@ -25,7 +25,6 @@ import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.SectionTitle
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
 import com.nekolaska.calabiyau.core.ui.AppShapes
@@ -149,7 +148,7 @@ private fun PositionInfoCard(
 
             if (positionName.isNotBlank()) {
                 Surface(
-                    shape = smoothCapsuleShape(),
+                    shape = AppShapes.capsule,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 ) {

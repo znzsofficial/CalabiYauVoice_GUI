@@ -53,7 +53,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.core.ui.AppShapes
@@ -134,7 +133,7 @@ internal fun HubSearchPanel(
                 },
                 leadingIcon = {
                     Surface(
-                        shape = smoothCapsuleShape(),
+                        shape = AppShapes.capsule,
                         color = colors.primaryContainer.copy(alpha = 0.72f),
                         contentColor = colors.onPrimaryContainer,
                         modifier = Modifier
@@ -156,7 +155,7 @@ internal fun HubSearchPanel(
                             onClick = { textFieldState.edit { replace(0, length, "") } }
                         ) {
                             Surface(
-                                shape = smoothCapsuleShape(),
+                                shape = AppShapes.capsule,
                                 color = colors.surfaceContainerHighest.copy(alpha = 0.72f),
                                 contentColor = colors.onSurfaceVariant,
                                 modifier = Modifier.size(28.dp)
@@ -291,7 +290,7 @@ private fun SearchResultSection(
             color = colors.onSurfaceVariant
         )
         Surface(
-            shape = smoothCapsuleShape(),
+            shape = AppShapes.capsule,
             color = colors.secondaryContainer.copy(alpha = 0.72f),
             contentColor = colors.onSecondaryContainer
         ) {

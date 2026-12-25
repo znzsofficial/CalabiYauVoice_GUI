@@ -17,7 +17,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlin.math.roundToInt
@@ -167,7 +166,7 @@ internal fun UpscaleBottomSheet(
                             Text(strings.getString(R.string.media_upscale_settings), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(strings.getString(R.string.media_choose_a_method_then_adjust_edges_and), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Surface(shape = smoothCapsuleShape(), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Surface(shape = AppShapes.capsule, color = MaterialTheme.colorScheme.primaryContainer) {
                             Text(
                                 upscaleFactorLabel(factor),
                                 style = MaterialTheme.typography.labelLarge.tacticalTabular(),
@@ -192,7 +191,7 @@ internal fun UpscaleBottomSheet(
                                     selected = algorithm == option,
                                     onClick = { onAlgorithmChange(option) },
                                     label = { Text(strings.getString(option.label)) },
-                                    shape = smoothCapsuleShape()
+                                    shape = AppShapes.capsule
                                 )
                             }
                         }

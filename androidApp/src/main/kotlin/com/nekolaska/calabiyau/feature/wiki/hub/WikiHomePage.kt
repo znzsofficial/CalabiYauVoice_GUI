@@ -169,8 +169,8 @@ internal fun WikiHomePage(
                             onShowMapsChanged = { showMaps = it },
                             backdrop = backdrop,
                             onOpenAll = { onNavigateTo(if (showMaps) WikiRoute.Maps else WikiRoute.Characters) }
-                        ) {
-                            if (showMaps) {
+                        ) { mapsMode ->
+                            if (mapsMode) {
                                 MapPreviewSection(
                                     mapState, selectedHomeMapMode, onHomeMapModeChanged,
                                     mapRowState, isPageActive, onOpenMapDetail, sharedTransitionScope, animatedVisibilityScope

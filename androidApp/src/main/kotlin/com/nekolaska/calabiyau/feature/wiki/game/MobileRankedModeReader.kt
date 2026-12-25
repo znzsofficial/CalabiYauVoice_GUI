@@ -43,7 +43,7 @@ internal fun MobileRankedModeReader(ranked: MobileRankedSections, onOpenLink: (S
     Column(Modifier.fillMaxSize()) {
         AppTabRow(
             selectedTabIndex = panel.ordinal,
-            containerColor = if (hasWallpaper) Color.Transparent else colors.surface,
+            containerColor = if (hasWallpaper) Color.Transparent else colors.background,
             indicatorColor = selectedColor
         ) {
             RankPanel.entries.forEach { item ->

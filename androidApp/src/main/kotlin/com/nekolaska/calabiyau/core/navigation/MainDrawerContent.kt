@@ -1,12 +1,17 @@
 package com.nekolaska.calabiyau.core.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,6 +22,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.BuildCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.BuildCircle
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -28,7 +40,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -46,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -61,8 +73,9 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.LiquidGlassTuning
 import com.nekolaska.calabiyau.core.ui.LocalLiquidGlassEnabled
+import com.nekolaska.calabiyau.core.ui.expressivePressScale
 import com.nekolaska.calabiyau.core.ui.liquidGlass
-import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.ui.tacticalNumeric
 import com.nekolaska.calabiyau.core.wiki.CookieSessionGuard
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 import com.nekolaska.calabiyau.core.wiki.CustomProfileEditDialog
@@ -206,13 +219,12 @@ internal fun AppDrawerContent(
             }
         }
 
-        HorizontalDivider(modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp))
-
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         DrawerSection(title = stringResource(R.string.drawer_discover), containerColor = drawerSectionContainerColor) {
             DrawerNavItem(
                 icon = Icons.Outlined.Home,
+                selectedIcon = Icons.Filled.Home,
                 label = stringResource(R.string.drawer_home),
                 selected = currentDestination == DrawerDestination.WIKI_HUB,
                 onClick = { onDestinationSelected(DrawerDestination.WIKI_HUB) },
@@ -220,34 +232,24 @@ internal fun AppDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Language,
+                selectedIcon = Icons.Filled.Language,
                 label = "Wiki",
                 selected = currentDestination == DrawerDestination.WIKI,
                 onClick = { onDestinationSelected(DrawerDestination.WIKI) },
                 colors = drawerItemColors,
-                badge = {
-                    if (wikiUserInfo != null) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = AppShapes.badge
-                        ) {
-                            Text(
-                                text = stringResource(R.string.drawer_signed_in),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else {
+                badge = if (wikiUserInfo == null) {
+                    {
                         Text(
                             text = stringResource(R.string.drawer_signed_out),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }
+                } else null
             )
             DrawerNavItem(
                 icon = Icons.Outlined.Forum,
+                selectedIcon = Icons.Filled.Forum,
                 label = stringResource(R.string.community_title),
                 selected = currentDestination == DrawerDestination.MESSAGE_BOARD,
                 onClick = { onDestinationSelected(DrawerDestination.MESSAGE_BOARD) },
@@ -258,6 +260,7 @@ internal fun AppDrawerContent(
         DrawerSection(title = stringResource(R.string.drawer_tools), containerColor = drawerSectionContainerColor) {
             DrawerNavItem(
                 icon = Icons.Outlined.Download,
+                selectedIcon = Icons.Filled.Download,
                 label = stringResource(R.string.drawer_download),
                 selected = currentDestination == DrawerDestination.DOWNLOADER,
                 onClick = { onDestinationSelected(DrawerDestination.DOWNLOADER) },
@@ -265,6 +268,7 @@ internal fun AppDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.FolderOpen,
+                selectedIcon = Icons.Filled.Folder,
                 label = stringResource(R.string.drawer_files),
                 selected = currentDestination == DrawerDestination.FILE_MANAGER,
                 onClick = { onDestinationSelected(DrawerDestination.FILE_MANAGER) },
@@ -272,6 +276,7 @@ internal fun AppDrawerContent(
             )
             DrawerNavItem(
                 icon = Icons.Outlined.BuildCircle,
+                selectedIcon = Icons.Filled.BuildCircle,
                 label = stringResource(R.string.drawer_media),
                 selected = currentDestination == DrawerDestination.TOOLS,
                 onClick = { onDestinationSelected(DrawerDestination.TOOLS) },
@@ -282,6 +287,7 @@ internal fun AppDrawerContent(
         DrawerSection(title = stringResource(R.string.drawer_system), containerColor = drawerSectionContainerColor) {
             DrawerNavItem(
                 icon = Icons.Outlined.Settings,
+                selectedIcon = Icons.Filled.Settings,
                 label = stringResource(R.string.settings_home),
                 selected = currentDestination == DrawerDestination.SETTINGS,
                 onClick = { onDestinationSelected(DrawerDestination.SETTINGS) },
@@ -375,6 +381,7 @@ private fun DrawerSection(
 @Composable
 private fun DrawerNavItem(
     icon: ImageVector,
+    selectedIcon: ImageVector = icon,
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -382,13 +389,18 @@ private fun DrawerNavItem(
     badge: (@Composable () -> Unit)? = null
 ) {
     NavigationDrawerItem(
-        icon = { Icon(icon, contentDescription = null) },
-        label = { Text(label) },
+        icon = { Icon(if (selected) selectedIcon else icon, contentDescription = null) },
+        label = {
+            Text(
+                label,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            )
+        },
         badge = badge,
         selected = selected,
         onClick = onClick,
         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        shape = AppShapes.detailCard,
+        shape = AppShapes.capsule,
         colors = colors
     )
 }
@@ -400,12 +412,14 @@ private fun WikiLoginPromptCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Card(
-        modifier = modifier,
-        shape = AppShapes.compactCard,
+        modifier = modifier.expressivePressScale(interactionSource),
+        shape = AppShapes.mediaCard,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
+        interactionSource = interactionSource,
         onClick = onClick
     ) {
         Row(
@@ -460,73 +474,99 @@ private fun WikiUserInfoCard(
     customProfile: data.CustomUserProfile? = null
 ) {
     val strings = LocalResources.current
-    Card(
-        modifier = modifier,
-        shape = AppShapes.compactCard,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
-        onClick = onClick
+    val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        modifier = modifier.expressivePressScale(interactionSource),
+        shape = AppShapes.mediaCard,
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            colors.primaryContainer,
+                            colors.secondaryContainer.copy(alpha = 0.88f)
+                        )
+                    )
+                )
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            // 头像圆圈（自定义头像优先，否则首字母）
-            CustomProfileAvatar(
-                profile = customProfile,
-                fallbackText = userInfo.name,
-                modifier = Modifier.size(36.dp)
-            )
+            // 头像圆圈（带柔光描边环，自定义头像优先）
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .border(2.dp, colors.surfaceContainerLow, CircleShape)
+                    .padding(2.dp)
+            ) {
+                CustomProfileAvatar(
+                    profile = customProfile,
+                    fallbackText = userInfo.name,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
                     val displayName = customProfile?.customName?.takeIf { it.isNotBlank() } ?: userInfo.name
                     Text(
                         text = displayName,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onPrimaryContainer,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (customProfile?.customName?.isNotBlank() == true) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "(${userInfo.name})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    val cardBadge = customProfile?.badge
+                    if (!cardBadge.isNullOrBlank()) {
+                        Surface(
+                            color = colors.surfaceContainerLow,
+                            shape = AppShapes.capsule
+                        ) {
+                            Text(
+                                text = cardBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val cardBadge = customProfile?.badge
-                    if (!cardBadge.isNullOrBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = AppShapes.pill
-                        ) {
-                            Text(
-                                text = cardBadge,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    if (customProfile?.customName?.isNotBlank() == true) {
+                        Text(
+                            text = userInfo.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
                     }
                     Text(
                         text = strings.getString(R.string.ui_edit_count, userInfo.editCount),
-                        style = MaterialTheme.typography.bodySmall.tacticalTabular(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.tacticalNumeric(),
+                        color = colors.onPrimaryContainer.copy(alpha = 0.82f),
                         maxLines = 1
                     )
                 }
@@ -535,7 +575,7 @@ private fun WikiUserInfoCard(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = strings.getString(R.string.page_details),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = colors.onPrimaryContainer.copy(alpha = 0.72f),
                 modifier = Modifier.size(18.dp)
             )
         }

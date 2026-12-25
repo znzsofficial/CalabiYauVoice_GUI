@@ -1,11 +1,16 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,31 +19,38 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -52,16 +64,18 @@ import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.WikiListGroupError
 import com.nekolaska.calabiyau.core.ui.WikiListIssue
+import com.nekolaska.calabiyau.core.ui.expressivePressScale
 import com.nekolaska.calabiyau.core.ui.wikiListIssue
 
 internal val PreviewCardRadius = AppShapes.showcaseCardRadius
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun HomePreviewCard(
     showMaps: Boolean,
     onShowMapsChanged: (Boolean) -> Unit,
     backdrop: Backdrop,
     onOpenAll: () -> Unit,
-    content: @Composable () -> Unit
+    content: @Composable (Boolean) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val hasWallpaper = LocalHasWallpaper.current
@@ -127,7 +141,20 @@ internal fun HomePreviewCard(
                     }
                 }
             }
-            content()
+            val motion = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = showMaps,
+                transitionSpec = {
+                    val direction = if (targetState) 1 else -1
+                    (fadeIn(motion.fastEffectsSpec()) + slideInHorizontally(motion.fastSpatialSpec()) { direction * it / 14 })
+                        .togetherWith(fadeOut(motion.fastEffectsSpec()))
+                },
+                label = "HomePreviewModeSwitch"
+            ) { mapsMode ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    content(mapsMode)
+                }
+            }
         }
     }
 }
@@ -164,6 +191,7 @@ private fun PreviewModeToggle(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PreviewTogglePill(
     label: String,
@@ -171,14 +199,15 @@ private fun PreviewTogglePill(
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
     val containerColor by animateColorAsState(
         targetValue = if (selected) colors.primary else Color.Transparent,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = effectsSpec,
         label = "PreviewToggleBg"
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = effectsSpec,
         label = "PreviewToggleFg"
     )
     Box(
@@ -227,6 +256,8 @@ private fun HomeReadingSurface(backdrop: Backdrop, content: @Composable ColumnSc
 //  地图预览区（按模式分类 + 横向滚动地图卡片）
 // ────────────────────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun MapPreviewSection(
     state: HubMapState,
@@ -269,13 +300,36 @@ internal fun MapPreviewSection(
         }
         return
     }
-    LazyRow(
-        state = rowState,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp)
-    ) {
-        items(mode.maps, key = { it.name }) { map ->
-            MapCard(map, { onOpenMapDetail(map.name, map.imageUrl) }, sharedTransitionScope, animatedVisibilityScope)
+    val carouselHeight = if (LocalDensity.current.fontScale > 1.25f) 158.dp else 146.dp
+    key(mode.displayName, mode.maps.size) {
+        val carouselState = rememberCarouselState { mode.maps.size }
+        HorizontalMultiBrowseCarousel(
+            state = carouselState,
+            preferredItemWidth = 240.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(carouselHeight),
+            itemSpacing = 10.dp,
+            contentPadding = PaddingValues(horizontal = 2.dp)
+        ) { index ->
+            val map = mode.maps[index]
+            val interactionSource = remember { MutableInteractionSource() }
+            MapCarouselCard(
+                map = map,
+                onClick = { onOpenMapDetail(map.name, map.imageUrl) },
+                interactionSource = interactionSource,
+                captionAlpha = {
+                    val maxSize = carouselItemDrawInfo.maxSize
+                    if (maxSize <= 0f) 1f
+                    else ((carouselItemDrawInfo.size / maxSize - 0.55f) / 0.35f).coerceIn(0f, 1f)
+                },
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .expressivePressScale(interactionSource)
+                    .maskClip(AppShapes.showcaseCard),
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope
+            )
         }
     }
 }

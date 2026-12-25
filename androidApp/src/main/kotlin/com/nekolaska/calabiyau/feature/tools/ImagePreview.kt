@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
-import com.nekolaska.calabiyau.core.ui.smoothCapsuleShape
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import kotlin.math.max
@@ -287,7 +286,7 @@ private fun ExportOptions(
         ExportFormat.entries.forEach { option ->
             AssistChip(
                 onClick = { onFormatChange(option) },
-                shape = smoothCapsuleShape(),
+                shape = AppShapes.capsule,
                 label = { Text(option.label) },
                 colors = AssistChipDefaults.assistChipColors(
                     containerColor = if (option == format) {

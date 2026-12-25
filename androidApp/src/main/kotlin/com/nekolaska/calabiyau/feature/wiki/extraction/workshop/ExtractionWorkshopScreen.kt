@@ -4,12 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -33,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.feature.wiki.extraction.extractionLabel
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppTabRow
 import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.core.ui.WikiPageTopBar
@@ -166,17 +164,10 @@ internal fun ExtractionWorkshopScreen(onBack: () -> Unit, onOpenWikiUrl: (String
 internal fun WorkshopTabs(tab: WorkshopTab, onSelect: (WorkshopTab) -> Unit) {
     val texts = LocalResources.current
     val colors = MaterialTheme.colorScheme
-    SecondaryTabRow(
+    AppTabRow(
         selectedTabIndex = tab.ordinal,
         containerColor = colors.background,
-        indicator = {
-            TabRowDefaults.SecondaryIndicator(
-                Modifier.tabIndicatorOffset(tab.ordinal),
-                height = TacticalStyle.accentBarHeight,
-                color = colors.primary
-            )
-        },
-        divider = { HorizontalDivider(color = TacticalStyle.dividerColor()) }
+        dividerColor = TacticalStyle.dividerColor()
     ) {
         WorkshopTab.entries.forEach { choice ->
             Tab(

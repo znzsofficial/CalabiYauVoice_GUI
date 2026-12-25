@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.core.os.LocaleListCompat
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.AppShapes
 
 @Composable
 internal fun LanguageSetting() {
@@ -33,6 +34,7 @@ internal fun LanguageSetting() {
     )
     if (open) AlertDialog(
         onDismissRequest = { open = false },
+        shape = AppShapes.dialog,
         title = { Text(title) },
         text = {
             Column(Modifier.selectableGroup()) {
@@ -55,6 +57,10 @@ internal fun LanguageSetting() {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(android.R.string.cancel)) } }
+        confirmButton = {
+            OutlinedButton(onClick = { open = false }, shape = AppShapes.capsule) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        }
     )
 }

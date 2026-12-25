@@ -22,12 +22,14 @@ import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WifiOff
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,18 +90,28 @@ fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = AppSpacing.xxxLarge)
         ) {
-            Surface(
-                modifier = Modifier.size(80.dp),
-                shape = CircleShape,
-                color = colors.surfaceContainerHigh
+            Box(
+                modifier = Modifier.size(96.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        icon,
-                        null,
-                        modifier = Modifier.size(AppSizes.buttonMedium),
-                        tint = colors.onSurfaceVariant.copy(alpha = 0.6f)
-                    )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = CircleShape,
+                    color = colors.surfaceContainer.copy(alpha = 0.72f)
+                ) {}
+                Surface(
+                    modifier = Modifier.size(72.dp),
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            icon,
+                            null,
+                            modifier = Modifier.size(32.dp),
+                            tint = colors.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(AppSpacing.sectionGap))
@@ -172,6 +184,7 @@ fun ErrorState(
 /**
  * Centered spinner used while a page has no renderable data yet.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoadingState(
     modifier: Modifier = Modifier,
@@ -179,7 +192,7 @@ fun LoadingState(
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
+            LoadingIndicator()
             Spacer(Modifier.height(AppSpacing.large))
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -385,6 +398,7 @@ fun <T> rememberLoadState(
  * It handles initial loading and failure, retained-content refresh failures, offline cache status,
  * and optional pull-to-refresh while leaving success content to the caller.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> ApiResourceContent(
     state: LoadState<T>,
@@ -438,10 +452,18 @@ fun <T> ApiResourceContent(
             }
 
             if (enablePullToRefresh) {
+                val pullState = rememberPullToRefreshState()
                 PullToRefreshBox(
                     isRefreshing = state.isLoading,
                     onRefresh = retry,
-                    state = rememberPullToRefreshState(),
+                    state = pullState,
+                    indicator = {
+                        PullToRefreshDefaults.LoadingIndicator(
+                            state = pullState,
+                            isRefreshing = state.isLoading,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                        )
+                    },
                     modifier = modifier.fillMaxSize()
                 ) {
                     body()

@@ -54,6 +54,7 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.AppTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDropdownMenuItem
@@ -941,7 +942,7 @@ internal fun SideAndSortBar(
                     Text(strings.getString(R.string.page_sort, sortField.displayName(strings)), modifier = Modifier.padding(end = 4.dp))
                     Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
-                DropdownMenu(
+                AppDropdownMenu(
                     expanded = sortMenuOpen,
                     onDismissRequest = { sortMenuOpen = false },
                     shape = TacticalStyle.tileShape,

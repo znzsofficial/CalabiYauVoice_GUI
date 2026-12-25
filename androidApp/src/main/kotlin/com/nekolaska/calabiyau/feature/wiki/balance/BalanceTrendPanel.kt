@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.ui.SearchBar
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.TacticalBadge
 import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalEmptyResults
@@ -434,7 +435,7 @@ private fun <T> TrendMenuFilter(
     Box {
         TrendFilterButton(optionLabel(selected), highlighted = highlighted, hasMenu = true, enabled = enabled,
             actionLabel = actionLabel, onClick = { expanded = true })
-        DropdownMenu(
+        AppDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             shape = TacticalStyle.tileShape,

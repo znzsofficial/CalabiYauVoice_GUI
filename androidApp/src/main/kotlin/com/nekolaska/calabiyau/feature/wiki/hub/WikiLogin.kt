@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 
 private const val PASSPORT = "https://passport.bilibili.com/login?gourl=https%3A%2F%2Fwiki.biligame.com%2Fklbq%2F"
@@ -88,7 +89,7 @@ private fun LoginModeMenu(mode: WikiLoginMode, onChange: (WikiLoginMode) -> Unit
             modifier = Modifier.padding(start = 4.dp).size(20.dp).rotate(if (expanded) 180f else 0f)
         )
     }
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+    AppDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
         WikiLoginMode.entries.forEach { choice ->
             val active = mode == choice
             DropdownMenuItem(

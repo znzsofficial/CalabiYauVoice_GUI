@@ -48,7 +48,7 @@ import com.nekolaska.calabiyau.core.ui.TacticalCard
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTile
 import com.nekolaska.calabiyau.core.ui.TacticalSpecTileFrame
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
-import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.ui.tacticalNumeric
 import com.nekolaska.calabiyau.feature.wiki.balance.model.BalanceMetric
 import com.nekolaska.calabiyau.feature.wiki.balance.model.CharacterMeta
 import com.nekolaska.calabiyau.feature.wiki.balance.model.HeroBalanceData
@@ -326,7 +326,7 @@ private fun BalancePrimaryMetric(
         )
         Text(
             value,
-            style = MaterialTheme.typography.headlineSmall.tacticalTabular(),
+            style = MaterialTheme.typography.headlineSmall.tacticalNumeric(),
             fontWeight = FontWeight.Bold,
             color = if (isHighlight) colors.primary else colors.onSurface
         )
@@ -334,13 +334,13 @@ private fun BalancePrimaryMetric(
             BalancePrimaryComparisonRow(alignment) {
                 Text(
                     strings.getString(R.string.page_vs, compareValue),
-                    style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                    style = MaterialTheme.typography.labelSmall.tacticalNumeric(),
                     color = colors.onSurfaceVariant
                 )
                 if (difference != null) {
                     Text(
                         difference.replace(" pp", "\u00A0pp"),
-                        style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                        style = MaterialTheme.typography.labelSmall.tacticalNumeric(),
                         fontWeight = FontWeight.SemiBold,
                         color = balanceDeltaColor(difference)
                     )

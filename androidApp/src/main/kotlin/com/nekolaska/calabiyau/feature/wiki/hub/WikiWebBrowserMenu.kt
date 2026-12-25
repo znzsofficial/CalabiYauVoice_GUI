@@ -19,8 +19,8 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -161,10 +161,9 @@ internal fun WikiOverflowMenu(
     onGoHome: (() -> Unit)? = null,
     onGoForward: (() -> Unit)? = null
 ) {
-    DropdownMenu(
+    AppDropdownMenu(
         expanded = showMenu,
-        onDismissRequest = onDismiss,
-        shape = AppShapes.compactCard
+        onDismissRequest = onDismiss
     ) {
         // 额外导航项
         if (onGoBack != null) {

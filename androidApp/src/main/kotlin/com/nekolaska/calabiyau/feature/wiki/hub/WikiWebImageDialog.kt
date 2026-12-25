@@ -40,7 +40,7 @@ internal fun WikiWebImageDialog(
                 overflow = TextOverflow.Ellipsis
             )
         },
-        shape = AppShapes.sheet,
+        shape = AppShapes.dialog,
         confirmButton = {
             FilledTonalButton(onClick = {
                 onDismiss()

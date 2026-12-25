@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.core.preferences.AppPrefs
 import com.nekolaska.calabiyau.core.ui.BackNavButton
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -412,7 +413,8 @@ private fun ToolsSectionContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.large)
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(AppSizes.iconMedium), strokeWidth = 2.dp)
+                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                    LoadingIndicator(modifier = Modifier.size(28.dp))
                     Text(strings.getString(R.string.media_processing), style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -456,7 +458,7 @@ private fun ToolsOutputDirectoryCard(
                             Spacer(Modifier.size(6.dp))
                             Text(strings.getString(R.string.media_change_folder))
                         }
-                        DropdownMenu(
+                        AppDropdownMenu(
                             expanded = pickMenuExpanded,
                             onDismissRequest = { pickMenuExpanded = false }
                         ) {
@@ -489,7 +491,7 @@ private fun ToolsOutputDirectoryCard(
                             Spacer(Modifier.size(6.dp))
                             Text(strings.getString(R.string.media_open_folder))
                         }
-                        DropdownMenu(
+                        AppDropdownMenu(
                             expanded = openMenuExpanded,
                             onDismissRequest = { openMenuExpanded = false }
                         ) {

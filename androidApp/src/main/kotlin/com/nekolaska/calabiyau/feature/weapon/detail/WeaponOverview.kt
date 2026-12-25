@@ -128,7 +128,7 @@ private fun WeaponHeaderCard(
             }
             if (detail.users.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text(texts.getString(R.string.combat_users), style = AppTextStyles.statLabel, color = AppTextColors.muted)
+                Text(texts.getString(R.string.combat_users), style = MaterialTheme.typography.labelSmall, color = AppTextColors.muted)
                 Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

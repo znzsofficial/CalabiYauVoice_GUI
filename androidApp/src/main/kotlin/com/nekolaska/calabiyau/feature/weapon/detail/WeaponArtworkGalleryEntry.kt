@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -149,16 +150,20 @@ private fun WeaponArtworkPreview(artwork: WeaponArtwork, onOpenOriginal: () -> U
     } else {
         AlertDialog(
             onDismissRequest = onDismiss,
-            shape = AppShapes.card,
+            shape = AppShapes.dialog,
             title = { Text(artwork.title) },
             text = {
                 if (loading) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text(texts.getString(R.string.combat_finding_original))
                 } else Text(texts.getString(R.string.combat_original_image_unavailable_check_the_chinese_wiki))
             },
             dismissButton = { TextButton(onClick = onDismiss) { Text(texts.getString(R.string.core_ui_close)) } },
-            confirmButton = { TextButton(onClick = onOpenOriginal) { Text(texts.getString(R.string.combat_chinese_wiki)) } }
+            confirmButton = {
+                FilledTonalButton(onClick = onOpenOriginal, shape = AppShapes.capsule) {
+                    Text(texts.getString(R.string.combat_chinese_wiki))
+                }
+            }
         )
     }
 }

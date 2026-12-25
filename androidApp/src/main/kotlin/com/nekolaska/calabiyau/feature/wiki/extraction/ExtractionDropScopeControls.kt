@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.TacticalStyle
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropDifficulty
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.DropTask
@@ -90,7 +91,12 @@ private fun DropDifficultyPicker(difficulty: DropDifficulty, enabled: Boolean, o
             Spacer(Modifier.width(4.dp))
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
         }
-        DropdownMenu(expanded && enabled, onDismissRequest = { expanded = false }) {
+        AppDropdownMenu(
+            expanded && enabled,
+            onDismissRequest = { expanded = false },
+            shape = TacticalStyle.tileShape,
+            border = TacticalStyle.tileBorder()
+        ) {
             val options = DropDifficulty.current
             options.forEach { option ->
                 SelectableDropdownMenuItem(

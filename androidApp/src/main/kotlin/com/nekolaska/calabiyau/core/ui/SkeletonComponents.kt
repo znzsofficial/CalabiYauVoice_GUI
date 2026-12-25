@@ -35,8 +35,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nekolaska.calabiyau.R
 
 // ════════════════════════════════════════════════════════
 //  Shared loading skeletons
@@ -101,6 +105,7 @@ fun SkeletonCard(
 ) {
     Card(
         shape = AppShapes.card,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(content = content)
@@ -133,7 +138,7 @@ fun SkeletonChipRow(
             ShimmerBox(
                 Modifier
                     .width(skeletonChipWidth(index))
-                    .height(28.dp),
+                    .height(32.dp),
                 shape = AppShapes.capsule
             )
         }
@@ -171,8 +176,10 @@ fun WikiListSkeleton(
     chipRows: Int = 1,
     cardCount: Int = 5
 ) = ShimmerGroup {
+    val loading = stringResource(R.string.core_ui_loading)
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().semantics { contentDescription = loading },
+        userScrollEnabled = false,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.large)
     ) {

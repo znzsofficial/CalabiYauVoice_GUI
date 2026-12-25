@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -25,9 +28,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.LoadState
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.SkeletonTextLine
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.rememberLoadState
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -147,7 +154,7 @@ internal fun ActivityArticle(
                 var expanded by remember(index) { mutableStateOf(false) }
                 Box {
                     TextButton(onClick = { if (isCurrent()) expanded = true }) { Text(stringResource(R.string.catalog_ui_contents)) }
-                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                    AppDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                         index.headings.forEachIndexed { i, [position, _] ->
                             DropdownMenuItem(text = { Text(index.contentsLabels[i]) }, onClick = {
                                 expanded = false
@@ -159,7 +166,10 @@ internal fun ActivityArticle(
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            ApiResourceContent(state) { blocks ->
+            ApiResourceContent(
+                state = state,
+                loading = { mod -> ActivityDetailSkeleton(mod) }
+            ) { blocks ->
                 val bodySize = MaterialTheme.typography.bodyMedium.fontSize
                 val minCellWidth = with(LocalDensity.current) { bodySize.toDp() } * 10
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -218,6 +228,39 @@ internal fun ActivityArticle(
                 shape = AppShapes.capsule
             ) { Text(stringResource(R.string.catalog_ui_close)) }
         }
+    }
+}
+
+@Composable
+private fun ActivityDetailSkeleton(modifier: Modifier = Modifier) = ShimmerGroup {
+    val loading = stringResource(R.string.core_ui_loading)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState(), enabled = false)
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .semantics { contentDescription = loading },
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ShimmerBox(Modifier.width(136.dp).height(14.dp))
+        SkeletonTextLine(widthFraction = 0.94f)
+        SkeletonTextLine(widthFraction = 0.78f)
+        Spacer(Modifier.height(4.dp))
+        ShimmerBox(Modifier.width(112.dp).height(18.dp))
+        repeat(2) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppShapes.chip,
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkeletonTextLine(widthFraction = 0.62f, height = 14.dp)
+                    SkeletonTextLine(widthFraction = 0.88f, height = 12.dp)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        ShimmerBox(Modifier.fillMaxWidth().height(120.dp), shape = AppShapes.compactCard)
     }
 }
 

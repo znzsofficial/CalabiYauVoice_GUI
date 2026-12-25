@@ -69,7 +69,7 @@ import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
-import com.nekolaska.calabiyau.core.ui.tacticalTabular
+import com.nekolaska.calabiyau.core.ui.tacticalNumeric
 
 internal data class AboutVersionInfo(
     val name: String,
@@ -242,7 +242,7 @@ fun AboutScreen(onBack: () -> Unit) {
                             ) {
                                 Text(
                                     text = version.label,
-                                    style = MaterialTheme.typography.labelMedium.tacticalTabular(),
+                                    style = MaterialTheme.typography.labelMedium.tacticalNumeric(),
                                     fontWeight = FontWeight.Medium,
                                     color = versionProtection.foreground,
                                     modifier = Modifier.padding(
@@ -420,7 +420,7 @@ private fun LinkItem(
             }
             Text(
                 text = subtitle,
-                style = AppTextStyles.settingsItemSubtitle,
+                style = MaterialTheme.typography.bodyMedium,
                 color = subtitleProtection.foreground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

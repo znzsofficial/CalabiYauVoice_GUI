@@ -78,6 +78,7 @@ import com.nekolaska.calabiyau.feature.wiki.hub.hubEnglishTitle
 import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryById
 import com.nekolaska.calabiyau.feature.wiki.hub.quickEntryColumns
 import kotlinx.coroutines.launch
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.AppShapes
 
 /** Hosts must disable their pop handler here and deactivate outgoing editor instances. */
@@ -523,7 +524,7 @@ private fun SlotMenu(
     onChoose: (Int) -> Unit
 ) {
     val strings = LocalResources.current
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         ids.forEachIndexed { index, id ->
             DropdownMenuItem(
                 text = {

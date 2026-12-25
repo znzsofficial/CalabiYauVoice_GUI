@@ -3,7 +3,6 @@ package com.nekolaska.calabiyau.feature.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -11,6 +10,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,6 +29,7 @@ private val settingsNavigationSaver = listSaver<SettingsNavigation, String>(
     save = { it.save() }, restore = { SettingsNavigation.restore(it) }
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(isActive: () -> Boolean = { true }, onBack: () -> Unit) {
     var stack by rememberSaveable(stateSaver = settingsNavigationSaver) { mutableStateOf(SettingsNavigation()) }
@@ -54,13 +55,28 @@ fun SettingsScreen(isActive: () -> Boolean = { true }, onBack: () -> Unit) {
     )
     BackHandler(enabled = isActive() && current == SettingsPage.HOME) { back(SettingsPage.HOME) }
 
+    val motion = MaterialTheme.motionScheme
     val transition = rememberTransition(transitionState.state, label = "SettingsNavigation")
     transition.AnimatedContent(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         transitionSpec = {
-            val direction = if (targetState == initialState.parent) -1 else 1
-            (slideInHorizontally(tween(220)) { direction * it / 8 } + fadeIn(tween(220)))
-                .togetherWith(slideOutHorizontally(tween(150)) { -direction * it / 8 } + fadeOut(tween(150)))
+            val isPop = targetState == initialState.parent
+            if (isPop) {
+                // Seekable predictive back scrubs pop transitions; keep slide & fade monotonically aligned.
+                (slideInHorizontally(motion.defaultEffectsSpec()) { -it / 8 } +
+                        fadeIn(motion.defaultEffectsSpec()))
+                    .togetherWith(
+                        slideOutHorizontally(motion.defaultEffectsSpec()) { it / 8 } +
+                                fadeOut(motion.defaultEffectsSpec())
+                    )
+            } else {
+                (slideInHorizontally(motion.defaultSpatialSpec()) { it / 8 } +
+                        fadeIn(motion.fastEffectsSpec()))
+                    .togetherWith(
+                        slideOutHorizontally(motion.fastSpatialSpec()) { -it / 8 } +
+                                fadeOut(motion.fastEffectsSpec())
+                    )
+            }
         }
     ) { page ->
         val open: (SettingsPage) -> Unit = open@{ next ->
