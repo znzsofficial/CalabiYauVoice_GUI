@@ -18,7 +18,7 @@ Group routine changes into an approved release. Reuse passing evidence for uncha
 - `downloadPage/downloads/latest.json`
   - `versionName`
   - `versionCode`
-  - `changelog`: edit before `webDist` (including `webDeploy`); the task copies the existing notes verbatim.
+   - `changelog` (Chinese) and `changelogEn` (English website): update both before `webDist` (including `webDeploy`); the task copies the existing notes verbatim. Use an empty array for unavailable English notes.
   - `publishedAt`
   - `apkUrl` / `apkSize`
   - `releases`: archive list served by the homepage. `webDist` reads the release variant's APK output, verifies its signature and package/version, and uploads the same bytes to `android/CalabiYauVoice-<version>.apk` and `android/CalabiYauVoice-latest.apk` in `calabiyau-releases`. It atomically replaces `latest.json` after both uploads succeed. Keep older entries, including 2.1.6. APKs are ignored by Git.

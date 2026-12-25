@@ -121,6 +121,7 @@ internal fun nextLatestJson(
         "apkSize" to apkSize,
         "releaseUrl" to "/",
         "changelog" to (previous["changelog"] ?: emptyList<String>()),
+        "changelogEn" to (previous["changelogEn"] ?: emptyList<String>()),
         "publishedAt" to publishedAt,
         "releases" to (listOfNotNull(current, previousLatest) + existing).distinctBy { it["versionName"] },
     )

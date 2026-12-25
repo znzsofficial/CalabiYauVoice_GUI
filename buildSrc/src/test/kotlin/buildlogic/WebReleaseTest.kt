@@ -73,11 +73,12 @@ class WebReleaseTest {
             "apkUrl" to "/downloads/CalabiYauVoice-3.4.4.apk", "apkSize" to 99,
             "publishedAt" to "2026-11-29", "label" to "历史归档",
         )
-        val previous = JsonOutput.toJson(archived + mapOf("changelog" to notes, "releases" to listOf(archived)))
+        val previous = JsonOutput.toJson(archived + mapOf("changelog" to notes, "changelogEn" to listOf("Updated"), "releases" to listOf(archived)))
         val fingerprint = "a001a001a001a001"
         val next = nextLatestJson(previous, identity, 100, fingerprint, "2026-12-03")
         val parsed = JsonSlurper().parseText(next) as Map<*, *>
         assertEquals(notes, parsed["changelog"])
+        assertEquals(listOf("Updated"), parsed["changelogEn"])
         assertTrue("修复" in next)
         assertTrue("历史归档" in next)
         assertEquals("/downloads/${identity.fileName}?build=$fingerprint", parsed["apkUrl"])

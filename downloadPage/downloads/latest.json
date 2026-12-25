@@ -1,17 +1,24 @@
 {
-    "versionName": "2.8.0",
-    "versionCode": 82,
-    "apkUrl": "/downloads/CalabiYauVoice-2.8.0.apk?build=5acf06dc0d69ca3d",
-    "apkSize": 5546891,
+    "versionName": "2.9.0",
+    "versionCode": 83,
+    "apkUrl": "/downloads/CalabiYauVoice-2.9.0.apk",
+    "apkSize": 0,
     "releaseUrl": "/",
     "changelog": [
-        "从后台回到社区时，同一账号可以接着上次的位置浏览收藏。网络恢复后，广场会在身份核验成功时补载中断的首屏。",
-        "切换账号后，侧栏和社区同步更新登录状态。登录过期时可直接重新登录，退出前会说明清除范围。",
-        "首页按需加载地图索引和下载工具，减少启动时的读盘和重复请求。",
-        "从首页或列表进入角色、地图详情时，会沿用已加载的图片，让转场更连贯。角色立绘保留原图清晰度。",
-        "角色、武器、时装和武器皮肤筛选支持更多英文名称。改进大字号下崩溃报告页的按钮布局。"
+        "修复 PC 端晶源感染卡牌因空白预留卡位而无法加载的问题，恢复卡牌浏览和卡组选卡。",
+        "社区首屏减少重复请求，短时间切回应用可继续浏览。消息按需加载，从讨论返回收藏时保留阅读位置。",
+        "点赞和收藏即时显示操作状态，翻页时也能互动。在社区「我的」可直接编辑资料，保存后同步更新侧栏。",
+        "首页搜索复用已读资料索引，减少重复读取。手动更换壁纸时优先加载壁纸列表。",
+        "统一页签、弹窗和加载提示，改善窄屏大字号下的社区发帖、身份切换和设置布局。"
     ],
-    "publishedAt": "2026-12-21",
+    "changelogEn": [
+        "Fixed a blank reserved slot that prevented PC Outbreak cards from loading in the catalog and deck editor.",
+        "Community opens with fewer requests. Short visits to other apps keep your place, messages load on demand, and returning from a discussion restores your saved list position.",
+        "Likes and bookmarks respond immediately, even while loading more posts. Edit your profile under Me and see changes in the sidebar after saving.",
+        "Home search reuses indexes of previously viewed pages. Manual wallpaper changes now take priority over background requests.",
+        "Updated tabs, dialogs and loading feedback. Improved posting, identity switching and settings on small screens with large text."
+    ],
+    "publishedAt": "2026-12-25",
     "releases": [
         {
             "versionName": "2.8.0",
