@@ -348,7 +348,15 @@ internal fun PreviewMessage(message: String) {
 
 @Composable
 internal fun PreviewLoadIssue(issue: WikiListIssue, onRetry: () -> Unit) {
-    WikiListGroupError(message = issue.details, loading = false, title = issue.title, modifier = Modifier, onRetry = onRetry)
+    val retryNotice = issue.retryAfterSeconds?.let { stringResource(R.string.wiki_retry_seconds, it) }
+    WikiListGroupError(
+        message = issue.details,
+        loading = false,
+        title = issue.title,
+        supportingText = retryNotice,
+        modifier = Modifier,
+        onRetry = onRetry
+    )
 }
 
 @Composable

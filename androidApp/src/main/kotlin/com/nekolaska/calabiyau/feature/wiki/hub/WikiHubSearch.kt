@@ -39,8 +39,11 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -74,6 +77,16 @@ internal fun HubSearchPanel(
     val navigation = LocalHubSearchNavigation.current
     val snapshotGeneration = HubListDataSnapshot.generation
     val normalizedQuery = textFieldState.text.toString().trim()
+    var debouncedQuery by remember { mutableStateOf(normalizedQuery) }
+    LaunchedEffect(normalizedQuery) {
+        if (normalizedQuery == debouncedQuery) return@LaunchedEffect
+        if (normalizedQuery.isEmpty()) {
+            debouncedQuery = ""
+        } else {
+            delay(90L)
+            debouncedQuery = normalizedQuery
+        }
+    }
     val panel = remember { HubSearchPanelState() }
     val pageActive by rememberUpdatedState(isPageActive)
 
@@ -85,10 +98,10 @@ internal fun HubSearchPanel(
     fun selectResult(entry: HubSearchEntry) {
         // A retained result row can still receive a click during collapse or before the next frame.
         val accepted = panel.acceptResult(
-            pageActive, textFieldState.text, normalizedQuery, snapshotGeneration, HubListDataSnapshot.generation
+            pageActive, textFieldState.text, debouncedQuery, snapshotGeneration, HubListDataSnapshot.generation
         )
         if (!accepted) return
-        history.submit(normalizedQuery)
+        history.submit(debouncedQuery)
         navigation?.prepare(entry.selection)
         // The home visit owns the query and cursor. Only the clear button edits them on dismissal.
         focusManager.clearFocus(force = true)
@@ -96,11 +109,11 @@ internal fun HubSearchPanel(
     }
 
     BackHandler(enabled = panel.active && isPageActive) { collapseSearch() }
-    if (panel.active && isPageActive && normalizedQuery.isNotBlank()) {
+    if (panel.active && isPageActive && debouncedQuery.isNotBlank()) {
         LaunchedEffect(mapState) { mapState.restoreDisk() }
     }
     val session = rememberHubSearchSession(
-        normalizedQuery, factions, snapshotGeneration, searching = panel.active && isPageActive
+        debouncedQuery, factions, snapshotGeneration, searching = panel.active && isPageActive
     )
     val localMatches = session.localMatches
 
@@ -214,18 +227,21 @@ internal fun HubSearchPanel(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val groupedResults = rememberHubSearchResults(
-                            normalizedQuery, factions, session.weaponCategories, mapState.modes, mapState.supplementalNames
+                            debouncedQuery, factions, session.weaponCategories, mapState.modes, mapState.supplementalNames
                         )
+                        val queryPending = normalizedQuery != debouncedQuery
                         when {
-                            groupedResults == null -> {
+                            groupedResults == null && (!queryPending || history.terms.isNotEmpty()) -> {
                                 HubSearchHistoryRows(history) { term ->
                                     if (panel.active && isPageActive && textFieldState.text.isBlank()) {
+                                        debouncedQuery = term.trim()
                                         textFieldState.edit { replace(0, length, term) }
                                     }
                                 }
                             }
 
-                            (isIndexLoading || session.loading || mapState.indexPending) && groupedResults.isEmpty && localMatches.isEmpty() -> {
+                            (isIndexLoading || session.loading || mapState.indexPending || queryPending) &&
+                                (groupedResults == null || (groupedResults.isEmpty && localMatches.isEmpty())) -> {
                                 Text(
                                     stringResource(R.string.searching),
                                     style = MaterialTheme.typography.bodySmall,
@@ -234,7 +250,7 @@ internal fun HubSearchPanel(
                                 )
                             }
 
-                            groupedResults.isEmpty && localMatches.isEmpty() -> {
+                            groupedResults == null || (groupedResults.isEmpty && localMatches.isEmpty()) -> {
                                 Text(
                                     stringResource(R.string.none_found),
                                     style = MaterialTheme.typography.bodySmall,
@@ -255,7 +271,7 @@ internal fun HubSearchPanel(
                                     ::selectResult
                                 )
                                 SearchResultSection(stringResource(R.string.visited), localMatches, ::selectResult)
-                                val entryBeforeMaps = groupedResults.entryBeforeMaps(normalizedQuery)
+                                val entryBeforeMaps = groupedResults.entryBeforeMaps(debouncedQuery)
                                 if (!entryBeforeMaps) SearchResultSection(stringResource(R.string.maps), groupedResults.maps, ::selectResult)
                                 SearchResultSection(stringResource(R.string.tools), groupedResults.entries, ::selectResult)
                                 if (entryBeforeMaps) SearchResultSection(stringResource(R.string.maps), groupedResults.maps, ::selectResult)

@@ -17,6 +17,10 @@ kotlin {
         jvmTarget = JvmTarget.JVM_17
     }
 }
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
+}
 dependencies {
     implementation(projects.shared)
 

@@ -21,6 +21,8 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 /**
  * 离线缓存管理器。
@@ -125,6 +127,17 @@ object OfflineCache {
     private val cacheMutationLock = Mutex()
     private val typeGenerations = ConcurrentHashMap<Type, AtomicLong>()
     private val keyGenerations = ConcurrentHashMap<String, AtomicLong>()
+    private val contentVersions = Type.entries.associateWith { AtomicLong() }
+    internal fun diskContentVersion(type: Type) = contentVersions.getValue(type).get()
+
+    // Cache-only APIs can map a missing file and a failed read to the same error.
+    internal class ReadTrace : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<ReadTrace>
+        @Volatile var missing = false
+        @Volatile var found = false
+        @Volatile var failed = false
+        val onlyMissing get() = missing && !found && !failed
+    }
     // Guarded by cacheMutationLock. An ordinary reader can share the version, but not the owner's ticket.
     private class Refresh(val owner: WriteTicket, var published: Boolean = false)
     private val refreshVersions = mutableMapOf<String, Refresh>()
@@ -152,7 +165,12 @@ object OfflineCache {
     suspend fun getEntry(type: Type, key: String): CacheEntry? = withContext(Dispatchers.IO) {
         if (!::cacheDir.isInitialized) return@withContext null
         val file = cacheFile(type, key, createDir = false)
-        if (!file.exists()) return@withContext null
+        val trace = currentCoroutineContext()[ReadTrace]
+        if (!file.exists()) {
+            trace?.missing = true
+            return@withContext null
+        }
+        trace?.found = true
         val age = System.currentTimeMillis() - file.lastModified()
         val expired = !AppPrefs.offlineCacheNeverExpire && age > type.maxAgeMs
         try {
@@ -162,6 +180,7 @@ object OfflineCache {
                 expired = expired
             )
         } catch (_: Exception) {
+            trace?.failed = true
             null
         }
     }
@@ -217,7 +236,10 @@ object OfflineCache {
             if (clearMemory) clearMemoryCaches()
             if (!::cacheDir.isInitialized) return@withLock true
             val f = cacheFile(type, key, createDir = false)
-            !f.exists() || f.delete()
+            val existed = f.exists()
+            val removed = !existed || f.delete()
+            if (existed && removed) contentVersions.getValue(type).incrementAndGet()
+            removed
         }
     }
 
@@ -229,6 +251,7 @@ object OfflineCache {
             typeGeneration(type).incrementAndGet()
             if (!::cacheDir.isInitialized) return@withLock
             File(cacheDir, type.dir).deleteRecursively()
+            contentVersions.getValue(type).incrementAndGet()
         }
     }
 
@@ -241,6 +264,7 @@ object OfflineCache {
             clearMemoryCaches()
             if (!::cacheDir.isInitialized) return@withLock
             val cleared = cacheDir.deleteRecursively()
+            contentVersions.values.forEach { it.incrementAndGet() }
             cacheDir.mkdirs()
             if (!cleared) throw java.io.IOException("Could not clear all offline entries")
         }
@@ -279,7 +303,7 @@ object OfflineCache {
             // The same path may have been replaced by a completed refresh since the directory was listed.
             cacheMutationLock.withLock {
                 if (file.isFile && now - file.lastModified() > retentionMs(type)) {
-                    file.delete()
+                    if (file.delete()) contentVersions.getValue(type).incrementAndGet()
                 }
             }
         }
@@ -427,6 +451,7 @@ object OfflineCache {
                     writer.ensureActive()
                     try {
                         Os.rename(temp.absolutePath, target.absolutePath)
+                        contentVersions.getValue(type).incrementAndGet()
                         refreshVersions["${type.dir}:$key"]?.let { it.published = it.owner === expectedGeneration }
                     } catch (error: ErrnoException) {
                         throw java.io.IOException("Could not publish cache entry", error)

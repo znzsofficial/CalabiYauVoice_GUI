@@ -1,11 +1,16 @@
 package com.nekolaska.calabiyau.feature.wiki.hub
 
+import com.nekolaska.calabiyau.core.cache.OfflineCache.ReadTrace
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.SkillInfo
 import com.nekolaska.calabiyau.feature.wiki.activity.model.ActivityEntry
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationItem
 import com.nekolaska.calabiyau.feature.wiki.decoration.model.DecorationSection
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionCatalogKind
 import com.nekolaska.calabiyau.feature.wiki.extraction.model.ExtractionEntry
+import data.ApiResult
+import data.ErrorKind
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,6 +19,41 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class HubSearchLocalTest {
+    @Test fun onlyConfirmedMissingFilesCanBeReusedAsEmpty() = runBlocking {
+        suspend fun attempt(mark: ReadTrace.() -> Unit): Boolean {
+            val slice = LocalSearchRead()
+            assertNull(slice.read<String> {
+                requireNotNull(currentCoroutineContext()[ReadTrace]).mark()
+                ApiResult.Error("", ErrorKind.NETWORK)
+            })
+            return slice.reusable
+        }
+        assertTrue(attempt { missing = true })
+        assertFalse(attempt { })
+        assertFalse(attempt { missing = true; found = true })
+        assertFalse(attempt { missing = true; failed = true })
+    }
+
+    @Test fun incompleteReadsRemainVisibleButCannotBeReusedAcrossSearches() = runBlocking {
+        val slice = LocalSearchRead()
+        assertEquals("first", slice.read { ApiResult.Success("first") })
+        assertTrue(slice.reusable)
+        assertNull(slice.read<String> { ApiResult.Error("", ErrorKind.PARSE) })
+        assertEquals("last", slice.read { ApiResult.Success("last") })
+        assertFalse(slice.reusable)
+
+        val partial = LocalSearchRead()
+        assertEquals("subset", partial.read { ApiResult.Success("subset", isPartial = true) })
+        assertFalse(partial.reusable)
+
+        val fallback = LocalSearchRead()
+        assertEquals("available", fallback.read {
+            requireNotNull(currentCoroutineContext()[ReadTrace]).failed = true
+            ApiResult.Success("available")
+        })
+        assertFalse(fallback.reusable)
+    }
+
     @Test fun resultClosesOnlyThePanelAndRejectsLateClicksUntilReopened() {
         val panel = HubSearchPanelState()
         fun click(input: String = "  M4-A1 ", active: Boolean = true, generation: Long = 4L) =

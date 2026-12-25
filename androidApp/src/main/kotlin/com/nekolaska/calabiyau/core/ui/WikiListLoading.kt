@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -16,6 +17,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,11 +124,14 @@ internal fun WikiListGroupFeedback(
     modifier: Modifier = Modifier
 ) {
     if (issue != null) {
+        val retryNotice = issue.retryAfterSeconds?.let { stringResource(R.string.wiki_retry_seconds, it) }
+        val offlineNotice = offlineAgeMs?.let { offlineDataLabel(it) }
+        val supporting = listOfNotNull(retryNotice, offlineNotice).joinToString("\n").ifBlank { null }
         WikiErrorCard(
             message = issue.details,
             loading = false,
             title = issue.title,
-            supportingText = offlineAgeMs?.let { offlineDataLabel(it) },
+            supportingText = supporting,
             modifier = modifier,
             onRetry = onRetry
         )
@@ -136,6 +141,7 @@ internal fun WikiListGroupFeedback(
 }
 
 /** The catalog owns its selected group's body; only a total failure with no readable data takes over. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun WikiGroupedListContent(
     modifier: Modifier,
@@ -153,12 +159,22 @@ internal fun WikiGroupedListContent(
             kind = pageError.kind,
             onRetry = onRetry
         )
-        pullToRefresh -> PullToRefreshBox(
-            isRefreshing = isPending && hasContent,
-            onRefresh = onRetry,
-            state = rememberPullToRefreshState(),
-            modifier = modifier.fillMaxSize()
-        ) { content() }
+        pullToRefresh -> {
+            val pullState = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = isPending && hasContent,
+                onRefresh = onRetry,
+                state = pullState,
+                indicator = {
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = pullState,
+                        isRefreshing = isPending && hasContent,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                },
+                modifier = modifier.fillMaxSize()
+            ) { content() }
+        }
         else -> Box(modifier.fillMaxSize()) {
             content()
             if (isPending && hasContent) {

@@ -497,28 +497,34 @@ internal fun SettingsToggleItem(
     ) {
         SettingsFramedIcon(icon = icon)
         Spacer(Modifier.width(SettingsRowIconGap))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
-        ) {
-            Text(
-                text = title,
-                style = AppTextStyles.settingsItemTitle,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = subtitleStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // Measure the space left after the icon, including the inline switch and its gap.
+            val stackSwitch = maxWidth / LocalDensity.current.fontScale < 180.dp
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny)
+                ) {
+                    Text(
+                        text = title,
+                        style = AppTextStyles.settingsItemTitle,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = subtitle,
+                        style = subtitleStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (stackSwitch) {
+                        Switch(checked, onCheckedChange = null, modifier = Modifier.align(Alignment.End))
+                    }
+                }
+                if (!stackSwitch) {
+                    Spacer(Modifier.width(AppSpacing.medium))
+                    Switch(checked, onCheckedChange = null)
+                }
+            }
         }
-        Spacer(Modifier.width(AppSpacing.medium))
-        Switch(
-            checked = checked,
-            onCheckedChange = null
-        )
     }
 }
 
