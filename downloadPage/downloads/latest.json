@@ -1,8 +1,8 @@
 {
     "versionName": "2.9.0",
     "versionCode": 83,
-    "apkUrl": "/downloads/CalabiYauVoice-2.9.0.apk",
-    "apkSize": 0,
+    "apkUrl": "/downloads/CalabiYauVoice-2.9.0.apk?build=98275c26824e6370",
+    "apkSize": 5752529,
     "releaseUrl": "/",
     "changelog": [
         "修复 PC 端晶源感染卡牌因空白预留卡位而无法加载的问题，恢复卡牌浏览和卡组选卡。",
@@ -20,6 +20,13 @@
     ],
     "publishedAt": "2026-12-25",
     "releases": [
+        {
+            "versionName": "2.9.0",
+            "versionCode": 83,
+            "apkUrl": "/downloads/CalabiYauVoice-2.9.0.apk?build=98275c26824e6370",
+            "apkSize": 5752529,
+            "publishedAt": "2026-12-25"
+        },
         {
             "versionName": "2.8.0",
             "versionCode": 82,
