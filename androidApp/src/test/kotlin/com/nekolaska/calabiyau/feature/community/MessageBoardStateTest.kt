@@ -1,6 +1,7 @@
 package com.nekolaska.calabiyau.feature.community
 
 import data.CommunityTopic
+import data.CommunityRules
 import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
 import data.ApiResult
 import data.CustomUserProfile
@@ -35,6 +36,100 @@ internal class TestBoardPreferences : BoardPreferences {
 }
 
 class MessageBoardStateTest {
+    @Test fun bootstrapSuppliesPrivateStateAndCompactPagesKeepPins() = runBlocking {
+        val pin = ProfileComment(9, "Alice", content = "pinned")
+        val profile = CustomUserProfile("Alice", 1, bio = "current")
+        val board = MessageBoardState(this, TestBoardPreferences(), { "A" },
+            fetchSession = { error("redundant identity") }, fetchProfile = { error("redundant profile") },
+            fetchRules = { error("redundant rules") },
+            bootstrap = { ApiResult.Success(data.CommunityBootstrap(UserSession("Alice", 1), profile, 1,
+                listOf(data.CommunityRule("block", 2)), 7)) },
+            source = CommunitySource(page = { _, _, cursor, _ ->
+                ApiResult.Success(if (cursor == null) ProfileCommentsResponse(total = 2,
+                    pinnedComments = listOf(pin), nextCursor = "3:2", hasMore = true)
+                else ProfileCommentsResponse(compact = true, comments = listOf(pin.copy(id = 3))))
+            }))
+        yield()
+        assertEquals(7, board.initialUnread)
+        assertSame(profile, board.profile)
+        assertTrue(board.community.blocked(2))
+        board.loadMore(); yield()
+        assertEquals(2, board.total)
+        assertEquals(listOf(pin), board.pinned)
+        assertEquals(3L, board.comments.single().id)
+    }
+
+    @Test fun bootstrapFallbackOnlyForMissingEndpoint() = runBlocking {
+        for (code in listOf(404, 401, 503)) {
+            var fallback = 0
+            val board = MessageBoardState(this, TestBoardPreferences(), { "A" },
+                bootstrap = { ApiResult.Error("failure", httpStatus = code) },
+                fetchSession = { fallback++; ApiResult.Success(UserSession("Alice", 1)) },
+                fetchProfile = { ApiResult.Success(null) },
+                source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) }))
+            yield()
+            assertEquals(if (code == 404) 1 else 0, fallback)
+            assertEquals(code == 404, board.identityLoaded)
+        }
+    }
+
+    @Test fun shortResumeSkipsHealthyReadsButRetriesFailedPageAndHonorsDeadline() = runBlocking {
+        var time = 0L
+        var reads = 0
+        val board = MessageBoardState(this, TestBoardPreferences(), { null }, now = { time },
+            source = CommunitySource(page = { _, _, _, _ ->
+                if (++reads == 1) ApiResult.Error("offline", ErrorKind.NETWORK)
+                else ApiResult.Success(ProfileCommentsResponse())
+            }))
+        yield()
+        assertFalse(board.viewerPending)
+        board.onForeground()
+        yield()
+        assertEquals(2, reads)
+        time = 59_999
+        board.onForeground()
+        yield()
+        assertEquals(2, reads)
+        time = 60_000
+        board.onForeground()
+        yield()
+        assertEquals(3, reads)
+    }
+
+    @Test fun shortResumeRechecksExpiredGuestAndSameCookieNewSession() = runBlocking {
+        val session = WikiCookieSession()
+        session.guard.observe("A")
+        var checks = 0
+        var prefetches = 0
+        val board = MessageBoardState(this, TestBoardPreferences(), { "A" }, session = session,
+            now = { 0L }, fetchSession = {
+                if (++checks == 1) ApiResult.Error("expired", httpStatus = 401)
+                else ApiResult.Success(UserSession("Alice", 1))
+            }, fetchProfile = { ApiResult.Success(null) },
+            fetchRules = { prefetches++; ApiResult.Success(CommunityRules(1, emptyList())) },
+            source = CommunitySource(page = { _, _, _, _ -> ApiResult.Success(ProfileCommentsResponse()) }))
+        yield()
+        assertFalse(board.viewerPending)
+        board.onForeground()
+        yield()
+        board.community.loadRules()
+        assertEquals(2, checks)
+        assertFalse(board.viewerPending)
+        val before = prefetches
+        board.onForeground()
+        yield()
+        assertEquals(2, checks)
+        session.guard.invalidate()
+        session.guard.observe("A")
+        board.onForeground()
+        assertTrue(board.viewerPending)
+        assertEquals(null, board.community.rules)
+        yield()
+        board.community.loadRules()
+        assertEquals(3, checks)
+        assertEquals(before + 1, prefetches)
+    }
+
     @Test fun editorReceiptWinsOverLateProfileReadAndCannotCrossSessions() = runBlocking {
         val session = WikiCookieSession()
         session.guard.observe("A")

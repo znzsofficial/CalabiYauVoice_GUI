@@ -7,6 +7,7 @@ import com.nekolaska.calabiyau.core.wiki.WikiUserApi
 import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
 import com.nekolaska.calabiyau.core.wiki.IdentityRetry
 import data.ApiResult
+import data.CommunityBootstrap
 import data.CustomUserProfile
 import data.UserSession
 import kotlinx.coroutines.CoroutineScope
@@ -25,8 +26,12 @@ internal class BoardIdentity(
     private val now: () -> Long,
     private val fetchSession: suspend (String) -> ApiResult<UserSession>,
     private val fetchProfile: suspend (Long) -> ApiResult<CustomUserProfile?>,
-    private val onChanged: () -> Unit
+    private val onChanged: () -> Unit,
+    private val bootstrap: (suspend (String) -> ApiResult<CommunityBootstrap>)? = null
 ) {
+    var initial: CommunityBootstrap? = null
+        private set
+    private var legacyServer = false
     private var job: Job? = null
     private val retry = IdentityRetry(now)
     val retryAt get() = retry.at
@@ -59,7 +64,7 @@ internal class BoardIdentity(
     val signedOut get() = failure?.httpStatus == 401
     val verifiedCookie get() = observedCookie.takeIf { loaded }
 
-    private fun current() = observedCookie == cookies() && version == session.version
+    fun current() = observedCookie == cookies() && version == session.version
 
     fun owns(token: Long) = token == generation && current()
 
@@ -73,6 +78,7 @@ internal class BoardIdentity(
         retry.disarm()
         user = null
         profile = null
+        initial = null
         loaded = false
         verifying = rejection == null
         failure = rejection
@@ -95,7 +101,20 @@ internal class BoardIdentity(
             try {
                 if (!owns(token)) return@launch
                 if (!cookie.isNullOrBlank()) {
-                    val result = fetchSession(cookie)
+                    val start = if (legacyServer) null else bootstrap?.invoke(cookie)
+                    if (!owns(token)) return@launch
+                    val result = when (start) {
+                        is ApiResult.Success -> {
+                            initial = start.value
+                            profile = start.value.profile
+                            ApiResult.Success(start.value.user)
+                        }
+                        is ApiResult.Error -> if (start.httpStatus == 404 && start.apiCode == null) {
+                            legacyServer = true
+                            fetchSession(cookie)
+                        } else start
+                        null -> fetchSession(cookie)
+                    }
                     if (!owns(token)) return@launch
                     when (result) {
                         is ApiResult.Success -> user = WikiUserApi.UserInfo(result.value.wikiUserId, result.value.bid)
@@ -112,6 +131,7 @@ internal class BoardIdentity(
                 verifying = false
                 onChanged()
                 val owner = user?.id ?: return@launch
+                if (initial != null) return@launch
                 val readRevision = profileRevision
                 val result = fetchProfile(owner)
                 if (owns(token) && readRevision == profileRevision && result is ApiResult.Success) {

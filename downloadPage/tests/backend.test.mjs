@@ -4,7 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { guestIdentity, hmac, sha256 } from "../src/api/auth.ts";
+import { guestIdentity, hmac, sha256, wikiUser } from "../src/api/auth.ts";
 import { cleanupAvatars, retireAvatar } from "../src/api/avatars.ts";
 import { deleteComment } from "../src/api/comments.ts";
 import { batch, one, query, readAfter } from "../src/api/db.ts";
@@ -916,7 +916,7 @@ test("board read costs and pagination contract on a populated database", async t
     db.prepare(`${series} INSERT INTO reply_notifications(recipient_bid,recipient_wiki_user_id,comment_id,root_id)
       SELECT 'Alice',101,i,1 FROM seq`),
   ]);
-  async function measure(name, handler, path) {
+  async function measure(name, handler, path, maxReads = 1000) {
     const calls = [];
     const track = results => { calls.push(results); return results; };
     const DB = {
@@ -930,13 +930,13 @@ test("board read costs and pagination contract on a populated database", async t
       },
     };
     const url = new URL(path, base);
-    const response = await handler(new Request(url, { headers: user("Alice") }), { DB }, url);
+    const response = await handler(new Request(url, { headers: user("Alice") }), { DB, COMMUNITY_ENABLED: '1' }, url);
+    assert.equal(response.status, 200);
     const bytes = await response.arrayBuffer();
     const sum = key => calls.flat().reduce((n, r) => n + r.meta[key], 0);
     t.diagnostic(`${name}: ${calls.length} calls, ${calls.flat().length} statements, ${sum('rows_read')} reads, ${sum('rows_written')} writes, ${bytes.byteLength} bytes`);
     assert.equal(sum('rows_written'), 0);
-    // One exact count of 500 rows is required. Reject a second full scan, not small plan differences.
-    assert.ok(sum('rows_read') < 1000, name);
+    assert.ok(sum('rows_read') < maxReads, name);
     return JSON.parse(new TextDecoder().decode(bytes));
   }
   const path = '/api/user/comments?bid=__public__';
@@ -953,6 +953,51 @@ test("board read costs and pagination contract on a populated database", async t
   const older = await measure('older notifications', notifications, `/api/user/notifications?before=${inbox.nextCursor}`);
   assert.equal(older.latestId, inbox.latestId);
   assert.equal(older.notifications[0].id, inbox.latestId - 20);
+  const route = (req, env) => worker.fetch(req, env);
+  const posts = `/api/user/community/posts?before=${first.nextCursor}`;
+  const full = await measure('community next', route, posts);
+  assert.equal(full.total, 500);
+  const compact = await measure('compact posts', route, `${posts}&compact=1`, 150);
+  assert.deepEqual({ ...compact, total: full.total, pinnedComments: full.pinnedComments }, { ...full, compact: true });
+  assert.ok(!('total' in compact || 'pinnedComments' in compact));
+  assert.deepEqual(await (await call(`${path}&before=${first.nextCursor}&compact=1`)).json(), next);
+  assert.equal((await (await call('/api/user/community/posts?compact=1')).json()).total, 500);
+  const bootstrap = await measure('bootstrap', route, '/api/user/community/bootstrap', 600);
+  assert.equal(bootstrap.unreadCount, inbox.unreadCount);
+  await db.prepare(`${series} INSERT INTO profile_comments(id,target_bid,author_bid,content,created_at,root_id,reply_to_id)
+    SELECT 500+i,'__public__','anon','reply',2000+i/5,1,1 FROM seq`).run();
+  const replies = '/api/user/community/replies?rootId=1';
+  const discussion = await (await call(replies)).json();
+  const more = `${replies}&before=${discussion.nextCursor}`;
+  const thread = await measure('discussion next', route, more, 1500);
+  assert.equal(thread.total, 500);
+  const lightweight = await measure('compact replies', route, `${more}&compact=1`, 650);
+  const { total, ...page } = thread;
+  assert.deepEqual(lightweight, { ...page, compact: true });
+  assert.equal((await call(`${more}&compact=1&focusId=999`)).status, 400);
+});
+
+test('community bootstrap authenticates once and returns only the current account', async t => {
+  await reset();
+  const path = '/api/user/community/bootstrap';
+  const request = new Request(base + path, { headers: user('Alice') });
+  const disabled = await worker.fetch(request, { DB: db });
+  assert.equal(disabled.status, 404);
+  assert.equal((await call(path)).status, 401);
+  assert.equal((await call(path, 'GET', null, user('expired'))).status, 401);
+  assert.equal((await call(path, 'GET', null, user('upstream-fails'))).status, 503);
+  assert.deepEqual(await (await call(path, 'GET', null, user('Bob'))).json(), {
+    user: { wikiUserId: 102, bid: 'Bob' }, owner: 102, profile: null, rules: [], unreadCount: 0,
+  });
+  await seed('Alice');
+  await db.prepare(`INSERT INTO community_preferences(owner,kind,target) VALUES(101,'block',102),(102,'mute',1)`).run();
+  mockWikiUser(t, 101, 'Alice');
+  const response = await worker.fetch(request, { DB: db, COMMUNITY_ENABLED: '1' });
+  assert.equal(globalThis.fetch.mock.callCount(), 1);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  const { profile } = await (await call('/api/user/profile?wiki_id=101')).json();
+  assert.deepEqual(await response.json(), { user: { wikiUserId: 101, bid: 'Alice' }, owner: 101,
+    profile, rules: [{ kind: 'block', target: 102 }], unreadCount: 0 });
 });
 
 test("unchanged Wiki login still repairs late legacy records across aliases without claiming guests", async () => {
@@ -1904,4 +1949,103 @@ test("untracked legacy avatar aliases remain usable after profile canonicalizati
     object = await assets.head(key);
   }
   assert.equal(object, null);
+});
+
+test("wikiUser caches verified identities per cookie hash, deduplicates concurrent lookups, and never caches failures", async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  const stored = new Map();
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: {
+      default: {
+        match: async key => stored.get(key.url)?.clone(),
+        delete: async key => stored.delete(key.url),
+        put: async (key, response) => { stored.set(key.url, response.clone()); },
+      },
+    },
+  });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, "caches", descriptor);
+    else delete globalThis.caches;
+  });
+
+  let calls = 0;
+  let gate = Promise.withResolvers();
+  let started = Promise.withResolvers();
+  let expired = false;
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    calls++;
+    const cookie = init?.headers?.Cookie;
+    if (cookie === "cookie-a" && !expired) {
+      started.resolve();
+      await gate.promise;
+      return Response.json({ query: { userinfo: { id: 4001, name: "Alice" } } });
+    }
+    if (cookie === "cookie-b") {
+      return Response.json({ query: { userinfo: { id: 4002, name: "Bob" } } });
+    }
+    if (cookie === "cookie-expired" || expired) {
+      return Response.json({ query: { userinfo: { id: 0, anon: true } } });
+    }
+    return new Response("upstream down", { status: 503 });
+  });
+
+  // Concurrent requests for the same cookie collapse into one upstream lookup.
+  const reqA = (method = "GET", control = "", path = "comments") => new Request(base + "/api/user/" + path, {
+    method, headers: { "X-Wiki-Cookie": "cookie-a", "Cache-Control": control },
+  });
+  const pending = Promise.all([wikiUser(reqA(), true), wikiUser(reqA(), true), wikiUser(reqA(), true)]);
+  await started.promise;
+  assert.equal(calls, 1);
+  gate.resolve();
+  const [a1, a2, a3] = await pending;
+  assert.deepEqual(a1, { bid: "Alice", wikiUserId: 4001 });
+  assert.deepEqual(a2, a1);
+  assert.deepEqual(a3, a1);
+
+  // Subsequent request hits edge cache without calling upstream again.
+  const aCached = await wikiUser(reqA(), true);
+  assert.deepEqual(aCached, a1);
+  assert.equal(calls, 1);
+
+  // Different cookie is strictly isolated.
+  const b = await wikiUser(new Request(base + "/api/user/session", { headers: { "X-Wiki-Cookie": "cookie-b" } }), true);
+  assert.deepEqual(b, { bid: "Bob", wikiUserId: 4002 });
+  assert.equal(calls, 2);
+
+  // Cache-Control: no-cache forces a fresh upstream verification.
+  await wikiUser(reqA("GET", "no-cache"), true);
+  assert.equal(calls, 3);
+
+  // 401 and 503 responses are never cached.
+  await assert.rejects(wikiUser(new Request(base + "/api/user/session", { headers: { "X-Wiki-Cookie": "cookie-expired" } }), true), { status: 401 });
+  await assert.rejects(wikiUser(new Request(base + "/api/user/session", { headers: { "X-Wiki-Cookie": "cookie-expired" } }), true), { status: 401 });
+  await assert.rejects(wikiUser(new Request(base + "/api/user/session", { headers: { "X-Wiki-Cookie": "cookie-down" } }), true), { status: 503 });
+  await assert.rejects(wikiUser(new Request(base + "/api/user/session", { headers: { "X-Wiki-Cookie": "cookie-down" } }), true), { status: 503 });
+  assert.equal(calls, 7);
+
+  for (const request of [reqA("POST"), reqA("PUT"), reqA("DELETE"), reqA("GET", "", "session"),
+    reqA("GET", "", "community/bootstrap"), reqA("GET", "no-cache"), reqA("GET", "no-store")]) {
+    expired = false;
+    await wikiUser(reqA(), true);
+    assert.equal(stored.size, 2);
+    expired = true;
+    await assert.rejects(wikiUser(request, true), { status: 401 });
+    assert.equal(stored.size, 1);
+    await assert.rejects(wikiUser(reqA()), { status: 401 });
+  }
+
+  expired = false;
+  await wikiUser(reqA("GET", "no-store"), true);
+  assert.equal(stored.size, 1);
+  started = Promise.withResolvers();
+  gate = Promise.withResolvers();
+  const slowRead = wikiUser(reqA(), true);
+  await started.promise;
+  expired = true;
+  await assert.rejects(wikiUser(reqA("POST"), true), { status: 401 });
+  gate.resolve();
+  await slowRead;
+  assert.equal(stored.size, 1);
+  await assert.rejects(wikiUser(reqA()), { status: 401 });
 });

@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.ReplyNotification
@@ -34,6 +36,9 @@ internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, o
                         onOpen: (Long,Long) -> Unit, modifier: Modifier,
                         position: LazyListState = remember { LazyListState() },
                         filterContent: (@Composable () -> Unit)? = null) {
+    LaunchedEffect(state, state.initialization) {
+        if (isOpen()) state.openInbox()
+    }
     val owner = state.listOwner
     val issue = state.issue
     val pageIssue = state.pageIssue
@@ -92,7 +97,17 @@ internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, o
                         }
                     }
                 }
-                if (state.loading && issue == null && pageIssue == null) item {
+                if (state.loading && state.items.isEmpty() && issue == null && pageIssue == null) item(key = "notification-skeleton") {
+                    val loadingLabel = stringResource(R.string.core_ui_loading)
+                    ShimmerGroup {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = loadingLabel },
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            repeat(4) { NotificationItemSkeleton() }
+                        }
+                    }
+                } else if (state.loading && issue == null && pageIssue == null) item {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -150,6 +165,30 @@ internal fun NotificationIssueCard(
         supportingText = stringResource(R.string.core_ui_stale).takeIf { retainingItems },
         onRetry = if (failure == NotificationFailure.SIGN_IN) onLogin else onRecover
     )
+}
+
+@Composable
+private fun NotificationItemSkeleton() {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = AppShapes.compactCard,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(Modifier.padding(top = 6.dp).size(8.dp)) {
+                ShimmerBox(Modifier.fillMaxSize(), shape = CircleShape)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ShimmerBox(Modifier.fillMaxWidth(0.58f).height(14.dp))
+                ShimmerBox(Modifier.fillMaxWidth(0.86f).height(12.dp))
+                ShimmerBox(Modifier.width(72.dp).height(10.dp))
+            }
+        }
+    }
 }
 
 @Composable

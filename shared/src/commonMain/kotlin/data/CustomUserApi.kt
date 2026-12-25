@@ -31,8 +31,8 @@ object CustomUserApi {
     private fun baseUrl(): String = DEFAULT_BASE_URL.trimEnd('/')
 
     private val client = SiteHttp.builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         // Profile and discussion writes share this transport; GET retains the existing recovery configuration.
         .withSafeReadRetries(retryReadStatuses = false)
         .build()

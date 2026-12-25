@@ -156,7 +156,11 @@ internal class BoardPages(
                             revision++
                             save(page)
                         } else {
-                            save(page.copy(comments = (current.comments + page.comments).distinctBy { it.id }))
+                            save(page.copy(
+                                comments = (current.comments + page.comments).distinctBy { it.id },
+                                total = if (data.compact) current.total else page.total,
+                                pinned = if (data.compact) current.pinned else page.pinned
+                            ))
                         }
                         if (selected != null) onDiscussionLoaded(cursor == null && focus == null && !data.hasMore)
                     }

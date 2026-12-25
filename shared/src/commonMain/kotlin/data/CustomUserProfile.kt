@@ -92,6 +92,7 @@ data class ProfileCommentsResponse(
     val nextCursor: String? = null,
     val root: ProfileComment? = null,
     val pinnedComments: List<ProfileComment> = emptyList(),
+    val compact: Boolean = false,
     val error: String? = null,
     val errorCode: String? = null
 )

@@ -114,18 +114,21 @@ export async function listComments(_request: Request, env: DbEnv, url: URL) {
   }
   const bindings: (string | number)[] = [...filters];
   const condition = olderThan(cursor, bindings);
-  const [count, rows, pins] = await batch(env.DB, [
+  const compact = cursor && url.pathname === '/api/user/community/posts' && url.searchParams.get('compact') === '1';
+  const items = query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where} ${condition}
+    ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...bindings, size + 1, cursor ? 0 : (page - 1) * size));
+  const [rows, count, pins] = compact ? await batch(env.DB, [items]) : await batch(env.DB, [
+    items,
     query<CountRow>(env.DB.prepare(`SELECT COUNT(*) AS count FROM profile_comments c WHERE ${where}`).bind(...filters)),
-    query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where} ${condition}
-      ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...bindings, size + 1, cursor ? 0 : (page - 1) * size)),
     query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE ${where}
        AND c.deleted_at IS NULL AND c.pinned_at IS NOT NULL ORDER BY c.pinned_at DESC,c.id DESC LIMIT 3`).bind(...filters)),
   ]);
   const hasMore = rows.results.length > size;
   const comments = rows.results.slice(0, size).map(row => absoluteComment(row, url.origin));
   const last = comments.at(-1);
-  return json({ ...(discover ? {communityEnabled:true} : {}), total: one(count).count, page, size, comments,
-    pinnedComments: pins.results.map(row => absoluteComment(row, url.origin)), hasMore,
+  const metadata = count && pins ? { total: one(count).count,
+    pinnedComments: pins.results.map(row => absoluteComment(row, url.origin)) } : { compact: true };
+  return json({ ...(discover ? {communityEnabled:true} : {}), ...metadata, page, size, comments, hasMore,
     nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
 }
 
@@ -148,11 +151,15 @@ export async function listReplies(_request: Request, env: DbEnv, url: URL) {
     condition = "AND (c.created_at,c.id) <= (?,?)";
     bindings.push(focus.created_at, focus.id);
   }
-  const [roots, count, rows] = await batch(env.DB, [
+  const compact = cursor && url.pathname === '/api/user/community/replies' && url.searchParams.get('compact') === '1';
+  const items = [
     query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.id=? AND c.root_id IS NULL AND c.hidden_at IS NULL`).bind(rootId)),
-    query<CountRow>(env.DB.prepare("SELECT COUNT(*) AS count FROM profile_comments WHERE root_id=? AND hidden_at IS NULL").bind(rootId)),
     query<CommentRow>(env.DB.prepare(`SELECT ${select} ${JOIN} WHERE c.root_id=? AND c.hidden_at IS NULL ${condition}
       ORDER BY c.created_at DESC,c.id DESC LIMIT ?`).bind(...bindings, size + 1)),
+  ] as const;
+  const [roots, rows, count] = compact ? await batch(env.DB, items) : await batch(env.DB, [
+    ...items,
+    query<CountRow>(env.DB.prepare("SELECT COUNT(*) AS count FROM profile_comments WHERE root_id=? AND hidden_at IS NULL").bind(rootId)),
   ]);
   const root = roots.results[0];
   if (!root || (community && root.targetBid !== '__public__')) throw new HttpError(404, "讨论不存在", {}, "DISCUSSION_UNAVAILABLE");
@@ -160,7 +167,7 @@ export async function listReplies(_request: Request, env: DbEnv, url: URL) {
   const comments = rows.results.slice(0, size).map(row => absoluteComment(row, url.origin));
   if (focusId && comments[0]?.id !== focusId) throw new HttpError(404, "回复已不可用", {}, "FOCUS_UNAVAILABLE");
   const last = comments.at(-1);
-  return json({ root: absoluteComment(root, url.origin), total: one(count).count, size, comments, hasMore,
+  return json({ root: absoluteComment(root, url.origin), ...(count ? { total: one(count).count } : { compact: true }), size, comments, hasMore,
     nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null });
 }
 

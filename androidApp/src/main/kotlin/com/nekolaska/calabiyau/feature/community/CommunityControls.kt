@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -25,7 +26,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AccentDot
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.AppShapes
+import com.nekolaska.calabiyau.core.ui.AppSizes
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.CommunityTopic
 import data.InteractionKind
@@ -96,11 +99,23 @@ internal fun CommunityFilters(
             state.changeFilter(filter.copy(query = query.trim()))
             onSearchChange(false)
         }
-        OutlinedTextField(
-            query, { if (it.length <= 60) query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).focusRequester(focus),
+        TextField(
+            value = query,
+            onValueChange = { if (it.length <= 60) query = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = AppSizes.searchMinHeight)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .focusRequester(focus),
             singleLine = true,
-            shape = AppShapes.capsule,
+            shape = AppShapes.sheet,
+            colors = TextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                unfocusedIndicatorColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent
+            ),
             placeholder = { Text(stringResource(R.string.community_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit() }),
@@ -120,7 +135,7 @@ internal fun CommunityFilters(
                 Text(stringResource(label), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Outlined.ArrowDropDown, stringResource(R.string.community_topics))
             }
-            DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                 for (topic in listOf(null) + CommunityTopic.entries) {
                     DropdownMenuItem(
                         text = { Text(stringResource(topic?.label ?: R.string.core_ui_all)) },
@@ -184,6 +199,7 @@ internal fun CommunityTopicPill(
 @Composable
 internal fun CommunityActions(social: CommunityState, comment: ProfileComment, action: (@Composable () -> Unit)?) {
     val state = social.state(comment.id)
+    val enabled = state != null && !social.navigationBusy && !social.isPending(comment.id)
     val liked = state?.liked == true
     val saved = state?.bookmarked == true
     val colors = MaterialTheme.colorScheme
@@ -221,7 +237,7 @@ internal fun CommunityActions(social: CommunityState, comment: ProfileComment, a
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     social.toggle(comment.id, InteractionKind.LIKE)
                 },
-                enabled = state != null && !social.busy,
+                enabled = enabled,
                 modifier = Modifier.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 shape = AppShapes.compactCard
@@ -244,7 +260,7 @@ internal fun CommunityActions(social: CommunityState, comment: ProfileComment, a
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         social.toggle(comment.id, InteractionKind.BOOKMARK)
                     },
-                    enabled = !social.busy
+                    enabled = enabled
                 ) {
                     Icon(
                         if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,

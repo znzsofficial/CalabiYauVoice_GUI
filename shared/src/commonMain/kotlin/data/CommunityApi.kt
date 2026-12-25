@@ -18,6 +18,10 @@ enum class CommunityActivity(val path: String) { MINE("community/mine"), LIKES("
 enum class ReportReason(val wire: String) { SPAM("spam"), ABUSE("abuse"), OTHER("other") }
 @Serializable data class CommunityRule(val kind: String, val target: Long)
 @Serializable data class CommunityRules(val owner: Long, val rules: List<CommunityRule>)
+@Serializable data class CommunityBootstrap(
+    val user: UserSession, val profile: CustomUserProfile?, val owner: Long,
+    val rules: List<CommunityRule>, val unreadCount: Int
+)
 
 @Serializable
 data class CommentInteraction(val commentId: Long, val liked: Boolean, val bookmarked: Boolean, val likeCount: Int)
@@ -45,6 +49,16 @@ class CommunityApi internal constructor(private val client: OkHttpClient, origin
             catch (_: IllegalArgumentException) { ApiResult.Error("社区响应无效", ErrorKind.PARSE) }
         }
 
+    suspend fun bootstrap(cookie: String): ApiResult<CommunityBootstrap> = call({
+        request("community/bootstrap", cookie)
+    }) { body ->
+        val data = SharedJson.decodeFromJsonElement<CommunityBootstrap>(body)
+        require(data.owner > 0 && data.user.wikiUserId == data.owner && data.user.bid.isNotBlank())
+        require("profile" in body && (data.profile == null || data.profile.wikiUserId == data.owner))
+        require(data.unreadCount >= 0 && data.rules.all { it.target > 0 && it.kind in setOf("block", "mute") })
+        data
+    }
+
     private fun page(body: JsonObject, rootId: Long? = null): ProfileCommentsResponse {
         require(body["comments"] is JsonArray && "nextCursor" in body)
         val page = SharedJson.decodeFromJsonElement<ProfileCommentsResponse>(body)
@@ -64,7 +78,7 @@ class CommunityApi internal constructor(private val client: OkHttpClient, origin
                 append("community/replies?rootId=$rootId")
                 focusId?.let { append("&focusId=$it") }
             }
-            before?.let { append("&before=${it.wikiPathEncode()}") }
+            before?.let { append("&before=${it.wikiPathEncode()}&compact=1") }
         })
     }) { page(it, rootId) }
 
@@ -136,6 +150,14 @@ class CommunityApi internal constructor(private val client: OkHttpClient, origin
         }.toString().toRequestBody(JSON)
         request("community/reports",cookie).post(payload)
     }) { require(it["success"] == JsonPrimitive(true)) }
+
+    suspend fun fetchRules(cookie: String): ApiResult<CommunityRules> = call({
+        request("community/preferences", cookie)
+    }) {
+        val result = SharedJson.decodeFromJsonElement<CommunityRules>(it)
+        require(result.owner > 0 && result.rules.all { row -> row.kind in setOf("block", "mute") && row.target > 0 })
+        result
+    }
 
     suspend fun rules(cookie: String, owner: Long, rule: CommunityRule? = null, commentId: Long? = null) = call({
         val builder = request("community/preferences",cookie)

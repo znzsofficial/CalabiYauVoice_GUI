@@ -8,6 +8,8 @@ import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
 import data.ApiResult
+import data.CommunityRules
+import data.CommunityBootstrap
 import data.CommunityTopic
 import data.CustomUserApi
 import data.CustomUserProfile
@@ -34,14 +36,21 @@ internal class MessageBoardState(
     private val postLegacyDraft: suspend (String, PendingBoardPost, String?, String) -> ApiResult<ProfileComment> = { target, pending, cookie, guestId ->
         CustomUserApi.postComment(target, pending.content, cookie, pending.authorName, pending.requestId, guestId, pending.replyToId)
     },
-    now: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val deleteRemote: suspend (Long, String) -> ApiResult<Unit> = CustomUserApi::deleteComment,
     private val source: CommunitySource = CommunitySource(),
     socialFactory: (() -> CommunityState)? = null,
     session: WikiCookieSession = WikiAuthHelper.session,
+    fetchRules: (suspend (String) -> ApiResult<CommunityRules>)? = null,
+    bootstrap: (suspend (String) -> ApiResult<CommunityBootstrap>)? = null,
     private val onSessionExpired: (Long) -> Unit = {}
 ) {
-    private val identity = BoardIdentity(scope, cookies, session, now, fetchSession, fetchProfile, ::identityChanged)
+    val community = socialFactory?.invoke() ?: CommunityState(scope, cookies, ::handleSessionError, cookieSession = session)
+    private val identity = BoardIdentity(scope, cookies, session, now, { cookie ->
+        if (fetchRules != null) community.prefetchRules(cookie, fetchRules)
+        fetchSession(cookie)
+    }, fetchProfile, ::identityChanged, bootstrap)
+    val initialUnread get() = identity.initial?.unreadCount
     private val pages = BoardPages(
         scope, source,
         onDiscussionLoaded = ::discussionLoaded,
@@ -90,7 +99,6 @@ internal class MessageBoardState(
     // UI positions survive revalidation. Permissions always use the live session.
     var viewerId by mutableStateOf<Long?>(null)
         private set
-    val community = socialFactory?.invoke() ?: CommunityState(scope, cookies, ::handleSessionError, cookieSession = session)
     var legacyDraft by mutableStateOf(false)
         private set
     val canContinueAsGuest get() = identity.signedOut && !postingAsGuest
@@ -204,6 +212,8 @@ internal class MessageBoardState(
         if (identity.waitingForNetwork) identity.refresh()
     }
 
+    private var lastRefreshAt = 0L
+
     init {
         refresh()
     }
@@ -215,6 +225,13 @@ internal class MessageBoardState(
     }
 
     private val mutating get() = posting || deletingId != null || community.busy
+
+    fun onForeground(notificationsStale: Boolean = false) {
+        if (identity.loaded && identity.current() && !viewerPending && community.ruleError == null &&
+            operationError !is BoardError.Request && community.activityError == null &&
+            !notificationsStale && now() - lastRefreshAt < 60_000L) return
+        resumeBoard()
+    }
 
     fun resumeBoard() {
         // Defer same-cookie revalidation during writes rather than discarding a receipt.
@@ -237,7 +254,8 @@ internal class MessageBoardState(
                 viewerId = owner?.id
                 if (operationError is BoardError.Label) operationError = null
             }
-            if (owner != null) community.bind(owner.id, checkNotNull(identityCookie)) else community.reset()
+            if (owner != null) community.bind(owner.id, checkNotNull(identityCookie), identity.initial?.rules?.toSet())
+            else community.reset()
             val failure = operationError as? BoardError.Request
             if (failure != null && pages.isInterruptedRefresh(failure.cause)) {
                 operationError = null
@@ -307,7 +325,7 @@ internal class MessageBoardState(
     }
 
     private fun discussionUnavailable() {
-        community.clearActivity()
+        community.invalidateActivity()
     }
 
     private fun pageFailed(result: ApiResult.Error) {
@@ -329,6 +347,7 @@ internal class MessageBoardState(
     }
 
     private fun refreshBoard(keepFocus: Boolean) {
+        lastRefreshAt = now()
         resumePending = false
         operationError = null
         identity.refresh()
@@ -338,13 +357,14 @@ internal class MessageBoardState(
     // A confirmed mutation changes content, not the session. Rebinding here would
     // discard the private list's return position and reload unrelated account data.
     private fun refreshAfterWrite() {
+        community.invalidateActivity()
         if (resumePending) refreshBoard(keepFocus = false) else pages.refresh()
     }
 
     fun finishFocusScroll() = pages.finishFocusScroll()
 
     fun loadMore() {
-        if (mutating || loading || nextCursor == null) return
+        if (posting || deletingId != null || community.navigationBusy || loading || nextCursor == null) return
         operationError = null
         pages.more()
     }

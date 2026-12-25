@@ -5,7 +5,9 @@ import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import com.nekolaska.calabiyau.core.wiki.WikiCookieSession
 import data.*
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 internal data class CommunityFilter(val topic: CommunityTopic? = null, val query: String = "")
@@ -44,10 +46,13 @@ internal class CommunityState(
     private val submitReport: suspend (String, Long, Long, ReportReason) -> ApiResult<Unit> = { cookie, owner, id, reason ->
         CustomUserApi.community.report(cookie, owner, id, reason)
     },
-    private val cookieSession: WikiCookieSession = WikiAuthHelper.session
+    private val cookieSession: WikiCookieSession = WikiAuthHelper.session,
+    private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 }
 ) {
     private class Session(val owner: Long, val cookie: String, val version: Long)
+    private class PrefetchedRules(val cookie: String, val version: Long, val job: Deferred<ApiResult<CommunityRules>>)
     private var session by mutableStateOf<Session?>(null)
+    private var prefetchedRules: PrefetchedRules? = null
     // A revalidated session of the same owner still needs new rules and interaction state.
     val sessionKey: Any? get() = session
     val owner get() = session?.takeIf(::owns)?.owner
@@ -62,15 +67,40 @@ internal class CommunityState(
     fun blocked(id: Long?) = id != null && rules?.contains(CommunityRule("block",id)) == true
     fun reloadRules() { scope.launch { loadRules() } }
 
+    /**
+     * Prefetch moderation rules in parallel with session verification to save a serial RTT.
+     * Accepted in [loadRules] only when cookie, cookie-session version, and owner ID all match.
+     */
+    fun prefetchRules(
+        cookie: String?,
+        fetch: suspend (String) -> ApiResult<CommunityRules> = CustomUserApi.community::fetchRules
+    ) {
+        val raw = cookie?.takeIf { it.isNotBlank() } ?: return
+        val version = cookieSession.version
+        val existing = prefetchedRules
+        if (existing != null && existing.cookie == raw && existing.version == version && existing.job.isActive) return
+        existing?.job?.cancel()
+        prefetchedRules = PrefetchedRules(raw, version, scope.async { fetch(raw) })
+    }
+
     suspend fun loadRules() {
         val s = session ?: return
         if (!owns(s)) return
         val token = ++ruleVersion
         ruleError = null
-        val result = preferences(s.cookie,s.owner,null,null)
+        val prefetched = prefetchedRules?.takeIf { it.cookie == s.cookie && it.version == s.version }
+        if (prefetched != null) prefetchedRules = null
+        val prefetchedResult = prefetched?.let {
+            when (val r = it.job.await()) {
+                is ApiResult.Success -> if (r.value.owner == s.owner) ApiResult.Success(r.value.rules.toSet()) else null
+                is ApiResult.Error -> if (r.sessionRejected()) r else null
+            }
+        }
+        if (token != ruleVersion || !owns(s)) return
+        val result = prefetchedResult ?: preferences(s.cookie, s.owner, null, null)
         if (token != ruleVersion || !owns(s)) return
         when (result) {
-            is ApiResult.Success -> rules = result.value
+            is ApiResult.Success -> updateRules(result.value)
             is ApiResult.Error -> {
                 ruleError = result
                 if (result.sessionRejected()) onError(result)
@@ -78,13 +108,21 @@ internal class CommunityState(
         }
     }
 
+    private fun updateRules(value: Set<CommunityRule>?) {
+        if (rules != value) {
+            rules = value
+            history.invalidate()
+            discardActivity()
+        }
+    }
+
     private fun moderate(action: suspend (String, Long) -> Unit) {
         val s = session ?: return
         if (!owns(s) || busy) return
-        busy = true
+        navigationBusy = true
         writing = scope.launch {
             try { if (owns(s)) action(s.cookie,s.owner) }
-            finally { if (session === s) busy = false }
+            finally { if (session === s) navigationBusy = false }
         }
     }
 
@@ -95,11 +133,11 @@ internal class CommunityState(
             val result = preferences(cookie,id,rule,commentId)
             if (token != ruleVersion || !owns(s)) return@moderate
             when (result) {
-                is ApiResult.Success -> rules = result.value
+                is ApiResult.Success -> updateRules(result.value)
                 is ApiResult.Error -> {
                     // A lost response may already have applied a block. Never render the
                     // old rules while resolving the write, or after the recovery read fails.
-                    rules = null
+                    updateRules(null)
                     if (result.sessionRejected()) {
                         onError(result)
                         return@moderate
@@ -125,17 +163,25 @@ internal class CommunityState(
         }
     }
     private val states = mutableStateMapOf<Long, CommentInteraction>()
+    private val pending = mutableStateMapOf<Long, CommentInteraction>()
+    private val writes = mutableMapOf<Long, Job>()
+    private var protectedIds = mutableSetOf<Long>()
+    private var visibleIds = emptySet<Long>()
+    private var recentIds = emptySet<Long>()
     private var writing: Job? = null
     private var activityRead: Job? = null
     private var generation = 0L
     private var activityGeneration = 0L
     private val history = CommunityHistory()
+    private var activityOpen = false
+    private var expires = 0L
     private var positionOwner: Long? = null
     var hasNewerActivity by mutableStateOf(false)
         private set
     private var currentKind by mutableStateOf<CommunityActivity?>(null)
     private var firstBatchReady by mutableStateOf(false)
-    var busy by mutableStateOf(false)
+    val busy get() = navigationBusy || pending.isNotEmpty()
+    var navigationBusy by mutableStateOf(false)
         private set
     var activityItems by mutableStateOf<List<ProfileComment>>(emptyList())
         private set
@@ -148,6 +194,9 @@ internal class CommunityState(
 
     /** Keep only cursor/row anchors during same-cookie verification, never private rows or rules. */
     fun reset(revalidating: Boolean = false) {
+        // A retry may use the same cookie and version, but must start a new rules read.
+        prefetchedRules?.job?.cancel()
+        prefetchedRules = null
         positionOwner = if (revalidating) owner else null
         if (positionOwner == null) history.reset()
         clearSession()
@@ -155,37 +204,65 @@ internal class CommunityState(
 
     private fun clearSession() {
         session = null
+        if (prefetchedRules?.let { it.cookie != currentCookie() || it.version != cookieSession.version } == true) {
+            prefetchedRules?.job?.cancel()
+            prefetchedRules = null
+        }
         ruleVersion++; rules = null; ruleError = null
         generation++
         writing?.cancel()
-        states.clear(); busy = false
-        clearActivity()
+        writes.values.toList().forEach { it.cancel() }
+        writes.clear(); pending.clear(); protectedIds.clear()
+        visibleIds = emptySet(); recentIds = emptySet()
+        states.clear(); navigationBusy = false
+        history.invalidate()
+        discardActivity()
     }
 
-    fun bind(owner: Long, cookie: String) {
+    fun bind(owner: Long, cookie: String, initialRules: Set<CommunityRule>? = null) {
         val current = cookie == currentCookie()
         if (!current || owner != positionOwner) history.reset()
         positionOwner = null
         clearSession()
-        if (current) session = Session(owner, cookie, cookieSession.version)
+        if (current) {
+            session = Session(owner, cookie, cookieSession.version)
+            rules = initialRules
+            if (initialRules != null) {
+                prefetchedRules?.job?.cancel()
+                prefetchedRules = null
+            }
+        }
     }
 
     private fun owns(s: Session) = session === s && currentCookie() == s.cookie && cookieSession.version == s.version
-    fun state(id: Long) = states[id]?.takeIf { session?.let(::owns) == true }
+    fun state(id: Long) = (pending[id] ?: states[id])?.takeIf { session?.let(::owns) == true }
+    fun isPending(id: Long) = id in pending && session?.let(::owns) == true
 
     suspend fun hydrate(ids: Set<Long>, refresh: Boolean = false) {
         val s = session ?: return
-        if (busy || !owns(s)) return
+        if (!owns(s)) return
         val token = ++generation
-        states.keys.toList().filterNot(ids::contains).forEach(states::remove)
-        val pending = if (refresh) ids else ids.filterNot(states::containsKey)
-        for (group in pending.chunked(53)) {
+        // Keep up to two full batches outside the current page, newest departures first.
+        recentIds = (visibleIds.asSequence() + recentIds.asSequence())
+            .filter { it !in ids && (it in states || it in pending) }.take(106).toSet()
+        visibleIds = ids
+        states.keys.filter { it !in ids && it !in recentIds }.forEach(states::remove)
+        // Protect only the affected IDs, including writes that finish between batches.
+        protectedIds = pending.keys.toMutableSet()
+        val missing = ids.filter { it !in protectedIds && (refresh || it !in states) }
+        for (group in missing.chunked(53)) {
             if (generation != token || !owns(s)) return
-            val result = read(s.cookie, group.toSet())
+            val requested = group.toSet() - protectedIds
+            if (requested.isEmpty()) continue
+            val result = read(s.cookie, requested)
             if (generation != token || !owns(s)) return
-            group.forEach(states::remove)
+            val accepted = requested - protectedIds
+            accepted.forEach(states::remove)
             when (result) {
-                is ApiResult.Success -> result.value.forEach { states[it.commentId] = it }
+                is ApiResult.Success -> {
+                    result.value.forEach { if (it.commentId in accepted) states[it.commentId] = it }
+                    if (accepted.any { it !in states }) invalidateActivity()
+                }
                 is ApiResult.Error -> { onError(result); return }
             }
         }
@@ -194,11 +271,13 @@ internal class CommunityState(
     fun toggle(id: Long, kind: InteractionKind) {
         val s = session ?: return
         val previous = state(id) ?: return
-        if (busy) return
+        if (navigationBusy || id in pending) return
         val enabled = if (kind == InteractionKind.LIKE) !previous.liked else !previous.bookmarked
-        generation++ // a read started before this mutation cannot overwrite its receipt
-        busy = true
-        writing = scope.launch {
+        protectedIds.add(id)
+        pending[id] = if (kind == InteractionKind.LIKE) previous.copy(
+            liked = enabled, likeCount = (previous.likeCount + if (enabled) 1 else -1).coerceAtLeast(0)
+        ) else previous.copy(bookmarked = enabled)
+        val job = scope.launch {
             try {
                 if (!owns(s)) return@launch
                 val result = write(s.cookie, s.owner, id, kind, enabled)
@@ -215,16 +294,35 @@ internal class CommunityState(
                         if (check is ApiResult.Error && check.sessionRejected()) onError(check)
                         else if (applied != enabled) onError(result)
                         if (!owns(s)) return@launch
-                        actual
+                        if (check == null && result.httpStatus !in listOf(404, 410)) previous else actual
                     }
                 }
-                if (confirmed == null) states.remove(id) else states[id] = confirmed
-                if (kind == InteractionKind.BOOKMARK) clearActivity()
-            } finally { if (session === s) busy = false }
+                if (confirmed == null || (id !in visibleIds && id !in recentIds)) states.remove(id)
+                else states[id] = confirmed
+                invalidateActivity()
+            } finally {
+                if (session === s) {
+                    pending.remove(id)
+                    writes.remove(id)
+                }
+            }
         }
+        if (job.isActive && session === s) writes[id] = job
     }
 
     fun clearActivity() {
+        if (activityOpen && firstBatchReady && owner != null && rules != null && activityError == null &&
+            !loadingActivity && expires > nowMillis()) history.save(activityItems, next, expires)
+        discardActivity()
+    }
+
+    fun invalidateActivity() {
+        history.invalidate()
+        if (activityOpen) openActivity(currentKind) else discardActivity()
+    }
+
+    private fun discardActivity() {
+        activityOpen = false
         activityGeneration++; activityRead?.cancel()
         firstBatchReady = false
         activityItems = emptyList(); next = null; activityError = null; loadingActivity = false
@@ -241,10 +339,23 @@ internal class CommunityState(
     fun activityPosition(headers: Int) = history.restore(activityItems, headers)
 
     fun openActivity(kind: CommunityActivity?, newest: Boolean = false) {
-        clearActivity()
+        discardActivity()
+        if (owner == null) return
+        activityOpen = true
+        currentKind = kind
         val window = history.begin(kind, newest)
         next = window.before
         hasNewerActivity = window.before != null
+        val now = nowMillis()
+        val cached = history.take(now)
+        if (cached != null) {
+            activityItems = cached.items
+            next = cached.next
+            expires = cached.expires
+            firstBatchReady = true
+            return
+        }
+        expires = now + 30_000
         fetchActivity(kind, window.pages)
     }
 

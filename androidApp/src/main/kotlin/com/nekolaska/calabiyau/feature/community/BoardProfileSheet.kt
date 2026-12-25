@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
+import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
@@ -84,18 +86,22 @@ internal fun ProfileDetailSheet(bid: String, wikiId: Long? = null, onDismiss: ()
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (loading && !profileLoaded && likes == null) {
-                    // 首载骨架：避免空白面板+小转圈的空洞感
-                    Box(
-                        Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    )
-                    ShimmerBox(Modifier.width(140.dp).height(22.dp))
-                    ShimmerBox(Modifier.width(90.dp).height(14.dp))
-                    Spacer(Modifier.height(4.dp))
-                    ShimmerBox(Modifier.fillMaxWidth().height(14.dp))
-                    ShimmerBox(Modifier.width(180.dp).height(14.dp))
+                    val loadingLabel = stringResource(R.string.core_ui_loading)
+                    ShimmerGroup {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = loadingLabel },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            ShimmerBox(Modifier.size(76.dp), shape = CircleShape)
+                            ShimmerBox(Modifier.width(140.dp).height(22.dp))
+                            ShimmerBox(Modifier.width(96.dp).height(28.dp), shape = AppShapes.capsule)
+                            Spacer(Modifier.height(2.dp))
+                            ShimmerBox(Modifier.fillMaxWidth().height(48.dp), shape = AppShapes.compactCard)
+                        }
+                    }
                 } else {
                     Box(
                         Modifier

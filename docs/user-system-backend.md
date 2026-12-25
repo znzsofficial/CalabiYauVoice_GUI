@@ -153,6 +153,13 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
 
 `MessageBoardScreen` 负责入口、生命周期和页面组合。发言编辑、评论卡片、消息和资料弹层分别由 `BoardComposer`、`BoardComment`、`BoardInbox` 和 `BoardProfileSheet` 维护。用[隔离工具](../scripts/community/README.md)从主界面验收时，在仓库外的副本构建，不向正式包注入账号或地址。
 
+Android 回到前台时，距上次刷新不足 60 秒、身份及会话版本仍有效、规则就绪、没有相关请求错误且通知未过期，才保留当前页面并跳过复验。其余情况沿用原有恢复流程，写入中延后同账号复验。
+
+- 登录首屏并行读取公开帖子和 `GET /api/user/community/bootstrap`。后者实时验身一次，返回 `user,profile,owner,rules,unreadCount`，不缓存响应。仅无业务错误码的 404 回退到旧接口，当前页面余下访问沿用旧流程。旧流程并发预取规则，仅在 Cookie、会话版本和 Wiki ID 一致时采用。401、503 不触发协议回退。
+- 新客户端仅在 `/community/posts` 和 `/community/replies` 带 `before` 的续页加 `compact=1`。仅响应明确返回 `compact:true` 时沿用已加载的总数和置顶，首屏刷新重新核对。旧客户端仍收到完整响应。500 条本地夹具、每页 20 条：帖子续页读取 566 → 57 行，讨论续页 1,047 → 547 行，后者仍计算根帖可见回复数。此为数据库读取行数，未测线上延迟。
+- 首屏只取未读摘要，打开回复列表才加载详情。消息列表和个人活动的短期复用窗口为 30 秒，个人活动每类最多保留锚点附近三页。手动刷新通知跳过复用。账号变更清空私有状态，规则变化和相关写入使活动缓存失效；其他设备上的更改可能要到下次刷新才显示。
+- 互动状态按 53 条一批补读，当前列表之外最多保留 106 条。点赞和收藏按帖子独立等待确认，先显示预期结果；写入期间的旧读取不能覆盖该条回执。不确定的写入只补读一次，不自动重发。
+
 `CommunityBoardPreview.kt` 用本地夹具渲染实际界面，`CommunityPreviews.kt` 保留六页设计原型。`CommunityApiTest` 在安装 `downloadPage` 依赖后启动仅监听回环地址的临时 Worker，用模拟 Wiki 身份与本地 D1 验证请求；未安装依赖时跳过。Android 构建开关不替换站点地址，联调测试不向生产提交内容。
 
 - 公共主帖继续使用 `POST /api/user/comments`，额外传单行 `title`（1–60，长度按 UTF-16）和 `topic`：`general` 综合交流、`guides` 攻略研究、`team` 组队招募、`feedback` 反馈建议。只传标题默认综合；只传板块不接受。正文仍为 1–200。个人板和回复不接受标题或板块。游客仍可发帖，实名发帖或回复可附 `expectedWikiUserId` 防止切号。新帖指纹包含标题和板块；两者均省略时沿用旧指纹与原 ID。管理搜索包含标题，审核列表在正文前展示标题，软删除同时清空标题和正文。
@@ -286,8 +293,10 @@ Android 在上传、保存和回写界面前重新核对原会话。头像已确
   `name`（即 BID）与 `id`（即 wiki_user_id）。
   请求带浏览器 UA / Referer / Origin，避免 EdgeOne WAF 拦截。
 - **管理操作**：`X-Admin-Password` 头。
-- **鉴权失败分类**：无凭据才允许匿名；凭据失效返回 401；上游超时/风控/数据错误返回 503。
-  鉴权请求超时 5 秒，不会把登录用户悄悄降级成匿名。站点普通 Cookie 不转发。
+- **鉴权失败分类与短缓存**：无凭据才允许匿名；凭据失效返回 401；上游超时/风控/数据错误返回 503。
+  每次鉴权回源超时 8 秒，首次连接在 3.5 秒内抛错时重试一次。站点普通 Cookie 不转发。
+  仅普通 GET 可按 `sha256(X-Wiki-Cookie)` 复用 `caches.default` 中的成功身份（180 秒）或同一 isolate 内的在途查询。写操作、`GET /api/user/session`、`GET /api/user/community/bootstrap` 和带 `Cache-Control: no-cache` 或 `no-store` 的请求独立回源；`no-store` 不写入结果。传入数据库时仍逐请求执行 `recordWikiIdentity`。
+  401/503 均不缓存。Wiki 明确返回匿名身份时，尝试删除当前数据中心对应的成功缓存，并阻止同一 isolate 内较早的查询回填。其他数据中心或删除失败时，普通读取仍可能在缓存到期前使用旧身份；503 不视为退出登录。
 - **限流**：留言、档案使用 D1 batch 条件写入事务；并发只有一次 claim 成功，SQL 失败连同计数回滚：
    - 保存档案：登录 10 秒/次（key=`uprof:wiki:<id>`）
    - 上传头像：登录 30 秒/次（key=`uav:wiki:<id>`）

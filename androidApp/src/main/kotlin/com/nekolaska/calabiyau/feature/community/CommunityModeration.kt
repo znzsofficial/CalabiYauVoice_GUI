@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
+import com.nekolaska.calabiyau.core.ui.AppDropdownMenu
 import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.SelectionOptionRow
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
@@ -36,7 +37,7 @@ internal fun CommunityMenu(social: CommunityState, comment: ProfileComment, dele
         IconButton({ menu = true },enabled = !social.busy) {
             Icon(Icons.Outlined.MoreHoriz,stringResource(R.string.community_options),Modifier.size(20.dp))
         }
-        DropdownMenu(menu,{ menu = false },shape = AppShapes.compactCard) {
+        AppDropdownMenu(menu, { menu = false }) {
             if (delete != null) DropdownMenuItem(text = { Text(stringResource(R.string.core_ui_delete)) },
                 onClick = { menu = false; delete() })
             if (!own) DropdownMenuItem(text = { Text(stringResource(R.string.community_report)) },onClick = {

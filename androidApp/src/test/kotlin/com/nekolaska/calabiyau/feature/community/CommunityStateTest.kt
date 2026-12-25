@@ -308,6 +308,127 @@ class CommunityStateTest {
         assertEquals(0 to 0, state.activityPosition(2))
     }
 
+    @Test fun cachedBookmarksRestoreThreePagesAndExpireWithoutExtendingOnReturn() = runBlocking {
+        var now = 0L
+        var reads = 0
+        val state = CommunityState(this, { "A" }, { error("unexpected failure") }, saved = { _, cursor ->
+            reads++
+            val id = cursor?.toLong() ?: 1L
+            ApiResult.Success(ProfileCommentsResponse(comments = listOf(ProfileComment(id, "Bob", content = "item")),
+                nextCursor = (id + 1).toString()))
+        }, nowMillis = { now })
+        state.bind(1, "A", emptySet())
+        state.openActivity(null); yield()
+        repeat(5) { state.loadActivity(); yield() }
+        state.rememberActivityPosition(3, 15)
+        state.clearActivity()
+        assertTrue(state.activityItems.isEmpty())
+        now = 25_000
+        state.openActivity(null)
+        assertTrue(state.activityReady(null))
+        assertEquals(listOf(3L, 4L, 5L), state.activityItems.map { it.id })
+        assertEquals(3 to 15, state.activityPosition(2))
+        assertEquals("6", state.next)
+        assertEquals(6, reads)
+        state.clearActivity()
+        now = 30_001
+        state.openActivity(null); yield()
+        assertEquals(9, reads)
+        state.clearActivity(); state.invalidateActivity(); state.openActivity(null); yield()
+        assertEquals(12, reads)
+        assertEquals(3 to 15, state.activityPosition(2))
+    }
+
+    @Test fun initialRulesAreSessionScopedAndRuleChangesEvictCachedRows() = runBlocking {
+        val block = CommunityRule("block", 2)
+        var reads = 0
+        val state = CommunityState(this, { "A" }, {}, preferences = { _, _, _, _ -> ApiResult.Success(emptySet()) },
+            saved = { _, _ -> reads++; ApiResult.Success(ProfileCommentsResponse()) })
+        state.bind(1, "old", setOf(block))
+        assertNull(state.rules)
+        state.bind(1, "A", setOf(block))
+        assertTrue(state.blocked(2))
+        state.openActivity(null); yield(); state.clearActivity()
+        state.changeRule(block, null)
+        assertTrue(state.navigationBusy)
+        yield()
+        assertFalse(state.blocked(2))
+        state.openActivity(null); yield()
+        assertEquals(2, reads)
+        state.clearActivity(); state.bind(2, "A")
+        assertNull(state.rules)
+        state.openActivity(null); yield()
+        assertEquals(3, reads)
+    }
+
+    @Test fun lateRefreshKeepsReceiptAndHydratesOtherRowsDuringIndependentWrites() = runBlocking {
+        val refresh = CompletableDeferred<Unit>()
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        var writes = 0
+        val state = CommunityState(this, { "A" }, { error("unexpected failure") }, read = { _, ids ->
+            if (14L in ids) refresh.await()
+            ApiResult.Success(ids.map { original.copy(commentId = it) })
+        }, write = { _, _, id, _, _ ->
+            writes++
+            if (id == 12L) first.await() else second.await()
+            ApiResult.Success(original.copy(commentId = id, liked = true, likeCount = 8))
+        })
+        state.bind(1, "A"); state.hydrate(setOf(12, 13))
+        val reading = launch { state.hydrate(setOf(12, 13, 14), refresh = true) }
+        yield()
+        state.toggle(12, InteractionKind.LIKE); state.toggle(12, InteractionKind.BOOKMARK)
+        state.toggle(13, InteractionKind.LIKE)
+        assertTrue(state.busy); assertFalse(state.navigationBusy)
+        assertEquals(original.copy(liked = true, likeCount = 1), state.state(12))
+        first.complete(Unit); yield()
+        assertFalse(state.isPending(12)); assertTrue(state.isPending(13))
+        refresh.complete(Unit); reading.join()
+        assertEquals(8, state.state(12)?.likeCount)
+        assertNotNull(state.state(14))
+        state.hydrate(setOf(12, 13, 14, 15))
+        assertNotNull(state.state(15)); assertTrue(state.busy)
+        second.complete(Unit); yield()
+        assertEquals(2, writes); assertFalse(state.busy)
+    }
+
+    @Test fun bookmarkReceiptRefreshesAnAlreadyReopenedList() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        var reads = 0
+        val state = CommunityState(this, { "A" }, {},
+            read = { _, _ -> ApiResult.Success(listOf(original.copy(bookmarked = true))) },
+            write = { _, _, _, _, _ -> release.await(); ApiResult.Success(original) },
+            saved = { _, _ ->
+                val rows = if (++reads == 1) listOf(ProfileComment(12, "Bob", content = "saved")) else emptyList()
+                ApiResult.Success(ProfileCommentsResponse(comments = rows))
+            })
+        state.bind(1, "A", emptySet())
+        state.openActivity(null); yield(); state.clearActivity()
+        state.hydrate(setOf(12)); state.toggle(12, InteractionKind.BOOKMARK)
+        state.openActivity(null)
+        assertTrue(state.activityReady(null))
+        release.complete(Unit); yield(); yield()
+        assertTrue(state.activityReady(null)); assertTrue(state.activityItems.isEmpty())
+        assertEquals(2, reads)
+    }
+
+    @Test fun returnToFeedReusesRecentInteractionsAndRejectedWritesRollBack() = runBlocking {
+        var reads = 0
+        val state = CommunityState(this, { "A" }, {}, read = { _, ids ->
+            reads++
+            ApiResult.Success(ids.map { original.copy(commentId = it) })
+        }, write = { _, _, _, _, _ -> ApiResult.Error("limited", httpStatus = 429) })
+        state.bind(1, "A"); state.hydrate(setOf(12, 13)); state.hydrate(setOf(12, 14))
+        state.toggle(12, InteractionKind.BOOKMARK)
+        assertTrue(state.state(12)!!.bookmarked)
+        yield()
+        assertEquals(original, state.state(12))
+        state.hydrate(setOf(12, 13))
+        assertEquals(2, reads)
+        state.hydrate((1L..200L).toSet()); state.hydrate(emptySet())
+        assertTrue((1L..200L).count { state.state(it) != null } <= 106)
+    }
+
     @Test fun paginationRequestsOnlyNewIdsAndRefreshRemovesMissingRows() = runBlocking {
         val batches = mutableListOf<Set<Long>>()
         val state = CommunityState(this, { "A" }, { error("unexpected failure") }, read = { _, ids ->
@@ -431,5 +552,63 @@ class CommunityStateTest {
         val reply = ProfileComment(13,"Bob",content = "response",rootId = 12,replyToId = 12,replyPreview = "message")
         val after = BoardPage(listOf(reply),root).afterDelete(root)
         assertNull(after.root?.title); assertEquals(0,after.root?.likeCount); assertNull(after.comments.single().replyPreview)
+    }
+
+    @Test fun failedVerificationDiscardsCompletedPrefetchEvenForSameCookie() = runBlocking {
+        var reads = 0
+        val state = CommunityState(this, { "A" }, { error("unexpected failure") },
+            preferences = { _, _, _, _ -> reads++; ApiResult.Success(emptySet()) })
+        state.prefetchRules("A") { ApiResult.Success(CommunityRules(1, listOf(CommunityRule("block", 2)))) }
+        yield()
+        state.reset()
+        state.bind(1, "A")
+        state.loadRules()
+        assertEquals(1, reads)
+        assertFalse(state.blocked(2))
+    }
+
+    @Test fun prefetchRetriesTransportFailureButPropagatesRejection() = runBlocking {
+        var reads = 0
+        var rejected: ApiResult.Error? = null
+        val state = CommunityState(this, { "A" }, { rejected = it },
+            preferences = { _, _, _, _ -> reads++; ApiResult.Success(emptySet()) })
+        state.prefetchRules("A") { ApiResult.Error("offline", ErrorKind.NETWORK) }
+        state.bind(1, "A")
+        state.loadRules()
+        assertNotNull(state.rules)
+        state.prefetchRules("A") { ApiResult.Error("expired", httpStatus = 401) }
+        state.bind(1, "A")
+        state.loadRules()
+        assertEquals(1, reads)
+        assertEquals(401, rejected?.httpStatus)
+        assertNull(state.rules)
+    }
+
+    @Test fun prefetchedRulesEliminateSerialReadOnlyWhenOwnerAndCookieMatch() = runBlocking {
+        var cookie = "A"
+        var fallbackCalls = 0
+        val block = CommunityRule("block", 202)
+        val state = CommunityState(this, { cookie }, { error("unexpected failure") },
+            preferences = { _, _, _, _ -> fallbackCalls++; ApiResult.Success(emptySet()) })
+        state.prefetchRules(cookie) { ApiResult.Success(CommunityRules(101, listOf(block))) }
+        state.bind(101, cookie)
+        state.loadRules()
+        assertEquals(0, fallbackCalls)
+        assertTrue(state.blocked(202))
+
+        // Mismatched owner ID must never be accepted; loadRules falls back to a fresh read.
+        state.prefetchRules(cookie) { ApiResult.Success(CommunityRules(999, listOf(block))) }
+        state.bind(101, cookie)
+        state.loadRules()
+        assertEquals(1, fallbackCalls)
+        assertFalse(state.blocked(202))
+
+        // Account switch discards prefetched rules for the previous cookie.
+        state.prefetchRules("A") { ApiResult.Success(CommunityRules(102, listOf(block))) }
+        cookie = "B"
+        state.bind(102, cookie)
+        state.loadRules()
+        assertEquals(2, fallbackCalls)
+        assertFalse(state.blocked(202))
     }
 }

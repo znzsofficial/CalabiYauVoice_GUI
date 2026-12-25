@@ -3,6 +3,111 @@ import { HttpError, isRecord, readLimited } from "./http.ts";
 import { recordWikiIdentity } from "./identity.ts";
 import { WIKI_API, WIKI_HEADERS } from "./wikiOrigin.ts";
 
+const WIKI_AUTH_CACHE_SECONDS = 180;
+const WIKI_AUTH_TIMEOUT_MS = 8000;
+const WIKI_AUTH_RETRY_BUDGET_MS = 3500;
+const pendingWikiLookups = new Map<string, Promise<WikiUser>>();
+
+function workerCache(): Cache | undefined {
+  if (typeof caches === "undefined") return undefined;
+  const storage: CacheStorage & { default?: Cache } = caches;
+  return storage.default;
+}
+
+function authCacheKey(cookieHash: string) {
+  return new Request(`https://auth-cache.internal/wiki-userinfo/v1/${cookieHash}`, { method: "GET" });
+}
+
+function parseCachedIdentity(data: unknown): WikiUser | null {
+  if (!isRecord(data)) return null;
+  if (typeof data.wikiUserId !== "number" || !Number.isSafeInteger(data.wikiUserId) || data.wikiUserId < 1) return null;
+  if (typeof data.bid !== "string" || !data.bid.trim()) return null;
+  return { bid: data.bid.trim(), wikiUserId: data.wikiUserId };
+}
+
+async function fetchWikiIdentity(cookie: string): Promise<WikiUser> {
+  let user: { id: number; name?: unknown; anon?: unknown } | undefined;
+  const startedAt = Date.now();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response: Response;
+    try {
+      response = await fetch(`${WIKI_API}?action=query&meta=userinfo&format=json`, {
+        headers: { ...WIKI_HEADERS, Cookie: cookie },
+        redirect: "manual",
+        signal: AbortSignal.timeout(WIKI_AUTH_TIMEOUT_MS),
+      });
+    } catch {
+      if (attempt === 0 && Date.now() - startedAt < WIKI_AUTH_RETRY_BUDGET_MS) continue;
+      throw new HttpError(503, "Wiki 身份验证暂不可用，请稍后重试");
+    }
+    if (!response.ok) throw new HttpError(503, "Wiki 身份验证暂不可用，请稍后重试");
+    try {
+      const data: unknown = JSON.parse(new TextDecoder().decode(await readLimited(response, 64 * 1024)));
+      const info = isRecord(data) && isRecord(data.query) ? data.query.userinfo : null;
+      if (!isRecord(info) || typeof info.id !== "number" || !Number.isSafeInteger(info.id)) throw new Error("invalid userinfo");
+      user = { id: info.id, name: info.name, anon: info.anon };
+      break;
+    } catch {
+      throw new HttpError(503, "Wiki 身份验证暂不可用，请稍后重试");
+    }
+  }
+  if (!user) throw new HttpError(503, "Wiki 身份验证暂不可用，请稍后重试");
+  if (user.id === 0 || user.anon !== undefined) throw new HttpError(401, "Wiki 登录已失效");
+  if (user.id < 1 || typeof user.name !== "string" || !user.name.trim()) throw new HttpError(503, "Wiki 身份数据无效");
+  return { bid: user.name.trim(), wikiUserId: user.id };
+}
+
+async function resolveWikiIdentity(cookie: string, bypassCache: boolean, noStore: boolean): Promise<WikiUser> {
+  const cookieHash = await sha256(cookie);
+  const cache = workerCache();
+  const key = cache ? authCacheKey(cookieHash) : null;
+  const pending = pendingWikiLookups.get(cookieHash);
+  if (!bypassCache && pending) return pending;
+  const evict = async () => {
+    if (!cache || !key) return;
+    try { await cache.delete(key); } catch { /* Preserve the upstream result. */ }
+  };
+  const current = () => pendingWikiLookups.get(cookieHash) === lookup;
+  async function resolve(): Promise<WikiUser> {
+    if (cache && key && !bypassCache) {
+      try {
+        const hit = await cache.match(key);
+        const cached = hit && parseCachedIdentity(await hit.json());
+        if (cached && current()) return cached;
+      } catch {
+        // Cache read errors must never block authentication.
+      }
+    }
+    const identity = await fetchWikiIdentity(cookie).catch(async error => {
+      if (error instanceof HttpError && error.status === 401) {
+        if (current()) pendingWikiLookups.delete(cookieHash);
+        await evict();
+      }
+      throw error;
+    });
+    if (!cache || !key || !current()) return identity;
+    if (noStore) {
+      await evict();
+      return identity;
+    }
+    try {
+      await cache.put(key, Response.json(identity, {
+        headers: { "Cache-Control": `public, max-age=${WIKI_AUTH_CACHE_SECONDS}` },
+      }));
+      // A forced verification may have superseded this lookup during put.
+      if (!current()) await evict();
+    } catch {
+      if (bypassCache) await evict();
+    }
+    return identity;
+  }
+  const lookup: Promise<WikiUser> = resolve().finally(() => {
+    if (current()) pendingWikiLookups.delete(cookieHash);
+  });
+  pendingWikiLookups.set(cookieHash, lookup);
+  return lookup;
+}
+
 export function wikiUser(request: Request, required: true, db?: D1Database): Promise<WikiUser>;
 export function wikiUser(request: Request, required?: boolean, db?: D1Database): Promise<WikiUser | null>;
 export async function wikiUser(request: Request, required = false, db?: D1Database) {
@@ -13,20 +118,12 @@ export async function wikiUser(request: Request, required = false, db?: D1Databa
     return null;
   }
   if (cookie.length > 8192) throw new HttpError(400, "登录凭据过长");
-  let user: { id: number; name?: unknown; anon?: unknown };
-  try {
-    const response = await fetch(`${WIKI_API}?action=query&meta=userinfo&format=json`, {
-      headers: { ...WIKI_HEADERS, Cookie: cookie }, redirect: "manual", signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) throw new Error(`upstream ${response.status}`);
-    const data: unknown = JSON.parse(new TextDecoder().decode(await readLimited(response, 64 * 1024)));
-    const info = isRecord(data) && isRecord(data.query) ? data.query.userinfo : null;
-    if (!isRecord(info) || typeof info.id !== "number" || !Number.isSafeInteger(info.id)) throw new Error("invalid userinfo");
-    user = { id: info.id, name: info.name, anon: info.anon };
-  } catch { throw new HttpError(503, "Wiki 身份验证暂不可用，请稍后重试"); }
-  if (user.id === 0 || user.anon !== undefined) throw new HttpError(401, "Wiki 登录已失效");
-  if (user.id < 1 || typeof user.name !== "string" || !user.name.trim()) throw new HttpError(503, "Wiki 身份数据无效");
-  const identity = { bid: user.name.trim(), wikiUserId: user.id };
+  const cacheControl = (request.headers.get("Cache-Control") || "").toLowerCase();
+  const noStore = cacheControl.includes("no-store");
+  const path = new URL(request.url).pathname;
+  const bypassCache = request.method !== "GET" || path === "/api/user/session" || path === "/api/user/community/bootstrap"
+    || cacheControl.includes("no-cache") || noStore;
+  const identity = await resolveWikiIdentity(cookie, bypassCache, noStore);
   if (db) await recordWikiIdentity(db, identity);
   return identity;
 }

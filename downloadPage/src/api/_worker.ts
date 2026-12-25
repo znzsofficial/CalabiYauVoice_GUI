@@ -4,6 +4,7 @@ import { serveRelease } from "./releases.ts";
 import { proxyApi } from "./proxy.ts";
 import { serveAvatar, uploadAvatar } from "./avatars.ts";
 import { getProfile, saveProfile, getSession } from "./profiles.ts";
+import { communityBootstrap } from './communityBootstrap.ts';
 import { listComments, listReplies } from "./commentQueries.ts";
 import { postComment, deleteComment } from "./comments.ts";
 import { likes } from "./likes.ts";
@@ -40,6 +41,7 @@ export default {
         switch (`${request.method} ${url.pathname}`) {
           case "GET /api/user/profile": return await getProfile(request, env, url);
           case "GET /api/user/session": return await getSession(request, env);
+          case 'GET /api/user/community/bootstrap': return await communityBootstrap(request, env, url);
           case "PUT /api/user/profile": return await saveProfile(request, env, url, ctx);
           case "POST /api/user/avatar": return await uploadAvatar(request, env);
           case "GET /api/user/comments": return await listComments(request, env, url);

@@ -17,6 +17,101 @@ import kotlin.test.assertTrue
 
 class BoardNotificationsStateTest {
     @Test
+    fun summaryDefersLoadingAndEmptyPagesExpireFromTheLastSuccessfulRefresh() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            var time = 0L
+            var calls = 0
+            val state = BoardNotificationsState(scope, { "A" }, { _, _ ->
+                calls++
+                ApiResult.Success(ReplyNotificationsResponse())
+            }, now = { time })
+            state.initialize(0)
+            assertEquals(0, calls)
+            assertFalse(state.canMarkRead)
+            state.openInbox()
+            time = 29_999L
+            state.openInbox()
+            assertEquals(1, calls)
+            time++
+            state.openInbox()
+            assertEquals(2, calls)
+            state.refresh()
+            assertEquals(3, calls)
+            state.initialize(null)
+            state.openInbox()
+            assertEquals(4, calls)
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun initializationRevokesOldRowsAndPendingWritesEvenForTheSameAccount() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            var cookie = "A"
+            val calls = mutableListOf<String>()
+            val receipt = CompletableDeferred<ApiResult<ReplyNotificationsResponse>>()
+            val state = BoardNotificationsState(scope, { cookie }, { login, _ ->
+                calls += login
+                ApiResult.Success(ReplyNotificationsResponse(
+                    notifications = listOf(ReplyNotification(9, 1, 2)), latestId = 9, unreadCount = 1, nextCursor = "8"))
+            }, { _, _, _ -> receipt.await() })
+            state.initialize(null)
+            val owner = state.listOwner
+            state.markRead(owner) { error("revoked write") }
+            state.initialize(4)
+            receipt.complete(ApiResult.Success(ReplyNotificationsResponse(success = true)))
+            assertEquals(4, state.unread)
+            assertFalse(state.loading)
+            assertTrue(state.items.isEmpty())
+            assertEquals(null, state.nextCursor)
+            assertEquals(null, state.listOwner)
+            state.more(owner)
+            state.openInbox()
+            cookie = "B"
+            state.openInbox()
+            assertEquals(listOf("A", "A", "B"), calls)
+            state.initialize(3)
+            cookie = ""
+            state.syncAccount()
+            assertEquals(0, state.unread)
+        } finally { scope.cancel() }
+    }
+
+    @Test
+    fun reopeningReusesConfirmedReadsButReloadsAfterNewArrivalsOrErrors() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            var calls = 0
+            var writes = 0
+            val state = BoardNotificationsState(scope, { "A" }, { _, _ ->
+                if (++calls == 3) ApiResult.Error("offline", ErrorKind.NETWORK)
+                else ApiResult.Success(ReplyNotificationsResponse(
+                    notifications = listOf(ReplyNotification(9, 1, 2), ReplyNotification(8, 1, 3)),
+                    latestId = 9, unreadCount = 2))
+            }, { _, _, _ ->
+                if (++writes == 3) ApiResult.Error("missing receipt", ErrorKind.TIMEOUT)
+                else ApiResult.Success(ReplyNotificationsResponse(success = true, unreadCount = 1))
+            })
+            state.openInbox()
+            state.markRead(state.listOwner, state.items.first())
+            state.openInbox()
+            assertTrue(state.items.first().read)
+            assertEquals(1, calls)
+            state.markRead(state.listOwner)
+            state.openInbox()
+            assertEquals(2, calls)
+            state.markRead(state.listOwner)
+            state.openInbox()
+            assertEquals(NotificationFailure.MARK_READ, state.issue?.failure)
+            state.openInbox()
+            assertEquals(null, state.issue)
+            assertEquals(4, calls)
+            assertEquals(3, writes)
+        } finally { scope.cancel() }
+    }
+
+    @Test
     fun resetAfterBlockDiscardsPreviousInboxEvenWithTheSameCookie() {
         val scope = CoroutineScope(Dispatchers.Unconfined + Job())
         try {

@@ -4,6 +4,7 @@ import com.nekolaska.calabiyau.core.wiki.accountError
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -42,6 +43,7 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTabRow
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
+import com.nekolaska.calabiyau.core.ui.expressivePressScale
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.CustomProfileAvatar
 import data.CommunityActivity
@@ -111,7 +113,7 @@ private val CommunityTopic.subtitleRes: Int
     }
 
 @Composable
-private fun CommunityCover(topic: CommunityTopic, modifier: Modifier) {
+private fun CommunityCover(topic: CommunityTopic, modifier: Modifier, content: @Composable BoxScope.(Color) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val background = when (topic) {
         CommunityTopic.GENERAL -> colors.primaryContainer
@@ -125,8 +127,9 @@ private fun CommunityCover(topic: CommunityTopic, modifier: Modifier) {
         CommunityTopic.TEAM -> Icons.Outlined.Groups
         CommunityTopic.FEEDBACK -> Icons.Outlined.Feedback
     }
+    var loaded by remember(topic) { mutableStateOf(false) }
     Box(modifier.background(background), contentAlignment = Alignment.Center) {
-        Icon(
+        if (!loaded) Icon(
             icon,
             null,
             Modifier.padding(bottom = 28.dp).size(36.dp),
@@ -134,10 +137,24 @@ private fun CommunityCover(topic: CommunityTopic, modifier: Modifier) {
         )
         AsyncImage(
             model = topic.coverUrl,
+            onLoading = { loaded = false },
+            onError = { loaded = false },
+            onSuccess = { loaded = true },
             contentDescription = null,
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.Crop
         )
+        if (loaded) {
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.20f to Color.Black.copy(alpha = 0.08f),
+                0.40f to Color.Black.copy(alpha = 0.30f),
+                0.58f to Color.Black.copy(alpha = 0.56f),
+                0.75f to Color.Black.copy(alpha = 0.68f),
+                1f to Color.Black.copy(alpha = 0.76f)
+            )))
+        }
+        content(if (loaded) Color.White else contentColorFor(background))
     }
 }
 
@@ -168,25 +185,17 @@ internal fun CommunitySection(
                 items(CommunityTopic.entries.chunked(columns), key = { it.first().wire }) { topics ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         topics.forEach { topic ->
+                            val interactionSource = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = { choose(topic) },
-                                modifier = Modifier.weight(1f),
+                                interactionSource = interactionSource,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .expressivePressScale(interactionSource),
                                 shape = AppShapes.card,
                                 color = MaterialTheme.colorScheme.surfaceContainer
                             ) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(if (columns == 1) 2.15f else 1.2f)) {
-                                    CommunityCover(topic, Modifier.matchParentSize())
-                                    Box(
-                                        Modifier
-                                            .matchParentSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    0f to Color.Transparent,
-                                                    0.35f to Color.Black.copy(alpha = 0.56f),
-                                                    1f to Color.Black.copy(alpha = 0.78f)
-                                                )
-                                            )
-                                    )
+                                CommunityCover(topic, Modifier.fillMaxWidth().aspectRatio(if (columns == 1) 2.15f else 1.2f)) { foreground ->
                                     Column(
                                         Modifier
                                             .align(Alignment.BottomStart)
@@ -198,14 +207,14 @@ internal fun CommunitySection(
                                             stringResource(topic.label),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = foreground,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             stringResource(topic.subtitleRes),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.86f),
+                                            color = foreground.copy(alpha = 0.86f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -239,14 +248,43 @@ internal fun CommunitySection(
     }
     val user = board.userInfo
     if (user == null || !board.identityLoaded) {
+        val colors = MaterialTheme.colorScheme
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(Icons.Outlined.AccountCircle, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(stringResource(if (tab == CommunityTab.INBOX) R.string.community_inbox_signin else R.string.community_signin), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Button(onLogin) { Text(stringResource(R.string.drawer_login)) }
+            Box(
+                modifier = Modifier.size(88.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = CircleShape,
+                    color = colors.surfaceContainer.copy(alpha = 0.72f)
+                ) {}
+                Surface(
+                    modifier = Modifier.size(62.dp),
+                    shape = CircleShape,
+                    color = colors.primaryContainer
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Outlined.AccountCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp),
+                            tint = colors.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+            Text(
+                stringResource(if (tab == CommunityTab.INBOX) R.string.community_inbox_signin else R.string.community_signin),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Button(onLogin, shape = AppShapes.capsule) { Text(stringResource(R.string.drawer_login)) }
         }
         return
     }
@@ -258,10 +296,38 @@ internal fun CommunitySection(
         second -> null
         else -> CommunityActivity.MINE
     }
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable fun filters() {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!second,{ select(false) },{ Text(stringResource(firstLabel)) },shape = AppShapes.capsule)
-            FilterChip(second,{ select(true) },{ Text(stringResource(secondLabel)) },shape = AppShapes.capsule)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalToggleButton(
+                checked = !second,
+                onCheckedChange = { if (it) select(false) },
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
+            ) {
+                Text(
+                    stringResource(firstLabel),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            FilledTonalToggleButton(
+                checked = second,
+                onCheckedChange = { if (it) select(true) },
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
+            ) {
+                Text(
+                    stringResource(secondLabel),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
         }
     }
     if (!profile && !second) {

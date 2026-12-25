@@ -1,6 +1,6 @@
 import { HttpError, integer, isPositiveId, json, readJson } from "./http.ts";
 import { wikiUser } from "./auth.ts";
-import type { DbEnv } from "./types.ts";
+import type { DbEnv, WikiUser } from "./types.ts";
 import { batch, query, one } from "./db.ts";
 
 interface NotificationRow {
@@ -45,6 +45,10 @@ export function replyNotificationStatement(db: D1Database, actor: string, reques
     ON CONFLICT(recipient_bid,comment_id) DO NOTHING`).bind(actor, requestKey);
 }
 
+export function unreadQuery(db: D1Database, user: WikiUser) {
+  return query<{ count: number }>(db.prepare(`SELECT ${UNREAD} AS count`).bind(user.wikiUserId, user.bid));
+}
+
 export async function notifications(request: Request, env: DbEnv, url: URL) {
   const user = await wikiUser(request, true, env.DB);
   if (request.method === "PUT") {
@@ -58,7 +62,7 @@ export async function notifications(request: Request, env: DbEnv, url: URL) {
       env.DB.prepare(`UPDATE reply_notifications SET read_at=unixepoch()
         WHERE (recipient_wiki_user_id=? OR (recipient_wiki_user_id IS NULL AND recipient_bid=?))
         AND read_at IS NULL AND id ${id != null ? "=" : "<="} ?`).bind(user.wikiUserId, user.bid, value),
-      query<{ count: number }>(env.DB.prepare(`SELECT ${UNREAD} AS count`).bind(user.wikiUserId, user.bid)),
+      unreadQuery(env.DB, user),
     ]);
     // A foreign/nonexistent ID is an idempotent no-op: no existence information leaks.
     return json({ success: true, changed: changed.meta.changes, unreadCount: one(count).count });

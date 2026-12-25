@@ -16,6 +16,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
+private const val INBOX_REUSE_MS = 30_000L
+
 internal enum class NotificationFailure(val title: Int) {
     SIGN_IN(R.string.core_ui_signin),
     ACCOUNT_CHANGED(R.string.core_ui_changed),
@@ -32,6 +34,7 @@ internal class BoardNotificationsState(
     private val fetch: suspend (String, String?) -> ApiResult<ReplyNotificationsResponse> = CustomUserApi::fetchNotifications,
     private val read: suspend (String, Long?, Long?) -> ApiResult<ReplyNotificationsResponse> = CustomUserApi::readNotifications,
     private val captureSession: (String) -> (() -> Boolean) = { cookie -> { cookies() == cookie } },
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val onSessionRejected: (ApiResult.Error) -> Unit = {}
 ) {
     constructor(scope: CoroutineScope, onRejected: (ApiResult.Error) -> Unit = {}) : this(scope, WikiAuthHelper::getWikiCookies, captureSession = { cookie ->
@@ -60,6 +63,9 @@ internal class BoardNotificationsState(
     var listOwner by mutableStateOf<ListOwner?>(null)
         private set
     private var account: Account? = null
+    private var firstPageAt: Long? = null
+    var initialization by mutableIntStateOf(0)
+        private set
 
     val stale: Boolean get() = pageIssue != null || issue?.failure == NotificationFailure.REFRESH ||
         issue?.failure == NotificationFailure.MARK_READ
@@ -76,6 +82,24 @@ internal class BoardNotificationsState(
             if (cookie == null) NotificationFailure.SIGN_IN else NotificationFailure.ACCOUNT_CHANGED
         )
         loading = false
+    }
+
+    fun initialize(unreadCount: Int?) {
+        reset()
+        initialization++
+        if (unreadCount == null) {
+            refresh()
+            return
+        }
+        syncAccount()
+        if (account != null) unread = unreadCount.coerceAtLeast(0)
+    }
+
+    fun openInbox() {
+        syncAccount()
+        val loadedAt = firstPageAt
+        if (loadedAt != null && !stale && now() - loadedAt in 0L until INBOX_REUSE_MS) return
+        refresh()
     }
 
     fun refresh() {
@@ -118,6 +142,7 @@ internal class BoardNotificationsState(
 
     private fun load(login: Account, before: String?) {
         if (!ownsAccount(login) || loading) return
+        if (before == null) firstPageAt = null
         loading = true
         scope.launch {
             try {
@@ -134,6 +159,7 @@ internal class BoardNotificationsState(
                         // Freeze the read-all boundary at the first page so notifications
                         // arriving while paging are not marked read without being displayed.
                         if (before == null) {
+                            firstPageAt = now()
                             listOwner = ListOwner(result.value.latestId)
                             issue = null
                         }
@@ -167,7 +193,10 @@ internal class BoardNotificationsState(
                         }
                         items = items.map { if (it.id == id || (boundary != null && it.id <= boundary)) it.copy(read = true) else it }
                         if (boundary != null) listOwner = ListOwner(boundary)
-                        unread = result.value.unreadCount
+                        val remaining = result.value.unreadCount
+                        val expected = if (boundary != null) 0 else unread - 1
+                        if (remaining != expected) firstPageAt = null
+                        unread = remaining
                         onSuccess()
                     }
                     is ApiResult.Error -> handleFailure(result, NotificationFailure.MARK_READ)
@@ -205,6 +234,7 @@ internal class BoardNotificationsState(
     }
 
     private fun clear() {
+        firstPageAt = null
         items = emptyList()
         unread = 0
         nextCursor = null

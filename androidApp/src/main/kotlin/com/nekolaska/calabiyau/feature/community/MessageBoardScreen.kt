@@ -47,6 +47,7 @@ import com.nekolaska.calabiyau.core.ui.rememberSnackbarLauncher
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.ProfileComment
 import data.CustomUserProfile
+import data.CustomUserApi
 import com.nekolaska.calabiyau.core.wiki.WikiAuthHelper
 import kotlinx.coroutines.flow.first
 
@@ -60,7 +61,10 @@ internal fun MessageBoardScreen(
 ) {
     val scope = rememberCoroutineScope()
     val currentExpired by rememberUpdatedState(onSessionExpired)
-    val state = remember(scope) { MessageBoardState(scope, onSessionExpired = { currentExpired(it) }) }
+    val state = remember(scope) {
+        MessageBoardState(scope, fetchRules = CustomUserApi.community::fetchRules,
+            bootstrap = CustomUserApi.community::bootstrap, onSessionExpired = { currentExpired(it) })
+    }
     val notifications = remember(scope) { BoardNotificationsState(scope, state::handleSessionError) }
     if (state.waitingForNetwork) OnReadReconnect(state) { state.reconnect() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -68,17 +72,13 @@ internal fun MessageBoardScreen(
         var returning = false
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             WikiAuthHelper.refreshCookies()
-            if (returning) state.resumeBoard()
+            if (returning) state.onForeground(notifications.stale)
             returning = true
             WikiAuthHelper.session.watch(state::nextIdentityCheck) {
                 state.syncIdentity()
                 notifications.syncAccount()
             }
         }
-    }
-    LaunchedEffect(state.userInfo?.id, state.community.sessionKey, state.community.rules, state.viewerPending) {
-        notifications.reset()
-        if (state.userInfo != null && !state.viewerPending) notifications.refresh()
     }
     // Keep the editor outside the list: returning from the avatar picker revalidates the board.
     var editor by remember(active, state.viewerId, state.sessionVersion) { mutableStateOf<BoardProfileEditor?>(null) }
@@ -119,7 +119,15 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
     var searching by remember(tab, thread) { mutableStateOf(false) }
     val secondaryTabs = remember(state.viewerId) { mutableStateMapOf<CommunityTab, Boolean>() }
     val secondary = secondaryTabs[tab] == true
-    val busy = state.posting || state.deletingId != null || social.busy
+    val busy = state.posting || state.deletingId != null || social.navigationBusy
+    var initialized by remember(session) { mutableStateOf(false) }
+    LaunchedEffect(session, social.rules, waiting) {
+        if (state.userInfo == null || waiting) notifications.reset()
+        else {
+            notifications.initialize(if (initialized) null else state.initialUnread)
+            initialized = true
+        }
+    }
     var editing by remember(state.viewerId, state.published) { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     var seenPosts by remember(state) { mutableIntStateOf(state.published) }
@@ -135,7 +143,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
         seenPosts = state.published
         seenReplies = state.repliesSent
     }
-    if (session != null) LaunchedEffect(social, session) { social.loadRules() }
+    if (session != null) LaunchedEffect(social, session) { if (social.rules == null) social.loadRules() }
     val reported = stringResource(R.string.community_reported)
     var seen by remember(social) { mutableIntStateOf(social.reportReceipt) }
     LaunchedEffect(social.reportReceipt) {
@@ -211,7 +219,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
                 actions = {
                     if (thread || tab == CommunityTab.FEED) IconButton(
                         onClick = state::refresh,
-                        enabled = !busy && !state.loading
+                        enabled = !busy && !social.busy && !state.loading
                     ) {
                         Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.core_ui_refresh))
                     }
@@ -227,7 +235,6 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
         ) {
             if (!thread) {
                 CommunityTabs(tab, notifications.unread, !busy && !waiting) { destination ->
-                    if (destination == CommunityTab.INBOX && state.userInfo != null) notifications.refresh()
                     tab = destination
                 }
                 if (tab == CommunityTab.FEED) {

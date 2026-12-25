@@ -11,12 +11,16 @@ const visible = `FROM profile_comments c JOIN profile_comments root ON root.id=C
   WHERE c.id=? AND c.target_bid='__public__' AND root.target_bid=c.target_bid AND root.root_id IS NULL
     AND c.hidden_at IS NULL AND c.deleted_at IS NULL AND root.hidden_at IS NULL`;
 
+export function preferenceStatement(db: D1Database, owner: number) {
+  return db.prepare('SELECT kind,target FROM community_preferences WHERE owner=?').bind(owner);
+}
+
 export async function communityModeration(request: Request, env: DbEnv, url: URL) {
   requireCommunity(env);
   const db = env.DB;
   const user = await wikiUser(request, true, db);
   const owner = user.wikiUserId;
-  const preferences = db.prepare('SELECT kind,target FROM community_preferences WHERE owner=?').bind(owner);
+  const preferences = preferenceStatement(db, owner);
   if (request.method === 'GET') return json({ owner, rules:(await preferences.all<Preference>()).results });
   const { expectedWikiUserId, commentId, reason, kind, target } = await readJson(request);
   if (!Number.isSafeInteger(expectedWikiUserId)) throw new HttpError(400, '缺少当前账号');
