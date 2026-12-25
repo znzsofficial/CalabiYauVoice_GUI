@@ -1,11 +1,6 @@
 <script module lang="ts">
   import { fetchWithTimeout, isStaleWikiResponse } from './searchApi';
-  import { categoryDisplayName } from './utils';
-
-  function normalizeCategoryTitle(value: string): string {
-    const name = categoryDisplayName(value.trim()).replace(/_/g, ' ').trim();
-    return name ? `Category:${name}` : '';
-  }
+  import { normalizeCategoryTitle } from './searchQueryHelpers';
 
   export async function findNestedCategoryResults(titles: string[], signal: AbortSignal, fresh = false): Promise<ReadonlySet<string>> {
     if (titles.length < 2) return new Set();
@@ -66,20 +61,34 @@
   import Pagination from './Pagination.svelte';
   import SearchResults from './SearchResults.svelte';
   import {
-    downloadBlob, downloadCancelledText, downloadFailuresText, downloadFilesInParallel, downloadFilesZip, generateZip,
-    downloadUrlWithRetry, saveZip, uniqueFileName, type DownloadFailure,
+    downloadBlob, downloadCancelledText, downloadFilesZip,
+    downloadUrlWithRetry, type DownloadFailure,
   } from './download';
   import {
     ensureProxyDownloadUrl, fetchCategoryFiles, fetchCategoryMembers,
     fetchPrefixSuggestions, formatFileSize, hydrateSearchResultMetadata,
     mediaFileNameFromUrl, searchWiki, WIKI_BASE,
   } from './searchApi';
-  import type { CategoryFile, CategoryFileListing, CategoryPage, FileAsset, SearchCursor, Suggestion, WikiSearchItem } from './searchApi';
+  import type { CategoryFile, CategoryFileListing, CategoryPage, FileAsset, SearchCursor, Suggestion } from './searchApi';
   import type {
-    CategoryTree, NamespaceOption, ProfileValue, ResultSelection, SearchResult, SortValue, Status,
+    CategoryTree, ProfileValue, ResultSelection, SearchResult, SortValue, Status,
   } from './searchTypes';
-  import { fileNameFromTitle, prefersReducedMotion, safeFileName, toError } from './utils';
-  import { WikiBackoffError } from './wikiRequestScheduler';
+  import { categoryDisplayName, fileNameFromTitle, prefersReducedMotion, toError } from './utils';
+  import {
+    buildSearchQuery,
+    categoryFilesCacheKey,
+    clampDownloadConcurrency,
+    isCategorySearchProfile,
+    normalizeSearchResult as normalizeResult,
+    NS_EXTENDED,
+    NS_NAME_MAP as nsNameMap,
+    NS_PRIMARY,
+    paginationPages,
+    PROFILE_NS_MAP,
+    resolveActiveNSParam,
+    subcategoryErrorMessage,
+  } from './searchQueryHelpers';
+  import { packCategoriesZip } from './searchBatchDownload';
   import { claimPreview, releasePreview } from './preview';
   import { lightboxSequence, type LightboxImage } from './lightboxImages';
   import { lazyDialog } from './lazyDialog';
@@ -100,23 +109,6 @@
   const PAGE_SIZE = 20;
   const SUGGEST_LIMIT = 8;
   const TOUR_SEEN_KEY = 'calabiyau.search.tour.v1';
-  const NS_PRIMARY: NamespaceOption[] = [
-    { id: 0, name: '条目' }, { id: 6, name: '文件' }, { id: 14, name: '分类' },
-    { id: 10, name: '模板' }, { id: 828, name: '模块' }, { id: 4, name: '项目' }, { id: 2, name: '用户' }
-  ];
-  const NS_EXTENDED: NamespaceOption[] = [
-    { id: 0, name: '条目' }, { id: 1, name: '讨论' }, { id: 2, name: '用户' }, { id: 3, name: '用户讨论' },
-    { id: 4, name: '卡拉彼丘' }, { id: 5, name: '卡拉彼丘讨论' }, { id: 6, name: '文件' }, { id: 7, name: '文件讨论' },
-    { id: 8, name: 'MediaWiki' }, { id: 9, name: 'MediaWiki讨论' }, { id: 10, name: '模板' }, { id: 11, name: '模板讨论' },
-    { id: 12, name: '帮助' }, { id: 13, name: '帮助讨论' }, { id: 14, name: '分类' }, { id: 15, name: '分类讨论' },
-    { id: 102, name: '属性' }, { id: 103, name: '属性讨论' }, { id: 106, name: '表单' }, { id: 107, name: '表单讨论' },
-    { id: 108, name: '概念' }, { id: 109, name: '概念讨论' }, { id: 112, name: 'smw/schema' }, { id: 113, name: 'smw/schema talk' },
-    { id: 114, name: 'Rule' }, { id: 115, name: 'Rule talk' }, { id: 274, name: 'Widget' }, { id: 275, name: 'Widget talk' },
-    { id: 828, name: '模块' }, { id: 829, name: '模块讨论' }, { id: 2300, name: 'Topic' }
-  ];
-  const PROFILE_NS_MAP: Record<'default' | 'images' | 'all', number[]> = { default: [0], images: [6], all: NS_EXTENDED.map(ns => ns.id) };
-
-  const nsNameMap: Record<number, string> = Object.fromEntries(NS_EXTENDED.map(ns => [ns.id, ns.name]));
   type SubmittedSearch = { query: string; requestQuery: string; profile: ProfileValue };
   type SearchScope = { submitted: SubmittedSearch; profile: ProfileValue; namespace: string; sort: SortValue };
 
@@ -392,14 +384,6 @@
     else submitSearch(inputValue);
   }
 
-  function isCategorySearchProfile(value: ProfileValue): value is 'voiceCategory' | 'categoryDownload' {
-    return value === 'voiceCategory' || value === 'categoryDownload';
-  }
-
-  function isBuiltinSearchProfile(value: ProfileValue): value is 'default' | 'images' | 'all' {
-    return value === 'default' || value === 'images' || value === 'all';
-  }
-
   function setSort(value: SortValue): void {
     if (downloadBusy || voiceSubtitleActive || value === activeSort) return;
     activeSort = value;
@@ -408,16 +392,12 @@
   }
 
   function normalizeDownloadConcurrency(): void {
-    downloadConcurrency = Math.max(1, Math.min(16, Math.floor(Number(downloadConcurrency) || 1)));
+    downloadConcurrency = clampDownloadConcurrency(downloadConcurrency);
   }
 
   function setDownloadConcurrency(value: number): void {
     downloadConcurrency = value;
     normalizeDownloadConcurrency();
-  }
-
-  function categoryFilesCacheKey(category: string, audioOnly: boolean): string {
-    return `${audioOnly ? 'audio' : 'all'}:${category}`;
   }
 
   function toggleNamespace(id: number): void {
@@ -437,20 +417,8 @@
     void doSearch(false, 1);
   }
 
-  function buildSearchQuery(value: string, prefix: string): string {
-    const q = value.trim();
-    if (!q) return '';
-    if (q.startsWith('intitle:') || q.startsWith('insource:')) return q;
-    return prefix + q;
-  }
-
   function getActiveNSParam(): string {
-    if (activeProfile === 'advanced') {
-      const ns = selectedNS.filter(id => id >= 0);
-      return ns.length > 0 ? ns.join('|') : '0';
-    }
-    if (categorySearchActive) return '14';
-    return isBuiltinSearchProfile(activeProfile) ? PROFILE_NS_MAP[activeProfile].join('|') : '0';
+    return resolveActiveNSParam(activeProfile, selectedNS);
   }
 
   function clearSearch(): void {
@@ -667,12 +635,6 @@
     }
   }
 
-  function subcategoryErrorMessage(error: unknown): string {
-    const failure = toError(error);
-    if (failure.name === 'AbortError') return '加载子分类超时，请稍后重试';
-    return failure.message || '加载子分类失败';
-  }
-
   async function setCategoryShowAllResults(value: boolean): Promise<void> {
     if (downloadBusy || status !== 'ready' || !categoryViewController || !categorySearchActive) return;
     if (value) {
@@ -712,21 +674,6 @@
     }
     categoryShowAllResults = false;
     results = categoryAllResults.filter(item => !nestedCategoryResults?.has(item.title));
-  }
-
-  function normalizeResult(item: WikiSearchItem, index: number): SearchResult {
-    const date = new Date(item.timestamp);
-    return {
-      ...item,
-      categories: [],
-      url: WIKI_BASE + encodeURIComponent(item.title.replace(/ /g, '_')),
-      nsName: nsNameMap[item.ns] || '',
-      dateStr: Number.isFinite(date.getTime()) ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` : '',
-      pageSizeKB: item.size ? formatFileSize(item.size) : '',
-      fileSize: '',
-      wordCountStr: item.wordcount ? item.wordcount.toLocaleString() : '',
-      delay: `${index * 0.03}s`
-    };
   }
 
   function toggleFileSelection(title: string): void {
@@ -812,7 +759,7 @@
       categorySubcatErrors = nextErrors;
     } catch (error) {
       if (!view.signal.aborted) {
-        categorySubcatErrors = { ...categorySubcatErrors, [category]: subcategoryErrorMessage(error) };
+        categorySubcatErrors = { ...categorySubcatErrors, [category]: subcategoryErrorMessage(error, $english) };
       }
     } finally {
       if (!view.signal.aborted) {
@@ -938,7 +885,7 @@
       const asset = selectedFileAssets[title] || fileResults.find(result => result.title === title)?.file;
       const name = fileNameFromTitle(title);
       if (asset) return [{ name, url: asset.url, mime: asset.mime, size: asset.size }];
-      missing.push({ name, error: '未找到文件地址' });
+      missing.push({ name, error: $english ? 'File URL not found' : '未找到文件地址' });
       return [];
     });
 
@@ -949,6 +896,7 @@
     let downloaded = 0;
     try {
       const result = await downloadFilesZip(files, {
+        english: $english,
         fileName: `klbq-files-${new Date().toISOString().slice(0, 10)}.zip`,
         concurrency: downloadConcurrency,
         signal: controller.signal,
@@ -964,7 +912,7 @@
       if (zipAbortController === controller) zipProgress = $transfer.packed(result.downloaded, result.failed);
     } catch (error) {
       if (zipAbortController === controller) zipProgress = controller.signal.aborted
-        ? downloadCancelledText(downloaded) : toError(error).message || ($english ? 'Could not create ZIP' : '打包失败');
+        ? downloadCancelledText(downloaded, $english) : toError(error).message || ($english ? 'Could not create ZIP' : '打包失败');
     } finally {
       if (zipAbortController === controller) {
         zipDownloading = false;
@@ -977,59 +925,6 @@
     if (!zipAbortController) return;
     zipAbortController.abort();
     zipProgress = ($english ? 'Canceling…' : '正在取消...');
-  }
-
-  async function expandCategoriesWithSubcats(
-    roots: string[],
-    signal: AbortSignal,
-    failures: DownloadFailure[],
-    onProgress: (done: number, total: number, name: string) => void,
-  ): Promise<string[]> {
-    const ordered: string[] = [];
-    const seen = new Set<string>();
-    const queue = roots.map(normalizeCategoryTitle).filter(Boolean);
-    let scanned = 0;
-    let blocked = false;
-    while (queue.length > 0) {
-      signal.throwIfAborted();
-      const category = queue.shift()!;
-      if (seen.has(category)) continue;
-      seen.add(category);
-      ordered.push(category);
-      scanned += 1;
-      onProgress(scanned, Math.max(scanned + queue.length, ordered.length), categoryDisplayName(category));
-
-      let subcats = categorySubcats[category];
-      const priorError = categorySubcatErrors[category];
-      if (!subcats || priorError) {
-        const name = `${categoryDisplayName(category)}${$english ? ' subcategories' : '的子分类'}`;
-        if (blocked) {
-          failures.push({ name, error: '受上游限制，未检查子分类' });
-        } else {
-          const listing = await fetchCategoryMembers(category, 14, 'subcat', signal, !!priorError);
-          signal.throwIfAborted();
-          const next = listing.items.map(item => item.title);
-          const errors = { ...categorySubcatErrors };
-          if (listing.error) {
-            const message = subcategoryErrorMessage(listing.error);
-            failures.push({ name, error: message });
-            errors[category] = message;
-            subcats = [...new Set([...(subcats ?? []), ...next])];
-            blocked = listing.error instanceof WikiBackoffError;
-          } else {
-            delete errors[category];
-            subcats = next;
-          }
-          categorySubcats = { ...categorySubcats, [category]: subcats };
-          categorySubcatErrors = errors;
-        }
-      }
-      for (const sub of subcats ?? []) {
-        const normalized = normalizeCategoryTitle(sub);
-        if (normalized && !seen.has(normalized)) queue.push(normalized);
-      }
-    }
-    return ordered;
   }
 
   async function downloadSelectedCategoriesZip(): Promise<void> {
@@ -1045,81 +940,37 @@
       ? `${$english ? "Expanding subcategories" : "展开子分类"} 0/${rootCategories.length}`
       : `${$english ? "Preparing categories" : "准备分类"} 0/${rootCategories.length}`;
     const audioOnly = activeProfile === 'voiceCategory';
-    let totalFiles = 0;
-    let currentDownloaded = 0;
-    const allFailures: DownloadFailure[] = [];
+    let downloadedCount = 0;
     try {
-      const categories = categoryIncludeSubcats
-        ? await expandCategoriesWithSubcats(rootCategories, controller.signal, allFailures, (done, total, name) => {
-          if (categoryAbortController === controller && !controller.signal.aborted) categoryStatusText = `${$english ? "Expanding subcategories" : "展开子分类"} ${done}/${total}${$english ? ': ' : '：'}${name}`;
-        })
-        : [...new Set(rootCategories.map(normalizeCategoryTitle).filter(Boolean))];
-      if (controller.signal.aborted) throw new Error('已取消下载');
-      if (categories.length === 0) throw new Error(($english ? 'No categories to download' : '没有可打包的分类'));
-
-      categoryStatusText = `${$english ? "Preparing ZIP" : "准备打包"} ${categories.length}${$english ? " categories" : " 个分类"}`;
-      const zip = await generateZip();
-      const seenFileUrls = new Set<string>();
-      const folderNames = new Set<string>();
-      let blocked: WikiBackoffError | undefined;
-      for (const [index, category] of categories.entries()) {
-        controller.signal.throwIfAborted();
-        const displayName = categoryDisplayName(category);
-        currentDownloaded = 0;
-        categoryStatusText = `${$english ? "Loading" : "正在读取"} ${displayName} (${index + 1}/${categories.length})`;
-        const cached = categoryFilesCache[categoryFilesCacheKey(category, audioOnly)];
-        if (blocked && !cached) {
-          allFailures.push({ name: displayName, error: '受上游限制，未读取分类文件' });
-          continue;
-        }
-        const listing = cached ?? await getCategoryFilesCached(category, audioOnly, controller.signal);
-        controller.signal.throwIfAborted();
-        if (listing.error) {
-          allFailures.push({ name: displayName, error: `分类文件不完整：${listing.error.name === 'AbortError' ? '请求超时' : listing.error.message}` });
-          if (listing.error instanceof WikiBackoffError) blocked = listing.error;
-        }
-        allFailures.push(...listing.missing.map(name => ({ name, category: displayName, error: '未找到文件地址' })));
-        const uniqueFiles = listing.items.filter(file => {
-          if (seenFileUrls.has(file.url)) return false;
-          seenFileUrls.add(file.url);
-          return true;
-        });
-        if (uniqueFiles.length === 0) continue;
-        const folder = zip.folder(uniqueFileName(safeFileName(displayName), folderNames));
-        const downloaded = await downloadFilesInParallel(uniqueFiles, downloadConcurrency, progress => {
-          if (categoryAbortController !== controller || controller.signal.aborted) return;
-          currentDownloaded = progress.finished - progress.failed;
-          categoryStatusText = progress.failed > 0
-            ? `${$english ? "Downloading" : "正在下载"} ${displayName} ${progress.finished}/${progress.total}，失败 ${progress.failed}（分类 ${index + 1}/${categories.length}）`
-            : `${$english ? "Downloading" : "正在下载"} ${displayName} ${progress.finished}/${progress.total}（分类 ${index + 1}/${categories.length}）`;
-        }, {
-          signal: controller.signal,
-          preferDirect: true,
-        });
-        if (controller.signal.aborted) throw new Error('已取消下载');
-        const usedNames = new Set<string>();
-        for (const file of downloaded) {
-          if (file.ok) {
-            folder?.file(uniqueFileName(file.name, usedNames), file.blob);
-            totalFiles += 1;
-          } else {
-            allFailures.push({ name: file.name, error: file.error, category: displayName });
-          }
-        }
-        currentDownloaded = 0;
-      }
-      if (totalFiles === 0) {
-        if (allFailures.length > 0) throw new Error(`没有可打包文件，${allFailures.length} 项未完成。${allFailures[0].error}`);
-        throw new Error(audioOnly ? ($english ? 'No downloadable audio in the selected categories' : '选中分类里没有可下载音频') : ($english ? 'No downloadable files in the selected categories' : '选中分类里没有可下载文件'));
-      }
-      if (allFailures.length > 0) zip.file('_download_failed.txt', downloadFailuresText(allFailures));
-      categoryStatusText = ($english ? 'Creating ZIP…' : '正在生成 ZIP');
-      const archivePrefix = audioOnly ? 'klbq-voice-categories' : 'klbq-categories';
-      await saveZip(zip, `${archivePrefix}-${new Date().toISOString().slice(0, 10)}.zip`, controller.signal);
-      if (categoryAbortController === controller) categoryStatusText = $transfer.packed(totalFiles, allFailures.length);
+      const result = await packCategoriesZip({
+        rootCategories,
+        includeSubcats: categoryIncludeSubcats,
+        audioOnly,
+        concurrency: downloadConcurrency,
+        english: $english,
+        signal: controller.signal,
+        getCachedSubcats: category => categorySubcats[category],
+        getPriorSubcatError: category => categorySubcatErrors[category],
+        onSubcatsLoaded: (category, subcats, error) => {
+          categorySubcats = { ...categorySubcats, [category]: subcats };
+          const errors = { ...categorySubcatErrors };
+          if (error) errors[category] = error;
+          else delete errors[category];
+          categorySubcatErrors = errors;
+        },
+        getCachedFiles: key => categoryFilesCache[key],
+        fetchFiles: (category, isAudioOnly, signal) => getCategoryFilesCached(category, isAudioOnly, signal),
+        onStatus: text => {
+          if (categoryAbortController === controller && !controller.signal.aborted) categoryStatusText = text;
+        },
+        onDownloadedCount: count => {
+          downloadedCount = count;
+        },
+      });
+      if (categoryAbortController === controller) categoryStatusText = $transfer.packed(result.totalFiles, result.failures.length);
     } catch (error) {
       if (categoryAbortController === controller) categoryStatusText = controller.signal.aborted
-        ? downloadCancelledText(totalFiles + currentDownloaded) : toError(error).message || ($english ? 'Could not create category ZIP' : '分类打包失败');
+        ? downloadCancelledText(downloadedCount, $english) : toError(error).message || ($english ? 'Could not create category ZIP' : '分类打包失败');
     } finally {
       if (categoryAbortController === controller) {
         categoryDownloading = false;
@@ -1132,23 +983,6 @@
     if (!categoryAbortController) return;
     categoryAbortController.abort();
     categoryStatusText = ($english ? 'Canceling…' : '正在取消...');
-  }
-
-  function paginationPages(page: number, total: number): Array<number | '...'> {
-    if (total <= 1) return [];
-    const output: Array<number | '...'> = [];
-    const start = Math.max(1, page - 2);
-    const end = Math.min(total, page + 2);
-    if (start > 1) {
-      output.push(1);
-      if (start > 2) output.push('...');
-    }
-    for (let item = start; item <= end; item++) output.push(item);
-    if (end < total) {
-      if (end < total - 1) output.push('...');
-      output.push(total);
-    }
-    return output;
   }
 
   function goPage(page: number): void {
@@ -1258,7 +1092,7 @@
     <h1 class="header-title"><img src="/icon.svg" alt="" class="header-logo">{$t('searchTitle')}</h1>
     <div class="header-actions">
       <LanguagePicker/>
-      <a class="header-link" href="/nav/" title={$t('assetOpenWikiDirectory')}>
+      <a class="header-link header-directory" href="/nav/" aria-label={$t('nav')} title={$t('assetOpenWikiDirectory')}>
         <iconify-icon icon="lucide:compass" class="ext-icon" aria-hidden="true"></iconify-icon>
         <span>{$t('nav')}</span>
       </a>

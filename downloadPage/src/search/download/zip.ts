@@ -20,6 +20,7 @@ export async function saveZip(
 }
 
 export async function downloadFilesZip(files: CategoryFile[], options: {
+  english?: boolean;
   fileName: string;
   concurrency: number;
   signal: AbortSignal;
@@ -30,6 +31,7 @@ export async function downloadFilesZip(files: CategoryFile[], options: {
 }): Promise<{ downloaded: number; failed: number }> {
   if (options.signal.aborted) throw new Error('已取消下载');
   const missing = options.missing ?? [];
+  if (files.length === 0 && options.english) throw new Error(missing.length ? `No files to download. Missing or unverified: ${missing.length}.` : 'No files to download');
   if (files.length === 0) throw new Error(missing.length ? `没有可下载文件，${missing.length} 项未找到或未确认` : '没有可下载文件');
   const zip = await generateZip();
   const downloaded = await downloadFilesInParallel(files, options.concurrency, options.onProgress, {
@@ -40,10 +42,10 @@ export async function downloadFilesZip(files: CategoryFile[], options: {
   const transferFailures = downloaded.filter(file => !file.ok);
   const failures = [...missing, ...transferFailures];
   const successCount = downloaded.length - transferFailures.length;
-  if (successCount === 0) throw new Error(`下载失败：${failures.length} 项无法打包。${transferFailures[0]?.error || failures[0]?.error || ''}`);
+  if (successCount === 0) throw new Error(options.english ? `Download failed. Items not included: ${failures.length}.` : `下载失败：${failures.length} 项无法打包。${transferFailures[0]?.error || failures[0]?.error || ''}`);
   const usedNames = new Set<string>();
   for (const file of downloaded) if (file.ok) zip.file(uniqueFileName(file.name, usedNames), file.blob);
-  if (failures.length > 0) zip.file(uniqueFileName('_download_failed.txt', usedNames), downloadFailuresText(failures));
+  if (failures.length > 0) zip.file(uniqueFileName('_download_failed.txt', usedNames), downloadFailuresText(failures, options.english));
   options.onPacking();
   await saveZip(zip, options.fileName, options.signal);
   return { downloaded: successCount, failed: failures.length };

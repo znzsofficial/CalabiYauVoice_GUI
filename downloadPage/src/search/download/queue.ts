@@ -234,15 +234,16 @@ export async function downloadFilesInParallel(
   return output.filter(Boolean);
 }
 
-export function downloadFailuresText(failures: DownloadFailure[]): string {
+export function downloadFailuresText(failures: DownloadFailure[], english = false): string {
   return [
-    '以下项目未能打包：',
+    english ? 'The following items could not be included:' : '以下项目未能打包：',
     '',
     ...failures.map(file => `- ${file.category ? `[${file.category}] ` : ''}${file.name}: ${file.error}`),
     ''
   ].join('\n');
 }
 
-export function downloadCancelledText(downloaded: number): string {
+export function downloadCancelledText(downloaded: number, english = false): string {
+  if (english) return downloaded ? `Download cancelled. Files downloaded: ${downloaded}. ZIP not saved.` : 'Download cancelled';
   return downloaded ? `已取消下载（已下载 ${downloaded} 项，未保存 ZIP）` : '已取消下载';
 }

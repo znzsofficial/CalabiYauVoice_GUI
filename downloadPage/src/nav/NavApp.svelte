@@ -1,8 +1,6 @@
 <script lang="ts">
   import { t, english, gameName } from '../i18n/locale';
   import { directoryNames } from '../i18n/site';
-  const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
-  function daysText(days: number) { return `${days} day${days === 1 ? '' : 's'}`; }
   function navTitle(title: string) {
     return $english ? directoryNames.get(title) ?? $gameName(title) : title;
   }
@@ -21,7 +19,7 @@
     setWallpaperEnabled,
     type WallpaperInfo
   } from './wallpaper';
-  import { getAvatarAsset, type CharacterCandidate } from './avatars';
+  import { getAvatarAsset } from './avatars';
   import {
     CATGIRL_TOOLBOX_MODAL,
     OFFICIAL_CHANNELS_MODAL,
@@ -32,15 +30,24 @@
   } from './toolboxes';
   import { highlightNavTitle, matchNavTitle } from './searchAliases';
   import {
-    CHARACTER_BIRTHDAYS,
     BIRTHDAY_MAP,
-    getDaysUntilBirthday,
-    getUpcomingBirthdays,
-    type CharacterBirthday
+    getUpcomingBirthdays
   } from './birthdays';
-  import { getGameAsset, getItemIcon } from './gameAssets';
   import { createNavMediaLoader, type NavMediaAsset } from './media';
   import { WikiBackoffError } from '../search/wikiRequestScheduler';
+  import {
+    daysText,
+    quickSearchTags,
+    quickShortcuts,
+    resolveBirthdayAvatar,
+    sectionThemes
+  } from './navCatalogMeta';
+  import WallpaperModal from './WallpaperModal.svelte';
+  import CollectionModal from './CollectionModal.svelte';
+  import BirthdayModal from './BirthdayModal.svelte';
+  import NavHomeSection from './NavHomeSection.svelte';
+  import NavCharacterSection from './NavCharacterSection.svelte';
+  import NavGenericSection from './NavGenericSection.svelte';
 
   const cachedDirectory = readCachedNavSections();
   let sections = $state<NavSection[]>(cachedDirectory?.sections || []);
@@ -52,7 +59,6 @@
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let tabsTrackEl = $state<HTMLDivElement | null>(null);
   let tabIndicator = $state({ x: 0, w: 0, visible: false, animate: false });
-  let modalCloseEl = $state<HTMLButtonElement | null>(null);
   let modalTriggerEl = $state<HTMLElement | null>(null);
   let navReloading = $state(false);
   let navRequest: AbortController | null = null;
@@ -78,21 +84,8 @@
   const upcomingBirthdays = $derived(getUpcomingBirthdays(3));
   const nearestBirthday = $derived(upcomingBirthdays[0] || null);
   const nearestBirthdayAvatar = $derived(
-    nearestBirthday
-      ? (avatarMap[nearestBirthday.birthday.name]
-        || avatarMap[`${nearestBirthday.birthday.name}·李`]
-        || avatarMap[`${nearestBirthday.birthday.name}·格罗夫`]
-        || avatarMap[`${nearestBirthday.birthday.name}·利里`]
-        || '')
-      : ''
+    nearestBirthday ? resolveBirthdayAvatar(avatarMap, nearestBirthday.birthday.name) : ''
   );
-
-  function getCharacterBirthdayInfo(charName: string): { birthday: CharacterBirthday; days: number; isToday: boolean } | null {
-    const b = BIRTHDAY_MAP[charName] || BIRTHDAY_MAP[charName.split('·')[0]];
-    if (!b) return null;
-    const days = getDaysUntilBirthday(b);
-    return { birthday: b, days, isToday: days === 0 };
-  }
 
   // 滚动位置
   let scrollY = $state(0);
@@ -176,100 +169,12 @@
     expandedHomeGroups[title] = !expandedHomeGroups[title];
   }
 
-  function handleModalTrap(e: KeyboardEvent): void {
-    if (e.key === 'Tab') {
-      const modalEl = e.currentTarget as HTMLElement | null;
-      if (!modalEl) return;
-      const focusables = modalEl.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      );
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey) {
-        if (document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else {
-        if (document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    }
-  }
-
   function showWallpaperToast(msg: string): void {
     wallpaperToast = msg;
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
       wallpaperToast = null;
     }, 2200);
-  }
-
-  // 游戏内 4 大阵营主题配置（仅保留阵营识别色与状态色）
-  const factionThemes: Record<string, { color: string; badge: string; icon: string; slogan: string }> = {
-    '欧泊': { color: 'var(--faction-opal)', badge: '欧泊阵营', icon: 'lucide:shield', slogan: '维护治安的官方秩序防卫军' },
-    '剪刀手': { color: 'var(--faction-scissors)', badge: '剪刀手阵营', icon: 'lucide:scissors', slogan: '追求平权的超弦同盟' },
-    '乌尔比诺': { color: 'var(--faction-urbino)', badge: '乌尔比诺商会', icon: 'lucide:crown', slogan: '掌控巴布洛核心科技的商业财阀' },
-    '晶源体': { color: 'var(--faction-crystalline)', badge: '晶源感染生物', icon: 'lucide:biohazard', slogan: '生化感染模式中的母体与变异体' }
-  };
-
-  // 专属主武器与使用者对应表（根据 Wiki 权威 SMW 数据）
-  const PRIMARY_WEAPON_OWNERS: Record<string, string> = {
-    '北极星': '星绘',
-    '警探': '米雪儿·李',
-    '卫冕': '奥黛丽·格罗夫',
-    '夜镰': '玛拉',
-    '审判官': '信',
-    '幻霜': '伊薇特',
-    '彩绘': '玛德蕾娜·利里',
-    '影袭': '拉薇',
-    '枫鸣': '千代',
-    '校准仪': '蕾欧娜',
-    '欺诈师': '加拉蒂亚·利里',
-    '潮音': '汐',
-    '独舞': '芙拉薇娅',
-    '破晓': '令',
-    '空境': '心夏',
-    '绝对执行': '忧雾',
-    '绽放': '珐格兰丝',
-    '自由意志': '白墨',
-    '谢幕曲': '香奈美',
-    '逆焰': '明',
-    '隼': '梅瑞狄斯',
-    '雨晦': '诺诺',
-    '鸣火': '艾卡',
-    '齿锋': '绯莎',
-    '静风': '通用',
-    '伏闪': '通用'
-  };
-
-  function getWeaponOwnerDisplay(weaponName: string): { name: string; avatarKey: string } | null {
-    const full = PRIMARY_WEAPON_OWNERS[weaponName];
-    if (!full) return null;
-    if (full === '通用') return { name: full, avatarKey: '' };
-    return { name: full.split('·')[0], avatarKey: full };
-  }
-
-  function getGroupMedia(section: string, children: NavItem[], characters: CharacterCandidate[]): NavMediaAsset[] {
-    if (section !== '武器' && section !== '地图') return [];
-
-    const kind = section === '武器' ? 'weapons' : 'maps';
-    const assets: NavMediaAsset[] = [];
-    const ownerNames = new Set<string>();
-    for (const child of children) {
-      if (!child.url?.startsWith('https://wiki.biligame.com/klbq/') || child.children.length > 0) continue;
-      assets.push(getGameAsset(kind, child.title));
-      const owner = kind === 'weapons' ? getWeaponOwnerDisplay(child.title) : null;
-      if (owner?.avatarKey) {
-        ownerNames.add(owner.avatarKey);
-        ownerNames.add(owner.name);
-      }
-    }
-    assets.push(...characters.filter(item => ownerNames.has(item.title)).map(getAvatarAsset));
-    return assets;
   }
 
   function observeMedia(assets: NavMediaAsset[]): Attachment {
@@ -293,62 +198,6 @@
     };
   }
 
-  function getSubgroupIcon(title: string): string {
-    if (title === '弦溯战线模式') return 'lucide:compass';
-    if (title.includes('步枪') || title.includes('狙击') || title.includes('枪')) return 'lucide:crosshair';
-    if (title.includes('近战') || title.includes('刀')) return 'lucide:sword';
-    if (title.includes('战术') || title.includes('道具') || title.includes('雷')) return 'lucide:bomb';
-    if (title.includes('爆破')) return 'lucide:flame';
-    if (title.includes('乱斗') || title.includes('冲突')) return 'lucide:swords';
-    if (title.includes('团竞') || title.includes('推进')) return 'lucide:flag';
-    if (title.includes('感染')) return 'lucide:biohazard';
-    if (title.includes('争夺')) return 'lucide:target';
-    if (title.includes('筛选') || title.includes('表')) return 'lucide:filter';
-    if (title.includes('链接') || title.includes('官网')) return 'lucide:link-2';
-    if (title.includes('宝箱') || title.includes('工具') || title.includes('模拟器')) return 'lucide:box';
-    if (title.includes('移动端')) return 'lucide:smartphone';
-    if (title.includes('培养') || title.includes('誓约') || title.includes('印迹')) return 'lucide:heart';
-    if (title.includes('账号') || title.includes('好友') || title.includes('成就')) return 'lucide:user';
-    if (title.includes('分享') || title.includes('卡组')) return 'lucide:share-2';
-    if (title.includes('延伸') || title.includes('BGM') || title.includes('壁纸') || title.includes('表情')) return 'lucide:sparkles';
-    if (title.includes('随笔') || title.includes('梗') || title.includes('Tips')) return 'lucide:book-open';
-    if (title.includes('装饰') || title.includes('基板') || title.includes('勋章') || title.includes('外观')) return 'lucide:gem';
-    if (title.includes('赛事') || title.includes('杯')) return 'lucide:trophy';
-    return 'lucide:folder-git-2';
-  }
-
-  const sectionThemes: Record<string, { icon: string; tag: string }> = {
-    '首页': { icon: 'lucide:compass', tag: '门户与常用' },
-    '角色': { icon: 'lucide:users', tag: '超弦体与阵营' },
-    '武器': { icon: 'lucide:crosshair', tag: '枪械与战术' },
-    '地图': { icon: 'lucide:map', tag: '对战场景' },
-    '玩法': { icon: 'lucide:gamepad-2', tag: '模式与系统' },
-    '其他': { icon: 'lucide:sparkles', tag: '社区与资料' }
-  };
-
-  function getPortalSub(title: string): string {
-    if (title === '首页') return '官方百科主站';
-    if (title === '往期公告') return '版本维护更新';
-    if (title === '往期活动') return '限时主题归档';
-    if (title === '投稿作品') return '同人创作者馆';
-    if (title === 'WIKI反馈版') return '勘误纠错反馈';
-    return '官方直达';
-  }
-
-  function getCollectionIcon(title: string): string {
-    if (title === '猫娘的百宝箱') return 'lucide:box';
-    if (title === '常用链接') return 'lucide:globe';
-    if (isFilterToolsGroup(title)) return 'lucide:filter';
-    return 'lucide:layers';
-  }
-
-  function getCollectionDesc(title: string): string {
-    if (title === '猫娘的百宝箱') return 'GuGuTalk、卡牌生成器、重构模拟等 8 款同人工具';
-    if (title === '常用链接') return 'PC国服/国际服官网、移动端预约与官方B站';
-    if (isFilterToolsGroup(title)) return '时装、武器外观、晶源感染卡牌与弦溯图鉴';
-    return '分类快捷合集';
-  }
-
   function getModalDataForGroup(groupTitle: string): CollectionModalData | null {
     if (groupTitle === '猫娘的百宝箱') return CATGIRL_TOOLBOX_MODAL;
     if (groupTitle === '常用链接') return OFFICIAL_CHANNELS_MODAL;
@@ -356,59 +205,6 @@
     if (groupTitle === '游戏延伸') return GAME_EXTENSIONS_MODAL;
     return null;
   }
-
-  interface QuickShortcut {
-    title: string;
-    desc: string;
-    url: string;
-    icon: string;
-  }
-
-  // 高频直达快捷条（已去重，不再与首页 3 张分类合集卡重复）
-  const quickShortcuts: QuickShortcut[] = [
-    {
-      title: '角色时装投票',
-      desc: '超弦体时装人气投票与排行榜',
-      url: 'https://wiki.biligame.com/klbq/%E8%A7%92%E8%89%B2%E6%97%B6%E8%A3%85%E6%8A%95%E7%A5%A8',
-      icon: 'lucide:heart-handshake'
-    },
-    {
-      title: '主武器理论数据表',
-      desc: '全武器伤害、射速与衰减倍率比对',
-      url: 'https://wiki.biligame.com/klbq/%E4%B8%BB%E6%AD%A6%E5%99%A8%E7%90%86%E8%AE%BA%E6%95%B0%E6%8D%AE%E8%A1%A8',
-      icon: 'lucide:file-bar-chart'
-    },
-    {
-      title: '对战地图一览',
-      desc: '爆破、乱斗、团竞等全模式作战场景',
-      url: 'https://wiki.biligame.com/klbq/%E5%9C%B0%E5%9B%BE',
-      icon: 'lucide:map-pin'
-    },
-    {
-      title: '福利兑换码',
-      desc: '官方最新晶核、基板与礼包兑换码',
-      url: 'https://wiki.biligame.com/klbq/%E5%85%91%E6%8D%A2%E7%A0%81',
-      icon: 'lucide:gift'
-    },
-    {
-      title: '武器外观筛选',
-      desc: '各枪械金色/紫色皮肤展示图鉴',
-      url: 'https://wiki.biligame.com/klbq/%E6%AD%A6%E5%99%A8%E5%A4%96%E8%A7%82%E7%AD%9B%E9%80%89',
-      icon: 'lucide:palette'
-    }
-  ];
-
-  const quickSearchTags = [
-    '角色时装投票',
-    '星绘',
-    '奥黛丽',
-    '北极星',
-    '主武器理论数据表',
-    '爆破模式',
-    '兑换码',
-    '壁纸',
-    '生化卡牌生成器'
-  ];
 
   const filterActive = $derived(filter.trim().length > 0);
 
@@ -580,7 +376,7 @@
     if (e.key === '/' && !isInputFocused && !modalOpen) {
       e.preventDefault();
       searchInputEl?.focus();
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' && !e.defaultPrevented) {
       if (activeCollectionModal) {
         closeCollectionModal();
       } else if (wallpaperModalOpen) {
@@ -632,9 +428,6 @@
 
   $effect(() => {
     document.body.style.overflow = modalOpen ? 'hidden' : '';
-    if (modalOpen) {
-      void tick().then(() => modalCloseEl?.focus());
-    }
   });
 
   $effect(() => {
@@ -1148,426 +941,40 @@
           </div>
 
           <div class="section-card-body">
-            <!-- ── 首页分区专属：门户枢纽与精选合集 ── -->
             {#if isHomeSection}
-              <!-- 1. 官方门户核心入口 -->
-              {#if directItems.length > 0}
-                <div class="tier-block home-portal-block">
-                  <div class="tier-label">
-                    <iconify-icon icon="lucide:compass" class="tier-icon"></iconify-icon>
-                    <span>{$t('sitePortals')}</span>
-                  </div>
-                  <div class="home-portal-grid">
-                    {#each directItems as item (item.title)}
-                      <a
-                        class="home-portal-card"
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={navTitle(item.title)}
-                      >
-                        <div class="home-portal-icon-box">
-                          <iconify-icon icon={getItemIcon(item.title)}></iconify-icon>
-                        </div>
-                        <div class="home-portal-texts">
-                          <strong class="home-portal-title">{@render highlightedTitle(item.title)}</strong>
-                          <span class="home-portal-sub">{navTitle(getPortalSub(item.title))}</span>
-                        </div>
-                        <iconify-icon icon="lucide:arrow-up-right" class="home-portal-arrow"></iconify-icon>
-                      </a>
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-
-              <!-- 2. 精选分类合集矩阵（支持内联展开/收起，也可打开全览弹窗） -->
-              {#if groupItems.length > 0}
-                <div class="tier-block home-collections-block">
-                  <div class="tier-label">
-                    <iconify-icon icon="lucide:layout-grid" class="tier-icon"></iconify-icon>
-                    <span>{$t('siteFeatured')}</span>
-                  </div>
-                  <div class="home-collections-grid">
-                    {#each groupItems as group (group.title)}
-                      {@const modalData = getModalDataForGroup(group.title)}
-                      {@const hiddenCount = Math.max(0, group.children.length - 4)}
-                      {@const useInlineExpand = hiddenCount > 0 && hiddenCount <= 6}
-                      {@const isExpanded = !!expandedHomeGroups[group.title] || filterActive}
-                      {@const visibleChildren = isExpanded || hiddenCount === 0 ? group.children : group.children.slice(0, 4)}
-                      <div class="home-collection-card">
-                        <div class="home-coll-header">
-                          <div class="home-coll-title-row">
-                            <div class="home-coll-icon-box">
-                              <iconify-icon icon={getCollectionIcon(group.title)}></iconify-icon>
-                            </div>
-                            <div class="home-coll-title-wrap">
-                              <div class="home-coll-title-line">
-                                <strong class="home-coll-title">{@render highlightedTitle(group.title)}</strong>
-                                <span class="home-coll-count">{group.children.length} {$english ? 'items' : '项'}</span>
-                              </div>
-                              <span class="home-coll-desc">{navTitle(getCollectionDesc(group.title))}</span>
-                            </div>
-                          </div>
-                          {#if modalData}
-                            <button
-                              class="home-coll-expand-btn"
-                              type="button"
-                              onclick={(e) => openCollectionModal(modalData, e.currentTarget as HTMLElement)}
-                              title={($english ? `Details for ${navTitle(group.title)}` : `以弹窗查看 ${group.title} 详细说明`)}
-                            >
-                              <iconify-icon icon="lucide:layout-grid"></iconify-icon>
-                              <span>{$t('siteOverview')}</span>
-                            </button>
-                          {/if}
-                        </div>
-
-                        <div class="home-coll-pills">
-                          {#each visibleChildren as child (child.title)}
-                            <a
-                              class="home-coll-pill"
-                              href={child.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={navTitle(child.title)}
-                            >
-                              <span class="home-coll-pill-text">{@render highlightedTitle(child.title)}</span>
-                              <iconify-icon icon="lucide:arrow-up-right" class="pill-mini-arrow"></iconify-icon>
-                            </a>
-                          {/each}
-                          {#if !filterActive && hiddenCount > 0}
-                            {#if useInlineExpand}
-                              <button
-                                class="home-coll-more-btn"
-                                type="button"
-                                aria-expanded={isExpanded}
-                                onclick={() => toggleHomeGroupExpand(group.title)}
-                              >
-                                <span>{isExpanded ? $t('siteLess') : ($english ? `Show all (+${hiddenCount})` : `展开全部 (+${hiddenCount})`)}</span>
-                                <iconify-icon icon={isExpanded ? 'lucide:chevron-up' : 'lucide:chevron-down'}></iconify-icon>
-                              </button>
-                            {:else if modalData}
-                              <button
-                                class="home-coll-more-btn"
-                                type="button"
-                                onclick={(e) => openCollectionModal(modalData, e.currentTarget as HTMLElement)}
-                              >
-                                <span>{$english ? 'View all' : '查看全部'} ({group.children.length})</span>
-                                <iconify-icon icon="lucide:chevron-right"></iconify-icon>
-                              </button>
-                            {/if}
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-
-            <!-- ── 角色分区专属的阵营图鉴展板 (保留 4 大阵营识别色与官方头像) ── -->
+              <NavHomeSection
+                {directItems}
+                {groupItems}
+                {filterActive}
+                {expandedHomeGroups}
+                {navTitle}
+                {highlightedTitle}
+                {getModalDataForGroup}
+                onOpenCollectionModal={openCollectionModal}
+                onToggleHomeGroupExpand={toggleHomeGroupExpand}
+              />
             {:else if isCharacterSection}
-              {#each groupItems as factionGroup (factionGroup.title)}
-                {@const factionInfo = factionThemes[factionGroup.title] || { color: 'var(--muted-foreground)', badge: factionGroup.title, icon: 'lucide:users', slogan: '' }}
-                <div class="faction-gallery-block" style="--faction-color: {factionInfo.color};" {@attach observeMedia(factionGroup.children.map(getAvatarAsset))}>
-                  <iconify-icon icon={factionInfo.icon} class="faction-watermark-icon" aria-hidden="true"></iconify-icon>
-                  <div class="faction-header-row">
-                    <div class="faction-title-pill">
-                      <iconify-icon icon={factionInfo.icon}></iconify-icon>
-                      <span>{@render highlightedTitle(factionGroup.title)}</span>
-                      <span class="faction-count-badge">{factionGroup.children.length}</span>
-                    </div>
-                    <span class="faction-header-rule" aria-hidden="true"></span>
-                    {#if factionInfo.slogan}
-                      <span class="faction-slogan-text">{navTitle(factionInfo.slogan)}</span>
-                    {/if}
-                  </div>
-
-                  <div class="character-avatars-grid">
-                    {#each factionGroup.children as charItem (charItem.title)}
-                      {@const avatarUrl = avatarMap[charItem.title]}
-                      {@const bInfo = getCharacterBirthdayInfo(charItem.title)}
-                      {@const hasBdayFlag = !!(bInfo?.isToday || (bInfo && bInfo.days <= 7))}
-                      <a
-                        class="char-avatar-card"
-                        class:birthday-today={bInfo?.isToday}
-                        class:birthday-near={bInfo && !bInfo.isToday && bInfo.days <= 7}
-                        href={charItem.url || `https://wiki.biligame.com/klbq/${encodeURIComponent(charItem.title)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={$english ? (bInfo ? `${navTitle(charItem.title)}: birthday on ${bInfo.birthday.dateText} ${bInfo.isToday ? '(today)' : 'in ' + daysText(bInfo.days)}` : `View ${navTitle(charItem.title)}`) : bInfo ? `${charItem.title}（生日：${bInfo.birthday.dateText}${bInfo.isToday ? '，今天生日！' : `，还有${bInfo.days}天`}）` : `查看 ${charItem.title} 角色资料`}
-                      >
-                        {#if bInfo?.isToday}
-                          <span class="char-bday-flag today" title={$t('siteToday')}>🎂 {$english ? 'Today' : '今天'}</span>
-                        {:else if bInfo && bInfo.days <= 7}
-                          <span class="char-bday-flag near" title={($english ? `Birthday in ${daysText(bInfo.days)}` : `${bInfo.days}天后生日`)}>🎂 {bInfo.days}{$english ? 'd' : '天'}</span>
-                        {/if}
-                        {#if !hasBdayFlag}
-                          <iconify-icon icon="lucide:arrow-up-right" class="char-corner-arrow" aria-hidden="true"></iconify-icon>
-                        {/if}
-
-                        <div class="char-avatar-frame">
-                          <div class="char-avatar-inner">
-                            {#if avatarUrl}
-                              <img
-                                class="char-avatar-img"
-                                src={avatarUrl}
-                                alt={navTitle(charItem.title)}
-                                loading="lazy"
-                                decoding="async"
-                                referrerpolicy="no-referrer"
-                              >
-                            {:else}
-                              <div class="char-avatar-placeholder" aria-hidden="true">
-                                <span>{navTitle(charItem.title).slice(0, 1)}</span>
-                              </div>
-                            {/if}
-                          </div>
-                        </div>
-                        <span class="char-name-label">{@render highlightedTitle(charItem.title)}</span>
-                      </a>
-                    {/each}
-                  </div>
-                </div>
-              {/each}
-
-              <!-- 角色分区的常规快捷工具 (如角色筛选、时装投票等) -->
-              {#if directItems.length > 0}
-                <div class="tier-block direct-links-block">
-                  <div class="tier-label">
-                    <iconify-icon icon="lucide:sparkles" class="tier-icon"></iconify-icon>
-                    <span>{$t('siteAgents')}</span>
-                  </div>
-                  <div class="direct-chips-grid">
-                    {#each directItems as item (item.title)}
-                      {#if item.url}
-                        <a
-                          class="nav-link-pill core-pill"
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={navTitle(item.title)}
-                        >
-                          <span class="core-pill-icon-box">
-                            <iconify-icon icon={getItemIcon(item.title)} class="chip-item-icon"></iconify-icon>
-                          </span>
-                          <span class="pill-label">{@render highlightedTitle(item.title)}</span>
-                          <iconify-icon icon="lucide:arrow-up-right" class="pill-arrow"></iconify-icon>
-                        </a>
-                      {:else}
-                        <span class="nav-link-pill pill-plain">
-                          <span class="core-pill-icon-box">
-                            <iconify-icon icon={getItemIcon(item.title)} class="chip-item-icon"></iconify-icon>
-                          </span>
-                          <span class="pill-label">{@render highlightedTitle(item.title)}</span>
-                        </span>
-                      {/if}
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-
+              <NavCharacterSection
+                {directItems}
+                {groupItems}
+                {avatarMap}
+                {navTitle}
+                {highlightedTitle}
+                {observeMedia}
+              />
             {:else}
-              <!-- ── 非角色分区的通用展示 ── -->
-              {#if directItems.length > 0}
-                <div class="tier-block direct-links-block">
-                  <div class="tier-label">
-                    <iconify-icon icon="lucide:compass" class="tier-icon"></iconify-icon>
-                    <span>{$t('siteShortcuts')}</span>
-                  </div>
-                  <div class="direct-chips-grid">
-                    {#each directItems as item (item.title)}
-                      {#if item.url}
-                        <a
-                          class="nav-link-pill core-pill"
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={navTitle(item.title)}
-                        >
-                          <span class="core-pill-icon-box">
-                            <iconify-icon icon={getItemIcon(item.title)} class="chip-item-icon"></iconify-icon>
-                          </span>
-                          <span class="pill-label">{@render highlightedTitle(item.title)}</span>
-                          <iconify-icon icon="lucide:arrow-up-right" class="pill-arrow"></iconify-icon>
-                        </a>
-                      {:else}
-                        <span class="nav-link-pill pill-plain">
-                          <span class="core-pill-icon-box">
-                            <iconify-icon icon={getItemIcon(item.title)} class="chip-item-icon"></iconify-icon>
-                          </span>
-                          <span class="pill-label">{@render highlightedTitle(item.title)}</span>
-                        </span>
-                      {/if}
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-
-              <!-- L2 分类子卡片合集 (Sub-groups) -->
-              {#if groupItems.length > 0}
-                <div class="tier-block groups-block">
-                  <div class="tier-label">
-                    <iconify-icon icon="lucide:layers" class="tier-icon"></iconify-icon>
-                    <span>{$t('siteCollections')}</span>
-                  </div>
-
-                  <div class="subgroups-grid">
-                    {#each groupItems as group (group.title)}
-                      <div class="subgroup-card">
-                        <div class="subgroup-card-header">
-                          <div class="subgroup-card-title-wrap">
-                            <span class="subgroup-title-indicator">
-                              <iconify-icon icon={getSubgroupIcon(group.title)} class="subgroup-dot-icon"></iconify-icon>
-                            </span>
-                            <strong class="subgroup-card-title">{@render highlightedTitle(group.title)}</strong>
-                            <span class="subgroup-count-badge">{group.children.length}</span>
-                          </div>
-
-                          <div class="subgroup-header-actions">
-                            {#if getModalDataForGroup(group.title)}
-                              {@const modalData = getModalDataForGroup(group.title)!}
-                              <button
-                                class="subgroup-action-btn"
-                                type="button"
-                                onclick={(e) => openCollectionModal(modalData, e.currentTarget as HTMLElement)}
-                                title={($english ? `View all in ${navTitle(group.title)}` : `以弹窗全览 ${group.title}`)}
-                                aria-label={($english ? `View all in ${navTitle(group.title)}` : `以弹窗全览 ${group.title}`)}
-                              >
-                                <iconify-icon icon="lucide:layout-grid"></iconify-icon>
-                              </button>
-                            {/if}
-
-                            {#if group.url}
-                              <a
-                                class="subgroup-action-btn"
-                                href={group.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={($english ? `Open ${navTitle(group.title)} on the Wiki` : `前往 ${group.title} 原页面`)}
-                                aria-label={($english ? `Open ${navTitle(group.title)} on the Wiki` : `前往 ${group.title} 原页面`)}
-                              >
-                                <iconify-icon icon="lucide:arrow-up-right"></iconify-icon>
-                              </a>
-                            {/if}
-                          </div>
-                        </div>
-
-                        <!-- L3 地图视觉画廊 / 武器战术臂章 / 紧凑词条链接项 -->
-                        {#if section.title === '地图'}
-                          <div class="map-cards-grid" {@attach observeMedia(getGroupMedia(section.title, group.children, characterCandidates))}>
-                            {#each group.children as child (child.title)}
-                              {@const mapImg = mediaUrls.maps[child.title]}
-                              {#if child.url}
-                                <a
-                                  class="map-visual-card"
-                                  class:has-art={!!mapImg}
-                                  href={child.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={navTitle(child.title)}
-                                >
-                                  {#if mapImg}
-                                    <img
-                                      class="map-card-img"
-                                      src={mapImg}
-                                      alt=""
-                                      loading="lazy"
-                                      decoding="async"
-                                      referrerpolicy="no-referrer"
-                                    >
-                                  {:else}
-                                    <div class="map-card-placeholder" aria-hidden="true">
-                                      <iconify-icon icon="lucide:map" class="map-placeholder-icon"></iconify-icon>
-                                    </div>
-                                  {/if}
-                                  <div class="map-card-scrim" aria-hidden="true"></div>
-                                  <div class="map-card-caption">
-                                    <span class="map-card-title">{@render highlightedTitle(child.title)}</span>
-                                    <iconify-icon icon="lucide:arrow-up-right" class="map-card-arrow" aria-hidden="true"></iconify-icon>
-                                  </div>
-                                </a>
-                              {:else}
-                                <div class="map-visual-card map-card-plain" class:has-art={!!mapImg}>
-                                  {#if mapImg}
-                                    <img
-                                      class="map-card-img"
-                                      src={mapImg}
-                                      alt=""
-                                      loading="lazy"
-                                      decoding="async"
-                                      referrerpolicy="no-referrer"
-                                    >
-                                  {:else}
-                                    <div class="map-card-placeholder" aria-hidden="true">
-                                      <iconify-icon icon="lucide:map" class="map-placeholder-icon"></iconify-icon>
-                                    </div>
-                                  {/if}
-                                  <div class="map-card-scrim" aria-hidden="true"></div>
-                                  <div class="map-card-caption">
-                                    <span class="map-card-title">{@render highlightedTitle(child.title)}</span>
-                                  </div>
-                                </div>
-                              {/if}
-                            {/each}
-                          </div>
-                        {:else}
-                          <div class="subgroup-tag-cloud" {@attach observeMedia(getGroupMedia(section.title, group.children, characterCandidates))}>
-                            {#each group.children as child (child.title)}
-                              {@const isWeaponSection = section.title === '武器'}
-                              {@const weaponOwner = isWeaponSection ? getWeaponOwnerDisplay(child.title) : null}
-                              {@const weaponImg = isWeaponSection ? mediaUrls.weapons[child.title] : null}
-                              {#if child.url}
-                                <a
-                                  class="subgroup-tag-chip"
-                                  class:is-weapon-chip={isWeaponSection && (!!weaponOwner || !!weaponImg)}
-                                  href={child.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={$english ? (weaponOwner ? `${navTitle(child.title)} used by ${navTitle(weaponOwner.name)}` : navTitle(child.title)) : weaponOwner ? `${navTitle(child.title)}（使用者：${navTitle(weaponOwner.name)}）` : child.title}
-                                >
-                                  {#if weaponImg}
-                                    <span class="weapon-silhouette-tray" aria-hidden="true">
-                                      <img class="weapon-icon-render" src={weaponImg} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-                                    </span>
-                                  {:else}
-                                    <iconify-icon icon={getItemIcon(child.title)} class="chip-prefix-icon"></iconify-icon>
-                                  {/if}
-                                  <span class="tag-chip-title">{@render highlightedTitle(child.title)}</span>
-                                  {#if weaponOwner}
-                                    <span class="weapon-owner-badge">
-                                      {#if weaponOwner.avatarKey && (avatarMap[weaponOwner.avatarKey] || avatarMap[weaponOwner.name])}
-                                        <img
-                                          class="owner-avatar-tiny"
-                                          src={avatarMap[weaponOwner.avatarKey] || avatarMap[weaponOwner.name]}
-                                          alt=""
-                                          loading="lazy"
-                                          decoding="async"
-                                          referrerpolicy="no-referrer"
-                                        >
-                                      {/if}
-                                      <span class="owner-name">{navTitle(weaponOwner.name)}</span>
-                                    </span>
-                                  {/if}
-                                </a>
-                              {:else}
-                                <span class="subgroup-tag-chip tag-plain" class:is-weapon-chip={isWeaponSection && !!weaponImg}>
-                                  {#if weaponImg}
-                                    <span class="weapon-silhouette-tray" aria-hidden="true">
-                                      <img class="weapon-icon-render" src={weaponImg} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-                                    </span>
-                                  {:else}
-                                    <iconify-icon icon={getItemIcon(child.title)} class="chip-prefix-icon"></iconify-icon>
-                                  {/if}
-                                  <span class="tag-chip-title">{@render highlightedTitle(child.title)}</span>
-                                </span>
-                              {/if}
-                            {/each}
-                          </div>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                </div>
-              {/if}
+              <NavGenericSection
+                sectionTitle={section.title}
+                {directItems}
+                {groupItems}
+                {characterCandidates}
+                {mediaUrls}
+                {navTitle}
+                {highlightedTitle}
+                {observeMedia}
+                {getModalDataForGroup}
+                onOpenCollectionModal={openCollectionModal}
+              />
             {/if}
           </div>
         </section>
@@ -1582,296 +989,35 @@
 
 <!-- ── 壁纸全屏大图预览 Modal ── -->
 {#if wallpaperModalOpen}
-  <div
-    class="wallpaper-modal-backdrop"
-    onclick={(e) => { if (e.target === e.currentTarget) closeWallpaperModal(); }}
-    onkeydown={(e) => { if (e.key === 'Escape') closeWallpaperModal(); handleModalTrap(e); }}
-    role="dialog"
-    aria-modal="true"
-    aria-label={$t('sitePreviewLabel')}
-    tabindex="-1"
-  >
-    <div class="wallpaper-modal-content">
-      <div class="wp-modal-header">
-        <div class="wp-modal-title-row">
-          <iconify-icon icon="lucide:image"></iconify-icon>
-          <h3>{currentWallpaper ? currentWallpaper.title : $t('siteOfficialWp')}</h3>
-        </div>
-        <button
-          bind:this={modalCloseEl}
-          class="modal-close-btn"
-          type="button"
-          onclick={closeWallpaperModal}
-          aria-label={$t('siteCloseWp')}
-        >
-          <iconify-icon icon="lucide:x"></iconify-icon>
-        </button>
-      </div>
-
-      <div class="wp-modal-img-wrap">
-        {#if currentWallpaper}
-          <img
-            src={proxiedWallpaperUrl(currentWallpaper.url)}
-            alt={currentWallpaper.title}
-            crossorigin="anonymous"
-            referrerpolicy="no-referrer"
-            onerror={handleWallpaperImageError}
-          >
-        {:else}
-          <div class="wp-modal-placeholder">
-            <iconify-icon icon="lucide:image"></iconify-icon>
-            <span role="status">{wallpaperLoadError || $t('siteLoadingWp')}</span>
-          </div>
-        {/if}
-      </div>
-
-      <div class="wp-modal-footer">
-        <span class="wp-modal-tip">
-          {#if currentWallpaper && wallpaperLoadError}
-            <span role="status">{wallpaperLoadError}</span>
-          {:else if currentWallpaper?.totalCount && currentWallpaper.totalCount > 0}
-            {#if $english}Random selection from {currentWallpaper.totalCount} official wallpapers{:else}从 {currentWallpaper.totalCount} 张官方壁纸中随机选取{/if}
-          {:else}
-            {$english ? 'Random official wallpaper' : '官方壁纸库随机抽取'}
-          {/if}
-        </span>
-        <div class="wp-modal-actions">
-          <button
-            class="btn outline wp-action-btn"
-            type="button"
-            aria-pressed={wallpaperActive}
-            onclick={toggleWallpaper}
-          >
-            <iconify-icon icon={wallpaperActive ? 'lucide:eye-off' : 'lucide:eye'}></iconify-icon>
-            <span>{wallpaperActive ? $t('siteHideWp') : $t('siteShowWp')}</span>
-          </button>
-          <button
-            class="btn outline wp-action-btn"
-            type="button"
-            disabled={changingWallpaper}
-            onclick={rollWallpaper}
-          >
-            <iconify-icon icon="lucide:dice-5"></iconify-icon>
-            <span>{$t('siteNext')}</span>
-          </button>
-          {#if currentWallpaper}
-            <a
-              class="btn primary wp-action-btn"
-              href={currentWallpaper.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              download={`${currentWallpaper.title}.png`}
-            >
-              <iconify-icon icon="lucide:download"></iconify-icon>
-              <span>{$t('siteSave')}</span>
-            </a>
-          {/if}
-        </div>
-      </div>
-    </div>
-  </div>
+  <WallpaperModal
+    {currentWallpaper}
+    {wallpaperActive}
+    {changingWallpaper}
+    {wallpaperLoadError}
+    onClose={closeWallpaperModal}
+    onToggleWallpaper={toggleWallpaper}
+    onRollWallpaper={rollWallpaper}
+    onImageError={handleWallpaperImageError}
+  />
 {/if}
 
 <!-- ── 聚合合集弹窗 (猫娘百宝箱 / 官方渠道 / 图鉴工具 / 游戏延伸) ── -->
 {#if activeCollectionModal}
-  <div
-    class="collection-modal-backdrop"
-    onclick={(e) => { if (e.target === e.currentTarget) closeCollectionModal(); }}
-    onkeydown={(e) => { if (e.key === 'Escape') closeCollectionModal(); handleModalTrap(e); }}
-    role="dialog"
-    aria-modal="true"
-    aria-label={navTitle(activeCollectionModal.title)}
-    tabindex="-1"
-  >
-    <div class="collection-modal-content">
-      <div class="coll-modal-header">
-        <div class="coll-modal-title-wrap">
-          <div class="coll-modal-icon-badge">
-            <iconify-icon icon={activeCollectionModal.icon}></iconify-icon>
-          </div>
-          <div class="coll-modal-text-group">
-            <div class="coll-modal-title-row">
-              <h3 class="coll-modal-title">{navTitle(activeCollectionModal.title)}</h3>
-              <span class="coll-modal-count-badge">{activeCollectionModal.items.length} {$english ? 'links' : '个入口'}</span>
-            </div>
-            <p class="coll-modal-subtitle">{navTitle(activeCollectionModal.subtitle)}</p>
-          </div>
-        </div>
-        <button
-          bind:this={modalCloseEl}
-          class="modal-close-btn"
-          type="button"
-          onclick={closeCollectionModal}
-          aria-label={$t('siteClose')}
-        >
-          <iconify-icon icon="lucide:x"></iconify-icon>
-        </button>
-      </div>
-
-      <div class="coll-modal-body">
-        <div class="coll-tools-grid">
-          {#each activeCollectionModal.items as tool, toolIdx (tool.title)}
-            <a
-              class="coll-tool-card"
-              href={tool.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              style="--tool-index: {toolIdx};"
-            >
-              <div class="coll-tool-icon-box">
-                <iconify-icon icon={tool.icon}></iconify-icon>
-              </div>
-              <div class="coll-tool-info">
-                <div class="coll-tool-title-row">
-                  <strong class="coll-tool-title">{navTitle(tool.title)}</strong>
-                  <span class="coll-tool-tag">{navTitle(tool.tag)}</span>
-                </div>
-                {#if tool.desc}
-                  <p class="coll-tool-desc">{navTitle(tool.desc)}</p>
-                {/if}
-              </div>
-              <div class="coll-tool-arrow-wrap">
-                <iconify-icon icon="lucide:arrow-up-right"></iconify-icon>
-              </div>
-            </a>
-          {/each}
-        </div>
-      </div>
-
-      {#if activeCollectionModal.footerTip || activeCollectionModal.wikiUrl}
-        <div class="coll-modal-footer">
-          <span class="coll-footer-tip">{navTitle(activeCollectionModal.footerTip || '')}</span>
-          {#if activeCollectionModal.wikiUrl}
-            <a
-              class="coll-wiki-link"
-              href={activeCollectionModal.wikiUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span>{$t('siteGuide')}</span>
-              <iconify-icon icon="lucide:external-link"></iconify-icon>
-            </a>
-          {/if}
-        </div>
-      {/if}
-    </div>
-  </div>
+  <CollectionModal
+    modal={activeCollectionModal}
+    {navTitle}
+    onClose={closeCollectionModal}
+  />
 {/if}
 
 <!-- ── 全角色生日日历弹窗 ── -->
 {#if birthdayModalOpen}
-  <div
-    class="collection-modal-backdrop"
-    onclick={(e) => { if (e.target === e.currentTarget) closeBirthdayModal(); }}
-    onkeydown={(e) => { if (e.key === 'Escape') closeBirthdayModal(); handleModalTrap(e); }}
-    role="dialog"
-    aria-modal="true"
-    aria-label={$t('siteBirthdays')}
-    tabindex="-1"
-  >
-    <div class="collection-modal-content bday-modal-content">
-      <div class="coll-modal-header">
-        <div class="coll-modal-title-wrap">
-          <div class="coll-modal-icon-badge bday-modal-icon">
-            <iconify-icon icon="lucide:cake"></iconify-icon>
-          </div>
-          <div class="coll-modal-text-group">
-            <div class="coll-modal-title-row">
-              <h3 class="coll-modal-title">{$t('siteBirthdays')}</h3>
-              <span class="coll-modal-count-badge">{CHARACTER_BIRTHDAYS.length} {$english ? 'agents' : '位角色'}</span>
-            </div>
-            <p class="coll-modal-subtitle">{$t('siteBirthdayIntro')}</p>
-          </div>
-        </div>
-        <button
-          bind:this={modalCloseEl}
-          class="modal-close-btn"
-          type="button"
-          onclick={closeBirthdayModal}
-          aria-label={$t('siteClose')}
-        >
-          <iconify-icon icon="lucide:x"></iconify-icon>
-        </button>
-      </div>
-
-      <div class="coll-modal-body bday-modal-body">
-        {#if nearestBirthday}
-          <div class="bday-highlight-card">
-            <div class="bday-hl-badge">
-              <iconify-icon icon="lucide:sparkles"></iconify-icon>
-              <span>{$t('siteUpcoming')}</span>
-            </div>
-            <div class="bday-hl-content">
-              <div class="bday-hl-avatar-wrap">
-                {#if avatarMap[nearestBirthday.birthday.name] || avatarMap[`${nearestBirthday.birthday.name}·李`] || avatarMap[`${nearestBirthday.birthday.name}·格罗夫`] || avatarMap[`${nearestBirthday.birthday.name}·利里`]}
-                  <img
-                    class="bday-hl-avatar"
-                    src={avatarMap[nearestBirthday.birthday.name] || avatarMap[`${nearestBirthday.birthday.name}·李`] || avatarMap[`${nearestBirthday.birthday.name}·格罗夫`] || avatarMap[`${nearestBirthday.birthday.name}·利里`]}
-                    alt={navTitle(nearestBirthday.birthday.name)}
-                  >
-                {:else}
-                  <div class="bday-hl-avatar placeholder">
-                    {navTitle(nearestBirthday.birthday.name).slice(0, 1)}
-                  </div>
-                {/if}
-              </div>
-              <div class="bday-hl-info">
-                <div class="bday-hl-name-row">
-                  <span class="bday-hl-name">{navTitle(nearestBirthday.birthday.name)}</span>
-                  <span class="bday-hl-date">{nearestBirthday.birthday.dateText}</span>
-                </div>
-                <div class="bday-hl-status">
-                  {#if nearestBirthday.isToday}
-                    {#if $english}🎉 <strong>Happy birthday, {navTitle(nearestBirthday.birthday.name)}!</strong> Read the birthday story in game or on the Wiki.{:else}🎉 <strong>今天就是生日！</strong> 祝 {nearestBirthday.birthday.name} 生日快乐，去游戏内或 Wiki 查看生日特别剧情吧~{/if}
-                  {:else}
-                    {#if $english}<strong>{daysText(nearestBirthday.daysRemaining)}</strong> until the birthday{:else}距离生日还有 <strong>{nearestBirthday.daysRemaining}</strong> 天 ({nearestBirthday.statusText}){/if}
-                  {/if}
-                </div>
-              </div>
-            </div>
-          </div>
-        {/if}
-
-        <div class="bday-months-grid">
-          {#each Array.from({ length: 12 }, (_, i) => i + 1) as month (month)}
-            {@const monthBirthdays = CHARACTER_BIRTHDAYS.filter(b => b.month === month)}
-            <div class="bday-month-card" class:has-birthdays={monthBirthdays.length > 0}>
-              <div class="bday-month-header">
-                <span class="month-num">{$english ? months[month - 1] : `${month} 月`}</span>
-                <span class="month-count">{monthBirthdays.length}{$english ? '' : ' 位'}</span>
-              </div>
-              <div class="bday-month-list">
-                {#if monthBirthdays.length === 0}
-                  <span class="month-empty-hint">{$t('siteNoBirthday')}</span>
-                {:else}
-                  {#each monthBirthdays as b (b.name)}
-                    {@const days = getDaysUntilBirthday(b)}
-                    {@const isToday = days === 0}
-                    {@const isNear = days > 0 && days <= 14}
-                    {@const avatar = avatarMap[b.name] || avatarMap[`${b.name}·李`] || avatarMap[`${b.name}·格罗夫`] || avatarMap[`${b.name}·利里`]}
-                    <div class="bday-item-pill" class:is-today={isToday} class:is-near={isNear}>
-                      {#if avatar}
-                        <img class="bday-item-avatar" src={avatar} alt="" loading="lazy">
-                      {:else}
-                        <span class="bday-item-avatar placeholder">{navTitle(b.name).slice(0, 1)}</span>
-                      {/if}
-                      <span class="bday-item-name">{navTitle(b.name)}</span>
-                      <span class="bday-item-date">{$english ? b.dateText : `${b.month}月${b.day}日`}</span>
-                      {#if isToday}
-                        <span class="bday-status-pill today">{$t('siteTodayShort')}</span>
-                      {:else if isNear}
-                        <span class="bday-status-pill near">{$english ? `In ${daysText(days)}` : `${days}天后`}</span>
-                      {/if}
-                    </div>
-                  {/each}
-                {/if}
-              </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-    </div>
-  </div>
+  <BirthdayModal
+    {nearestBirthday}
+    {avatarMap}
+    {navTitle}
+    onClose={closeBirthdayModal}
+  />
 {/if}
 
 <!-- ── 浮动返回顶部按钮 ── -->

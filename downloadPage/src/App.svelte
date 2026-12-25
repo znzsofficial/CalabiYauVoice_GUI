@@ -15,7 +15,7 @@
   const formatFileSize = (bytes: number) => _formatFileSize(bytes, '');
 
   type ReleaseInfo = { versionName?: string; version?: string; versionCode?: number; apkUrl?: string; apkSize?: number | string; publishedAt?: string; changelog?: string[] };
-  type LatestInfo = ReleaseInfo & { changelog?: string[]; body?: string; releases?: ReleaseInfo[] };
+  type LatestInfo = ReleaseInfo & { changelogEn?: string[]; body?: string; releases?: ReleaseInfo[] };
   type HistoryRelease = { versionName: string; apkUrl: string; apkSize: string; publishedAt: string };
 
   const fallbackApk = '/downloads/CalabiYauVoice-latest.apk';
@@ -40,6 +40,7 @@
 
   let loadFailed = $state(false);
   let changelog: string[] | null = $state(null);
+  let changelogEn = $state<string[]>([]);
   let historyReleases = $state([] as HistoryRelease[]);
   let copied = $state(false);
   let githubStars = $state(0);
@@ -52,8 +53,9 @@
   const dateLabel = $derived(publishedAt || (releaseError === 'timeout' ? $t('siteTimeout')
     : releaseError ? $t('siteFailed') : $t('siteUndated')));
   const statusText = $derived(releaseError === 'timeout' ? $t('siteReleaseTimeout') : $t('siteReleaseFailed'));
-  const cleanedChangelog = $derived((changelog ?? []).filter(Boolean).slice(0, 8).map(item => String(item).replace(/^[-*•]\s*/, '')));
+  const cleanedChangelog = $derived(($english && changelogEn.length ? changelogEn : changelog ?? []).filter(Boolean).slice(0, 8).map(item => String(item).replace(/^[-*•]\s*/, '')));
 
+  let layoutWrapperRef: HTMLDivElement | null = $state(null);
   let historyDialogRef: HTMLDialogElement | null = $state(null);
   let balanceDialogRef: HTMLDialogElement | null = $state(null);
   let balanceStatus: BalanceStatus = $state('idle');
@@ -216,6 +218,7 @@
       publishedAt = info.publishedAt || '';
       loadFailed = false;
       changelog = Array.isArray(info.changelog) ? info.changelog : String(info.body || '').split('\n');
+      changelogEn = Array.isArray(info.changelogEn) ? info.changelogEn : [];
       historyReleases = parseHistoryReleases(info, nextVersion);
       await measureApkSize(nextApkUrl, Number(info.apkSize));
     } catch (error) {
@@ -352,6 +355,53 @@
     }
   }
 
+  $effect(() => {
+    const wrapper = layoutWrapperRef;
+    if (!wrapper) return;
+    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame: number | undefined;
+    let latest: PointerEvent | undefined;
+    const onWrapperMove = (event: PointerEvent) => {
+      if (!finePointer.matches || reducedMotion.matches) return;
+      latest = event;
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        if (!latest) return;
+        const { clientX, clientY, target } = latest;
+        latest = undefined;
+        const card = target instanceof Element ? target.closest<HTMLElement>('.bento-card') : null;
+        const rect = wrapper.getBoundingClientRect();
+        const bounds = card?.getBoundingClientRect();
+        wrapper.style.setProperty('--px', `${Math.round(clientX - rect.left)}px`);
+        wrapper.style.setProperty('--py', `${Math.round(clientY - rect.top)}px`);
+        wrapper.classList.add('pointer-active');
+        if (card && bounds) {
+          card.style.setProperty('--mx', `${Math.round(clientX - bounds.left)}px`);
+          card.style.setProperty('--my', `${Math.round(clientY - bounds.top)}px`);
+        }
+      });
+    };
+    const onWrapperLeave = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      latest = undefined;
+      wrapper.classList.remove('pointer-active');
+    };
+    wrapper.addEventListener('pointermove', onWrapperMove, { passive: true });
+    wrapper.addEventListener('pointerleave', onWrapperLeave, { passive: true });
+
+    reducedMotion.addEventListener('change', onWrapperLeave);
+
+    return () => {
+      wrapper.removeEventListener('pointermove', onWrapperMove);
+      wrapper.removeEventListener('pointerleave', onWrapperLeave);
+      reducedMotion.removeEventListener('change', onWrapperLeave);
+      onWrapperLeave();
+    };
+  });
+
   onMount(() => {
     loadLatestInfo();
     loadGithubStars();
@@ -362,8 +412,16 @@
   <meta property="og:image" content="/icon.svg">
 </svelte:head>
 
-<div class="layout-wrapper">
-  <div class="ambient-arc" aria-hidden="true"></div>
+<div class="layout-wrapper" bind:this={layoutWrapperRef}>
+  <div class="ambient-arc" aria-hidden="true">
+    <div class="ambient-orb orb-cyan"></div>
+    <div class="ambient-orb orb-opal"></div>
+    <div class="ambient-orb orb-warm"></div>
+    <div class="ambient-pointer"></div>
+    <div class="ambient-grid"></div>
+    <div class="ambient-string"></div>
+    <div class="ambient-string-secondary"></div>
+  </div>
 
   <header class="header">
     <div class="header-content">
@@ -554,11 +612,6 @@
         <div class="ledger-title-group">
           <h2 class="ledger-heading">{$t('updates')}</h2>
           <div class="ledger-version tabular" class:loading-pulse={isVersionLoading}>{versionLabel}</div>
-          <div class="ledger-facts tabular">
-            <span>{dateLabel}{$english ? '' : ' 发布'}</span>
-            <span class="meta-dot" aria-hidden="true"></span>
-            <span>{sizeLabel || (sizeTimedOut ? $t('siteSizeTimeout') : $t('siteUnknown'))}</span>
-          </div>
         </div>
         <button
           class="btn outline ledger-history-btn"
@@ -574,7 +627,7 @@
       <div class="ledger-entries">
         <div class="timeline-container">
           {#if changelog}
-            {#if $english && cleanedChangelog.length}<small>Release notes in Chinese</small>{/if}
+            {#if $english && !changelogEn.length && cleanedChangelog.length}<small>Release notes in Chinese</small>{/if}
             {#each cleanedChangelog as item, index (index)}
               <div class="timeline-item">
                 <div class="timeline-dot" class:is-first={index === 0}></div>
