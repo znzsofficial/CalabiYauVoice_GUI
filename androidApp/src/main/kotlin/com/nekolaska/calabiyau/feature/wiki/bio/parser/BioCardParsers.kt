@@ -16,11 +16,21 @@ object BioCardParsers {
     private val cardIdsParam = Regex("""(?:var|let|const)\s+cardIdsParam\s*=\s*(["'])(.*?)\1""")
     private val factionParam = Regex("""(?:var|let|const)\s+factionParam\s*=\s*(["'])(.*?)\1""")
 
+    // ZombieCardList.json reserves 超弦体 bit 72. The PC gallery renders its empty shell too.
+    // A real name or effect must immediately opt the row back into normal validation.
+    private fun pcItems(document: Element) = document.select(".gallerygrid-item.zombie-card").filterNot { item ->
+        item.attr("data-param3") == "超弦体" && item.attr("data-param2") == "角色" &&
+            item.selectFirst(".zombie-card__name")?.hasText() == false &&
+            item.selectFirst(".zombie-card__desc .zombie-card__value")?.hasText() == false &&
+            item.attr("data-param6").isBlank() &&
+            item.selectFirst(".zombie-card__imagebox img")?.let { imageCardId(it.attr("alt")) } == "20251009"
+    }
+
     internal fun hasNamedCards(html: String, mobile: Boolean): Boolean {
         val cardClass = if (mobile) "zombie-card-mobile" else "zombie-card"
         val document = Jsoup.parse(html)
         if (document.selectFirst(".error, .scribunto-error, .redirectMsg") != null) return false
-        val cards = document.select(".gallerygrid-item.$cardClass")
+        val cards = if (mobile) document.select(".gallerygrid-item.$cardClass") else pcItems(document)
         return cards.isNotEmpty() && cards.all { it.selectFirst(".${cardClass}__name")?.hasText() == true }
     }
 
@@ -29,7 +39,7 @@ object BioCardParsers {
         refreshProbabilityMap: Map<String, CardRefreshProbability>
     ): List<PcCard> {
         val document = Jsoup.parse(html)
-        val items = document.select(".gallerygrid-item.zombie-card")
+        val items = pcItems(document)
 
         val cards = items.mapNotNull { item ->
             val name = item.selectFirst(".zombie-card__name")?.text()?.trim()

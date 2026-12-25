@@ -2,6 +2,9 @@ package com.nekolaska.calabiyau.feature.wiki.bio
 
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioDeckShareApi
 import com.nekolaska.calabiyau.feature.wiki.bio.api.BioTabLoader
+import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioCardParsers
+import com.nekolaska.calabiyau.feature.wiki.bio.parser.BioDeckShareParsers
+import kotlinx.serialization.json.*
 import com.nekolaska.calabiyau.feature.wiki.bio.model.*
 import com.nekolaska.calabiyau.feature.wiki.bio.source.BioCardPageSourceResult
 import com.nekolaska.calabiyau.feature.wiki.bio.source.BioCardRemoteSource
@@ -15,6 +18,48 @@ import kotlinx.coroutines.*
 import kotlin.test.*
 
 class BioTabLoaderTest {
+    @Test fun reservedPcSlotIsNotACardOrPermissionToPublishIncompletePages() = runBlocking {
+        val slot = """<div class="gallerygrid-item zombie-card" data-param2="角色" data-param3="超弦体" data-param6="">
+            <div class="zombie-card&#95;_imagebox"><img alt="生化卡牌 20251009.png"></div>
+            <div class="zombie-card&#95;_name"></div>
+            <div class="zombie-card&#95;_desc"><span class="zombie-card&#95;_value"></span></div></div>"""
+        val page = "战斗模式/晶源感染/PC端卡牌筛选"
+        val good = articlePayload(page, null, pc + slot)
+        val store = ArticlePublicationFixture(good)
+        suspend fun read() = assertNotNull(BioCardRemoteSource.read(page, "bio_cards_pc", true, store.load))
+        assertEquals(listOf("测试卡"), BioCardParsers.parsePcCards(read().html, emptyMap()).map { it.name })
+        for (bad in listOf(slot, pc + slot.replace("20251009", "20251010"), pc + slot.replace("</span>", "效果</span>"))) {
+            store.response = articlePayload(page, null, bad)
+            assertTrue(read().isFromCache)
+            assertEquals(good, store.disk)
+        }
+        val named = slot.replace("_name\"></div>", "_name\">正式卡</div>")
+        store.response = articlePayload(page, null, named)
+        assertEquals("正式卡", BioCardParsers.parsePcCards(read().html, emptyMap()).single().name)
+    }
+
+    @Test fun december25CatalogReplay() = runBlocking {
+        val dir = System.getenv("WIKI_BIO_DEC25_DIR")
+        org.junit.Assume.assumeTrue(!dir.isNullOrBlank())
+        fun raw(name: String) = File(dir, "$name.json").readText(Charsets.UTF_8)
+        val loader = BioTabLoader(source = { page, key, force ->
+            if (key == "bio_cards_mode") null else {
+                val store = ArticlePublicationFixture(raw(key.removePrefix("bio_cards_")))
+                BioCardRemoteSource.read(page, key, force, store.load).also { assertNotNull(store.disk) }
+            }
+        })
+        val cards = assertIs<ApiResult.Success<CardPageData>>(loader.load(BioCatalogTab.PC, true)).value.pcCards
+        assertEquals(295, cards.size)
+        assertTrue(cards.none { it.cardId == "20251009" || it.name == "未知卡牌" })
+        val mobileCards = assertIs<ApiResult.Success<CardPageData>>(loader.load(BioCatalogTab.MOBILE, true)).value.mobileCards
+        assertEquals(75, mobileCards.size)
+        val index = Json.parseToJsonElement(raw("index")).jsonObject.getValue("parse").jsonObject
+            .getValue("wikitext").jsonObject.getValue("*").jsonPrimitive.content
+        val official = BioDeckShareParsers.parseOfficialTable(Json.parseToJsonElement(index).jsonObject)
+        val options = BioDeckShareParsers.completeFromPcCatalog(official, cards)
+        assertTrue(options.getValue("超弦体").none { it.index == 72 || it.cardId == "20251009" })
+    }
+
     private val pc = """<div class="gallerygrid-item zombie-card" data-param1="3" data-param2="防御" data-param3="晶源体"><div class="zombie-card__name">测试卡</div></div>"""
     private val mobile = """<div class="gallerygrid-item zombie-card-mobile" data-param1="超弦体" data-param2="进攻" data-param3="4"><div class="zombie-card-mobile__name">移动卡</div></div>"""
     private val deck = """<div class="mw-parser-output"><table class="klbqtable"><tr><th colspan="2">测试卡组</th></tr><tr><th>分享作者</th><td>测试作者</td></tr></table></div>"""
