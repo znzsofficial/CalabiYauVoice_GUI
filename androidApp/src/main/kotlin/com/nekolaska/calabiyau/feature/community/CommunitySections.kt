@@ -1,5 +1,6 @@
 package com.nekolaska.calabiyau.feature.community
 
+import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.wiki.accountError
 
 import androidx.compose.foundation.background
@@ -82,7 +83,7 @@ internal fun CommunityTabs(tab: CommunityTab, unread: Int, enabled: Boolean, onS
 }
 
 @Composable
-internal fun CommunityLoading() {
+internal fun CommunityLoading(profile: Boolean = false) {
     val loading = stringResource(R.string.core_ui_loading)
     ShimmerGroup {
         LazyColumn(
@@ -91,6 +92,10 @@ internal fun CommunityLoading() {
             contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = AppSpacing.large),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (profile) {
+                item { ProfileCardSkeleton() }
+                item { ShimmerBox(Modifier.width(168.dp).height(48.dp), AppShapes.capsule) }
+            }
             items(4) { CommentItemSkeleton() }
         }
     }
@@ -330,15 +335,29 @@ internal fun CommunitySection(
             }
         }
     }
-    if (!profile && !second) {
+    val replies = !profile && !second
+    val ready = if (replies) notifications.firstPageResolved else social.activityReady(kind)
+    val rows = rememberCommunityRows(tab, second, ready)
+    if (!profile) {
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            filters()
+            ReplyActions(notifications, visible = !second) { board.userInfo?.id == user.id }
+        }
+    }
+    if (replies) {
         ReplyInbox(
             state = notifications,
             isOpen = { board.userInfo?.id == user.id },
             onLogin = onLogin,
             onOpen = board::openNotification,
-            modifier = Modifier.fillMaxSize(),
-            position = position,
-            filterContent = { filters() }
+            modifier = rows.modifier.fillMaxSize(),
+            showSkeleton = rows.showSkeleton,
+            position = position
         )
         return
     }
@@ -346,193 +365,118 @@ internal fun CommunitySection(
         social.openActivity(kind)
         onDispose { social.clearActivity() }
     }
-    if (!social.activityReady(kind)) {
-        CommunityLoading()
-        return
-    }
     val showRules = profile && !social.rules.isNullOrEmpty()
-    // Filters and moderation share one list item, even when the controls wrap.
-    val headers = 1 + (if (profile) 1 else 0) + (if (social.hasNewerActivity) 1 else 0)
-    val historyPosition = remember(social, kind, social.sessionKey, social.rules, social.hasNewerActivity) {
-        val (index, offset) = social.activityPosition(headers)
-        LazyListState(index, offset)
+    val headers = (if (profile) 2 else 0) + (if (social.hasNewerActivity) 1 else 0)
+    val historyPosition = remember(social, kind, social.sessionKey, social.rules) { LazyListState() }
+    if (ready) {
+        LaunchedEffect(historyPosition, headers) {
+            // Restore against the resolved rows before recording any placeholder position.
+            val (target, shift) = social.activityPosition(headers)
+            historyPosition.scrollToItem(target, shift)
+            snapshotFlow {
+                historyPosition.firstVisibleItemIndex to historyPosition.firstVisibleItemScrollOffset
+            }.collect { (index, offset) -> social.rememberActivityPosition(index - headers, offset) }
+        }
     }
-    LaunchedEffect(historyPosition, headers) {
-        snapshotFlow {
-            historyPosition.firstVisibleItemIndex to historyPosition.firstVisibleItemScrollOffset
-        }.collect { (index, offset) -> social.rememberActivityPosition(index - headers, offset) }
-    }
-    LazyColumn(state = historyPosition, contentPadding = PaddingValues(16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (profile) item {
-            val colors = MaterialTheme.colorScheme
-            Surface(shape = AppShapes.card, color = colors.surfaceContainerLow) {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth()) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(78.dp)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            colors.primaryContainer,
-                                            colors.secondaryContainer.copy(alpha = 0.85f),
-                                            colors.tertiaryContainer.copy(alpha = 0.65f)
-                                        )
-                                    )
-                                )
-                        )
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = 44.dp, start = 16.dp, end = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(68.dp)
-                                    .border(3.dp, colors.surfaceContainerLow, CircleShape)
-                                    .padding(3.dp)
-                            ) {
-                                CustomProfileAvatar(board.profile, user.name, Modifier.fillMaxSize())
-                            }
-                            if (onEditProfile != null) {
-                                FilledTonalButton(
-                                    onClick = onEditProfile,
-                                    shape = AppShapes.capsule,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                ) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(R.string.ui_edit_profile), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                board.profile?.displayName(user.name) ?: user.name,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            board.profile?.badge?.takeIf { it.isNotBlank() }?.let { badge ->
-                                Surface(
-                                    shape = AppShapes.capsule,
-                                    color = colors.primaryContainer
-                                ) {
-                                    Text(
-                                        badge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                        board.profile?.bio?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                    }
+    LazyColumn(
+        state = historyPosition,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (profile) 16.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (profile) {
+            item(key = "profile") { ProfileCard(board, user.name, onEditProfile) }
+            item(key = "filters") {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    filters()
+                    if (showRules) CommunityRuleList(social)
                 }
             }
         }
-        item {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                filters()
-                if (showRules) CommunityRuleList(social)
+        if (!ready) {
+            if (!rows.showSkeleton) return@LazyColumn
+            item(key = "activity-loading") {
+                val label = stringResource(R.string.core_ui_loading)
+                ShimmerGroup {
+                    Column(rows.modifier.fillMaxWidth().semantics { contentDescription = label }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        repeat(4) { CommentItemSkeleton() }
+                    }
+                }
             }
+            return@LazyColumn
         }
         if (social.hasNewerActivity) item {
-            TextButton({ social.openActivity(kind, newest = true) }) { Text(stringResource(R.string.community_show_latest)) }
+            TextButton({ social.openActivity(kind, newest = true) }, modifier = rows.modifier) { Text(stringResource(R.string.community_show_latest)) }
         }
-        items(social.activityItems,key = { it.id }) { post ->
-            if (social.blocked(post.authorWikiUserId)) {
-                BlockedComment(social,checkNotNull(post.authorWikiUserId))
-                return@items
-            }
-            val topic = CommunityTopic.entries.firstOrNull { it.wire == post.topic }
-            Surface({
-                val root = post.rootId
-                if (root == null) board.openThread(post) else board.openNotification(root,post.id)
-            }, shape = AppShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(when {
-                            !profile -> stringResource(R.string.community_received, post.receivedLikes)
-                            second -> post.authorLabel()
-                            post.rootId != null && (post.replyToName.isNullOrBlank() || social.blocked(post.replyToWikiId)) -> stringResource(R.string.core_ui_reply)
-                            post.rootId != null -> post.replyLabel()
-                            else -> stringResource(topic?.label ?: R.string.community_feed)
-                        }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            boardRelativeTime(post.createdAt),
-                            style = MaterialTheme.typography.labelSmall.tacticalTabular(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    post.title?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                    Text(post.content, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    // The inbox already shows receivedLikes, excluding self and blocked accounts.
-                    val showTotalLikes = profile && post.likeCount > 0
-                    if (post.rootId == null && (topic != null || post.replyCount > 0 || showTotalLikes)) {
+        items(social.activityItems, key = { it.id }) { post ->
+            Box(rows.modifier) {
+                if (social.blocked(post.authorWikiUserId)) {
+                    BlockedComment(social,checkNotNull(post.authorWikiUserId))
+                    return@Box
+                }
+                val topic = CommunityTopic.entries.firstOrNull { it.wire == post.topic }
+                Surface({
+                    val root = post.rootId
+                    if (root == null) board.openThread(post) else board.openNotification(root,post.id)
+                }, shape = AppShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (topic != null) CommunityTopicPill(topic) else Spacer(Modifier.width(1.dp))
+                            Text(when {
+                                !profile -> stringResource(R.string.community_received, post.receivedLikes)
+                                second -> post.authorLabel()
+                                post.rootId != null && (post.replyToName.isNullOrBlank() || social.blocked(post.replyToWikiId)) -> stringResource(R.string.core_ui_reply)
+                                post.rootId != null -> post.replyLabel()
+                                else -> stringResource(topic?.label ?: R.string.community_feed)
+                            }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                boardRelativeTime(post.createdAt),
+                                style = MaterialTheme.typography.labelSmall.tacticalTabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        post.title?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        Text(post.content, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        // The inbox already shows receivedLikes, excluding self and blocked accounts.
+                        val showTotalLikes = profile && post.likeCount > 0
+                        if (post.rootId == null && (topic != null || post.replyCount > 0 || showTotalLikes)) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (post.replyCount > 0) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.Forum, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(post.replyCount.toString(), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (topic != null) CommunityTopicPill(topic) else Spacer(Modifier.width(1.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (post.replyCount > 0) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.Forum, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(post.replyCount.toString(), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
-                                }
-                                if (showTotalLikes) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(post.likeCount.toString(), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (showTotalLikes) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(post.likeCount.toString(), style = MaterialTheme.typography.labelSmall.tacticalTabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
                                 }
                             }
@@ -542,40 +486,159 @@ internal fun CommunitySection(
             }
         }
         item {
-            val error = social.activityError
-            when {
-                social.loadingActivity -> Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+            Column(rows.modifier) {
+                val error = social.activityError
+                when {
+                    social.loadingActivity -> Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                    }
+                    error != null -> Column(
+                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(LocalResources.current.accountError(error), style = MaterialTheme.typography.bodyMedium)
+                        FilledTonalButton({ social.loadActivity(kind) }, shape = AppShapes.capsule) {
+                            Text(stringResource(R.string.core_ui_retry))
+                        }
+                    }
+                    social.next != null -> TextButton(
+                        { social.loadActivity(kind) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = AppShapes.chip
+                    ) { Text(stringResource(R.string.core_ui_more)) }
+                    social.activityItems.isEmpty() -> CommunityEmptyState(
+                        icon = when (kind) {
+                            null -> Icons.Outlined.BookmarkBorder
+                            CommunityActivity.LIKES -> Icons.Outlined.FavoriteBorder
+                            CommunityActivity.MINE -> Icons.Outlined.Forum
+                        },
+                        title = stringResource(when (kind) {
+                            null -> R.string.community_empty
+                            CommunityActivity.LIKES -> R.string.community_no_likes
+                            CommunityActivity.MINE -> R.string.core_ui_no_posts
+                        })
+                    )
                 }
-                error != null -> Column(
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(Modifier.navigationBarsPadding())
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCardSkeleton() {
+    Surface(shape = AppShapes.card, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth()) {
+                ShimmerBox(Modifier.fillMaxWidth().height(78.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 44.dp, start = 16.dp, end = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                    ShimmerBox(Modifier.size(68.dp).border(3.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape), CircleShape)
+                    ShimmerBox(Modifier.width(96.dp).height(48.dp), AppShapes.capsule)
+                }
+            }
+            val typography = MaterialTheme.typography
+            val density = LocalDensity.current
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ShimmerBox(Modifier.fillMaxWidth(.42f).height(with(density) { typography.titleLarge.lineHeight.toDp() }))
+                ShimmerBox(Modifier.fillMaxWidth(.72f).height(with(density) { typography.bodyMedium.lineHeight.toDp() }))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCard(board: MessageBoardState, name: String, onEditProfile: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = AppShapes.card, color = colors.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(78.dp)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    colors.primaryContainer,
+                                    colors.secondaryContainer.copy(alpha = 0.85f),
+                                    colors.tertiaryContainer.copy(alpha = 0.65f)
+                                )
+                            )
+                        )
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 44.dp, start = 16.dp, end = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    Text(LocalResources.current.accountError(error), style = MaterialTheme.typography.bodyMedium)
-                    FilledTonalButton({ social.loadActivity(kind) }, shape = AppShapes.capsule) {
-                        Text(stringResource(R.string.core_ui_retry))
+                    Box(
+                        Modifier
+                            .size(68.dp)
+                            .border(3.dp, colors.surfaceContainerLow, CircleShape)
+                            .padding(3.dp)
+                    ) {
+                        CustomProfileAvatar(board.profile, name, Modifier.fillMaxSize())
+                    }
+                    if (onEditProfile != null) {
+                        FilledTonalButton(
+                            onClick = onEditProfile,
+                            shape = AppShapes.capsule,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.ui_edit_profile), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
                     }
                 }
-                social.next != null -> TextButton(
-                    { social.loadActivity(kind) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.chip
-                ) { Text(stringResource(R.string.core_ui_more)) }
-                social.activityItems.isEmpty() -> CommunityEmptyState(
-                    icon = when (kind) {
-                        null -> Icons.Outlined.BookmarkBorder
-                        CommunityActivity.LIKES -> Icons.Outlined.FavoriteBorder
-                        CommunityActivity.MINE -> Icons.Outlined.Forum
-                    },
-                    title = stringResource(when (kind) {
-                        null -> R.string.community_empty
-                        CommunityActivity.LIKES -> R.string.community_no_likes
-                        CommunityActivity.MINE -> R.string.core_ui_no_posts
-                    })
-                )
             }
-            Spacer(Modifier.navigationBarsPadding())
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        board.profile?.displayName(name) ?: name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    board.profile?.badge?.takeIf { it.isNotBlank() }?.let { badge ->
+                        Surface(
+                            shape = AppShapes.capsule,
+                            color = colors.primaryContainer
+                        ) {
+                            Text(
+                                badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                board.profile?.bio?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }

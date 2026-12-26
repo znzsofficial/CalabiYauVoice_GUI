@@ -29,7 +29,9 @@ class BoardNotificationsStateTest {
             state.initialize(0)
             assertEquals(0, calls)
             assertFalse(state.canMarkRead)
+            assertFalse(state.firstPageResolved)
             state.openInbox()
+            assertTrue(state.firstPageResolved)
             time = 29_999L
             state.openInbox()
             assertEquals(1, calls)

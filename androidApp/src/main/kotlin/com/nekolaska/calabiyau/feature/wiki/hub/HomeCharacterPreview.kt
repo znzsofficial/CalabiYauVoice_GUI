@@ -2,8 +2,7 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
-import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.sharedArtworkModifier
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
@@ -236,15 +235,9 @@ private fun CharacterPortraitCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(5f / 12f),
-                imageModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                    with(sharedTransitionScope) {
-                        Modifier.sharedElement(
-                            sharedContentState = rememberSharedContentState(key = "home-char-image-${character.name}"),
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) }
-                        )
-                    }
-                } else Modifier,
+                imageModifier = sharedArtworkModifier(
+                    "home-char-image-${character.name}", sharedTransitionScope, animatedVisibilityScope, cardShape
+                ),
                 crossfade = false
             )
 

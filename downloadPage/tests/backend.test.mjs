@@ -1030,6 +1030,39 @@ test("cursor pages neither repeat nor skip when new posts and deletions shift of
   assert.equal(next.hasMore, false);
 });
 
+test("profile versions protect creation, updates and deletion while legacy PUT still replaces", async () => {
+  await reset();
+  const save = body => call('/api/user/profile', 'PUT', body, user('Alice'));
+  const patch = body => call('/api/admin/profile', 'PUT', { bid: 'Alice', ...body }, { 'X-Admin-Password': 'test-admin' });
+  const conflict = async response => {
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).errorCode, 'PROFILE_CONFLICT');
+  };
+  for (const expectedUpdatedAt of [null, '0', -1, 1.5, false]) {
+    assert.equal((await save({ expectedUpdatedAt })).status, 400);
+  }
+  const first = (await (await save({ expectedUpdatedAt: 0, bio: 'first' })).json()).profile;
+  await conflict(await save({ expectedUpdatedAt: 0, bio: 'another device' }));
+  assert.equal((await save({ expectedUpdatedAt: first.updatedAt })).status, 429);
+  await db.prepare('DELETE FROM write_throttle').run();
+  const edited = (await (await patch({ expectedUpdatedAt: first.updatedAt, badge: 'new' })).json()).profile;
+  assert.ok(edited.updatedAt > first.updatedAt);
+  assert.equal(edited.bio, 'first');
+  await conflict(await patch({ expectedUpdatedAt: first.updatedAt, badge: 'old' }));
+  assert.equal(await db.prepare("SELECT count(*) FROM admin_audit WHERE action='edit_profile'").first('count(*)'), 1);
+  await conflict(await save({ expectedUpdatedAt: first.updatedAt }));
+  const saved = (await (await save({ expectedUpdatedAt: edited.updatedAt, customName: 'second' })).json()).profile;
+  assert.ok(saved.updatedAt > edited.updatedAt);
+  assert.equal(saved.badge, null);
+  await db.prepare('DELETE FROM write_throttle').run();
+  const legacy = (await (await save({ bio: 'legacy' })).json()).profile;
+  assert.equal(legacy.customName, null);
+  assert.ok(legacy.updatedAt > saved.updatedAt);
+  await db.prepare("DELETE FROM user_profiles WHERE bid='Alice'").run();
+  await conflict(await save({ expectedUpdatedAt: legacy.updatedAt }));
+  assert.equal(await db.prepare('SELECT bid FROM user_profiles').first(), null);
+});
+
 test("avatar ownership rejects copying another user's URL and admin patch preserves omitted fields", async () => {
   await reset();
   const upload = await mf.dispatchFetch(base + "/api/user/avatar", { method: "POST", headers: { ...user("Alice"), "Content-Type": "image/png" }, body: png });
@@ -1044,6 +1077,10 @@ test("avatar ownership rejects copying another user's URL and admin patch preser
   assert.equal(profile.customName, "Alice"); assert.equal(profile.badge, "badge"); assert.equal(profile.avatarUrl, base + avatarUrl);
   assert.equal((await call("/api/admin/profile", "PUT", { bid: "Alice", bio: null }, { "X-Admin-Password": "test-admin" })).status, 200);
   assert.equal((await db.prepare("SELECT bio FROM user_profiles WHERE bid='Alice'").first()).bio, null);
+  await call('/api/admin/profile', 'PUT', { bid: 'Alice', avatarUrl: null }, { 'X-Admin-Password': 'test-admin' });
+  const stale = await call('/api/user/profile', 'PUT', { avatarUrl, expectedUpdatedAt: profile.updatedAt }, user('Alice'));
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).errorCode, 'PROFILE_CONFLICT');
 });
 
 test("admin patch applies to the live row and cannot restore retired assets or deleted profiles", async () => {

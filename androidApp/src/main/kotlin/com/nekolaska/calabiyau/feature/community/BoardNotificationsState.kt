@@ -67,6 +67,7 @@ internal class BoardNotificationsState(
     var initialization by mutableIntStateOf(0)
         private set
 
+    val firstPageResolved get() = listOwner != null || issue != null || pageIssue != null || items.isNotEmpty()
     val stale: Boolean get() = pageIssue != null || issue?.failure == NotificationFailure.REFRESH ||
         issue?.failure == NotificationFailure.MARK_READ
     val canMarkRead: Boolean get() = !loading && listOwner != null && issue?.failure != NotificationFailure.MARK_READ

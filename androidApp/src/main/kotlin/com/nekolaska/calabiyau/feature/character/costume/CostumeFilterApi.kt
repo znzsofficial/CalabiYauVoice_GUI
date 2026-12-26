@@ -35,7 +35,8 @@ object CostumeFilterApi : CachedWikiApi<List<CostumeFilterApi.CostumeInfo>>("Cos
         SUPERIOR(3, "卓越"),
         PERFECT(4, "完美"),
         LEGENDARY(5, "传说"),
-        SECRET(6, "私服");
+        SECRET(6, "私服"),
+        COLLECTION(8, "臻藏");
 
         companion object {
             fun fromLevel(level: Int): Quality? = entries.find { it.level == level }
@@ -244,7 +245,7 @@ object CostumeFilterApi : CachedWikiApi<List<CostumeFilterApi.CostumeInfo>>("Cos
         )
     }
 
-    private val qualityPrefix = Regex("""^\d(初始|精致|卓越|完美|传说|私服)""")
+    private val qualityPrefix = Regex("""^\d(初始|精致|卓越|完美|传说|私服|臻藏)""")
     private val identitySuffix = Regex("""角色时装图鉴\s*(\d+)""")
 
     private data class ParsedVisualInfo(

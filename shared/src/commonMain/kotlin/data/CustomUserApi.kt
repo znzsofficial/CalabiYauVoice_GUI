@@ -215,7 +215,8 @@ object CustomUserApi {
         bio: String? = null,
         badge: String? = null,
         wikiCookie: String,
-        expectedWikiUserId: Long? = null
+        expectedWikiUserId: Long? = null,
+        expectedUpdatedAt: Long? = null // null: legacy replacement; 0: create only
     ): ApiResult<CustomUserProfile> = withContext(Dispatchers.IO) {
         if (wikiCookie.isBlank()) {
             return@withContext ApiResult.Error("未登录 Wiki，无法保存资料", kind = ErrorKind.UNKNOWN)
@@ -228,6 +229,7 @@ object CustomUserApi {
             if (bio != null) put("bio", bio)
             if (badge != null) put("badge", badge)
             if (expectedWikiUserId != null) put("expectedWikiUserId", expectedWikiUserId)
+            if (expectedUpdatedAt != null) put("expectedUpdatedAt", expectedUpdatedAt)
         }.toString()
 
         try {

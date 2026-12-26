@@ -79,7 +79,13 @@ import com.nekolaska.calabiyau.core.ui.AppSpacing
 import com.nekolaska.calabiyau.core.ui.AppTextStyles
 import com.nekolaska.calabiyau.core.ui.BackNavButton
 import com.nekolaska.calabiyau.core.ui.EmptyState
-import com.nekolaska.calabiyau.core.ui.FullscreenImageDialog
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.nekolaska.calabiyau.core.ui.LocalSnackbarHostState
+import kotlinx.coroutines.delay
 import com.nekolaska.calabiyau.core.ui.WikiErrorCard
 import com.nekolaska.calabiyau.core.ui.WikiSheetFrame
 import com.nekolaska.calabiyau.core.ui.ZoomableImage
@@ -129,6 +135,11 @@ fun FileManagerScreen(
     val currentDir = readRequest.directory
     val directoryError = state.error
     val isLoading = state.loading
+    var showLoading by remember(readRequest) { mutableStateOf(false) }
+    if (isLoading) LaunchedEffect(readRequest) {
+        delay(150)
+        showLoading = true
+    }
     val isMutating = state.busy
     val entries = state.snapshot?.entries.orEmpty()
     val metadataByPath = state.snapshot?.metadata.orEmpty()
@@ -234,14 +245,15 @@ fun FileManagerScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val status = when {
+                                isLoading && !showLoading -> null
+                                isLoading -> strings.getString(R.string.ui_reading_folder)
+                                directoryError != null -> strings.getString(R.string.ui_could_not_read_files)
+                                else -> strings.getString(R.string.ui_item_count, entries.size)
+                            }
+                            val path = if (!isAtRoot) currentDir.relativePathWithin(rootDir) else null
                             Text(
-                                text = (when {
-                                    directoryError != null -> strings.getString(R.string.ui_could_not_read_files)
-                                    isLoading -> strings.getString(R.string.ui_reading_folder)
-                                    else -> strings.getString(R.string.ui_item_count, entries.size)
-                                }) + if (!isAtRoot) ", ${
-                                    currentDir.relativePathWithin(rootDir).orEmpty()
-                                }" else "",
+                                text = listOfNotNull(status, path).joinToString(", "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -279,7 +291,7 @@ fun FileManagerScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     isLoading -> {
-                        FileListSkeleton()
+                        if (showLoading) FileListSkeleton()
                     }
                     directoryError != null -> {
                         WikiErrorCard(
@@ -599,7 +611,7 @@ private fun FileManagerGallery(
         )
         val currentFile = galleryImages.getOrNull(pagerState.currentPage)
 
-        FullscreenImageDialog(onDismiss = onDismiss) {
+        FileGalleryDialog(onDismiss = onDismiss) {
             val galleryMessage = rememberSnackbarLauncher()
             Surface(
                 modifier = Modifier
@@ -671,6 +683,19 @@ private fun FileManagerGallery(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileGalleryDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val host = remember { SnackbarHostState() }
+        CompositionLocalProvider(LocalSnackbarHostState provides host) {
+            Box(Modifier.fillMaxSize()) {
+                content()
+                SnackbarHost(host, Modifier.align(Alignment.BottomCenter))
             }
         }
     }

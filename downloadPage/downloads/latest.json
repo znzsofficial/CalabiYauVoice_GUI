@@ -1,24 +1,24 @@
 {
-    "versionName": "2.9.0",
-    "versionCode": 83,
-    "apkUrl": "/downloads/CalabiYauVoice-2.9.0.apk?build=98275c26824e6370",
-    "apkSize": 5752529,
+    "versionName": "2.9.1",
+    "versionCode": 84,
+    "apkUrl": "/downloads/CalabiYauVoice-2.9.1.apk",
+    "apkSize": 0,
     "releaseUrl": "/",
     "changelog": [
-        "修复 PC 端晶源感染卡牌因空白预留卡位而无法加载的问题，恢复卡牌浏览和卡组选卡。",
-        "社区首屏减少重复请求，短时间切回应用可继续浏览。消息按需加载，从讨论返回收藏时保留阅读位置。",
-        "点赞和收藏即时显示操作状态，翻页时也能互动。在社区「我的」可直接编辑资料，保存后同步更新侧栏。",
-        "首页搜索复用已读资料索引，减少重复读取。手动更换壁纸时优先加载壁纸列表。",
-        "统一页签、弹窗和加载提示，改善窄屏大字号下的社区发帖、身份切换和设置布局。"
+        "角色时装筛选支持「臻藏」。按阵营和定位筛选时优先使用本地角色资料，减少等待；超弦推进同步复用角色资料。",
+        "社区切换回复、收到的赞、我的发言和收藏时，保留切换栏和已加载的个人资料。改善慢网下的列表过渡和大字号下的侧栏资料弹窗。",
+        "编辑资料期间若其他设备已保存修改，保留当前输入并提示核对，避免旧内容覆盖新资料。",
+        "文件管理打开空目录时减少骨架闪烁，修复看图弹窗周围的黑边。",
+        "角色立绘进入详情和返回卡片时沿用卡片圆角，与地图转场一致。"
     ],
     "changelogEn": [
-        "Fixed a blank reserved slot that prevented PC Outbreak cards from loading in the catalog and deck editor.",
-        "Community opens with fewer requests. Short visits to other apps keep your place, messages load on demand, and returning from a discussion restores your saved list position.",
-        "Likes and bookmarks respond immediately, even while loading more posts. Edit your profile under Me and see changes in the sidebar after saving.",
-        "Home search reuses indexes of previously viewed pages. Manual wallpaper changes now take priority over background requests.",
-        "Updated tabs, dialogs and loading feedback. Improved posting, identity switching and settings on small screens with large text."
+        "Filter outfits by Prized rarity. Outfits and Push cards reuse local agent details for faction and role filters.",
+        "Community keeps the tabs and loaded profile in place when switching inbox and personal lists. Improved loading transitions and the sidebar profile sheet at larger font sizes.",
+        "If your profile changes on another device, the editor keeps your input and prompts you to review the latest version.",
+        "Reduced loading flashes in empty folders and removed the black border around the file viewer.",
+        "Agent portraits now keep their rounded corners during transitions, matching map cards."
     ],
-    "publishedAt": "2026-12-25",
+    "publishedAt": "2026-12-26",
     "releases": [
         {
             "versionName": "2.9.0",

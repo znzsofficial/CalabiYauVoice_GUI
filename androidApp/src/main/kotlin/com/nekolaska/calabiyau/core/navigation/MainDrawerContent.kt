@@ -85,6 +85,11 @@ import com.nekolaska.calabiyau.core.wiki.WikiUserApi
 import data.CustomUserProfile
 import com.nekolaska.calabiyau.core.ui.AppShapes
 
+private class DrawerDialogs {
+    var activeSheet by mutableStateOf<Any?>(null)
+    var editor by mutableStateOf<ProfileEditor?>(null)
+}
+
 private class ProfileEditor(
     val user: WikiUserApi.UserInfo,
     val profile: CustomUserProfile?,
@@ -103,13 +108,9 @@ internal fun AppDrawerContent(
     highReadabilityDrawer: Boolean = AppPrefs.highReadabilityDrawer,
     onDrawerWidthChanged: (Int) -> Unit = {}
 ) {
-    // ── Wiki 用户信息状态（提升到 ModalDrawerSheet 外，底部弹窗也能访问） ──
     val wikiUserInfo = account.userInfo
-    val customProfile = account.profile
-    val isLoadingUserInfo = account.loading
     val accountRevision = account.revision
-    var activeSheet by remember(accountRevision) { mutableStateOf<Any?>(null) }
-    var editor by remember(accountRevision) { mutableStateOf<ProfileEditor?>(null) }
+    val dialogs = remember(accountRevision) { DrawerDialogs() }
     val drawerContentShape = AppShapes.sheet
     val useHighReadability = liquidGlassEnabled && highReadabilityDrawer
     val drawerItemColors = if (useHighReadability) {
@@ -186,20 +187,20 @@ internal fun AppDrawerContent(
         if (wikiUserInfo != null) {
             WikiUserInfoCard(
                 userInfo = wikiUserInfo,
-                customProfile = customProfile,
-                onClick = { if (activeSheet == null) activeSheet = Any() },
+                customProfile = account.profile,
+                onClick = { if (dialogs.activeSheet == null) dialogs.activeSheet = Any() },
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
                     .fillMaxWidth()
             )
-        } else if (!isLoadingUserInfo) {
+        } else if (!account.loading) {
             WikiLoginPromptCard(
                 onClick = onLoginRequested,
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
                     .fillMaxWidth()
             )
-        } else if (isLoadingUserInfo) {
+        } else {
             Row(
                 modifier = Modifier
                     .padding(horizontal = 28.dp, vertical = 8.dp)
@@ -299,11 +300,20 @@ internal fun AppDrawerContent(
         } // Column
     }
 
-    // ── 用户信息底部弹窗 ──
+    dialogs.Content(account, accountRevision)
+}
+
+// 弹窗开关和已登录时的资料刷新只在此处订阅，避免牵动侧栏外层。
+@Composable
+private fun DrawerDialogs.Content(account: WikiAccountState, accountRevision: Int) {
+    val wikiUserInfo = account.userInfo
     val sheet = activeSheet
     if (sheet != null && wikiUserInfo != null) {
         key(sheet) {
-            LaunchedEffect(sheet) { account.refreshProfile() }
+            LaunchedEffect(sheet) {
+                // 身份核验拿到用户名后可能仍在拉取同一份资料。
+                if (account.loading) account.syncAccount() else account.refreshProfile()
+            }
             val isCurrent = {
                 account.syncAccount()
                 activeSheet === sheet && account.revision == accountRevision
@@ -311,7 +321,7 @@ internal fun AppDrawerContent(
             WikiUserInfoBottomSheet(
                 userInfo = wikiUserInfo,
                 isCurrent = isCurrent,
-                customProfile = customProfile,
+                customProfile = account.profile,
                 onDismiss = { if (activeSheet === sheet) activeSheet = null },
                 profileReady = account.profileLoaded,
                 profileLoading = account.loading,
@@ -339,6 +349,7 @@ internal fun AppDrawerContent(
                 editorSession = dialog.session,
                 isOpen = isOpen,
                 onDismiss = { if (isOpen()) editor = null },
+                onConflict = { account.refreshProfile(discardStale = true) },
                 onSaved = { saved ->
                     if (isOpen()) {
                         account.acceptSavedProfile(saved)

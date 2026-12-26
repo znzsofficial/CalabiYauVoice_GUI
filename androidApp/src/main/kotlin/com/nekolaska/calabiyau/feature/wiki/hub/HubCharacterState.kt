@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.nekolaska.calabiyau.core.ui.WikiListIssue
 import com.nekolaska.calabiyau.core.ui.wikiListIssue
 import com.nekolaska.calabiyau.feature.character.list.BundledCharacters
+import com.nekolaska.calabiyau.feature.character.list.CharacterIndex
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi.FactionData
 import data.ApiResult
@@ -22,8 +23,11 @@ import kotlinx.coroutines.withContext
 
 /** Only this screen owns previews. Neither a bundled row nor a retained failure is a verified read. */
 internal class HubCharacterState(restored: List<FactionData>? = HubListDataSnapshot.factions) {
-    var factions by mutableStateOf(restored?.map { BundledCharacters.withPortraits(it) } ?: BundledCharacters.factions)
+    var index by mutableStateOf(restored?.let { groups ->
+        CharacterIndex(groups.map { BundledCharacters.withPortraits(it) })
+    } ?: CharacterIndex.bundled)
         private set
+    val factions get() = index.factions
     var pending by mutableStateOf(restored == null)
         private set
     var error by mutableStateOf<ApiResult.Error?>(null)
@@ -47,9 +51,9 @@ internal class HubCharacterState(restored: List<FactionData>? = HubListDataSnaps
 
     internal fun preview(group: FactionData) {
         if (group.characters.isEmpty() || group.loadError != null) return
-        factions = factions.map { old ->
+        index = CharacterIndex(factions.map { old ->
             if (old.faction == group.faction) BundledCharacters.withPortraits(group, old) else old
-        }
+        })
     }
 
     internal fun finish(result: ApiResult<List<FactionData>>) {
@@ -57,9 +61,9 @@ internal class HubCharacterState(restored: List<FactionData>? = HubListDataSnaps
             is ApiResult.Error -> error = result
             is ApiResult.Success -> {
                 val previous = factions.associateBy { it.faction }
-                factions = CharacterListApi.retainFailedFactions(factions, result.value).map {
+                index = CharacterIndex(CharacterListApi.retainFailedFactions(factions, result.value).map {
                     BundledCharacters.withPortraits(it, previous[it.faction])
-                }
+                })
                 error = null
             }
         }

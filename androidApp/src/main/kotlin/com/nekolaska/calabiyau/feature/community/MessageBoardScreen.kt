@@ -246,7 +246,7 @@ internal fun MessageBoardContent(state: MessageBoardState, notifications: BoardN
             if (waiting) {
                 val ruleFailure = social.ruleError
                 val failure = ruleFailure?.let { strings.accountError(it) } ?: state.error?.let(strings::boardError)
-                if (state.verifyingIdentity || failure == null) CommunityLoading()
+                if (state.verifyingIdentity || failure == null) CommunityLoading(profile = !thread && tab == CommunityTab.PROFILE)
                 else Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),

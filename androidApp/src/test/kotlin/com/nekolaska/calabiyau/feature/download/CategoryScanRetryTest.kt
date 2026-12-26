@@ -23,6 +23,28 @@ class CategoryScanRetryTest {
     private val b = CharacterGroup("B", "分类:B", emptyList())
 
     @Test
+    fun categoryDownloadRequiresCompletedScanAndMatchingGroupAndMode() = withScanScope {
+        val response = CompletableDeferred<List<String>>()
+        val vm = SearchViewModel(this, scanCategoryTrees = { _, force ->
+            if (!force) error("offline")
+            response.await()
+        })
+        vm.onSelectGroup(a)
+        assertNull(vm.selectedCategoryTask(SearchMode.VOICE_ONLY, a))
+        vm.retryCategoryScan(assertNotNull(vm.categoryScanFailure.value))
+        assertNull(vm.selectedCategoryTask(SearchMode.VOICE_ONLY, a))
+        response.complete(listOf(a.rootCategory) + a.subCategories)
+        vm.setCategoryChecked(a.rootCategory, false)
+
+        assertNull(vm.selectedCategoryTask(SearchMode.VOICE_ONLY, b))
+        assertNull(vm.selectedCategoryTask(SearchMode.ALL_CATEGORIES, a))
+        assertEquals(
+            DownloadTask.Category(a, a.subCategories, emptyMap(), voiceOnly = true),
+            vm.selectedCategoryTask(SearchMode.VOICE_ONLY, a)
+        )
+    }
+
+    @Test
     fun defaultCatalogNeverBecomesTypedTextOrAFileQuery() = withScanScope {
         val vm = SearchViewModel(this) { emptyList() }
         assertNull(vm.searchKeyword.value)

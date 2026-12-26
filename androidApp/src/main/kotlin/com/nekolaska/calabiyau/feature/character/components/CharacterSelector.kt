@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,9 +62,8 @@ import com.nekolaska.calabiyau.core.ui.smoothCornerShape
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.WikiEngine
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi
+import com.nekolaska.calabiyau.feature.character.list.CharacterIndex
 import com.nekolaska.calabiyau.feature.character.list.CharacterListApi
-import data.ApiResult
-import kotlinx.coroutines.async
 import java.text.Collator
 import java.util.Locale
 
@@ -81,31 +81,6 @@ enum class CharacterSelectorGroupMode(@androidx.annotation.StringRes val label: 
 
 private val characterNameCollator: Collator = Collator.getInstance(Locale.CHINA)
 private val positionOrder = listOf("突击", "决斗", "守护", "支援", "先锋", "控场")
-
-private fun normalizeSelectorCharacterName(name: String): String {
-    return name
-        .replace("·", "")
-        .replace("・", "")
-        .replace(" ", "")
-        .replace("　", "")
-        .trim()
-}
-
-private fun findCompatibleCharacterMeta(
-    name: String,
-    metaByName: Map<String, CharacterSelectorOption>,
-    metaByNormalizedName: Map<String, CharacterSelectorOption>
-): CharacterSelectorOption? {
-    metaByName[name]?.let { return it }
-    val normalizedName = normalizeSelectorCharacterName(name)
-    metaByNormalizedName[normalizedName]?.let { return it }
-    return metaByNormalizedName.entries
-        .filter { [normalizedMetaName, _] ->
-            normalizedMetaName.contains(normalizedName) || normalizedName.contains(normalizedMetaName)
-        }
-        .minByOrNull { [normalizedMetaName, _] -> kotlin.math.abs(normalizedMetaName.length - normalizedName.length) }
-        ?.value
-}
 
 @Composable
 fun CharacterSelector(
@@ -452,7 +427,7 @@ private fun CharacterAvatar(option: CharacterSelectorOption?, modifier: Modifier
     }
 }
 
-private fun groupCharacterOptions(
+internal fun groupCharacterOptions(
     options: List<CharacterSelectorOption>,
     groupMode: CharacterSelectorGroupMode
 ): List<Pair<String, List<CharacterSelectorOption>>> {
@@ -474,86 +449,33 @@ private fun groupCharacterOptions(
     return knownGroups + otherGroups
 }
 
+internal val LocalCharacterIndex = compositionLocalOf { CharacterIndex.bundled }
+
 @Composable
 fun rememberCharacterSelectorOptions(
     characterNames: Collection<String>,
     forceRefresh: Boolean = false
 ): List<CharacterSelectorOption> {
     val normalizedNames = remember(characterNames) { characterNames.filter { it.isNotBlank() }.distinct().sorted() }
-    var options by remember(normalizedNames) {
-        mutableStateOf(normalizedNames.map { CharacterSelectorOption(name = it) })
+    val index = LocalCharacterIndex.current
+    val requests = remember(normalizedNames, index, forceRefresh) {
+        selectorRequests(normalizedNames, index, forceRefresh)
     }
-
-    LaunchedEffect(normalizedNames, forceRefresh) {
-        val resultDef = async { CharacterListApi.fetchAllFactions(forceRefresh) }
-        
-        val result = resultDef.await()
-        val metaOptions = when (result) {
-            is ApiResult.Success -> result.value.flatMap { faction ->
-                faction.characters.map { character ->
-                    CharacterSelectorOption(
-                        name = character.name,
-                        avatarUrl = character.imageUrl,
-                        faction = faction.faction
-                    )
-                }
-            }
-            is ApiResult.Error -> emptyList()
-        }
-        val metaByName = metaOptions.associateBy { it.name }
-        val metaByNormalizedName = metaOptions.associateBy { normalizeSelectorCharacterName(it.name) }
-        val matchedOfficialNames = normalizedNames
-            .mapNotNull { name -> findCompatibleCharacterMeta(name, metaByName, metaByNormalizedName)?.name }
-            .distinct()
-        val metaNames = (normalizedNames + matchedOfficialNames).distinct()
-        val avatarsDef = async { WikiEngine.fetchCharacterAvatars(metaNames) }
-        val positionsDef = async { CharacterDetailApi.fetchCharacterPositions(metaNames, forceRefresh) }
-        val allAvatars = avatarsDef.await()
-        val positions = positionsDef.await()
-        val allAvatarsByNormalizedName = allAvatars.entries.associate { [name, url] -> normalizeSelectorCharacterName(name) to url }
-        val positionsByNormalizedName = positions.entries.associate { [name, position] -> normalizeSelectorCharacterName(name) to position }
-
-        options = when (result) {
-            is ApiResult.Success -> {
-                val enrichedMetaOptions = metaOptions.map { option ->
-                    val normalizedMetaName = normalizeSelectorCharacterName(option.name)
-                    option.copy(
-                        avatarUrl = allAvatars[option.name]
-                            ?: allAvatarsByNormalizedName[normalizedMetaName]
-                            ?: option.avatarUrl,
-                        positionName = positions[option.name]
-                            ?: positionsByNormalizedName[normalizedMetaName].orEmpty()
-                    )
-                }
-                val enrichedMetaByName = enrichedMetaOptions.associateBy { it.name }
-                val enrichedMetaByNormalizedName = enrichedMetaOptions.associateBy { normalizeSelectorCharacterName(it.name) }
-                normalizedNames.map { name ->
-                    val normalizedName = normalizeSelectorCharacterName(name)
-                    val meta = findCompatibleCharacterMeta(name, enrichedMetaByName, enrichedMetaByNormalizedName)
-                    val directAvatar = allAvatars[name] ?: allAvatarsByNormalizedName[normalizedName]
-                    meta?.copy(
-                        name = name,
-                        avatarUrl = if (meta.name == name) directAvatar ?: meta.avatarUrl else meta.avatarUrl ?: directAvatar,
-                        positionName = positions[name]
-                            ?: positionsByNormalizedName[normalizedName]
-                            ?: meta.positionName
-                    ) ?: CharacterSelectorOption(
-                        name = name,
-                        avatarUrl = directAvatar,
-                        positionName = positions[name] ?: positionsByNormalizedName[normalizedName].orEmpty()
-                    )
-                }
-            }
-            is ApiResult.Error -> normalizedNames.map {
-                val normalizedName = normalizeSelectorCharacterName(it)
-                CharacterSelectorOption(
-                    name = it,
-                    avatarUrl = allAvatars[it] ?: allAvatarsByNormalizedName[normalizedName],
-                    positionName = positions[it] ?: positionsByNormalizedName[normalizedName].orEmpty()
-                )
-            }
+    var avatars by remember(normalizedNames) { mutableStateOf(emptyMap<String, String>()) }
+    var positions by remember(normalizedNames) { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(requests.avatars, forceRefresh, normalizedNames) {
+        if (requests.avatars.isNotEmpty()) {
+            val fetched = WikiEngine.readCharacterAvatars(requests.avatars, forceRefresh).urls
+            avatars = avatars + fetched.filterValues(String::isNotBlank)
         }
     }
-
-    return options
+    LaunchedEffect(requests.positions, forceRefresh, normalizedNames) {
+        if (requests.positions.isNotEmpty()) {
+            val fetched = CharacterDetailApi.fetchCharacterPositions(requests.positions, forceRefresh)
+            positions = positions + fetched.filterValues(String::isNotBlank)
+        }
+    }
+    return remember(normalizedNames, index, avatars, positions) {
+        initialSelectorOptions(normalizedNames, index).withSelectorDetails(avatars, positions, index)
+    }
 }

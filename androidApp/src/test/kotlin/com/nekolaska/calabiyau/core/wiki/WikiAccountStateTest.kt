@@ -16,6 +16,26 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WikiAccountStateTest {
+    @Test fun conflictedDrawerSnapshotCannotBeReopenedAfterFailedReload() {
+        val scope = CoroutineScope(Dispatchers.Unconfined + Job())
+        try {
+            var reads = 0
+            val account = WikiAccountState(scope, { "A" }, {
+                ApiResult.Success(WikiUserApi.UserInfo(1, "A"))
+            }, {
+                if (++reads == 2) ApiResult.Error("offline")
+                else ApiResult.Success(CustomUserProfile("A", updatedAt = reads.toLong()))
+            })
+            account.syncAccount()
+            assertTrue(account.profileLoaded)
+            account.refreshProfile(discardStale = true)
+            assertFalse(account.profileLoaded)
+            account.refreshProfile()
+            assertTrue(account.profileLoaded)
+            assertEquals(3L, account.profile?.updatedAt)
+        } finally { scope.cancel() }
+    }
+
     @Test fun expiredLoginInvalidatesTheDrawerWithoutClearingTheNextSession() {
         val scope = CoroutineScope(Dispatchers.Unconfined + Job())
         try {

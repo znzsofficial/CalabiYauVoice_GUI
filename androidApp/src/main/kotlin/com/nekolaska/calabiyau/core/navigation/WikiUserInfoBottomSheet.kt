@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -55,7 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.ui.AppShapes
-import com.nekolaska.calabiyau.core.ui.AppTabRow
+import com.nekolaska.calabiyau.core.ui.AppTabDivider
+import com.nekolaska.calabiyau.core.ui.AppTabIndicator
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.ui.ShimmerGroup
 import com.nekolaska.calabiyau.core.ui.WikiErrorCard
@@ -243,20 +246,24 @@ internal fun WikiUserInfoBottomSheet(
                         )
                     }
                 }
-                FilledTonalButton(onClick = onEditProfile, enabled = !profileLoading) {
-                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (profileLoading) strings.getString(R.string.ui_loading_profile) else if (profileReady) strings.getString(R.string.ui_edit_profile) else strings.getString(R.string.ui_retry_loading_profile))
-                }
             }
 
-            // 点赞行
-            Row(
+            // 资料刷新时保持用户名和 ID 可用宽度不变。
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
+                FilledTonalButton(
+                    onClick = onEditProfile, enabled = !profileLoading,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.getString(if (profileReady || profileLoading) R.string.ui_edit_profile else R.string.ui_retry_loading_profile))
+                }
                 FilledTonalButton(
                     onClick = { toggleLike() },
                     enabled = !isTogglingLike
@@ -275,8 +282,11 @@ internal fun WikiUserInfoBottomSheet(
             Spacer(Modifier.height(12.dp))
 
             // Tab 栏
-            AppTabRow(
+            PrimaryScrollableTabRow(
                 selectedTabIndex = selectedTab,
+                edgePadding = 6.dp,
+                indicator = { AppTabIndicator(selectedTabIndex = selectedTab) },
+                divider = { AppTabDivider() },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 tabs.forEachIndexed { index, title ->
@@ -285,8 +295,14 @@ internal fun WikiUserInfoBottomSheet(
                         onClick = { selectedTab = index },
                         selectedContentColor = MaterialTheme.colorScheme.primary,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        text = { Text(title, maxLines = 1, fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium) }
-                    )
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            title, modifier = Modifier.padding(horizontal = 6.dp), maxLines = 1,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
                 }
             }
 

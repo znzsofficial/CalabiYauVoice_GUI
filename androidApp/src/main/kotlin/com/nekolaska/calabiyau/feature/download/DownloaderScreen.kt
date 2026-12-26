@@ -60,7 +60,6 @@ import com.nekolaska.calabiyau.core.ui.liquidGlass
 import data.SearchMode
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import portrait.PortraitCostume
 
 private val DownloadToolbarHeight = 64.dp
 private val DownloadToolbarBottomGap = AppSpacing.screen
@@ -233,42 +232,6 @@ private fun DownloaderContent(
     fun isCurrentPortraitResult(name: String): Boolean = pageIsActive() &&
         searchVM.searchMode.value == SearchMode.PORTRAIT && name in searchVM.portraitCharacters.value
 
-    /** 根据当前搜索模式构造下载任务 */
-    fun buildDownloadTask(portraitCostume: PortraitCostume? = null): DownloadTask? {
-        if (!pageIsActive() || searchVM.searchMode.value != searchMode) return null
-        return when (searchMode) {
-            SearchMode.PORTRAIT -> {
-                val name = selectedPortraitCharacter ?: return null
-                val catalog = portraitCatalog ?: return null
-                val costume = portraitCostume ?: return null
-                if (!ownsPortraitSheet(name) || portraitVM.isLoadingPortrait.value ||
-                    portraitVM.portraitCatalog.value !== catalog || catalog.characterName != name ||
-                    portraitVM.selectedPortraitCostume.value !== costume || costume !in catalog.costumes
-                ) return null
-                DownloadTask.Portrait(name, costume)
-            }
-            SearchMode.FILE_SEARCH -> {
-                if (fileSearchByName != searchVM.fileSearchByName.value) return null
-                if (isExactFileSearch) searchVM.selectedExactFiles(exactFiles)
-                else {
-                    val selected = searchVM.fileSearchSelectedUrls.value
-                    val files = searchVM.fileSearchResults.value.filter { it.second in selected }
-                    files.takeIf { it.isNotEmpty() }?.let { DownloadTask.FileSearch(it) }
-                }
-            }
-            SearchMode.VOICE_ONLY, SearchMode.ALL_CATEGORIES -> {
-                val group = selectedGroup ?: return null
-                if (searchVM.selectedGroup.value != group || searchVM.isScanningTree.value || searchVM.categoryScanFailure.value != null) return null
-                DownloadTask.Category(
-                    group = group,
-                    checkedCategories = searchVM.checkedCategories.value,
-                    manualSelectionMap = searchVM.manualSelectionMap.value,
-                    voiceOnly = searchMode == SearchMode.VOICE_ONLY
-                )
-            }
-        }
-    }
-
     val bottomBarStyle by remember { mutableIntStateOf(AppPrefs.bottomBarStyle) }
     val useDockedToolbar = bottomBarStyle == AppPrefs.BAR_STYLE_DOCKED_TOOLBAR
     val editingWithIme = WindowInsets.isImeVisible
@@ -391,9 +354,11 @@ private fun DownloaderContent(
                         selectedCount = fileDownloadCount,
                         enabled = active && !isDownloading && showFileDownloadBar,
                         onDownload = {
-                            if (showFileDownloadBar) buildDownloadTask()?.let {
-                                focusManager.clearFocus()
-                                downloadVM.startDownload(it)
+                            if (showFileDownloadBar && pageIsActive()) {
+                                searchVM.selectedFileTask(fileSearchByName, exactFiles)?.let {
+                                    focusManager.clearFocus()
+                                    downloadVM.startDownload(it)
+                                }
                             }
                         }
                     )
@@ -608,7 +573,12 @@ private fun DownloaderContent(
                         portraitVM.portraitCatalog.value === portraitCatalog && costume in portraitCatalog.costumes
                     ) portraitVM.selectPortraitCostume(costume)
                 },
-                onDownload = { costume -> buildDownloadTask(costume)?.let(downloadVM::startDownload) }
+                onDownload = { costume ->
+                    if (pageIsActive() && searchVM.searchMode.value == SearchMode.PORTRAIT) {
+                        portraitVM.selectedPortraitTask(selectedPortraitCharacter, portraitCatalog, costume)
+                            ?.let(downloadVM::startDownload)
+                    }
+                }
             )
         }
     }
@@ -630,7 +600,9 @@ private fun DownloaderContent(
                 onUncheckAll = { searchVM.uncheckAllCategories() },
                 onCategoryChecked = { cat, checked -> searchVM.setCategoryChecked(cat, checked) },
                 onOpenFileDialog = { searchVM.openFileDialog(it) },
-                onDownload = { buildDownloadTask()?.let { downloadVM.startDownload(it) } }
+                onDownload = {
+                    if (pageIsActive()) searchVM.selectedCategoryTask(searchMode, selectedGroup)?.let(downloadVM::startDownload)
+                }
             )
         }
     }

@@ -96,9 +96,10 @@ internal class WikiAccountState(
         retry.clear()
     }
 
-    fun refreshProfile() {
+    fun refreshProfile(discardStale: Boolean = false) {
         syncAccount()
         val user = userInfo ?: return
+        if (discardStale) profileLoaded = false
         val cookie = accountCookie
         val token = revision
         val profileToken = ++profileRevision

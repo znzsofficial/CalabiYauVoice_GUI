@@ -64,6 +64,8 @@ class HubCharacterStateTest {
         val card = group.characters.first()
         fun row(url: String?) = group.copy(characters = listOf(card.copy(portraitUrl = url)))
         state.preview(row("disk"))
+        assertEquals("disk", state.index.byName[card.name]?.info?.portraitUrl)
+        assertNull(state.index.byName[group.characters.last().name])
         state.preview(row(null))
         assertEquals("disk", state.factions.first().characters.single().portraitUrl)
         state.finish(ApiResult.Success(listOf(row("updated")) + state.factions.drop(1)))
@@ -72,6 +74,7 @@ class HubCharacterStateTest {
         val restored = HubCharacterState(state.factions)
         assertFalse(restored.pending)
         assertEquals(state.factions, restored.factions)
+        assertEquals(state.index.byName, restored.index.byName)
     }
 
     @Test

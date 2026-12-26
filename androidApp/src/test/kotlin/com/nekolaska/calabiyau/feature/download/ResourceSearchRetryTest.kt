@@ -13,9 +13,30 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ResourceSearchRetryTest {
+    @Test
+    fun fileDownloadUsesCurrentSelectionOnlyInTheOriginalSearchKind() = withSearchScope {
+        val files = listOf("A.mp3" to "https://example.test/a", "B.mp3" to "https://example.test/b")
+        val vm = newFileSearch { _, _ -> files }
+        vm.ensureLoaded()
+        vm.onSearchKeywordChange("mp3")
+        vm.performSearch()
+        val exact = vm.exactFiles.state.value
+        fun keywordTask() = vm.selectedFileTask(byName = false, expected = exact)
+
+        assertNull(keywordTask())
+        vm.selectAllFileSearchResults()
+        vm.toggleFileSearchSelection(files.first().second)
+        assertEquals(DownloadTask.FileSearch(files.drop(1)), keywordTask())
+        vm.setFileSearchByName(true)
+        assertNull(keywordTask())
+        vm.setFileSearchByName(false)
+        assertEquals(DownloadTask.FileSearch(files.drop(1)), keywordTask())
+    }
+
     @Test
     fun bufferedFailuresCarryTheirOriginalQueryAndCannotClearNewResults() = withSearchScope {
         val calls = mutableListOf<Pair<String, Boolean>>()

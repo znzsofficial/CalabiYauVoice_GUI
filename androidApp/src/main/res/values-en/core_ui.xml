@@ -70,6 +70,7 @@
     <string name="core_ui_draft_error">Could not save your draft. Nothing was sent.</string>
     <string name="core_ui_posted_removed">Your message was delivered and later deleted or hidden.</string>
     <string name="core_ui_reopen">Account changed. Reopen the profile editor.</string>
+    <string name="core_ui_profile_conflict">Your profile changed elsewhere. Your edits are still here. Copy them, then reopen the editor to review the latest profile.</string>
     <string name="core_ui_verify">Could not verify your account</string>
     <string name="core_ui_read_image">Could not read the selected image</string>
     <string name="core_ui_crop_error">Could not crop avatar. Select another image.</string>

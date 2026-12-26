@@ -4,7 +4,6 @@ import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.R
 import com.nekolaska.calabiyau.core.i18n.gameName
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,7 +74,7 @@ import com.nekolaska.calabiyau.core.ui.WikiListTabs
 import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import com.nekolaska.calabiyau.core.wiki.portraitPrefetchIndices
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
-import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.sharedArtworkModifier
 import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.feature.character.CharacterPortraitState
 import com.nekolaska.calabiyau.feature.character.rememberCharacterPortrait
@@ -398,15 +397,9 @@ private fun CharacterCard(
                     .fillMaxWidth()
                     .aspectRatio(CHARACTER_ARTWORK_RATIO)
                     .clip(AppShapes.showcaseCard),
-                imageModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                    with(sharedTransitionScope) {
-                        Modifier.sharedElement(
-                            sharedContentState = rememberSharedContentState(key = "list-char-image-${character.name}"),
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) }
-                        )
-                    }
-                } else Modifier
+                imageModifier = sharedArtworkModifier(
+                    "list-char-image-${character.name}", sharedTransitionScope, animatedVisibilityScope, AppShapes.showcaseCard
+                )
             )
 
             // 角色名

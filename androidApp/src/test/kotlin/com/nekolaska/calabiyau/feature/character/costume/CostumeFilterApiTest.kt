@@ -7,6 +7,20 @@ import kotlin.test.assertNull
 class CostumeFilterApiTest {
 
     @Test
+    fun collectionQualityComesFromCardsWithoutFilterMenu() {
+        val cards = CostumeFilterApi.parseCostumeHtml("""
+            <div class="gallerygrid-item klbq-skin-card" data-param1="米雪儿·李" data-param2="8">
+                <div class="klbq-skin-card__name">米雪儿·李：黑岩★射手</div>
+            </div>
+            <div class="gallerygrid-item klbq-skin-card" data-param1="星绘" data-param2="8">
+                <div class="klbq-skin-card__name">星绘：死亡主宰</div>
+            </div>
+        """.trimIndent())
+        assertEquals(listOf("米雪儿·李", "星绘"), cards.filter { it.quality == CostumeFilterApi.Quality.COLLECTION }.map { it.character })
+        assertNull(CostumeFilterApi.Quality.fromLevel(7))
+    }
+
+    @Test
     fun parsesGalleryCardsAndModelImage() {
         val costumes = CostumeFilterApi.parseCostumeHtml(
             """

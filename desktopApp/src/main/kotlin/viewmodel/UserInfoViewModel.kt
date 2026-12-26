@@ -192,7 +192,8 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
     private var lookupLogJob: Job? = null
     private var currentUserRequestToken = 0L
     private var lookupRequestToken = 0L
-    private var editingWikiUserId: Long? = null
+    private class ProfileEdit(val owner: Long, val version: Long)
+    private var profileEdit: ProfileEdit? = null
     private var customProfileLoaded = false
 
     init {
@@ -302,7 +303,7 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
         resetLookupState()
         _customProfile.value = null
         _isEditingProfile.value = false
-        editingWikiUserId = null
+        profileEdit = null
         _isUploadingAvatar.value = false
         _isSavingProfile.value = false
         _editError.value = null
@@ -608,14 +609,14 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
         }
         val profileId = _customProfile.value?.wikiUserId
         if (profileId != null && profileId != info.id.toLong()) return
-        editingWikiUserId = info.id.toLong()
+        profileEdit = ProfileEdit(info.id.toLong(), _customProfile.value?.updatedAt ?: 0L)
         _editError.value = null
         _isEditingProfile.value = true
     }
 
     fun closeEditProfile() {
         _isEditingProfile.value = false
-        editingWikiUserId = null
+        profileEdit = null
         _editError.value = null
     }
 
@@ -627,25 +628,26 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
         badge: String? = _customProfile.value?.badge
     ) {
         val cookies = WikiCookieManager.currentCookieString
-        val expectedId = editingWikiUserId
+        val edit = profileEdit
         val token = currentUserRequestToken
         if (cookies.isBlank()) {
             _editError.value = "未登录 Wiki"
             return
         }
-        if (expectedId == null) { _editError.value = "编辑会话已失效，可重新打开编辑"; return }
+        if (edit == null) { _editError.value = "编辑会话已失效，可重新打开编辑"; return }
+        val expectedId = edit.owner
         scope.launch {
             _isUploadingAvatar.value = true
             _editError.value = null
             try {
-                if (!validateProfileIdentity(cookies, expectedId, token)) return@launch
+                if (!validateProfileIdentity(cookies, expectedId, token) || profileEdit !== edit) return@launch
                 when (val uploadRes = data.CustomUserApi.uploadAvatar(imageBytes, mimeType, cookies)) {
                     is data.ApiResult.Success -> {
-                        if (!isProfileIdentityCurrent(cookies, expectedId, token)) return@launch
+                        if (profileEdit !== edit || !isProfileIdentityCurrent(cookies, expectedId, token)) return@launch
                         saveProfile(customName = customName, avatarUrl = uploadRes.value, bio = bio, badge = badge)
                     }
                     is data.ApiResult.Error -> {
-                        if (!isProfileIdentityCurrent(cookies, expectedId, token)) return@launch
+                        if (profileEdit !== edit || !isProfileIdentityCurrent(cookies, expectedId, token)) return@launch
                         _editError.value = uploadRes.message
                     }
                 }
@@ -660,36 +662,41 @@ class UserInfoViewModel(private val scope: CoroutineScope) {
         badge: String? = _customProfile.value?.badge
     ) {
         val cookies = WikiCookieManager.currentCookieString
-        val expectedId = editingWikiUserId
+        val edit = profileEdit
         val token = currentUserRequestToken
         if (cookies.isBlank()) {
             _editError.value = "未登录 Wiki"
             return
         }
-        if (expectedId == null) { _editError.value = "编辑会话已失效，可重新打开编辑"; return }
+        if (edit == null) { _editError.value = "编辑会话已失效，可重新打开编辑"; return }
+        val expectedId = edit.owner
         scope.launch {
             _isSavingProfile.value = true
             _editError.value = null
             try {
-                if (!validateProfileIdentity(cookies, expectedId, token)) return@launch
+                if (!validateProfileIdentity(cookies, expectedId, token) || profileEdit !== edit) return@launch
                 when (val updateRes = data.CustomUserApi.updateProfile(
                     customName = customName,
                     avatarUrl = avatarUrl,
                     bio = bio,
                     badge = badge,
                     wikiCookie = cookies,
-                    expectedWikiUserId = expectedId
+                    expectedWikiUserId = expectedId,
+                    expectedUpdatedAt = edit.version
                 )) {
                     is data.ApiResult.Success -> {
-                        if (!isProfileIdentityCurrent(cookies, expectedId, token)) return@launch
+                        if (profileEdit !== edit || !isProfileIdentityCurrent(cookies, expectedId, token)) return@launch
                         _customProfile.value = updateRes.value
                         customProfileLoaded = true
                         closeEditProfile()
                         _statusMessage.value = "✅ 自定义资料已保存"
                     }
                     is data.ApiResult.Error -> {
-                        if (!isProfileIdentityCurrent(cookies, expectedId, token)) return@launch
-                        _editError.value = updateRes.message
+                        if (profileEdit !== edit || !isProfileIdentityCurrent(cookies, expectedId, token)) return@launch
+                        if (updateRes.apiCode == "PROFILE_CONFLICT") {
+                            customProfileLoaded = false
+                            _editError.value = "资料已在别处更新。请复制要保留的内容，关闭编辑器并刷新账号资料后再核对。"
+                        } else _editError.value = updateRes.message
                     }
                 }
             } finally { if (token == currentUserRequestToken) _isSavingProfile.value = false }

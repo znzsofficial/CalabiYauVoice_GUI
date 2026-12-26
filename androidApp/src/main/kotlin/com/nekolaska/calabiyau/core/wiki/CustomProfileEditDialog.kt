@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,6 +38,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +72,7 @@ import java.io.ByteArrayOutputStream
 
 private enum class ProfileEditFailure(val title: Int, val reopenEditor: Boolean = false) {
     ACCOUNT_CHANGED(R.string.core_ui_reopen, reopenEditor = true),
+    PROFILE_CHANGED(R.string.core_ui_profile_conflict, reopenEditor = true),
     SIGN_IN(R.string.core_ui_login, reopenEditor = true),
     VERIFY_ACCOUNT(R.string.core_ui_verify),
     READ_IMAGE(R.string.core_ui_read_image),
@@ -93,6 +98,7 @@ internal fun CustomProfileEditDialog(
     editorSession: CookieSessionGuard.Ticket,
     isOpen: () -> Boolean,
     onDismiss: () -> Unit,
+    onConflict: () -> Unit = {},
     onSaved: (CustomUserProfile) -> Unit
 ) {
     val strings = LocalResources.current
@@ -121,6 +127,11 @@ internal fun CustomProfileEditDialog(
     }
 
     fun reportIssue(error: ApiResult.Error, fallback: ProfileEditFailure) {
+        if (error.apiCode == "PROFILE_CONFLICT") {
+            issue = ProfileEditIssue(ProfileEditFailure.PROFILE_CHANGED)
+            onConflict()
+            return
+        }
         val failure = when {
             error.apiCode == "IDENTITY_CHANGED" -> ProfileEditFailure.ACCOUNT_CHANGED
             error.httpStatus == 401 -> ProfileEditFailure.SIGN_IN
@@ -212,7 +223,8 @@ internal fun CustomProfileEditDialog(
                     bio = finalBio,
                     badge = finalBadge,
                     wikiCookie = cookies,
-                    expectedWikiUserId = wikiUserId
+                    expectedWikiUserId = wikiUserId,
+                    expectedUpdatedAt = currentProfile?.updatedAt ?: 0L
                 )
                 if (!canContinue()) return@launch
                 when (save) {
@@ -328,8 +340,13 @@ internal fun CustomProfileEditDialog(
                 )
 
                 issue?.let { error ->
+                    val notice = remember { BringIntoViewRequester() }
+                    LaunchedEffect(error) {
+                        withFrameNanos { }
+                        notice.bringIntoView()
+                    }
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(notice),
                         shape = AppShapes.chip,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurface

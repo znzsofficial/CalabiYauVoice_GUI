@@ -15,6 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -32,114 +34,109 @@ import com.nekolaska.calabiyau.core.ui.tacticalTabular
 import data.ReplyNotification
 
 @Composable
+internal fun ReplyActions(state: BoardNotificationsState, visible: Boolean, isOpen: () -> Boolean) {
+    val owner = state.listOwner
+    // Reserve the wrapped line on narrow screens without exposing hidden controls.
+    val modifier = if (visible) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            onClick = { if (isOpen()) state.markRead(owner) },
+            enabled = visible && state.canMarkRead && state.unread > 0,
+            modifier = Modifier.heightIn(min = 48.dp),
+            shape = AppShapes.compactCard
+        ) { Text(stringResource(R.string.core_ui_mark_all)) }
+        IconButton(
+            onClick = state::refresh,
+            enabled = visible && !state.loading
+        ) { Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.core_ui_refresh_notifications)) }
+    }
+}
+
+@Composable
 internal fun ReplyInbox(state: BoardNotificationsState, isOpen: () -> Boolean, onLogin: () -> Unit,
                         onOpen: (Long,Long) -> Unit, modifier: Modifier,
-                        position: LazyListState = remember { LazyListState() },
-                        filterContent: (@Composable () -> Unit)? = null) {
+                        showSkeleton: Boolean, position: LazyListState) {
     LaunchedEffect(state, state.initialization) {
         if (isOpen()) state.openInbox()
     }
     val owner = state.listOwner
     val issue = state.issue
     val pageIssue = state.pageIssue
-        Column(
-            modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-        ) {
-            FlowRow(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                filterContent?.invoke() ?: Spacer(Modifier.width(1.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = { if (isOpen()) state.markRead(owner) },
-                        enabled = state.canMarkRead && state.unread > 0,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        shape = AppShapes.compactCard
-                    ) { Text(stringResource(R.string.core_ui_mark_all)) }
-                    IconButton(
-                        onClick = state::refresh,
-                        enabled = !state.loading
-                    ) { Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.core_ui_refresh_notifications)) }
-                }
-            }
-            LazyColumn(
-                Modifier.weight(1f),
-                state = position,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 24.dp
-                )
-            ) {
-                if (issue != null) item(key = "notification-issue") {
-                    NotificationIssueCard(
-                        issue = issue,
-                        retainingItems = state.stale && state.items.isNotEmpty(),
-                        loading = state.loading,
-                        onLogin = onLogin,
-                        onRecover = { state.recover(issue) }
-                    )
-                }
-                items(state.items, key = { it.id }) { item ->
-                    NotificationItem(item, enabled = !state.loading) {
-                        if (isOpen() && state.canOpen(owner, item)) {
-                            if (item.status == "available") onOpen(item.rootId, item.commentId)
-                            if (!item.read) state.markRead(owner, item)
-                        }
-                    }
-                }
-                if (state.loading && state.items.isEmpty() && issue == null && pageIssue == null) item(key = "notification-skeleton") {
-                    val loadingLabel = stringResource(R.string.core_ui_loading)
-                    ShimmerGroup {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = loadingLabel },
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            repeat(4) { NotificationItemSkeleton() }
-                        }
-                    }
-                } else if (state.loading && issue == null && pageIssue == null) item {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.Center
-                    ) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp) }
-                }
-                if (!state.loading && state.items.isEmpty() && issue == null) item {
-                    CommunityEmptyState(
-                        icon = Icons.Outlined.NotificationsOff,
-                        title = stringResource(R.string.core_ui_no_notifications),
-                        subtitle = stringResource(R.string.core_ui_notification_hint)
-                    )
-                }
-                if (pageIssue != null) item(key = "notification-page-issue") {
-                    NotificationIssueCard(
-                        issue = pageIssue,
-                        retainingItems = false,
-                        loading = state.loading,
-                        onLogin = onLogin,
-                        onRecover = { state.recover(pageIssue) }
-                    )
-                } else if (state.nextCursor != null) item(key = "notification-more") {
-                    TextButton(
-                        onClick = { state.more(owner) },
-                        enabled = !state.loading,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = AppShapes.chip
-                    ) { Text(stringResource(R.string.core_ui_more)) }
+    LazyColumn(
+        modifier.navigationBarsPadding(),
+        state = position,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 8.dp,
+            bottom = 24.dp
+        )
+    ) {
+        if (issue != null) item(key = "notification-issue") {
+            NotificationIssueCard(
+                issue = issue,
+                retainingItems = state.stale && state.items.isNotEmpty(),
+                loading = state.loading,
+                onLogin = onLogin,
+                onRecover = { state.recover(issue) }
+            )
+        }
+        items(state.items, key = { it.id }) { item ->
+            NotificationItem(item, enabled = !state.loading) {
+                if (isOpen() && state.canOpen(owner, item)) {
+                    if (item.status == "available") onOpen(item.rootId, item.commentId)
+                    if (!item.read) state.markRead(owner, item)
                 }
             }
         }
+        if (!state.firstPageResolved) {
+            if (!showSkeleton) return@LazyColumn
+            item(key = "notification-skeleton") {
+                val loadingLabel = stringResource(R.string.core_ui_loading)
+                ShimmerGroup {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = loadingLabel },
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        repeat(4) { NotificationItemSkeleton() }
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+        if (state.loading && issue == null && pageIssue == null) item {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center
+            ) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp) }
+        }
+        if (!state.loading && state.items.isEmpty() && issue == null) item {
+            CommunityEmptyState(
+                icon = Icons.Outlined.NotificationsOff,
+                title = stringResource(R.string.core_ui_no_notifications),
+                subtitle = stringResource(R.string.core_ui_notification_hint)
+            )
+        }
+        if (pageIssue != null) item(key = "notification-page-issue") {
+            NotificationIssueCard(
+                issue = pageIssue,
+                retainingItems = false,
+                loading = state.loading,
+                onLogin = onLogin,
+                onRecover = { state.recover(pageIssue) }
+            )
+        } else if (state.nextCursor != null) item(key = "notification-more") {
+            TextButton(
+                onClick = { state.more(owner) },
+                enabled = !state.loading,
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppShapes.chip
+            ) { Text(stringResource(R.string.core_ui_more)) }
+        }
+    }
 }
 
 @Composable

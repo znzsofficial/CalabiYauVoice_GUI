@@ -2,7 +2,6 @@ package com.nekolaska.calabiyau.feature.wiki.hub
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.sharedArtworkModifier
 import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.core.ui.AppSpacing
@@ -147,14 +146,7 @@ internal fun MapSharedArtwork(
 ) {
     var failed by remember(map.imageUrl) { mutableStateOf(false) }
     val artwork = LocalSharedArtwork.current
-    val shared = if (sharedScope != null && visibilityScope != null) with(sharedScope) {
-        Modifier.sharedElement(
-            rememberSharedContentState(key),
-            visibilityScope,
-            boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) },
-            clipInOverlayDuringTransition = remember(sharedScope, clipShape) { OverlayClip(clipShape) }
-        )
-    } else Modifier
+    val shared = sharedArtworkModifier(key, sharedScope, visibilityScope, clipShape)
     Box(
         modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {

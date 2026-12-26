@@ -4,7 +4,6 @@ import androidx.compose.ui.platform.LocalResources
 import com.nekolaska.calabiyau.core.i18n.gameName
 import com.nekolaska.calabiyau.R
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -37,7 +36,7 @@ import coil3.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.sharedArtworkModifier
 import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.core.ui.ApiResourceContent
 import com.nekolaska.calabiyau.core.ui.AppShapes
@@ -128,18 +127,9 @@ fun MapDetailScreen(
         ) {
             // 图片 sharedElement 提到 ApiResourceContent 外，loading/content 切换不影响过渡
             val imageUrl = mapImageUrl ?: state.data?.overviewImageUrl ?: state.data?.terrainMapUrl
-            val sharedImageModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                with(sharedTransitionScope) {
-                    Modifier.sharedElement(
-                        sharedContentState = rememberSharedContentState(key = sharedElementKey),
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) },
-                        clipInOverlayDuringTransition = remember(sharedTransitionScope, cardShape) {
-                            OverlayClip(cardShape)
-                        }
-                    )
-                }
-            } else Modifier
+            val sharedImageModifier = sharedArtworkModifier(
+                sharedElementKey, sharedTransitionScope, animatedVisibilityScope, cardShape
+            )
             Card(
                 onClick = {
                     if (imageUrl != null) previewImage = PreviewImage(imageUrl, mapName)

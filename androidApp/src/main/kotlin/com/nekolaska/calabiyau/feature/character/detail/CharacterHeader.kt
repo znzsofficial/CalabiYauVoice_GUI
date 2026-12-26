@@ -1,7 +1,6 @@
 package com.nekolaska.calabiyau.feature.character.detail
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -30,7 +29,7 @@ import com.nekolaska.calabiyau.core.ui.AppShapes
 import com.nekolaska.calabiyau.core.ui.PreviewImage
 import com.nekolaska.calabiyau.core.ui.ShimmerBox
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitRequest
-import com.nekolaska.calabiyau.core.wiki.ARTWORK_TRANSITION_MS
+import com.nekolaska.calabiyau.core.wiki.sharedArtworkModifier
 import com.nekolaska.calabiyau.core.wiki.LocalSharedArtwork
 import com.nekolaska.calabiyau.core.wiki.wikiPortraitUrl
 import com.nekolaska.calabiyau.feature.character.detail.CharacterDetailApi.CharacterDetail
@@ -83,15 +82,9 @@ internal fun CharacterPortraitStage(
                     alignment = if (hasPortrait) BiasAlignment(0f, -0.85f) else Alignment.Center,
                     onError = { if (currentRefresh.value == refreshId) portrait.failed(imageUrl) },
                     modifier = Modifier.fillMaxSize().then(
-                        if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                            with(sharedTransitionScope) {
-                                Modifier.sharedElement(
-                                    sharedContentState = rememberSharedContentState(key = sharedElementKey),
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                    boundsTransform = { _, _ -> tween(ARTWORK_TRANSITION_MS) }
-                                )
-                            }
-                        } else Modifier
+                        sharedArtworkModifier(
+                            sharedElementKey, sharedTransitionScope, animatedVisibilityScope, AppShapes.showcaseCard
+                        )
                     )
                 )
             } else if (loading) {

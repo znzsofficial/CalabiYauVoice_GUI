@@ -45,8 +45,7 @@ internal fun HubPageScope.HomePage(onOpenDrawer: () -> Unit, showDrawerButton: B
                 null -> item.articleUrl?.let(::openCurrentWiki)
                 is WikiRoute.MapDetail -> navigateToMapDetail(target.name, null)
                 is WikiRoute.CharDetail -> {
-                    val portrait = factions.asSequence().flatMap { it.characters.asSequence() }
-                        .firstOrNull { it.name == target.name }?.portraitUrl
+                    val portrait = characterState.index.byName[target.name]?.info?.portraitUrl
                     navigateTo(target.copy(portrait = portrait))
                 }
                 else -> navigateTo(target)
@@ -148,11 +147,7 @@ internal fun HubPageScope.WeaponPage(route: WikiRoute.WeaponDetail) {
             false
         }
     }
-    val characterByName = remember(factions) {
-        factions.asSequence()
-            .flatMap { it.characters.asSequence() }
-            .associateBy { it.name }
-    }
+    val characterByName = characterState.index.byName
     val listedWeapons = browse.weapons.data
     val detailImage = remember(route, listedWeapons) {
         route.imageUrl?.takeIf(String::isNotBlank) ?: listedWeapons.asSequence()
@@ -183,7 +178,7 @@ internal fun HubPageScope.WeaponPage(route: WikiRoute.WeaponDetail) {
         },
         onOpenCharacter = { userName ->
             navigation.openWeaponUser(page, userName) {
-                characterByName[userName]?.let { WikiRoute.CharDetail(it.name, it.portraitUrl ?: it.imageUrl) }
+                characterByName[userName]?.info?.let { WikiRoute.CharDetail(it.name, it.portraitUrl ?: it.imageUrl) }
             }
         },
         sharedTransitionScope = shared,
@@ -264,7 +259,7 @@ internal fun HubPageScope.NavigationPage() {
         onOpenWikiUrl = { url ->
             if (isPageInteractive()) {
                 val target = nativeWikiRoute(url,
-                    characters = factions.flatMap { it.characters }.map { it.name }.toSet(),
+                    characters = characterState.index.byName.keys,
                     maps = gameModes.flatMap { it.maps }.map { it.name }.toSet() +
                         missingFallbackMaps(gameModes, mapState.supplementalNames),
                     weapons = HubListDataSnapshot.weaponCategories.orEmpty().flatMap { it.weapons }.map { it.name }.toSet())
@@ -280,13 +275,9 @@ internal fun HubPageScope.NavigationPage() {
 
 @Composable
 internal fun HubPageScope.MechanicsPage(route: WikiRoute.Mechanics) {
-    val portraitByName = remember(factions) {
-        factions.asSequence()
-            .flatMap { it.characters.asSequence() }
-            .associate { it.name to it.portraitUrl?.takeIf(String::isNotBlank) }
-    }
     MechanicsScreen(kind = route.kind, onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki,
         onOpenCharacter = { name, _ ->
-            navigateTo(WikiRoute.CharDetail(name, portraitByName[name]))
+            val portrait = characterState.index.byName[name]?.info?.portraitUrl?.takeIf(String::isNotBlank)
+            navigateTo(WikiRoute.CharDetail(name, portrait))
         })
 }

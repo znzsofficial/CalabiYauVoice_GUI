@@ -70,6 +70,7 @@
     <string name="core_ui_draft_error">草稿保存失败，内容未发送</string>
     <string name="core_ui_posted_removed">之前的发言已送达，后来被删除或隐藏。</string>
     <string name="core_ui_reopen">登录账号已变化，请重新打开资料编辑</string>
+    <string name="core_ui_profile_conflict">资料已在别处更新，本次修改尚未保存。请先复制要保留的内容，再重新打开编辑器核对最新资料。</string>
     <string name="core_ui_verify">暂时无法确认登录身份</string>
     <string name="core_ui_read_image">无法读取所选图片</string>
     <string name="core_ui_crop_error">头像裁切失败，可重新选择图片</string>

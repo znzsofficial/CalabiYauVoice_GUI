@@ -5,6 +5,8 @@ import com.nekolaska.calabiyau.R
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.nekolaska.calabiyau.feature.character.components.LocalCharacterIndex
 import com.kyant.backdrop.Backdrop
 import com.nekolaska.calabiyau.feature.character.costume.CostumeFilterScreen
 import com.nekolaska.calabiyau.feature.settings.QuickEntryEditorScreen
@@ -96,7 +98,9 @@ internal fun HubPageScope.Render(onOpenDrawer: () -> Unit, showDrawerButton: Boo
         WikiRoute.Maps, is WikiRoute.ModeMaps -> MapsPage(route)
         is WikiRoute.MapDetail -> MapPage(route)
 
-        is WikiRoute.Costumes -> CostumeFilterScreen(initialCharacter = route.character, onBack = ::popBackStack)
+        is WikiRoute.Costumes -> CompositionLocalProvider(LocalCharacterIndex provides characterState.index) {
+            CostumeFilterScreen(initialCharacter = route.character, onBack = ::popBackStack)
+        }
         is WikiRoute.Items -> ItemCatalogScreen(platform = ItemCatalogPlatform.PC, onBack = ::popBackStack)
         is WikiRoute.MobileItems -> ItemCatalogScreen(platform = ItemCatalogPlatform.MOBILE, onBack = ::popBackStack)
         is WikiRoute.WeaponSkins -> WeaponSkinFilterScreen(initialWeapon = route.weapon, onBack = ::popBackStack)
@@ -168,7 +172,9 @@ internal fun HubPageScope.Render(onOpenDrawer: () -> Unit, showDrawerButton: Boo
         is WikiRoute.Headgear -> Decoration(stringResource(R.string.hub_headgear), "头套")
         is WikiRoute.StringerActions -> Decoration(stringResource(R.string.hub_stringer_actions), "超弦体动作")
         is WikiRoute.StringerTalents -> StringerTalentScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
-        is WikiRoute.StringerPushCards -> StringerPushCardScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
+        is WikiRoute.StringerPushCards -> CompositionLocalProvider(LocalCharacterIndex provides characterState.index) {
+            StringerPushCardScreen(onBack = ::popBackStack, onOpenWikiUrl = ::openCurrentWiki)
+        }
         is WikiRoute.Medals -> Decoration(stringResource(R.string.hub_medals), "勋章")
         is WikiRoute.MobileMedals -> Decoration(stringResource(R.string.hub_mobile_medals), "勋章移动端")
         is WikiRoute.Sprays -> Decoration(stringResource(R.string.hub_sprays), "喷漆")

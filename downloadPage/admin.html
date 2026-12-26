@@ -2112,6 +2112,16 @@
       const dialog = $("editDialog");
       wireBackdropClose(dialog);
       let editRow = null;
+      function profileConflictMessage() {
+        let language;
+        try { language = localStorage.getItem("calabiyau.ui.language"); } catch { /* Use browser preferences. */ }
+        if (language !== "en" && language !== "zh") {
+          language = navigator.languages.map(tag => tag.split("-")[0]).find(code => code === "zh" || code === "en");
+        }
+        return language === "en"
+          ? "This profile changed. Your edits are still here. Copy them, then reopen the editor to review the latest profile."
+          : "资料已更新，本次修改尚未保存。请先复制要保留的内容，再重新打开编辑器核对最新资料。";
+      }
       const profileEditControls = ["editSave", "editCancel", "editCloseBtn", "editName", "editBadge", "editBio", "clearAvatar"].map($);
 
       function syncEditCounters() {
@@ -2174,6 +2184,7 @@
           dialog.close();
           return;
         }
+        payload.expectedUpdatedAt = editRow.updatedAt;
         setDialogBusy(dialog, profileEditControls, true);
         showError($("editError"), "");
         try {
@@ -2183,7 +2194,11 @@
             body: JSON.stringify(payload),
           });
           if (resp.status === 401) { sessionStorage.removeItem(PASSWORD_KEY); location.reload(); return; }
-          if (!resp.ok) throw new Error((await resp.json()).error || `HTTP ${resp.status}`);
+          if (!resp.ok) {
+            const failure = await resp.json();
+            if (failure.errorCode === "PROFILE_CONFLICT") throw new Error(profileConflictMessage());
+            throw new Error(failure.error || `HTTP ${resp.status}`);
+          }
           dialog.close();
           toast("档案修改已保存", "success");
           loadList();
