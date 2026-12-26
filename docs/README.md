@@ -3,7 +3,7 @@
 ## 从这里开始
 
 - **安装或从源码运行**：[Android 下载站](https://wiki.nekolaska.vip/) · [中文构建说明](../README_ZH_CN.md#-构建与运行) · [English build instructions](../README.md#-build-and-run)。Windows 从源码运行。
-- **接续开发**：[2.8.0 发布后交接](handoffs/2.8.0.md) · [OpenCode 接手提示词](handoffs/2.8.0.md#opencode-接手提示词) · [社区隔离验收](../scripts/community/README.md) · [协作指南与命令](../AGENTS.md)
+- **接续开发**：[2.9.1 发布后交接](handoffs/2.9.1.md) · [OpenCode 接手提示词](handoffs/2.9.1.md#opencode-接手提示词) · [社区隔离验收](../scripts/community/README.md) · [协作指南与命令](../AGENTS.md)
 - **核查 Wiki**：[先回放本地样本](live-wiki-tests.md#本地完整快照入口) · [联网测试与 CI](live-wiki-tests.md#怎样判断每日-ci-是否真的联网) · [站长巡检进度与断点](wiki-inspection.md)
 - **验证与发版**：[设备反馈及按条件补验](device-acceptance.md) · [版本发布清单](release-version-checklist.md) · [当前版本](#发布记录)
 
@@ -50,7 +50,7 @@
 <details>
 <summary>查看旧方案、交接与回归证据</summary>
 
-- [2.6.0 后的开发交接](handoffs/2.6.0-opencode.md) · [社区首次联合验收](handoffs/2.6.0-opencode.md#community-acceptance) · [社区上线观察](handoffs/2.6.0-opencode.md#release-review)
+- [2.8.0 发布后交接](handoffs/2.8.0.md) · [2.6.0 后的开发交接](handoffs/2.6.0-opencode.md) · [社区首次联合验收](handoffs/2.6.0-opencode.md#community-acceptance) · [社区上线观察](handoffs/2.6.0-opencode.md#release-review)
 - [两轮架构审查](archive/android-architecture-reviews.md) · [导航覆盖审计](archive/wiki-navigation-coverage.md) · [2.2 系列 UI 实施记录](archive/android-ui-2.2.md) · [工具视觉回退](tools-mesh-tab-surfaces.md)
 - [原生请求与搜索夹具](handoffs/2026-12-05-native-request-search.md) · [网页搜索复审](handoffs/2026-12-05-web-search.md) · [按日期查交接](handoffs/)
 - [2.1 系列原始会话快照](https://github.com/znzsofficial/CalabiYauVoice_GUI/blob/22e5d056371615d0a60eab4619528df904df9c8c/docs/session-handoff.md)与[整理前的专题文档](https://github.com/znzsofficial/CalabiYauVoice_GUI/tree/22e5d056371615d0a60eab4619528df904df9c8c/docs)可从 2.6.0 发布提交 `22e5d05` 追溯。

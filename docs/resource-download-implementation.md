@@ -8,6 +8,7 @@
 - 查找失败、冷却和部分成功沿 [WikiLookupIssue](../shared/src/commonMain/kotlin/data/WikiLookupIssue.kt) 传递，Android 在展示时取词，Windows 沿用诊断原文。下载目录错误直接使用原因类型。历史与通知按当前语言显示内置任务和已核实的角色名，恢复文件及目录仍使用原始请求。
 
 - Android `feature/download/DownloaderScreen.kt` 组合搜索、分类、文件选择与立绘状态。首次进入时调用 `SearchViewModel.ensureLoaded()`，同一实例只初始化一次。`CategoryFileSelectionState` 单独管理弹窗请求。
+- [DownloadSelection.kt](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/feature/download/DownloadSelection.kt) 在点击下载时核对来源和当前选择。文件搜索核对模式，分类核对分组及扫描结果，立绘核对角色、目录实例和选中时装。过期点击不创建任务；重试沿用原 `ResourceDownloadRequest`，不读取新页面的勾选状态。
 - 文件弹窗每次打开、关闭、切换模式/分类都会取消旧 Job 并更新代数。即使底层迟到响应不可取消，
   也不能覆盖新弹窗。失败与空结果分开；加载中/失败时禁止确认，避免误写空的手动选择。
 - 分类树扫描失败在当前分类弹层内重试，只重扫这个角色组的根与种子分类，不重新搜索。换组、退出或改词后，旧错误上的重试不能重新打开或替换当前详情。

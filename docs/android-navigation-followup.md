@@ -26,6 +26,7 @@
 ### 列表与预取
 
 - 角色和地图卡片加载成功后，[SharedArtwork](../androidApp/src/main/kotlin/com/nekolaska/calabiyau/core/wiki/SharedArtwork.kt) 在当前 Hub 内按 URL 记住最多 64 个 Coil 内存键，不保存位图。详情进入时用同一图片的实际键占位，原图按详情尺寸正常加载。共享元素两端统一为 350ms。立绘预取只检查磁盘快照，避免从 URL 猜测解码后的内存键。
+- 首页、列表与详情的图片节点共用 `sharedArtworkModifier`。进入与返回时，两个端点都向动画层传入卡片形状；仅在父卡片上裁剪无法约束动画层。详情静止时角色立绘仍为通栏，名称、阵营渐变和占位留在原页面。手势取消也要检查，见[转场验收](device-acceptance.md#转场收藏和图片)。
 
 - 首页只从本机恢复地图和导航名称。切到地图预览、地图一览或搜索直达某个模式时，只加载所选模式。离开或换模式取消旧请求；手动刷新也只更新当前模式。单个模式失败时保留选择器、已有图卡、离线年龄和重试入口。完整导航缺少地图名单时可补读导航模板，仅用于识别地图名称。
 - `HomeCharacterPreview` 和 `HomePortraitPrefetch` 分别管理展示与预取。名单和立绘查验时间见[列表专题](wiki-list-resilience.md#android-首页和角色列表)，网络与快照失效见[缓存策略](android-wiki-network.md#缓存与网络)。
