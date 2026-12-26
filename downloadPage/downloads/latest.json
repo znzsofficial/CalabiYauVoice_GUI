@@ -1,8 +1,8 @@
 {
     "versionName": "2.9.1",
     "versionCode": 84,
-    "apkUrl": "/downloads/CalabiYauVoice-2.9.1.apk",
-    "apkSize": 0,
+    "apkUrl": "/downloads/CalabiYauVoice-2.9.1.apk?build=3fd71f3b6a61d535",
+    "apkSize": 5752769,
     "releaseUrl": "/",
     "changelog": [
         "角色时装筛选支持「臻藏」。按阵营和定位筛选时优先使用本地角色资料，减少等待；超弦推进同步复用角色资料。",
@@ -20,6 +20,13 @@
     ],
     "publishedAt": "2026-12-26",
     "releases": [
+        {
+            "versionName": "2.9.1",
+            "versionCode": 84,
+            "apkUrl": "/downloads/CalabiYauVoice-2.9.1.apk?build=3fd71f3b6a61d535",
+            "apkSize": 5752769,
+            "publishedAt": "2026-12-26"
+        },
         {
             "versionName": "2.9.0",
             "versionCode": 83,
